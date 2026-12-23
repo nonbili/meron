@@ -8,6 +8,7 @@ import {
   Mail,
   MailCheck,
   MailOpen,
+  MessageCircle,
   Moon,
   Pencil,
   Keyboard,
@@ -31,7 +32,7 @@ import { createElement } from 'react'
 import { openEmlFile } from '../../lib/eml'
 import { useTranslation } from '../../lib/i18n'
 import { useValue } from '@legendapp/state/react'
-import { ui$, closeCommandPalette, focusGlobalSearch, openSettingsAt, showToast } from '../../states/ui'
+import { leaveMainViews, ui$, closeCommandPalette, focusGlobalSearch, openSettingsAt, showToast } from '../../states/ui'
 import { appIconSupported$, selectTheme, settings$ } from '../../states/settings'
 import { update$ } from '../../states/update'
 import { windowChrome$ } from '../../lib/windowChrome'
@@ -63,6 +64,9 @@ import {
 } from '../../states/compose'
 import { compose$ } from '../../states/composeState'
 import { canReplyAllToThread } from '../../states/composeReply'
+import { chats$, listedAccount, openChats } from '../../states/chats'
+import { railItems, railSlot, type RailItem } from '../../states/rail'
+import { serviceName } from '../chats/labels'
 import { RAIL_SHORTCUT_IDS, type ShortcutId } from '../../lib/shortcuts'
 import type { Command } from './paletteCommands'
 import { ACCOUNT_SETTINGS_INDEX, BOARD_SETTINGS_INDEX, SETTINGS_INDEX, accountKind } from './settingsIndex'
@@ -84,6 +88,10 @@ export function useCommandList(): Command[] {
   const selectedFolder = useValue(ui$.selectedFolder)
   const selectedThread = useValue(ui$.selectedThread)
   const accounts = useValue(accounts$)
+  const chatAccounts = useValue(chats$.accounts)
+  const rail = useValue(railItems)
+  const chatsOpen = useValue(ui$.chatsOpen)
+  const listedChatAccount = useValue(() => listedAccount()?.id)
   const locked = useValue(accountsLocked)
   const addable = useValue(mailboxesAddable)
   const folders = useValue(mail$.folders)
@@ -111,7 +119,8 @@ export function useCommandList(): Command[] {
     const setActiveAttachmentsOnly = activeBoardId
       ? setGlobalKanbanAttachmentsOnly
       : (on: boolean) => ui$.attachmentsOnly.set(on)
-    const railShortcut = (slot: number) => RAIL_SHORTCUT_IDS[slot - 1] as ShortcutId | undefined
+    const railShortcut = (kind: RailItem['kind'], id = '') =>
+      RAIL_SHORTCUT_IDS[railSlot(rail, kind, id)] as ShortcutId | undefined
 
     const list: Command[] = [
       {
@@ -194,9 +203,10 @@ export function useCommandList(): Command[] {
         label: 'Go to: Mail',
         icon: icon(List),
         keywords: 'layout list conversation account',
-        active: !activeBoardId,
+        active: !chatsOpen && !activeBoardId,
         run: run(() => {
           leaveNarrowContacts()
+          leaveMainViews()
           closeKanbanBoard()
         }),
       },
@@ -207,13 +217,13 @@ export function useCommandList(): Command[] {
         keywords: 'new board columns',
         run: run(() => createKanbanBoard()),
       },
-      ...boards.map((board, boardIndex) => ({
+      ...boards.map((board) => ({
         id: `kanban.${board.id}`,
         label: `Go to: ${board.name}`,
         icon: icon(Columns3),
         keywords: 'kanban board columns',
-        shortcut: railShortcut(boardIndex + 2),
-        active: activeBoardId === board.id,
+        shortcut: railShortcut('board', board.id),
+        active: !chatsOpen && activeBoardId === board.id,
         run: run(() => selectKanbanBoard(board.id)),
       })),
       {
@@ -354,20 +364,32 @@ export function useCommandList(): Command[] {
         label: 'Go to: Unified inbox',
         icon: icon(Users),
         keywords: 'all accounts switch',
-        shortcut: railShortcut(1),
-        active: !activeBoardId && selectedAccount === 'unified',
+        shortcut: railShortcut('unified'),
+        active: !chatsOpen && !activeBoardId && selectedAccount === 'unified',
         run: run(() => openMailAccount('unified')),
       })
     }
-    for (const [accountIndex, account] of accounts.entries()) {
+    for (const account of accounts) {
       list.push({
         id: `account.${account.id}`,
         label: `Go to: ${account.display_name || account.email}`,
         icon: icon(Mail),
         keywords: `account switch ${account.email}`,
-        shortcut: railShortcut(boards.length + accountIndex + 2),
-        active: !activeBoardId && selectedAccount === account.id,
+        shortcut: railShortcut('account', account.id),
+        active: !chatsOpen && !activeBoardId && selectedAccount === account.id,
         run: run(() => openMailAccount(account.id)),
+      })
+    }
+
+    for (const account of chatAccounts) {
+      list.push({
+        id: `chat.${account.id}`,
+        label: `Go to: ${account.name} (${serviceName(account.service)})`,
+        icon: icon(MessageCircle),
+        keywords: 'chats account switch',
+        shortcut: railShortcut('chat', account.id),
+        active: chatsOpen && listedChatAccount === account.id,
+        run: run(() => openChats(account.id)),
       })
     }
 
@@ -378,10 +400,10 @@ export function useCommandList(): Command[] {
         label: `Folder: ${folder.name}`,
         icon: icon(Inbox),
         keywords: 'open mailbox',
-        active: selectedFolder === folder.id,
+        active: !chatsOpen && !activeBoardId && selectedFolder === folder.id,
         run: run(() => {
-          leaveNarrowContacts()
-          ui$.selectedFolder.set(folder.id)
+          openMailAccount(selectedAccount, folder.id, false)
+          ui$.mobilePane.set('threads')
         }),
       })
     }
@@ -469,6 +491,10 @@ export function useCommandList(): Command[] {
     selectedFolder,
     selectedThread,
     accounts,
+    chatAccounts,
+    rail,
+    chatsOpen,
+    listedChatAccount,
     folders,
     activeTab,
     replyAll,

@@ -1609,10 +1609,13 @@ impl Params for ChatFetchParams {
     const STRICT: &'static [&'static str] = &["before"];
 }
 
-/// `chat.search`: messages with these words, in every chat.
+/// `chat.search`: messages with these words, in the chats of one account, or
+/// of all.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatSearchParams {
+    #[serde(default)]
+    pub account_id: String,
     pub query: String,
 }
 

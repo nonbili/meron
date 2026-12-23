@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use super::ChatStore;
@@ -13,6 +14,9 @@ use crate::log::Level;
 const LOCAL: &str = "local:";
 /// Starts the name of a file that belongs to no message yet.
 const NEW: &str = "new.";
+/// The account's own picture: the name of its file, and after a space what the
+/// service calls it.
+const PICTURE: &str = "picture";
 
 /// A file's extension: what tells windows and other apps its type. Letters and
 /// digits only, as it goes into a URL.
@@ -91,6 +95,30 @@ fn kind(mime: &str) -> MediaKind {
         _ if mime.starts_with("video/") => MediaKind::Video,
         _ if mime.starts_with("audio/") => MediaKind::Audio,
         _ => MediaKind::File,
+    }
+}
+
+/// The type of a picture, if windows can show it.
+fn image_extension(image: &[u8]) -> Option<&'static str> {
+    match image {
+        [0xff, 0xd8, 0xff, ..] => Some("jpg"),
+        [0x89, b'P', b'N', b'G', ..] => Some("png"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("webp"),
+        _ => None,
     }
 }
 
@@ -240,12 +268,58 @@ impl ChatStore {
         }
     }
 
+    /// The account's own picture: the name of its file in the folder, and what
+    /// the service calls it.
+    fn known_picture(&self) -> Result<Option<(String, String)>> {
+        let known = self.meta(PICTURE)?.unwrap_or_default();
+        let Some((name, id)) = known.split_once(' ') else {
+            return Ok(None);
+        };
+        let here = self.files_dir().join(name).is_file();
+        Ok(here.then(|| (name.into(), id.into())))
+    }
+
+    /// What the service calls the picture that is here, or empty.
+    pub fn picture_id(&self) -> Result<String> {
+        Ok(self.known_picture()?.map_or(String::new(), |(_, id)| id))
+    }
+
+    /// The name of the account's own picture in the folder.
+    pub fn picture(&self) -> Result<Option<String>> {
+        Ok(self.known_picture()?.map(|(name, _)| name))
+    }
+
+    /// Replace the account's own picture, or remove it. Under a new name each
+    /// time, as windows remember what they were shown.
+    pub fn set_picture(&self, new: Option<(&str, &[u8])>) -> Result<()> {
+        let old = self.picture()?;
+        let known = match new {
+            Some((id, image)) => {
+                let extension = image_extension(image).context("not a picture Meron can show")?;
+                let name = format!("account.{}.{extension}", uuid::Uuid::new_v4().simple());
+                std::fs::create_dir_all(self.files_dir())?;
+                let mut file = std::fs::File::create(self.files_dir().join(&name))?;
+                file.write_all(image)?;
+                file.sync_all()?;
+                format!("{name} {id}")
+            }
+            None => String::new(),
+        };
+        // At once, so that a crash can't leave one picture with the other's id.
+        self.set_meta(PICTURE, &known)?;
+        if let Some(old) = old {
+            self.remove_file(&old);
+        }
+        Ok(())
+    }
+
     /// Remove what a crash left behind. Before anything is fetched or sent.
     pub fn sweep_files(&self) -> Result<()> {
+        let picture = self.picture()?;
         for name in self.file_names() {
             let known = match message_of(&name) {
                 Some(message) => self.is_named(message, &name)?,
-                None => false,
+                None => picture.as_ref() == Some(&name),
             };
             if !known {
                 self.remove_file(&name);

@@ -855,6 +855,8 @@ data class ChatAccount(
     /** Whether Meron can get attachments from this service. */
     @SerialName("can_download")
     val canDownload: Boolean = false,
+    /** Where its picture is, as with `ChatMedia::file`, or empty. */
+    val avatar: String = "",
 )
 
 /** The chat accounts, and the services another can be added on. */
@@ -1109,9 +1111,14 @@ data class ChatReaction(
     val mine: Boolean = false,
 )
 
-/** `chat.search`: messages with these words, in every chat. */
+/**
+ * `chat.search`: messages with these words, in the chats of one account, or
+ * of all.
+ */
 @Serializable
 data class ChatSearchParams(
+    @SerialName("account_id")
+    val accountId: String = "",
     val query: String,
 )
 

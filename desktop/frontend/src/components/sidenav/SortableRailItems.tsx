@@ -2,8 +2,10 @@ import { Columns3, Pause, BellOff, KeyRound, Rss } from 'lucide-react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { useValue } from '@legendapp/state/react'
-import type { DragEvent } from 'react'
+import type { DragEvent, KeyboardEvent } from 'react'
+import type { ChatAccount } from '../../generated/protocol'
 import type { Account } from '../../types'
+import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
 import { isLocalAccountId, unifiedAccounts } from '../../states/accounts'
 import { settings$, type KanbanBoard } from '../../states/settings'
@@ -12,6 +14,8 @@ import { inboxUnread } from '../../states/mailFolders'
 import { boardUnreadCount } from '../../lib/boardUnread'
 import { Avatar } from '../avatar/Avatar'
 import { AccountAvatar } from '../avatar/AccountAvatar'
+import { serviceName, useChatLabels } from '../chats/labels'
+import { ServiceBadge } from '../chats/ServiceIcon'
 import { UnreadCountBadge } from './UnreadCountBadge'
 import { accountRailStatusKey } from './accountRailStatus'
 
@@ -30,6 +34,18 @@ function sortableStyle(
     zIndex: isDragging ? 10 : undefined,
     opacity: isDragging ? 0.5 : undefined,
     pointerEvents: isDragging ? ('none' as const) : undefined,
+  }
+}
+
+/** Enter opens a tile, unless it is being moved; Space picks it up. */
+function openOnEnter(
+  onSelect: () => void,
+  isDragging: boolean,
+  listeners: ReturnType<typeof useSortable>['listeners'],
+) {
+  return (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter' && !isDragging) onSelect()
+    else listeners?.onKeyDown?.(event)
   }
 }
 
@@ -81,6 +97,7 @@ export function SortableBoard({ board, active, onSelect, onContextMenu, shortcut
       style={sortableStyle(transform, transition, isDragging) as any}
       {...attributes}
       {...listeners}
+      onKeyDown={openOnEnter(onSelect, isDragging, listeners)}
       onClick={onSelect}
       onContextMenu={onContextMenu}
       className="relative w-full flex justify-center group cursor-pointer"
@@ -164,6 +181,7 @@ export function SortableAccount({
       style={sortableStyle(transform, transition, isDragging) as any}
       {...attributes}
       {...listeners}
+      onKeyDown={openOnEnter(onSelect, isDragging, listeners)}
       onClick={onSelect}
       onContextMenu={onContextMenu}
       onDragOver={(event) => onFeedDragOver?.(event, account)}
@@ -210,6 +228,68 @@ export function SortableAccount({
           </span>
         )}
         <UnreadCountBadge count={unreadCount} />
+      </div>
+    </div>
+  )
+}
+
+/** A chat account among the mail accounts, told apart by its service's mark. */
+export function SortableChatAccount({
+  account,
+  shortcut,
+  active,
+  onSelect,
+  onContextMenu,
+}: {
+  account: ChatAccount
+  shortcut?: string
+  active: boolean
+  onSelect: () => void
+  onContextMenu: (e: React.MouseEvent) => void
+}) {
+  const label = useChatLabels()
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: account.id })
+  const showUnreadBadge = useValue(settings$.showUnreadAccountBadge)
+  const problem = account.signed_out ? label('signedOut') : account.problem
+  const name = `${account.name} (${serviceName(account.service)})`
+  return (
+    <div
+      ref={setNodeRef}
+      style={sortableStyle(transform, transition, isDragging) as any}
+      {...attributes}
+      {...listeners}
+      onKeyDown={openOnEnter(onSelect, isDragging, listeners)}
+      onClick={onSelect}
+      onContextMenu={onContextMenu}
+      className="relative w-full flex justify-center group cursor-pointer"
+      title={name + (problem ? ` — ${problem}` : '') + (shortcut ? ` (${shortcut})` : '')}
+      aria-label={name}
+      aria-current={active ? 'page' : undefined}
+    >
+      {railIndicator(active)}
+      <div className="relative">
+        <div
+          data-tooltip-anchor
+          className={`relative flex h-10 w-10 items-center justify-center overflow-hidden ${railTileShape(active)} ${
+            active || account.signed_out ? '' : 'opacity-75 group-hover:opacity-100'
+          }`}
+        >
+          <Avatar
+            name={account.name}
+            src={account.avatar ? mediaUrl(account.avatar) : undefined}
+            size={40}
+            className={`!rounded-none pointer-events-none transition-all ${
+              account.signed_out ? 'grayscale opacity-40' : ''
+            }`}
+          />
+        </div>
+        <ServiceBadge service={account.service} />
+        {account.signed_out && (
+          <span className="absolute -bottom-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-amber-600 text-white/90 ring-2 ring-sidenav">
+            <KeyRound size={10} />
+          </span>
+        )}
+        <UnreadCountBadge count={showUnreadBadge ? account.unread : 0} />
       </div>
     </div>
   )

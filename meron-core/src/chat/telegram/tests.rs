@@ -1176,3 +1176,53 @@ async fn a_photo_that_destroys_itself_is_not_kept() {
     assert_eq!(row.content.unsupported.as_deref(), Some("view_once"));
     assert!(row.content.media.is_empty());
 }
+
+/// It may be on another server than the account.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_accounts_own_picture_is_fetched_once() {
+    let account = Account::new();
+    let server = Server::new("u");
+    let store = account.open();
+    server.sign_in(&store);
+    let adapter = server.connect(&store, QUEUE);
+    let me = |photo: Option<i64>| {
+        let mut me = user(ME, "Ada");
+        me.photo = photo.map(|photo_id| {
+            tl::types::UserProfilePhoto {
+                has_video: false,
+                personal: false,
+                photo_id,
+                stripped_thumb: None,
+                dc_id: 3,
+            }
+            .into()
+        });
+        Ok(vec![tl::enums::User::from(me)].to_bytes())
+    };
+    let exported = tl::types::auth::ExportedAuthorization {
+        id: 1,
+        bytes: vec![2],
+    };
+    let exported = tl::enums::auth::ExportedAuthorization::from(exported);
+    let file = tl::enums::upload::File::from(tl::types::upload::File {
+        r#type: tl::enums::storage::FileType::FileJpeg,
+        mtime: 0,
+        bytes: b"a face".to_vec(),
+    });
+    server.answer::<f::users::GetUsers>(me(Some(8)));
+    server.answer::<f::upload::GetFile>(Err(rpc_error(401, "AUTH_KEY_UNREGISTERED")));
+    server.answer::<f::auth::ExportAuthorization>(Ok(exported.to_bytes()));
+    server.answer::<f::auth::ImportAuthorization>(Ok(authorization().to_bytes()));
+    server.answer::<f::upload::GetFile>(Ok(file.to_bytes()));
+    let new = Picture::New {
+        id: "8".into(),
+        image: b"a face".to_vec(),
+    };
+    assert_eq!(adapter.picture("7").await.unwrap(), new);
+    assert_eq!(server.state().asked, [3, 3, 3]);
+    server.answer::<f::users::GetUsers>(me(Some(8)));
+    assert_eq!(adapter.picture("8").await.unwrap(), Picture::Same);
+    server.answer::<f::users::GetUsers>(me(None));
+    assert_eq!(adapter.picture("8").await.unwrap(), Picture::Without);
+    assert!(server.state().answers.is_empty());
+}

@@ -8,7 +8,7 @@ import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
 import { useNarrowWindow } from '../../lib/useNarrowWindow'
 import { clsx } from '../../lib/utils'
-import { chatKey, chats$, openChat, searchChats, showArchivedChats } from '../../states/chats'
+import { chatKey, chats$, listedAccount, openChat, searchChats, showArchivedChats } from '../../states/chats'
 import { ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
 import { IconButton } from '../button/IconButton'
@@ -88,22 +88,23 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
 }
 
 /** Messages with the words typed, looked up once the typing pauses. */
-function useHits(query: string) {
-  const [state, setState] = useState({ query: '', hits: [] as ChatHit[], error: '' })
+function useHits(query: string, account: string) {
+  const [state, setState] = useState({ query: '', account: '', hits: [] as ChatHit[], error: '' })
   // How much had changed when the newest search began.
   const searched = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const current = useRef(query)
-  current.current = query
+  const asked = JSON.stringify([account, query])
+  const current = useRef(asked)
+  current.current = asked
   const busy = useRef(false)
   const search = () => {
     busy.current = true
     searched.current = chats$.changes.peek()
-    const wanted = () => current.current === query
-    searchChats(query)
+    const wanted = () => current.current === asked
+    searchChats(query, account)
       .then(
-        (hits) => wanted() && setState({ query, hits, error: '' }),
-        (error) => wanted() && setState({ query, hits: [], error: errorMessage(error, '') }),
+        (hits) => wanted() && setState({ query, account, hits, error: '' }),
+        (error) => wanted() && setState({ query, account, hits: [], error: errorMessage(error, '') }),
       )
       .finally(() => {
         if (wanted()) busy.current = false
@@ -114,8 +115,8 @@ function useHits(query: string) {
     clearTimeout(timer.current)
     if (query) timer.current = setTimeout(search, SEARCH_DELAY_MS)
     return () => clearTimeout(timer.current)
-  }, [query])
-  const done = state.query === query
+  }, [asked])
+  const done = state.query === query && state.account === account
   // What was found may be gone since, and there may be more. Looked up now and
   // then, not each time: a first sync changes something all the while.
   useEffect(() => {
@@ -124,11 +125,11 @@ function useHits(query: string) {
       if (!busy.current && searched.current !== chats$.changes.peek()) search()
     }, SEARCH_AGAIN_MS)
     return () => clearInterval(again)
-  }, [query, done])
+  }, [asked, done])
   return { ...state, done }
 }
 
-/** The chats of every account, in the thread list's place and width. */
+/** The chats of one account or of all, in the thread list's place and width. */
 export function ChatsList({
   width,
   onResizeStart,
@@ -139,23 +140,27 @@ export function ChatsList({
   const { t } = useTranslation()
   const label = useChatLabels()
   const narrow = useNarrowWindow()
-  const list = useValue(chats$.list)
+  const account = useValue(listedAccount)
+  const everything = useValue(chats$.list)
+  const list = account && everything ? everything.filter((chat) => chat.account_id === account.id) : everything
   const archived = useValue(chats$.archived)
   const loadError = useValue(chats$.loadError)
   const selected = useValue(chats$.selected)
   const accounts = useValue(chats$.accounts)
   const [typed, setTyped] = useState('')
   const query = typed.trim()
-  const found = useHits(query)
+  const found = useHits(query, account?.id ?? '')
   // An account signed out of takes its messages along.
-  const hits = found.hits.filter((hit) => accounts.some((account) => account.id === hit.account_id))
+  const hits = found.hits.filter((hit) =>
+    account ? hit.account_id === account.id : accounts.some(({ id }) => id === hit.account_id),
+  )
   const shown = query
     ? (list ?? []).filter((chat) => chat.title.toLowerCase().includes(query.toLowerCase()))
     : (list ?? [])
   // Tells accounts apart, so one alone needs none.
   const accountName = (id: string) => {
-    const account = accounts.length > 1 && accounts.find((candidate) => candidate.id === id)
-    return account ? `${serviceName(account.service)} · ${account.name}` : ''
+    const one = !account && accounts.find((candidate) => candidate.id === id)
+    return one ? `${serviceName(one.service)} · ${one.name}` : ''
   }
 
   return (
@@ -181,7 +186,7 @@ export function ChatsList({
           <IconButton label={label('back')} icon={ArrowLeft} size="sm" onClick={() => showArchivedChats(false)} />
         )}
         <h2 className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">
-          {label(archived ? 'archived' : 'title')}
+          {archived ? label('archived') : account?.name || label('title')}
         </h2>
         {!archived && (
           <IconButton label={label('archived')} icon={Archive} size="sm" onClick={() => showArchivedChats(true)} />
@@ -204,11 +209,11 @@ export function ChatsList({
           className="w-full pl-7.5!"
         />
       </div>
-      {accounts
-        .filter((account) => account.problem)
-        .map((account) => (
-          <p key={account.id} role="status" className="px-4 pb-2 text-xs text-rose-500">
-            {serviceName(account.service)} ({account.name}): {account.problem}
+      {(account ? [account] : accounts)
+        .filter((one) => one.problem)
+        .map((one) => (
+          <p key={one.id} role="status" className="px-4 pt-1 pb-2 text-xs text-rose-500">
+            {serviceName(one.service)} ({one.name}): {one.signed_out ? label('signedOut') : one.problem}
           </p>
         ))}
       {!list && (

@@ -19,12 +19,14 @@ import { DndContext, closestCenter, KeyboardSensor, PointerSensor, useSensor, us
 import type { DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
-import { accounts$, isSendableAccount, reorderAccountIds } from '../../states/accounts'
+import { accounts$, isSendableAccount } from '../../states/accounts'
 import { openComposeTab } from '../../states/compose'
 import { moveFeed, RSS_FEED_DRAG_TYPE } from '../../states/feeds'
 import { kanban$, openMailAccount, reorderKanbanBoards, selectKanbanBoard } from '../../states/kanban'
 import { toggleContactsPanel } from '../../states/contacts'
+import { chats$, listedAccount, openChats } from '../../states/chats'
 import { mail$ } from '../../states/mail'
+import { moveRailAccount, railAccounts, railItems, railShowsAllChats, railSlot, type RailItem } from '../../states/rail'
 import { markUnifiedInboxRead } from '../../states/mailFlags'
 import { inboxUnread } from '../../states/mailFolders'
 import { settings$, setCalendarSideNavVisible, setUnifiedInboxSideNavVisible } from '../../states/settings'
@@ -34,17 +36,18 @@ import { toggleTasksPanel } from '../../states/tasks'
 import { openSettingsAt, ui$ } from '../../states/ui'
 import { QuickSettingsMenu } from './QuickSettingsMenu'
 import { ProfileSwitcher } from './ProfileSwitcher'
-import { SortableBoard, SortableAccount, railIndicator, railTileShape } from './SortableRailItems'
+import { SortableBoard, SortableAccount, SortableChatAccount, railIndicator, railTileShape } from './SortableRailItems'
 import { UnreadCountBadge } from './UnreadCountBadge'
 import { RailContextMenu, RailMenuItem } from './RailContextMenu'
 import { AccountContextMenu } from './AccountContextMenu'
+import { ChatAccountContextMenu } from './ChatAccountContextMenu'
 import { BoardContextMenu } from './BoardContextMenu'
 import { CustomViewDialog } from './CustomViewDialog'
 import { CustomViewRail } from './CustomViewRail'
 import { BoardDialog, type BoardDialogState } from './BoardDialog'
 import { useTitleBar } from '../titlebar/TitleBar'
 import { ScheduledMailButton } from '../scheduled/ScheduledMail'
-import { ChatsButton, useHasChats } from '../chats/ChatsButton'
+import { ChatsButton } from '../chats/ChatsButton'
 import { useScheduledSummary } from '../../states/scheduled'
 import type { Account } from '../../types'
 
@@ -54,7 +57,11 @@ const railDivider = 'h-px w-8 shrink-0 bg-sidenav-ink/10'
 
 // Stable, so a re-render doesn't hand dnd-kit new sensors (see KanbanView).
 const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 5 } }
-const KEYBOARD_SENSOR_OPTIONS = { coordinateGetter: sortableKeyboardCoordinates }
+// Enter is for opening a tile.
+const KEYBOARD_SENSOR_OPTIONS = {
+  coordinateGetter: sortableKeyboardCoordinates,
+  keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter', 'Tab'] },
+}
 
 export function SideNav() {
   const { t } = useTranslation()
@@ -72,14 +79,13 @@ export function SideNav() {
   const showCalendar = useValue(settings$.showCalendarInSideNav) && calendarEnabled
   // The tile shows while anything is scheduled, and stays while its view is open (see ScheduledMailButton).
   const hasScheduled = useScheduledSummary().count > 0 || scheduledOpen
-  const hasPinned = useHasChats() || showCalendar || hasScheduled
+  const hasPinned = showCalendar || hasScheduled
   const calendarPanelOpen = useValue(ui$.calendarPanelOpen)
   const narrow = useNarrowWindow()
   // The utility button toggles the panel, or the full view on a narrow window
   // where the panel cannot show.
   const calendarButtonPressed = narrow ? calendarOpen : calendarPanelShowing(calendarPanelOpen, calendarOpen, narrow)
   const boards = useValue(settings$.kanbanBoards)
-  const hiddenSideNavAccounts = useValue(settings$.hiddenSideNavAccounts)
   const showUnifiedInbox = useValue(settings$.showUnifiedInboxInSideNav)
   const showUnreadBadge = useValue(settings$.showUnreadAccountBadge)
   const foldersByAccount = useValue(mail$.foldersByAccount)
@@ -92,6 +98,8 @@ export function SideNav() {
   // Right-click context menu anchored at the cursor for one account.
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const menuAccount = menu ? accounts.find((acc) => acc.id === menu.id) : null
+  const chatAccounts = useValue(chats$.accounts)
+  const menuChat = menu ? chatAccounts.find((one) => one.id === menu.id) : null
   const [boardMenu, setBoardMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const menuBoard = boardMenu ? boards.find((board) => board.id === boardMenu.id) : null
   const [boardDialog, setBoardDialog] = useState<BoardDialogState | null>(null)
@@ -108,14 +116,17 @@ export function SideNav() {
     (sum, account) => (account.included_in_unified !== false ? sum + inboxUnread(foldersByAccount[account.id]) : sum),
     0,
   )
-  const hiddenSideNavAccountIds = new Set(hiddenSideNavAccounts)
-  const sideNavAccounts = accounts.filter((account) => !hiddenSideNavAccountIds.has(account.id))
+  const sideNavAccounts = useValue(railAccounts)
+  const showAllChats = useValue(railShowsAllChats)
+  const hasTop = showUnifiedInbox || showAllChats
+  const openChatAccount = useValue(() => (ui$.chatsOpen.get() ? listedAccount()?.id : undefined))
   const viewCount = useValue(() => settings$.customViews.get().length)
   const [addingView, setAddingView] = useState(false)
   const hasBoards = boards.length > 0
   const hasAccounts = sideNavAccounts.length > 0
-  const railShortcut = (index: number) => {
-    const id = RAIL_SHORTCUT_IDS[index]
+  const items = useValue(railItems)
+  const railShortcut = (kind: RailItem['kind'], itemId = '') => {
+    const id = RAIL_SHORTCUT_IDS[railSlot(items, kind, itemId)]
     return id ? formatShortcut(id).join(isMac ? '' : '+') : undefined
   }
 
@@ -158,22 +169,7 @@ export function SideNav() {
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event
-    if (over && active.id !== over.id) {
-      const visible = [...sideNavAccounts]
-      const oldIndex = visible.findIndex((account) => account.id === active.id)
-      const newIndex = visible.findIndex((account) => account.id === over.id)
-      if (oldIndex === -1 || newIndex === -1) return
-      const [removed] = visible.splice(oldIndex, 1)
-      visible.splice(newIndex, 0, removed)
-      const next = [...accounts]
-      const visiblePositions = accounts.flatMap((account, index) =>
-        hiddenSideNavAccountIds.has(account.id) ? [] : [index],
-      )
-      visiblePositions.forEach((position, index) => {
-        next[position] = visible[index]
-      })
-      void reorderAccountIds(next.map((account) => account.id))
-    }
+    if (over && active.id !== over.id) moveRailAccount(String(active.id), String(over.id))
   }
 
   function handleBoardDragEnd(event: DragEndEvent) {
@@ -236,7 +232,7 @@ export function SideNav() {
                   event.stopPropagation()
                   setUnifiedMenu({ x: event.clientX, y: event.clientY })
                 }}
-                title={`${t('settings.sideNav.showUnifiedInbox')} (${railShortcut(0)})`}
+                title={`${t('settings.sideNav.showUnifiedInbox')} (${railShortcut('unified')})`}
               >
                 <Mail size={19} />
               </button>
@@ -245,14 +241,20 @@ export function SideNav() {
           </div>
         )}
 
-        {showUnifiedInbox && (viewCount > 0 || hasBoards || hasAccounts) && (
-          <div className={`my-[9px] ${railDivider}`} />
+        {showAllChats && (
+          <ChatsButton
+            variant="rail"
+            shortcut={railShortcut('chats')}
+            className={showUnifiedInbox ? 'mt-3' : undefined}
+          />
         )}
+
+        {hasTop && (viewCount > 0 || hasBoards || hasAccounts) && <div className={`my-[9px] ${railDivider}`} />}
 
         {viewCount > 0 && (
           <CustomViewRail
             activeAccount={mainViewOpen || activeBoardId ? '' : selectedAccount}
-            shortcut={(index) => railShortcut(Number(showUnifiedInbox) + index)}
+            shortcut={(id) => railShortcut('view', id)}
           />
         )}
 
@@ -268,11 +270,11 @@ export function SideNav() {
               modifiers={[restrictToVerticalAxis]}
             >
               <SortableContext items={boards.map((board) => board.id)} strategy={verticalListSortingStrategy}>
-                {boards.map((board, index) => (
+                {boards.map((board) => (
                   <SortableBoard
                     key={board.id}
                     board={board}
-                    shortcut={railShortcut(Number(showUnifiedInbox) + viewCount + index)}
+                    shortcut={railShortcut('board', board.id)}
                     active={!mainViewOpen && board.id === activeBoardId}
                     onSelect={() => selectKanbanBoard(board.id)}
                     onContextMenu={(e) => {
@@ -299,22 +301,37 @@ export function SideNav() {
               modifiers={[restrictToVerticalAxis]}
             >
               <SortableContext items={sideNavAccounts.map((acc) => acc.id)} strategy={verticalListSortingStrategy}>
-                {sideNavAccounts.map((account, index) => (
-                  <SortableAccount
-                    key={account.id}
-                    account={account}
-                    shortcut={railShortcut(Number(showUnifiedInbox) + viewCount + boards.length + index)}
-                    active={!mainViewOpen && !activeBoardId && account.id === selectedAccount}
-                    onSelect={() => selectAccount(account.id)}
-                    onContextMenu={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      setMenu({ id: account.id, x: e.clientX, y: e.clientY })
-                    }}
-                    onFeedDragOver={handleFeedDragOver}
-                    onFeedDrop={handleFeedDrop}
-                  />
-                ))}
+                {sideNavAccounts.map(({ id, account, chat }) =>
+                  chat ? (
+                    <SortableChatAccount
+                      key={id}
+                      account={chat}
+                      shortcut={railShortcut('chat', id)}
+                      active={!calendarOpen && !scheduledOpen && id === openChatAccount}
+                      onSelect={() => openChats(id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setMenu({ id, x: e.clientX, y: e.clientY })
+                      }}
+                    />
+                  ) : account ? (
+                    <SortableAccount
+                      key={account.id}
+                      account={account}
+                      shortcut={railShortcut('account', id)}
+                      active={!mainViewOpen && !activeBoardId && account.id === selectedAccount}
+                      onSelect={() => selectAccount(account.id)}
+                      onContextMenu={(e) => {
+                        e.preventDefault()
+                        e.stopPropagation()
+                        setMenu({ id: account.id, x: e.clientX, y: e.clientY })
+                      }}
+                      onFeedDragOver={handleFeedDragOver}
+                      onFeedDrop={handleFeedDrop}
+                    />
+                  ) : null,
+                )}
               </SortableContext>
             </DndContext>
           </div>
@@ -326,8 +343,7 @@ export function SideNav() {
         list rather than in it — always in the same place, never scrolled away.
         It has no number shortcut; those count the items above. The panel
         toggle among the utilities (or in the title bar) has its own icon. */}
-      {hasPinned && (showUnifiedInbox || hasBoards || hasAccounts) && <div className={`mb-[9px] ${railDivider}`} />}
-      <ChatsButton variant="rail" className={showCalendar || hasScheduled ? 'mb-3' : undefined} />
+      {hasPinned && (hasTop || hasBoards || hasAccounts) && <div className={`mb-[9px] ${railDivider}`} />}
       {/* Mail waiting to go out sits above the calendar, pinned with it so the
         reminder never scrolls away, and only while there is some. */}
       <ScheduledMailButton variant="rail" className={showCalendar ? 'mb-3' : undefined} />
@@ -358,7 +374,7 @@ export function SideNav() {
         </>
       )}
 
-      {utilities && (showUnifiedInbox || hasBoards || hasAccounts || hasPinned) && (
+      {utilities && (hasTop || hasBoards || hasAccounts || hasPinned) && (
         <div className={`${hasPinned ? 'my-[9px]' : 'mb-[9px]'} ${railDivider}`} />
       )}
 
@@ -489,6 +505,10 @@ export function SideNav() {
 
       {menu && menuAccount && (
         <AccountContextMenu account={menuAccount} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />
+      )}
+
+      {menu && menuChat && (
+        <ChatAccountContextMenu account={menuChat} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />
       )}
 
       {boardMenu && menuBoard && (

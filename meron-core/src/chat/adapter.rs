@@ -155,6 +155,19 @@ impl Sink {
     }
 }
 
+/// What an account looks like on its service, compared to what is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Picture {
+    Same,
+    /// It has none.
+    Without,
+    New {
+        /// Tells it from the ones before and after it.
+        id: String,
+        image: Vec<u8>,
+    },
+}
+
 /// What the sign-in screen shows next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthStep {
@@ -273,6 +286,11 @@ pub trait ChatAdapter: Send + Sync + 'static {
         _to: &Path,
     ) -> Result<()> {
         bail!("Meron can't get attachments from here yet");
+    }
+
+    /// The picture this account has there, if it isn't the one called `known`.
+    async fn picture(&self, _known: &str) -> Result<Picture> {
+        Ok(Picture::Same)
     }
 
     /// Fix the identity `command` will be sent under. Sends nothing.

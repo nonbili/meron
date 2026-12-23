@@ -34,6 +34,9 @@ impl Accounts {
     /// What still can't be removed is left for the next time.
     pub fn open(root: PathBuf, key: String) -> Result<Self> {
         let accounts = Self { root, key };
+        if accounts.root.exists() {
+            accounts.keep_private()?;
+        }
         for name in accounts.directories()? {
             if name.ends_with(REMOVING)
                 && let Err(err) = std::fs::remove_dir_all(accounts.root.join(&name))
@@ -71,7 +74,22 @@ impl Accounts {
         Ok(ids)
     }
 
+    /// Attachments aren't encrypted, so nobody else on this computer may look
+    /// into the directory.
+    fn keep_private(&self) -> Result<()> {
+        std::fs::create_dir_all(&self.root)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let only_me = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(&self.root, only_me)
+                .with_context(|| format!("protect {}", self.root.display()))?;
+        }
+        Ok(())
+    }
+
     pub fn create(&self, service: &str) -> Result<(String, Arc<ChatStore>)> {
+        self.keep_private()?;
         let id = uuid::Uuid::new_v4().to_string();
         let store = ChatStore::open(&self.dir(&id)?.join(DATABASE), &self.key)?;
         store.set_meta(SERVICE, service)?;
@@ -138,6 +156,12 @@ mod tests {
         let accounts = Accounts::open(dir.join("chat"), KEY.into()).unwrap();
         assert!(accounts.list().unwrap().is_empty());
         let (first, store) = accounts.create("fake").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("chat")).unwrap().permissions();
+            assert_eq!(mode.mode() & 0o777, 0o700);
+        }
         drop(store);
         let (second, _keep) = accounts.create("fake").unwrap();
         let mut ids = vec![first.clone(), second.clone()];

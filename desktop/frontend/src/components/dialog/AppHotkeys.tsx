@@ -12,7 +12,9 @@ import {
   modalOpen,
   showToast,
 } from '../../states/ui'
-import { settings$, visibleSideNavAccounts } from '../../states/settings'
+import { settings$ } from '../../states/settings'
+import { openChats } from '../../states/chats'
+import { railItems } from '../../states/rail'
 import { accounts$ } from '../../states/accounts'
 import {
   kanban$,
@@ -268,33 +270,13 @@ function handleRailShortcut(action: ShortcutId): boolean {
   const slot = RAIL_SHORTCUT_IDS.indexOf(action as RailShortcutId)
   if (slot === -1 || modalOpen() || calendar$.editor.peek()) return false
 
-  let target = slot
-  if (settings$.showUnifiedInboxInSideNav.peek()) {
-    if (target === 0) {
-      openMailAccount('unified')
-      return true
-    }
-    target -= 1
-  }
-
-  const views = settings$.customViews.peek()
-  if (views[target]) {
-    openMailAccount(viewAccountId(views[target].id))
-    return true
-  }
-  target -= views.length
-
-  const boards = settings$.kanbanBoards.peek()
-  const board = boards[target]
-  if (board) {
-    selectKanbanBoard(board.id)
-    return true
-  }
-  target -= boards.length
-
-  const account = visibleSideNavAccounts(accounts$.peek())[target]
-  if (!account) return false
-  openMailAccount(account.id)
+  const item = railItems()[slot]
+  if (!item) return false
+  if (item.kind === 'unified') openMailAccount('unified')
+  else if (item.kind === 'view') openMailAccount(viewAccountId(item.id))
+  else if (item.kind === 'board') selectKanbanBoard(item.id)
+  else if (item.kind === 'account') openMailAccount(item.id)
+  else openChats(item.id)
   return true
 }
 

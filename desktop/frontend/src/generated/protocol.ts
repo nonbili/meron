@@ -693,6 +693,8 @@ export type ChatAccount = {
   signed_out: boolean
   /** Whether Meron can get attachments from this service. */
   can_download: boolean
+  /** Where its picture is, as with `ChatMedia::file`, or empty. */
+  avatar: string
 }
 
 /** The chat accounts, and the services another can be added on. */
@@ -896,8 +898,12 @@ export type ChatReaction = {
   mine: boolean
 }
 
-/** `chat.search`: messages with these words, in every chat. */
+/**
+ * `chat.search`: messages with these words, in the chats of one account, or
+ * of all.
+ */
 export type ChatSearchParams = {
+  account_id?: string
   query: string
 }
 

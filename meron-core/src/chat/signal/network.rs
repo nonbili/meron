@@ -15,6 +15,7 @@ use libsignal_service::messagepipe::{Incoming as PipeIncoming, MessagePipe};
 use libsignal_service::prelude::{
     MessageSender, MessageSenderError, ProfileKey, PushService, ServiceError, StorageServiceKey,
 };
+use libsignal_service::profile_cipher::ProfileCipher;
 use libsignal_service::proto::manifest_record::identifier::Type as RecordType;
 use libsignal_service::proto::{AttachmentPointer, StorageRecord};
 use libsignal_service::protocol::*;
@@ -29,6 +30,7 @@ use tokio::sync::Mutex;
 
 use super::account::{Account, Group};
 use super::keys::Keys;
+use crate::chat::adapter::Picture;
 use crate::chat::runtime::now_ms;
 
 const USER_AGENT: &str = concat!("Meron/", env!("CARGO_PKG_VERSION"));
@@ -36,6 +38,8 @@ const USER_AGENT: &str = concat!("Meron/", env!("CARGO_PKG_VERSION"));
 const DEVICE_NAME: &str = "Meron";
 /// How many records to ask the storage service for at a time.
 const RECORDS: usize = 100;
+/// As large as Signal's own apps let a profile's picture be.
+const LARGEST_PICTURE: u64 = 10 * 1024 * 1024;
 
 /// Tells the server it may forget an envelope. Dropped, the server delivers
 /// the envelope again.
@@ -168,6 +172,9 @@ pub(super) trait Link: Send + Sync {
     async fn group(&self, master_key: &[u8]) -> Result<Option<(Group, Vec<(String, ProfileKey)>)>>;
 
     async fn name(&self, aci: Aci, key: ProfileKey) -> Result<Option<String>>;
+
+    /// The account's own picture, if it isn't the one called `known`.
+    async fn own_picture(&self, account: &Account, known: &str) -> Result<Picture>;
 
     /// Give the server new keys for others to start sessions with, as needed.
     async fn refresh_keys(&self, aci: Keys, pni: Keys) -> Result<()>;
@@ -560,6 +567,40 @@ impl Link for ServerLink {
             .retrieve_profile(aci)
             .await?;
         Ok(profile.name.map(|name| name.to_string()))
+    }
+
+    async fn own_picture(&self, account: &Account, known: &str) -> Result<Picture> {
+        let key = ProfileKey::create(account.profile_key);
+        let profile = AccountManager::new(self.service.clone(), self.identified.clone(), Some(key))
+            .retrieve_profile(account.aci())
+            .await?;
+        // A new picture gets a new path.
+        let Some(path) = profile.avatar.filter(|path| !path.is_empty()) else {
+            return Ok(Picture::Without);
+        };
+        if path == known {
+            return Ok(Picture::Same);
+        }
+        let encrypted = self
+            .unidentified
+            .clone()
+            .retrieve_profile_avatar(&path)
+            .await
+            .map_err(|err| match err {
+                // Where the picture is stays out of the log.
+                ServiceError::Http(err) => ServiceError::Http(err.without_url()),
+                err => err,
+            })?;
+        let mut bytes = Vec::new();
+        encrypted
+            .take(LARGEST_PICTURE + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        if bytes.len() as u64 > LARGEST_PICTURE {
+            bail!("the account's picture is too large");
+        }
+        let image = ProfileCipher::new(key).decrypt_avatar(&bytes)?;
+        Ok(Picture::New { id: path, image })
     }
 
     async fn refresh_keys(&self, mut aci: Keys, mut pni: Keys) -> Result<()> {

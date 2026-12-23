@@ -15,6 +15,13 @@ function mediaRoot() {
   return path.join(base, 'meron-dev', 'attachments')
 }
 
+// Files of chats are in the profile instead, as chatFile in paths.go has them.
+function chatFile(key) {
+  const match = /^chats\/([0-9a-f-]{32,36})\/([0-9a-z][0-9a-z.]*)$/.exec(key)
+  const config = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config')
+  return match && path.join(config, 'meron-dev', 'chat', match[1], 'files', match[2])
+}
+
 const MEDIA_MIME = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -39,8 +46,9 @@ function meronMedia() {
       server.middlewares.use((req, res, next) => {
         if (!req.url || !req.url.startsWith('/media/')) return next()
         const rel = decodeURIComponent(req.url.slice('/media/'.length).split('?')[0])
-        const filePath = path.resolve(root, rel)
-        if (filePath !== root && !filePath.startsWith(root + path.sep)) {
+        const inChat = chatFile(rel)
+        const filePath = inChat || path.resolve(root, rel)
+        if (!inChat && filePath !== root && !filePath.startsWith(root + path.sep)) {
           res.statusCode = 403
           return res.end('forbidden')
         }

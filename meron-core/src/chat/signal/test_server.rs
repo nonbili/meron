@@ -31,7 +31,7 @@ use super::account::{Account, Group};
 use super::convert::{group_id, message_ref, parse_ref};
 use super::keys::{Identity, Keys, Own};
 use super::network::*;
-use crate::chat::adapter::ChatAdapter;
+use crate::chat::adapter::{ChatAdapter, Picture};
 use crate::chat::conformance::{Contents, SendFault, TestService};
 use crate::chat::model::RemoteRef;
 use crate::chat::runtime::now_ms;
@@ -168,6 +168,7 @@ pub(super) struct State {
     pub group: Group,
     pub records: Option<Vec<StorageRecord>>,
     pub names: BTreeMap<String, String>,
+    pub picture: Option<(String, Vec<u8>)>,
     pub key_refreshes: usize,
     pub read_receipts: bool,
     /// Whether the next code is scanned, and how many were shown.
@@ -229,6 +230,7 @@ impl Server {
                 },
                 records: None,
                 names: BTreeMap::new(),
+                picture: None,
                 key_refreshes: 0,
                 read_receipts: true,
                 scanned: watch::Sender::new(None),
@@ -771,6 +773,14 @@ impl Link for FakeLink {
     async fn name(&self, aci: Aci, _key: ProfileKey) -> Result<Option<String>> {
         let name = self.0.state().names.get(&aci.service_id_string()).cloned();
         Ok(name)
+    }
+
+    async fn own_picture(&self, _account: &Account, known: &str) -> Result<Picture> {
+        Ok(match self.0.state().picture.clone() {
+            None => Picture::Without,
+            Some((id, _)) if id == known => Picture::Same,
+            Some((id, image)) => Picture::New { id, image },
+        })
     }
 
     async fn refresh_keys(&self, _aci: Keys, _pni: Keys) -> Result<()> {

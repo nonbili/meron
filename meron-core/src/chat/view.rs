@@ -34,6 +34,8 @@ pub struct ChatAccount {
     pub signed_out: bool,
     /// Whether Meron can get attachments from this service.
     pub can_download: bool,
+    /// Where its picture is, as with [`ChatMedia::file`], or empty.
+    pub avatar: String,
 }
 
 /// What signing in to a chat service asks for next.
@@ -339,6 +341,12 @@ pub fn page(
         next,
         missing_newest,
     })
+}
+
+/// Where a window finds the account's own picture, or empty.
+pub fn picture_key(store: &ChatStore, account: &str) -> Result<String> {
+    let name = store.picture()?;
+    Ok(name.map_or(String::new(), |name| format!("chats/{account}/{name}")))
 }
 
 /// Where a window finds a message's file, if it is here.
