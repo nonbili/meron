@@ -3,39 +3,53 @@ import type { SetupMode } from '../../states/ui'
 import { useTranslation } from '../../lib/i18n'
 import { useValue } from '@legendapp/state/react'
 import { chats$ } from '../../states/chats'
-import { serviceName, useChatLabels } from '../chats/labels'
-import { chatServiceIcon, setupProviders } from './providerIcons'
+import { serviceName } from '../chats/labels'
+import { ServiceIcon } from '../chats/ServiceIcon'
+import type { ProviderDef } from './providerIcons'
 
-// The dialog-variant provider picker: a vertical rail (mirrors the Settings
+const RAIL = 'w-44 shrink-0 border-r border-border/70 p-3 flex flex-col gap-1 bg-raised overflow-y-auto'
+
+// The mail tab's provider picker: a vertical rail (mirrors the Settings
 // dialog nav). Selecting one swaps the form shown in the panel to its right, so
 // "pick a type -> fill in details" reads as one flow.
-export function AccountProviderRail({ mode, setMode }: { mode: SetupMode; setMode: (mode: SetupMode) => void }) {
+export function AccountProviderRail({
+  providers,
+  mode,
+  setMode,
+}: {
+  providers: ProviderDef[]
+  mode: SetupMode
+  setMode: (mode: SetupMode) => void
+}) {
   const { t } = useTranslation()
-  const chatLabel = useChatLabels()
-  const services = useValue(chats$.services)
-  const adding = useValue(chats$.adding)
   return (
-    <nav className="w-44 shrink-0 border-r border-border/70 p-3 flex flex-col gap-1 bg-raised overflow-y-auto">
-      {setupProviders().map((p) => (
+    <nav className={RAIL}>
+      {providers.map((p) => (
         <RailItem
           key={p.id}
-          active={!adding && p.isActive(mode)}
+          active={p.isActive(mode)}
           icon={p.icon(16)}
           label={p.label}
           description={t(p.descriptionKey, { defaultValue: p.defaultDescription })}
-          onClick={() => {
-            chats$.adding.set('')
-            setMode(p.mode)
-          }}
+          onClick={() => setMode(p.mode)}
         />
       ))}
+    </nav>
+  )
+}
+
+/** The same for the chat tab. */
+export function ChatServiceRail() {
+  const services = useValue(chats$.services)
+  const adding = useValue(chats$.adding)
+  return (
+    <nav className={RAIL}>
       {services.map((service) => (
         <RailItem
           key={service}
           active={adding === service}
-          icon={chatServiceIcon(service, 16)}
+          icon={<ServiceIcon service={service} />}
           label={serviceName(service)}
-          description={chatLabel('messenger')}
           onClick={() => chats$.adding.set(service)}
         />
       ))}
@@ -53,7 +67,7 @@ function RailItem({
   active: boolean
   icon: ReactNode
   label: string
-  description: string
+  description?: string
   onClick: () => void
 }) {
   return (
@@ -69,7 +83,7 @@ function RailItem({
       </span>
       <span className="flex min-w-0 flex-col leading-tight">
         <span className={`truncate text-[0.75rem] font-bold ${active ? 'text-accent' : 'text-primary'}`}>{label}</span>
-        <span className="truncate text-[0.59375rem] font-medium text-secondary">{description}</span>
+        {description && <span className="truncate text-[0.59375rem] font-medium text-secondary">{description}</span>}
       </span>
     </button>
   )

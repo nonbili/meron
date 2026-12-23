@@ -113,7 +113,7 @@ export function SettingsDialog() {
   // underneath, so cancelling or saving returns here).
   const onAddAccount = (mode: SetupMode) => {
     ui$.setupMode.set(mode)
-    chats$.adding.set('')
+    chats$.adding.set(null)
     ui$.setupOpen.set(true)
   }
 
