@@ -232,6 +232,10 @@ pub trait ChatAdapter: Send + Sync + 'static {
         false
     }
 
+    /// Whether what is in this private space goes with the session, and not with
+    /// the account: signing in again replaces it.
+    fn is_session(&self, space: &str) -> bool;
+
     /// Take the next step in signing in. A wrong code or password asks again;
     /// an error means starting over.
     async fn authenticate(&self, input: AuthInput) -> Result<AuthStep>;

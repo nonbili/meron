@@ -267,6 +267,15 @@ const BASE_KEY: &str = "base_key";
 const SENDER_KEY: &str = "sender_key";
 const META: &str = "meta";
 
+/// Whether a space holds keys of this device, rather than of other people.
+pub(super) fn is_session(space: &str) -> bool {
+    match space.split_once('.') {
+        Some(("aci", name)) => name != IDENTITY && name != CHANGED,
+        Some(("pni", _)) => true,
+        _ => false,
+    }
+}
+
 fn number(bytes: &[u8]) -> Option<i64> {
     Some(i64::from_be_bytes(bytes.try_into().ok()?))
 }

@@ -197,6 +197,10 @@ impl ChatAdapter for TelegramAdapter {
             .any(|err| matches!(err, grammers_mtsender::InvocationError::Rpc(rpc) if rpc.code == 401))
     }
 
+    fn is_session(&self, space: &str) -> bool {
+        space == session::AUTH
+    }
+
     fn sync_mode(&self) -> SyncMode {
         SyncMode::Checkpoint
     }

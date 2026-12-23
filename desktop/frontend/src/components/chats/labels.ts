@@ -54,6 +54,8 @@ const labels = {
   accounts: 'Chat accounts',
   addAccount: 'Add {service} account',
   noAccounts: 'No chat accounts',
+  signedOut: 'Signed out on another device. Sign in again to go on where you left off.',
+  signInAgain: 'Sign in again',
   signOut: 'Sign out',
   confirmSignOut: 'Sign out of {name}? Its messages are removed from Meron, and stay in {service}.',
   signOutFailed: '{service} couldn’t be told: {error}. Remove the account from Meron anyway?',

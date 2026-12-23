@@ -44,6 +44,8 @@ pub(super) struct FakeServer {
     /// How many are held up.
     pub(super) held_up: AtomicUsize,
     pub(super) signed_out: AtomicUsize,
+    /// The session was ended from elsewhere.
+    pub(super) ended: AtomicBool,
 }
 
 impl FakeServer {
@@ -61,6 +63,7 @@ impl FakeServer {
             slow: tokio::sync::Mutex::default(),
             held_up: AtomicUsize::new(0),
             signed_out: AtomicUsize::new(0),
+            ended: AtomicBool::new(false),
         })
     }
 
@@ -119,6 +122,12 @@ impl FakeServer {
 
     fn next_position(&self) -> i64 {
         self.state.lock().unwrap().log.len() as i64 + 1
+    }
+
+    /// End the session, as from another device.
+    pub(super) fn end_session(&self) {
+        self.ended.store(true, Ordering::SeqCst);
+        self.changed.notify_waiters();
     }
 
     /// Drop every update so far, as a service does for an account that was
@@ -224,6 +233,14 @@ impl ChatAdapter for FakeAdapter {
         Ok(Some("me".into()))
     }
 
+    fn is_signed_out(&self, _err: &anyhow::Error) -> bool {
+        self.server.ended.load(Ordering::SeqCst)
+    }
+
+    fn is_session(&self, space: &str) -> bool {
+        space == "session"
+    }
+
     fn sync_mode(&self) -> SyncMode {
         SyncMode::Checkpoint
     }
@@ -250,6 +267,9 @@ impl ChatAdapter for FakeAdapter {
             let changed = self.server.changed.notified();
             tokio::pin!(changed);
             changed.as_mut().enable();
+            if self.server.ended.load(Ordering::SeqCst) {
+                bail!("the session has ended");
+            }
             let batch = {
                 let state = self.server.state.lock().unwrap();
                 if seen < state.forgotten {

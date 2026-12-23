@@ -688,6 +688,8 @@ export type ChatAccount = {
   unread: number
   /** Why it isn't syncing, or empty. */
   problem: string
+  /** Whether it needs signing in to again. */
+  signed_out: boolean
 }
 
 /** The chat accounts, and the services another can be added on. */

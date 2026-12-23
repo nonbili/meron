@@ -595,6 +595,8 @@ type ChatAccount struct {
 	Unread int64 `json:"unread"`
 	// Why it isn't syncing, or empty.
 	Problem string `json:"problem"`
+	// Whether it needs signing in to again.
+	SignedOut bool `json:"signed_out"`
 }
 
 // The chat accounts, and the services another can be added on.

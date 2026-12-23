@@ -219,6 +219,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 name: info.name,
                 unread: info.unread,
                 problem: info.problem,
+                signed_out: info.signed_out,
             })
             .collect(),
     })
@@ -248,8 +249,8 @@ async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
         "callback" => AuthInput::Callback(p.value),
         _ => bail!("signing in has no such step"),
     };
-    let step = chats.continue_sign_in(&p.attempt, input).await?;
-    Ok(sign_in_step(p.attempt, step))
+    let (attempt, step) = chats.continue_sign_in(&p.attempt, input).await?;
+    Ok(sign_in_step(attempt, step))
 }
 
 fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
