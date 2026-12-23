@@ -1,0 +1,64 @@
+# Chat service support
+
+What Meron does with each chat service, as of December 2026. Taken from the
+code in `meron-core/src/chat` and `desktop/frontend/src/components/chats`, not
+from tests against live accounts. Update it when an adapter or the chat view
+gains something.
+
+✅ works · 🟡 partial · ❌ not supported · — doesn't apply
+
+| | Telegram | Signal | Matrix |
+|---|---|---|---|
+| **Account** | | | |
+| Sign in by QR code | ✅ | ✅ (as a linked device) | ❌ |
+| Sign in by phone number | ✅ code, plus two-step password | ❌ | ❌ |
+| Sign in by password or web page | — | — | ✅ whichever the server offers |
+| Encryption, recovery key | — | ✅ always encrypted | ✅ optional at sign-in |
+| Create a new account | ❌ | ❌ | ❌ |
+| **Chats** | | | |
+| Direct chats and groups | ✅ | ✅ | 🟡 encrypted or not; can't accept invites or join rooms |
+| Channels | ✅ | — | — |
+| Forum topics | 🟡 messages show in one timeline; can't pick a topic | — | — |
+| Threads, spaces | — | — | 🟡 threads show in the one timeline; spaces aren't shown |
+| Secret chats | ❌ | — | — (encrypted rooms are ordinary chats) |
+| Stories, calls | ❌ | ❌ | ❌ |
+| Pinned, archived, muted | 🟡 shown, can't be changed | 🟡 shown, can't be changed | 🟡 pinned and muted shown, can't be changed |
+| Older history | ✅ fetched on demand | ❌ only from linking onwards | ✅ fetched on demand; encrypted messages need their key |
+| **Messages** | | | |
+| Send, reply, edit own | ✅ | ✅ (up to 2,048 bytes of text) | ✅ |
+| Delete for me | ✅ except channels and large groups | ✅ | ❌ |
+| Delete for everyone | ✅ others' too, in direct chats or as admin | 🟡 own only | ✅ others' too, as moderator |
+| React | ✅ eight preset emoji, or join an existing reaction | ✅ same | ✅ same |
+| Show formatting | ✅ | ✅ | ✅ |
+| Add formatting or mentions | ❌ | ❌ | ❌ |
+| Read receipts, both ways | ✅ | ✅ follows the account setting | ✅ always sent |
+| Typing indicator | 🟡 receive only | 🟡 receive only | 🟡 receive only |
+| Disappearing messages | 🟡 honoured, can't set the timer | 🟡 honoured, can't set the timer | — |
+| Polls, contacts, view-once | 🟡 placeholder | 🟡 placeholder | 🟡 placeholder for polls |
+| Locations | 🟡 placeholder | — | 🟡 placeholder |
+| **Attachments** | | | |
+| View and download | ✅ | ✅ | ✅ |
+| Send files | ✅ up to 2 GB | ✅ up to 100 MB | ✅ up to the server's limit |
+| Several files at once | 🟡 one message each | 🟡 one message each | 🟡 one message each |
+| Record voice, send stickers | ❌ | ❌ | ❌ |
+| Animated stickers | 🟡 only image or video formats show inline | 🟡 same | 🟡 same |
+| **App** | | | |
+| Search downloaded messages | ✅ | ✅ | ✅ |
+| Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
+| Desktop | 🟡 needs API credentials | ✅ | ✅ |
+| Android | ❌ only generated protocol types | ❌ same | ❌ same |
+
+## Known limits
+
+- Telegram needs `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`, when
+  building or when running. No release workflow sets them yet, so release
+  builds don't offer Telegram.
+- Signal texts over 2,048 bytes can't be sent. The full text of a longer one
+  that comes in is a `message.txt` attachment.
+- Matrix rooms have to be joined in another app first. Joining, leaving and
+  other changes to a room aren't shown in its timeline.
+- Matrix devices can't be verified by emoji or QR code, only by entering the
+  recovery key when signing in. An account without one isn't given one, and
+  adding it later takes signing in again. Without it, encrypted messages from
+  before signing in stay closed.
+- Matrix rooms set to notify of mentions only count as muted.

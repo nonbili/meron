@@ -94,6 +94,10 @@ libsignal-service = { git = "https://github.com/whisperfish/libsignal-service-rs
 reqwest-websocket = { version = "0.6", default-features = false }
 # The version libsignal's interfaces take.
 rand_09 = { package = "rand", version = "0.9" }
+# Matrix (chat/matrix): its encryption and its types. Not matrix-sdk, whose
+# storage needs another version of SQLite's bindings, and only one can be linked.
+matrix-sdk-crypto = { version = "=0.21.0", default-features = false }
+ruma = { version = "=0.18.0", features = ["client-api-c"] }
 regex = "1"
 unicode-normalization = "0.1"
 schemars = { version = "1", optional = true }
@@ -110,6 +114,13 @@ libc = "0.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 ndk-context = "0.1.1"
+
+# The tests that every store for matrix-sdk-crypto has to pass.
+[dev-dependencies]
+matrix-sdk-crypto = { version = "=0.21.0", default-features = false, features = ["testing"] }
+matrix-sdk-common = "=0.21.0"
+matrix-sdk-test = "=0.21.0"
+assert_matches = "1.5"
 
 # async-imap fork adds a `gmail_thread_id()` accessor (X-GM-THRID) missing from upstream.
 # imap-proto fork (0.16.7) accepts FETCH items with no SP after a literal (#231)

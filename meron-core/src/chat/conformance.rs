@@ -400,6 +400,14 @@ conformance!(
     super::super::signal::test_server::Server::new(true),
     no_history
 );
+conformance!(
+    matrix,
+    super::super::matrix::test_server::Server::new(false)
+);
+conformance!(
+    matrix_encrypted,
+    super::super::matrix::test_server::Server::new(true)
+);
 conformance!(fake_answering_late, {
     let server = FakeServer::new();
     server.answer_late.store(true, Ordering::SeqCst);

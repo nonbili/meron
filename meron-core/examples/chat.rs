@@ -25,7 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
 const HELP: &str = "\
-add SERVICE        sign in to another account: telegram or signal
+add SERVICE        sign in to another account: telegram, signal or matrix
 accounts           list accounts; `use N` switches
 chats              list conversations; `open N` shows one
 more               fetch older messages in the open one
@@ -337,6 +337,10 @@ impl Client {
                     "qr" => AuthInput::Qr,
                     phone => AuthInput::Phone(phone.into()),
                 },
+                AuthStep::Code { hint } if hint == "recovery" => {
+                    println!("recovery key (empty to go on without)");
+                    AuthInput::Code(self.input.next_line().await?.unwrap_or_default())
+                }
                 AuthStep::Code { hint } => {
                     AuthInput::Code(self.ask(&format!("code sent by {hint}")).await?)
                 }
@@ -353,7 +357,23 @@ impl Client {
                         () = tokio::time::sleep(Duration::from_secs(1)) => AuthInput::Poll,
                     }
                 }
-                other => bail!("didn't expect {other:?}"),
+                AuthStep::Server => {
+                    AuthInput::Server(self.ask("homeserver, or full Matrix ID").await?)
+                }
+                AuthStep::Username => AuthInput::Username(self.ask("username").await?),
+                AuthStep::Browser { url } => {
+                    if url != shown {
+                        println!("sign in here, or paste the address it ends at:\n{url}");
+                        shown = url;
+                    }
+                    tokio::select! {
+                        line = self.input.next_line() => match line? {
+                            Some(address) => AuthInput::Callback(address),
+                            None => bail!("gave up"),
+                        },
+                        () = tokio::time::sleep(Duration::from_secs(1)) => AuthInput::Poll,
+                    }
+                }
             };
             step = adapter.authenticate(input).await?;
         }

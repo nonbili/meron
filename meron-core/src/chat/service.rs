@@ -62,6 +62,7 @@ impl Services for BuiltIn {
             names.push(telegram::SERVICE);
         }
         names.push(super::signal::SERVICE);
+        names.push(super::matrix::SERVICE);
         names
     }
 
@@ -81,6 +82,11 @@ impl Services for BuiltIn {
             super::signal::SERVICE => {
                 let staging = std::env::var("MERON_SIGNAL_STAGING").is_ok_and(|on| on == "1");
                 let adapter = super::signal::SignalAdapter::new(store.clone(), staging);
+                let signed_in = adapter.is_signed_in()?;
+                Ok((Arc::new(adapter), signed_in))
+            }
+            super::matrix::SERVICE => {
+                let adapter = super::matrix::MatrixAdapter::new(store.clone());
                 let signed_in = adapter.is_signed_in()?;
                 Ok((Arc::new(adapter), signed_in))
             }

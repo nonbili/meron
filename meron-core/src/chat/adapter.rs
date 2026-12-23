@@ -187,7 +187,8 @@ pub enum AuthStep {
     Password {
         hint: String,
     },
-    /// Open this and come back with [`AuthInput::Callback`].
+    /// Open this. Ask with [`AuthInput::Poll`] whether it is done, or come back
+    /// with the address it ended at in [`AuthInput::Callback`].
     Browser {
         url: String,
     },
@@ -202,6 +203,8 @@ pub enum AuthInput {
     Start,
     /// Use a QR code instead, where the service offers one.
     Qr,
+    /// Sign in on a web page instead, where the service offers one.
+    Browser,
     Poll,
     Server(String),
     Phone(String),
@@ -217,6 +220,7 @@ impl std::fmt::Debug for AuthInput {
         f.write_str(match self {
             Self::Start => "Start",
             Self::Qr => "Qr",
+            Self::Browser => "Browser",
             Self::Poll => "Poll",
             Self::Server(_) => "Server(..)",
             Self::Phone(_) => "Phone(..)",

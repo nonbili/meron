@@ -15,6 +15,7 @@
 //! - [`view`]: what the frontends get to see.
 //! - [`telegram`]: the first service.
 //! - `signal`: the second, in builds with the `signal` feature.
+//! - `matrix`: the third.
 //!
 //! A service's guarantees differ, and the types say so rather than pretend:
 //! a message may have no id on the service, history may have gaps, and a send
@@ -22,6 +23,7 @@
 
 pub mod accounts;
 pub mod adapter;
+pub mod matrix;
 pub mod model;
 mod photo;
 pub mod runtime;

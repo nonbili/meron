@@ -64,6 +64,24 @@ const labels = {
   connecting: 'Connecting to {service}…',
   tab: 'Chat',
   pickService: 'Choose a service to sign in to.',
+  server: 'Homeserver or Matrix ID',
+  serverHint: 'Where your account is, as in matrix.org, or your full ID, as in @you:example.org.',
+  wrongServer: 'There is no Matrix server by that name.',
+  username: 'Username',
+  usernameHint: 'Your name on this server.',
+  wrongUsername: 'Enter your username.',
+  plainPassword: 'The password of your {service} account.',
+  recovery: 'Recovery key',
+  recoveryHint:
+    'Your account keeps older messages locked. Enter its recovery key, or the passphrase for it, to read them here and to have others trust Meron with new ones. In Element it is under Settings → Encryption.',
+  wrongRecovery: 'That recovery key isn’t right.',
+  skipRecovery: 'Go on without it',
+  browserNote: 'Sign in on the page that opens in your browser, then come back here.',
+  openBrowser: 'Open the page',
+  callback: 'Address of the last page',
+  callbackHint: 'If that page ends in an error, paste its address here.',
+  wrongCallback: 'That address isn’t from the end of signing in.',
+  useBrowser: 'Sign in with the browser',
   phone: 'Phone number',
   phoneHint: 'With the country code, as in +1 555 0100.',
   code: 'Code',
@@ -137,7 +155,7 @@ export const chatText = (key: ChatLabel, values?: Record<string, string | number
 
 export type ChatLabels = ReturnType<typeof useChatLabels>
 
-const SERVICES: Record<string, string> = { telegram: 'Telegram', signal: 'Signal' }
+const SERVICES: Record<string, string> = { telegram: 'Telegram', signal: 'Signal', matrix: 'Matrix' }
 
 /** A service by its own name, the same in every language. */
 export const serviceName = (service: string) => SERVICES[service] ?? service

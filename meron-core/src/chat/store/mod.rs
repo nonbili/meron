@@ -178,6 +178,17 @@ impl ChatStore {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Those whose key starts with `prefix`, in order.
+    pub fn private_under(&self, space: &str, prefix: &str) -> Result<Vec<(String, Vec<u8>)>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare_cached(
+            "SELECT key, value FROM adapter_state
+             WHERE space = ?1 AND key >= ?2 AND key < ?2 || char(1114111) ORDER BY key",
+        )?;
+        let rows = stmt.query_map([space, prefix], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn write_private(&self, writes: &[PrivateWrite]) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
