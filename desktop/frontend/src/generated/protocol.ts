@@ -657,6 +657,274 @@ export type CertificateProbe = {
   certificate: CertInfo
 }
 
+export type Chat = {
+  account_id: string
+  id: number
+  /** `direct`, `group` or `channel`. */
+  kind: string
+  title: string
+  unread: number
+  muted: boolean
+  pinned: boolean
+  archived: boolean
+  /** When its newest message was sent, in milliseconds. */
+  last_date: number
+  last_message: ChatPreview | null
+  can_send: boolean
+  can_reply: boolean
+  can_react: boolean
+  can_edit: boolean
+  can_delete: boolean
+  can_delete_others: boolean
+  can_delete_for_me: boolean
+}
+
+export type ChatAccount = {
+  id: string
+  /** `telegram` or `signal`. */
+  service: string
+  name: string
+  /** Chats with something unread, leaving out muted and archived ones. */
+  unread: number
+  /** Why it isn't syncing, or empty. */
+  problem: string
+}
+
+/** The chat accounts, and the services another can be added on. */
+export type ChatAccounts = {
+  /** Empty where chat isn't available. */
+  services: string[]
+  accounts: ChatAccount[]
+}
+
+/** `chat.delete`: delete a message, here or for everyone in the chat. */
+export type ChatDeleteParams = {
+  account_id: string
+  message_id: number
+  for_everyone: boolean
+}
+
+/** `chat.edit`: change a message this account sent. */
+export type ChatEditParams = {
+  account_id: string
+  message_id: number
+  text: string
+}
+
+/** `chat.fetch`: get messages that aren't stored from the service. */
+export type ChatFetchParams = {
+  account_id: string
+  chat_id: number
+  /** The message they come right before, or 0 for the newest. */
+  before?: number
+}
+
+/** A message found by its words. */
+export type ChatHit = {
+  account_id: string
+  chat_id: number
+  message_id: number
+  chat_title: string
+  sender_name: string
+  date: number
+  text: string
+}
+
+export type ChatHits = {
+  hits: ChatHit[]
+}
+
+export type ChatList = {
+  /** Pinned first, then by newest message. */
+  chats: Chat[]
+}
+
+/** `chat.list`: the chats of one account, or of all. */
+export type ChatListParams = {
+  account_id?: string
+  archived?: boolean
+}
+
+export type ChatMedia = {
+  /** `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`. */
+  kind: string
+  name: string
+  size: number
+  duration_ms: number
+}
+
+export type ChatMessage = {
+  id: number
+  /** Tells senders apart; empty when unknown. */
+  sender_id: string
+  sender_name: string
+  outgoing: boolean
+  /** In milliseconds. */
+  date: number
+  edited: boolean
+  /**
+   * `ok`, `undecryptable`, or for this account's own: `pending`, `failed`
+   * or `uncertain`, when nobody can tell whether it was sent.
+   */
+  state: string
+  /** Why sending failed, or empty. */
+  error: string
+  /** Whether anybody else has read it, for this account's own. */
+  seen: boolean
+  runs: ChatTextRun[]
+  media: ChatMedia[]
+  notice: ChatNotice | null
+  /** A kind of message Meron can't show, or empty. */
+  unsupported: string
+  reply_to: ChatQuote | null
+  reactions: ChatReaction[]
+  /**
+   * Whether the service has messages right before this one that aren't
+   * here.
+   */
+  missing_before: boolean
+}
+
+/**
+ * `chat.markRead` (everything up to a message), `chat.resend` and
+ * `chat.discard` (one that failed).
+ */
+export type ChatMessageParams = {
+  account_id: string
+  message_id: number
+}
+
+/** `chat.messages`: a page of a chat, from what is stored. */
+export type ChatMessagesParams = {
+  account_id: string
+  chat_id: number
+  /** The last page's `next`, or empty for the newest messages. */
+  before?: string
+  limit?: number
+}
+
+/** Something that happened in a chat. */
+export type ChatNotice = {
+  kind: string
+  /** Who it is about, besides the sender. */
+  names: string[]
+  /** Such as a new title. */
+  detail: string
+}
+
+/** A page of a chat's messages, newest first. */
+export type ChatPage = {
+  /** The chat itself, or null when it is gone. */
+  chat: Chat | null
+  messages: ChatMessage[]
+  /** Asks for the next, older page; empty when nothing older is stored. */
+  next: string
+  /** Whether the service has newer messages than the newest one here. */
+  missing_newest: boolean
+}
+
+/** A chat's newest message, in a line. */
+export type ChatPreview = {
+  text: string
+  sender_name: string
+  outgoing: boolean
+  /** See `ChatMessage::state`. */
+  state: string
+  /**
+   * What it is when it has no words: a kind of attachment, of notice, or
+   * of message Meron can't show. Empty for text.
+   */
+  kind: string
+}
+
+export type ChatQuote = {
+  /** 0 when the message isn't here. */
+  message_id: number
+  /** The chat it is in, which can be another one. */
+  chat_id: number
+  sender_name: string
+  outgoing: boolean
+  text: string
+}
+
+/** `chat.react`: add or take back a reaction. */
+export type ChatReactParams = {
+  account_id: string
+  message_id: number
+  /** The emoji. */
+  key: string
+  added: boolean
+}
+
+export type ChatReaction = {
+  key: string
+  count: number
+  mine: boolean
+}
+
+/** `chat.search`: messages with these words, in every chat. */
+export type ChatSearchParams = {
+  query: string
+}
+
+/** `chat.send`: write in a chat. */
+export type ChatSendParams = {
+  account_id: string
+  chat_id: number
+  text: string
+  /** The message it answers, or 0. */
+  reply_to?: number
+}
+
+/**
+ * `chat.signIn`: the next step in adding a chat account. Not printable: `value`
+ * may be a password.
+ */
+export type ChatSignInParams = {
+  /** `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers. */
+  input: string
+  /** What to sign in to, to start. */
+  service?: string
+  /** Which attempt, after that. */
+  attempt?: string
+  value?: string
+}
+
+/** What signing in to a chat service asks for next. */
+export type ChatSignInStep = {
+  /** Names this attempt in the next request. The account's id once done. */
+  attempt: string
+  /**
+   * `qr`, `phone`, `code`, `password`, `server`, `username`, `browser` or
+   * `done`.
+   */
+  kind: string
+  /**
+   * What to show with it: the code to scan, where a login code was sent, a
+   * password's hint, or the page to open.
+   */
+  detail: string
+}
+
+/** `chat.signOut`: end a chat account's session and forget its messages. */
+export type ChatSignOutParams = {
+  account_id: string
+  /** Forget them even if the service can't be told. */
+  anyway?: boolean
+}
+
+/** A piece of a message's text with one look. */
+export type ChatTextRun = {
+  text: string
+  /**
+   * `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `code`,
+   * `pre`, `quote`, `link` and `mention`.
+   */
+  styles: string[]
+  /** Where a link goes. */
+  url: string
+}
+
 /** An account's conversation background. */
 export type ChatWallpaper =
   | {

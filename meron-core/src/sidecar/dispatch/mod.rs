@@ -5,6 +5,7 @@ mod actions;
 mod backup;
 pub(crate) mod caldav;
 mod calendar;
+pub(crate) mod chat;
 mod compose;
 mod feeds;
 mod folders;

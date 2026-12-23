@@ -564,6 +564,258 @@ type CertificateProbe struct {
 	Certificate CertInfo `json:"certificate"`
 }
 
+type Chat struct {
+	AccountID string `json:"account_id"`
+	ID        int64  `json:"id"`
+	// `direct`, `group` or `channel`.
+	Kind     string `json:"kind"`
+	Title    string `json:"title"`
+	Unread   int64  `json:"unread"`
+	Muted    bool   `json:"muted"`
+	Pinned   bool   `json:"pinned"`
+	Archived bool   `json:"archived"`
+	// When its newest message was sent, in milliseconds.
+	LastDate        int64        `json:"last_date"`
+	LastMessage     *ChatPreview `json:"last_message"`
+	CanSend         bool         `json:"can_send"`
+	CanReply        bool         `json:"can_reply"`
+	CanReact        bool         `json:"can_react"`
+	CanEdit         bool         `json:"can_edit"`
+	CanDelete       bool         `json:"can_delete"`
+	CanDeleteOthers bool         `json:"can_delete_others"`
+	CanDeleteForMe  bool         `json:"can_delete_for_me"`
+}
+
+type ChatAccount struct {
+	ID string `json:"id"`
+	// `telegram` or `signal`.
+	Service string `json:"service"`
+	Name    string `json:"name"`
+	// Chats with something unread, leaving out muted and archived ones.
+	Unread int64 `json:"unread"`
+	// Why it isn't syncing, or empty.
+	Problem string `json:"problem"`
+}
+
+// The chat accounts, and the services another can be added on.
+type ChatAccounts struct {
+	// Empty where chat isn't available.
+	Services []string      `json:"services"`
+	Accounts []ChatAccount `json:"accounts"`
+}
+
+// `chat.delete`: delete a message, here or for everyone in the chat.
+type ChatDeleteParams struct {
+	AccountID   string `json:"account_id"`
+	MessageID   int64  `json:"message_id"`
+	ForEveryone bool   `json:"for_everyone"`
+}
+
+// `chat.edit`: change a message this account sent.
+type ChatEditParams struct {
+	AccountID string `json:"account_id"`
+	MessageID int64  `json:"message_id"`
+	Text      string `json:"text"`
+}
+
+// `chat.fetch`: get messages that aren't stored from the service.
+type ChatFetchParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	// The message they come right before, or 0 for the newest.
+	Before *int64 `json:"before,omitempty"`
+}
+
+// A message found by its words.
+type ChatHit struct {
+	AccountID  string `json:"account_id"`
+	ChatID     int64  `json:"chat_id"`
+	MessageID  int64  `json:"message_id"`
+	ChatTitle  string `json:"chat_title"`
+	SenderName string `json:"sender_name"`
+	Date       int64  `json:"date"`
+	Text       string `json:"text"`
+}
+
+type ChatHits struct {
+	Hits []ChatHit `json:"hits"`
+}
+
+type ChatList struct {
+	// Pinned first, then by newest message.
+	Chats []Chat `json:"chats"`
+}
+
+// `chat.list`: the chats of one account, or of all.
+type ChatListParams struct {
+	AccountID *string `json:"account_id,omitempty"`
+	Archived  *bool   `json:"archived,omitempty"`
+}
+
+type ChatMedia struct {
+	// `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`.
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Size       int64  `json:"size"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
+type ChatMessage struct {
+	ID int64 `json:"id"`
+	// Tells senders apart; empty when unknown.
+	SenderID   string `json:"sender_id"`
+	SenderName string `json:"sender_name"`
+	Outgoing   bool   `json:"outgoing"`
+	// In milliseconds.
+	Date   int64 `json:"date"`
+	Edited bool  `json:"edited"`
+	// `ok`, `undecryptable`, or for this account's own: `pending`, `failed`
+	// or `uncertain`, when nobody can tell whether it was sent.
+	State string `json:"state"`
+	// Why sending failed, or empty.
+	Error string `json:"error"`
+	// Whether anybody else has read it, for this account's own.
+	Seen   bool          `json:"seen"`
+	Runs   []ChatTextRun `json:"runs"`
+	Media  []ChatMedia   `json:"media"`
+	Notice *ChatNotice   `json:"notice"`
+	// A kind of message Meron can't show, or empty.
+	Unsupported string         `json:"unsupported"`
+	ReplyTo     *ChatQuote     `json:"reply_to"`
+	Reactions   []ChatReaction `json:"reactions"`
+	// Whether the service has messages right before this one that aren't
+	// here.
+	MissingBefore bool `json:"missing_before"`
+}
+
+// `chat.markRead` (everything up to a message), `chat.resend` and
+// `chat.discard` (one that failed).
+type ChatMessageParams struct {
+	AccountID string `json:"account_id"`
+	MessageID int64  `json:"message_id"`
+}
+
+// `chat.messages`: a page of a chat, from what is stored.
+type ChatMessagesParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	// The last page's `next`, or empty for the newest messages.
+	Before *string `json:"before,omitempty"`
+	Limit  *uint32 `json:"limit,omitempty"`
+}
+
+// Something that happened in a chat.
+type ChatNotice struct {
+	Kind string `json:"kind"`
+	// Who it is about, besides the sender.
+	Names []string `json:"names"`
+	// Such as a new title.
+	Detail string `json:"detail"`
+}
+
+// A page of a chat's messages, newest first.
+type ChatPage struct {
+	// The chat itself, or null when it is gone.
+	Chat     *Chat         `json:"chat"`
+	Messages []ChatMessage `json:"messages"`
+	// Asks for the next, older page; empty when nothing older is stored.
+	Next string `json:"next"`
+	// Whether the service has newer messages than the newest one here.
+	MissingNewest bool `json:"missing_newest"`
+}
+
+// A chat's newest message, in a line.
+type ChatPreview struct {
+	Text       string `json:"text"`
+	SenderName string `json:"sender_name"`
+	Outgoing   bool   `json:"outgoing"`
+	// See `ChatMessage::state`.
+	State string `json:"state"`
+	// What it is when it has no words: a kind of attachment, of notice, or
+	// of message Meron can't show. Empty for text.
+	Kind string `json:"kind"`
+}
+
+type ChatQuote struct {
+	// 0 when the message isn't here.
+	MessageID int64 `json:"message_id"`
+	// The chat it is in, which can be another one.
+	ChatID     int64  `json:"chat_id"`
+	SenderName string `json:"sender_name"`
+	Outgoing   bool   `json:"outgoing"`
+	Text       string `json:"text"`
+}
+
+// `chat.react`: add or take back a reaction.
+type ChatReactParams struct {
+	AccountID string `json:"account_id"`
+	MessageID int64  `json:"message_id"`
+	// The emoji.
+	Key   string `json:"key"`
+	Added bool   `json:"added"`
+}
+
+type ChatReaction struct {
+	Key   string `json:"key"`
+	Count int64  `json:"count"`
+	Mine  bool   `json:"mine"`
+}
+
+// `chat.search`: messages with these words, in every chat.
+type ChatSearchParams struct {
+	Query string `json:"query"`
+}
+
+// `chat.send`: write in a chat.
+type ChatSendParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	Text      string `json:"text"`
+	// The message it answers, or 0.
+	ReplyTo *int64 `json:"reply_to,omitempty"`
+}
+
+// `chat.signIn`: the next step in adding a chat account. Not printable: `value`
+// may be a password.
+type ChatSignInParams struct {
+	// `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers.
+	Input string `json:"input"`
+	// What to sign in to, to start.
+	Service *string `json:"service,omitempty"`
+	// Which attempt, after that.
+	Attempt *string `json:"attempt,omitempty"`
+	Value   *string `json:"value,omitempty"`
+}
+
+// What signing in to a chat service asks for next.
+type ChatSignInStep struct {
+	// Names this attempt in the next request. The account's id once done.
+	Attempt string `json:"attempt"`
+	// `qr`, `phone`, `code`, `password`, `server`, `username`, `browser` or
+	// `done`.
+	Kind string `json:"kind"`
+	// What to show with it: the code to scan, where a login code was sent, a
+	// password's hint, or the page to open.
+	Detail string `json:"detail"`
+}
+
+// `chat.signOut`: end a chat account's session and forget its messages.
+type ChatSignOutParams struct {
+	AccountID string `json:"account_id"`
+	// Forget them even if the service can't be told.
+	Anyway *bool `json:"anyway,omitempty"`
+}
+
+// A piece of a message's text with one look.
+type ChatTextRun struct {
+	Text string `json:"text"`
+	// `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `code`,
+	// `pre`, `quote`, `link` and `mention`.
+	Styles []string `json:"styles"`
+	// Where a link goes.
+	URL string `json:"url"`
+}
+
 // An account's conversation background.
 type ChatWallpaper struct {
 	Kind     string  `json:"kind"`

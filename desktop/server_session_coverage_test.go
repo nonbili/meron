@@ -109,6 +109,8 @@ var refusedOnServerPrefixes = []string{
 	"caldav.", "carddav.", "googleTasks.",
 	// OpenPGP, MCP, device sync, RSS, backups: not on a server.
 	"pgp.", "mcp.", "sync.", "rss.", "backup.",
+	// Chat accounts run on the user's own machine.
+	"chat.",
 	// The message source window reads this computer's store.
 	"source.",
 }

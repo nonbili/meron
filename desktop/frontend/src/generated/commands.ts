@@ -28,6 +28,22 @@ import type {
   CalendarItems,
   CalendarUpdateParams,
   CertificateProbe,
+  ChatAccounts,
+  ChatDeleteParams,
+  ChatEditParams,
+  ChatFetchParams,
+  ChatHits,
+  ChatList,
+  ChatListParams,
+  ChatMessageParams,
+  ChatMessagesParams,
+  ChatPage,
+  ChatReactParams,
+  ChatSearchParams,
+  ChatSendParams,
+  ChatSignInParams,
+  ChatSignInStep,
+  ChatSignOutParams,
   ContactList,
   ContactsNoteGetParams,
   ContactsNoteSetParams,
@@ -170,6 +186,20 @@ export const coreCommands = [
   'scheduled.sendNow',
   'scheduled.cancel',
   'scheduled.dismiss',
+  'chat.accounts',
+  'chat.signIn',
+  'chat.signOut',
+  'chat.list',
+  'chat.messages',
+  'chat.fetch',
+  'chat.search',
+  'chat.send',
+  'chat.edit',
+  'chat.delete',
+  'chat.react',
+  'chat.markRead',
+  'chat.resend',
+  'chat.discard',
   'tasks.lists',
   'tasks.items',
   'tasks.forThread',
@@ -358,6 +388,20 @@ export type CoreCommandParams = {
   'scheduled.sendNow': ScheduledRescheduleParams
   'scheduled.cancel': ScheduledIdParams
   'scheduled.dismiss': ScheduledIdParams
+  'chat.accounts': NoParams
+  'chat.signIn': ChatSignInParams
+  'chat.signOut': ChatSignOutParams
+  'chat.list': ChatListParams
+  'chat.messages': ChatMessagesParams
+  'chat.fetch': ChatFetchParams
+  'chat.search': ChatSearchParams
+  'chat.send': ChatSendParams
+  'chat.edit': ChatEditParams
+  'chat.delete': ChatDeleteParams
+  'chat.react': ChatReactParams
+  'chat.markRead': ChatMessageParams
+  'chat.resend': ChatMessageParams
+  'chat.discard': ChatMessageParams
   'tasks.lists': NoParams
   'tasks.items': TasksItemsParams
   'tasks.forThread': TasksForThreadParams
@@ -419,6 +463,11 @@ export type CoreCommandResults = {
   'mail.replaceTag': TagReplacement
   'scheduled.list': ScheduledList
   'scheduled.read': ScheduledContent
+  'chat.accounts': ChatAccounts
+  'chat.signIn': ChatSignInStep
+  'chat.list': ChatList
+  'chat.messages': ChatPage
+  'chat.search': ChatHits
   'tasks.lists': TaskLists
   'tasks.items': TaskPage
   'tasks.forThread': TaskPage

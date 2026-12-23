@@ -585,6 +585,9 @@ func sidecarCallTimeout(method string) time.Duration {
 	// for the mail provider (6s) and its check, about 15s at worst.
 	case "account.autodiscover":
 		return 60 * time.Second
+	// Signing in and out waits for the chat service, twice at worst.
+	case "chat.signIn", "chat.signOut", "chat.fetch":
+		return 2 * time.Minute
 	// A key lookup asks each source in turn, up to 10s each (WKD tries two hosts).
 	case "pgp.lookup":
 		return 60 * time.Second
@@ -640,6 +643,10 @@ func sidecarCallTimeout(method string) time.Duration {
 func sidecarAwaitsAnswer(method string) bool {
 	switch method {
 	case "send", "mail.send", "mail.react", "invite.respond", "scheduled.create", "scheduled.cancel":
+		return true
+	// Only puts the message in the outbox, but giving up on that would invite
+	// the same duplicate.
+	case "chat.send":
 		return true
 	}
 	return false

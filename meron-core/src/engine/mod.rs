@@ -199,6 +199,8 @@ pub struct Engine {
     /// Receives sync.applied once the local caches have been refreshed.
     pub sync_applied: std::sync::OnceLock<crate::sync::AppliedCallback>,
     pub sync_service: std::sync::OnceLock<crate::sync::SyncService>,
+    /// The chat accounts, on hosts that run them.
+    pub chats: std::sync::OnceLock<Arc<crate::chat::service::Chats>>,
     /// Keep an archive destination in place through the server half of a move.
     pub archive_transfers: ArchiveTransfers,
     /// Pulsed when an account is paused so live IDLE watchers wake and re-check
@@ -589,6 +591,7 @@ impl Engine {
             prefetch_bodies: std::sync::atomic::AtomicBool::new(true),
             sync_applied: std::sync::OnceLock::new(),
             sync_service: std::sync::OnceLock::new(),
+            chats: std::sync::OnceLock::new(),
             archive_transfers: ArchiveTransfers::default(),
             pause_signal: Notify::new(),
             resume_signal: Notify::new(),

@@ -437,6 +437,8 @@ var offOnServer = map[string]any{
 		"webdav_username": nil, "error_kind": nil, "group_id": nil,
 	},
 	"scheduled.list":         map[string]any{"items": []any{}},
+	"chat.accounts":          map[string]any{"services": []any{}, "accounts": []any{}},
+	"chat.list":              map[string]any{"chats": []any{}},
 	"pgp.keys.forRecipients": map[string]any{"enabled": false, "own_key_unusable": false, "missing": []any{}},
 	"mcp.pending":            []any{},
 }

@@ -1,0 +1,11 @@
+{
+  "cases": [
+    {
+      "error": "Chat isn't available here",
+      "name": "on a host without chat accounts",
+      "params": {},
+      "result": null
+    }
+  ],
+  "command": "chat.list"
+}
