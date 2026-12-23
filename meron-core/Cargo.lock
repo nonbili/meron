@@ -2501,6 +2501,7 @@ dependencies = [
  "async-channel 2.5.0",
  "async-imap",
  "async-smtp",
+ "async-trait",
  "base64",
  "calcard",
  "charset",

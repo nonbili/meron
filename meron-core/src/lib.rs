@@ -12,6 +12,7 @@ pub mod caldav;
 pub mod calendar;
 pub mod carddav;
 pub mod changelog;
+pub mod chat;
 pub mod commands;
 pub mod eml;
 pub mod engine;

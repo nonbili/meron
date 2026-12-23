@@ -1,0 +1,376 @@
+//! A chat service in memory, and an adapter for it. The server outlives the
+//! adapters that talk to it, and fails on request, so tests can break an
+//! account at any point and see whether it still ends up like the server.
+
+use anyhow::{Result, bail};
+use async_trait::async_trait;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use tokio::sync::Notify;
+
+use super::adapter::*;
+use super::model::*;
+
+#[derive(Default)]
+struct State {
+    /// Everything that ever happened, numbered from 1.
+    log: Vec<Change>,
+    /// Updates up to this number can't be replayed any more.
+    forgotten: usize,
+    history: BTreeMap<String, BTreeMap<i64, RemoteMessage>>,
+    /// What a transaction was answered with.
+    answers: HashMap<String, Receipt>,
+}
+
+pub(super) struct FakeServer {
+    state: Mutex<State>,
+    /// Held while something is given a position and logged under it.
+    posting: Mutex<()>,
+    changed: Notify,
+    pub(super) delivery: Mutex<Delivery>,
+    /// Updates per batch.
+    pub(super) batch: AtomicUsize,
+    /// Take the next send, but lose the answer.
+    pub(super) lose_answer: AtomicBool,
+    /// Lose the next send before it arrives.
+    pub(super) lose_send: AtomicBool,
+    /// Refuse the next send.
+    pub(super) refuse: AtomicBool,
+    /// Answer sends with "accepted" and leave the rest to syncing.
+    pub(super) answer_late: AtomicBool,
+    /// Held up: signing in and fetching history, by whoever locks this.
+    pub(super) slow: tokio::sync::Mutex<()>,
+    /// How many are held up.
+    pub(super) held_up: AtomicUsize,
+    pub(super) signed_out: AtomicUsize,
+}
+
+impl FakeServer {
+    pub(super) fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::default(),
+            posting: Mutex::default(),
+            changed: Notify::new(),
+            delivery: Mutex::new(Delivery::Deduplicated),
+            batch: AtomicUsize::new(3),
+            lose_answer: AtomicBool::new(false),
+            lose_send: AtomicBool::new(false),
+            refuse: AtomicBool::new(false),
+            answer_late: AtomicBool::new(false),
+            slow: tokio::sync::Mutex::default(),
+            held_up: AtomicUsize::new(0),
+            signed_out: AtomicUsize::new(0),
+        })
+    }
+
+    async fn hold_up(&self) {
+        self.held_up.fetch_add(1, Ordering::SeqCst);
+        drop(self.slow.lock().await);
+        self.held_up.fetch_sub(1, Ordering::SeqCst);
+    }
+
+    pub(super) fn push(&self, change: Change) {
+        let mut state = self.state.lock().unwrap();
+        match &change {
+            Change::Message(message) | Change::MessageUpdated(message) => {
+                state
+                    .history
+                    .entry(message.conversation.clone())
+                    .or_default()
+                    .insert(message.position, message.clone());
+            }
+            Change::Deleted(refs) => {
+                for messages in state.history.values_mut() {
+                    messages.retain(|_, message| !message.refs.iter().any(|r| refs.contains(r)));
+                }
+            }
+            Change::Edited {
+                target,
+                revision,
+                content,
+            } => {
+                for message in state.history.values_mut().flat_map(BTreeMap::values_mut) {
+                    if message.refs.contains(target) {
+                        message.content = content.clone();
+                        message.revision = *revision;
+                    }
+                }
+            }
+            _ => {}
+        }
+        state.log.push(change);
+        drop(state);
+        self.changed.notify_waiters();
+    }
+
+    /// Someone else writes in `conversation`.
+    pub(super) fn say(&self, conversation: &str, text: &str) -> RemoteRef {
+        let _posting = self.posting.lock().unwrap();
+        let position = self.next_position();
+        let target = RemoteRef::new("", position.to_string());
+        self.push(Change::Message(RemoteMessage {
+            refs: vec![target.clone()],
+            sender: Some("grace".into()),
+            ..RemoteMessage::new(conversation, position, position * 1000, Content::text(text))
+        }));
+        target
+    }
+
+    fn next_position(&self) -> i64 {
+        self.state.lock().unwrap().log.len() as i64 + 1
+    }
+
+    /// Drop every update so far, as a service does for an account that was
+    /// away too long. The messages themselves stay in the history.
+    pub(super) fn forget_updates(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.forgotten = state.log.len();
+    }
+
+    /// Position and text of each message, per conversation.
+    pub(super) fn contents(&self) -> BTreeMap<String, Vec<(i64, String)>> {
+        let state = self.state.lock().unwrap();
+        state
+            .history
+            .iter()
+            .map(|(conversation, messages)| {
+                let messages = messages
+                    .iter()
+                    .map(|(position, message)| (*position, message.content.text.clone()))
+                    .collect();
+                (conversation.clone(), messages)
+            })
+            .collect()
+    }
+
+    fn receive(&self, prepared: &Prepared) -> Receipt {
+        let _posting = self.posting.lock().unwrap();
+        let identity = String::from_utf8(prepared.identity.clone()).unwrap();
+        if let Some(receipt) = self.state.lock().unwrap().answers.get(&identity)
+            && prepared.delivery == Delivery::Deduplicated
+        {
+            return receipt.clone();
+        }
+        let mut receipt = Receipt::default();
+        match &prepared.command {
+            Command::Send {
+                conversation,
+                content,
+                reply_to,
+                ..
+            } => {
+                let position = self.next_position();
+                receipt = Receipt {
+                    refs: vec![RemoteRef::new("", position.to_string())],
+                    position: Some(position),
+                    date: Some(position * 1000),
+                    ..Receipt::default()
+                };
+                self.push(Change::Message(RemoteMessage {
+                    refs: receipt.refs.clone(),
+                    txn: Some(prepared.txn.clone()),
+                    outgoing: true,
+                    reply_to: reply_to.clone(),
+                    ..RemoteMessage::new(conversation, position, position * 1000, content.clone())
+                }));
+            }
+            Command::Edit {
+                target, content, ..
+            } => self.push(Change::Edited {
+                target: target.clone(),
+                revision: self.next_position(),
+                content: content.clone(),
+            }),
+            Command::Delete { targets, .. } => self.push(Change::Deleted(targets.clone())),
+            Command::React {
+                target, key, added, ..
+            } => self.push(Change::Reacted {
+                target: target.clone(),
+                actor: "me".into(),
+                key: key.clone(),
+                added: *added,
+            }),
+            Command::MarkRead {
+                conversation,
+                position,
+            } => self.push(Change::Read {
+                conversation: conversation.clone(),
+                reader: None,
+                position: *position,
+            }),
+        }
+        let mut state = self.state.lock().unwrap();
+        state.answers.insert(identity, receipt.clone());
+        receipt
+    }
+}
+
+pub(super) struct FakeAdapter {
+    pub(super) server: Arc<FakeServer>,
+}
+
+fn checkpoint(seen: usize) -> Vec<u8> {
+    seen.to_string().into_bytes()
+}
+
+#[async_trait]
+impl ChatAdapter for FakeAdapter {
+    fn service(&self) -> &'static str {
+        "fake"
+    }
+
+    fn identity(&self) -> Result<Option<String>> {
+        Ok(Some("me".into()))
+    }
+
+    fn sync_mode(&self) -> SyncMode {
+        SyncMode::Checkpoint
+    }
+
+    async fn authenticate(&self, input: AuthInput) -> Result<AuthStep> {
+        self.server.hold_up().await;
+        Ok(match input {
+            AuthInput::Password(password) if password == "secret" => AuthStep::Done {
+                remote_id: "me".into(),
+                name: "Ada".into(),
+            },
+            _ => AuthStep::Password {
+                hint: "it's secret".into(),
+            },
+        })
+    }
+
+    async fn run(&self, saved: Option<Vec<u8>>, sink: Sink) -> Result<()> {
+        let mut seen: usize = match saved {
+            Some(saved) => String::from_utf8(saved)?.parse()?,
+            None => 0,
+        };
+        loop {
+            let changed = self.server.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            let batch = {
+                let state = self.server.state.lock().unwrap();
+                if seen < state.forgotten {
+                    // Too far behind: skip ahead, and owe the difference.
+                    seen = state.forgotten;
+                    let mut batch = ChangeBatch::default();
+                    for conversation in state.history.keys() {
+                        batch.changes.push(Change::Gap {
+                            conversation: conversation.clone(),
+                            after: None,
+                            before: None,
+                        });
+                        batch.jobs.push(RecoveryJob {
+                            key: format!("history/{conversation}"),
+                            payload: conversation.clone().into_bytes(),
+                        });
+                    }
+                    Some(batch.checkpoint(checkpoint(seen)))
+                } else if seen < state.log.len() {
+                    let end = state
+                        .log
+                        .len()
+                        .min(seen + self.server.batch.load(Ordering::SeqCst));
+                    let changes = state.log[seen..end].to_vec();
+                    seen = end;
+                    Some(ChangeBatch::new(changes).checkpoint(checkpoint(seen)))
+                } else {
+                    None
+                }
+            };
+            match batch {
+                Some(batch) => sink.commit(batch).await?,
+                None => changed.await,
+            }
+        }
+    }
+
+    async fn recover(&self, job: RecoveryJob, sink: Sink) -> Result<()> {
+        let conversation = String::from_utf8(job.payload)?;
+        let messages: Vec<_> = {
+            let state = self.server.state.lock().unwrap();
+            state.history[&conversation].values().cloned().collect()
+        };
+        let mut changes: Vec<_> = messages.into_iter().map(Change::Message).collect();
+        changes.push(Change::GapFilled {
+            conversation,
+            from: None,
+            to: None,
+        });
+        sink.commit(ChangeBatch {
+            finished_jobs: vec![job.key],
+            ..ChangeBatch::new(changes)
+        })
+        .await
+    }
+
+    async fn load_history(
+        &self,
+        conversation: &str,
+        before: Option<i64>,
+        limit: u32,
+        sink: Sink,
+    ) -> Result<()> {
+        self.server.hold_up().await;
+        let page: Vec<_> = {
+            let state = self.server.state.lock().unwrap();
+            state.history[conversation]
+                .range(..before.unwrap_or(i64::MAX))
+                .rev()
+                .take(limit as usize)
+                .map(|(_, message)| message.clone())
+                .collect()
+        };
+        // A short page reached the start.
+        let from = (page.len() == limit as usize).then(|| page[page.len() - 1].position);
+        let mut changes: Vec<_> = page.into_iter().map(Change::Message).collect();
+        changes.push(Change::GapFilled {
+            conversation: conversation.into(),
+            from,
+            to: before.map(|before| before - 1),
+        });
+        sink.commit(ChangeBatch::new(changes)).await
+    }
+
+    fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {
+        Ok(Prepared {
+            txn: txn.into(),
+            command,
+            delivery: *self.server.delivery.lock().unwrap(),
+            identity: format!("id-{txn}").into_bytes(),
+        })
+    }
+
+    async fn execute(&self, prepared: &Prepared) -> Result<Outcome> {
+        if self.server.refuse.swap(false, Ordering::SeqCst) {
+            return Ok(Outcome::Rejected("not allowed".into()));
+        }
+        if self.server.lose_send.swap(false, Ordering::SeqCst) {
+            bail!("connection lost before the send arrived");
+        }
+        let receipt = self.server.receive(prepared);
+        if self.server.lose_answer.swap(false, Ordering::SeqCst) {
+            bail!("connection lost before the answer arrived");
+        }
+        if self.server.answer_late.load(Ordering::SeqCst) {
+            return Ok(Outcome::Accepted);
+        }
+        Ok(Outcome::Confirmed(receipt))
+    }
+
+    async fn reconcile(&self, prepared: &Prepared) -> Result<Outcome> {
+        let identity = String::from_utf8(prepared.identity.clone())?;
+        let state = self.server.state.lock().unwrap();
+        Ok(match state.answers.get(&identity) {
+            Some(receipt) => Outcome::Confirmed(receipt.clone()),
+            None => Outcome::RetryAfter(0),
+        })
+    }
+
+    async fn sign_out(&self) -> Result<()> {
+        self.server.signed_out.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
