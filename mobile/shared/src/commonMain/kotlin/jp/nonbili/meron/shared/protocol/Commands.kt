@@ -163,6 +163,8 @@ object CoreCommands {
         CoreCommand("chat.fetch", remote = false, ChatFetchParams.serializer(), JsonElement.serializer())
     val chatSearch =
         CoreCommand("chat.search", remote = false, ChatSearchParams.serializer(), ChatHits.serializer())
+    val chatDownload =
+        CoreCommand("chat.download", remote = false, ChatDownloadParams.serializer(), ChatFile.serializer())
     val chatSend =
         CoreCommand("chat.send", remote = false, ChatSendParams.serializer(), JsonElement.serializer())
     val chatEdit =
@@ -326,6 +328,7 @@ object CoreCommands {
             chatMessages,
             chatFetch,
             chatSearch,
+            chatDownload,
             chatSend,
             chatEdit,
             chatDelete,

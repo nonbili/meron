@@ -9,7 +9,7 @@ use libsignal_service::content::{
     AttachmentPointer, AttachmentPointerFlags, ContentBody, DataMessage, DataMessageFlags,
     Metadata, SyncMessage, sync_message,
 };
-use libsignal_service::prelude::{GroupMasterKey, GroupSecretParams, ProtobufMessage};
+use libsignal_service::prelude::{GroupMasterKey, GroupSecretParams};
 use libsignal_service::proto::addressable_message::Author;
 use libsignal_service::proto::body_range::{AssociatedValue, Style};
 use libsignal_service::proto::conversation_identifier::Identifier;
@@ -19,7 +19,8 @@ use libsignal_service::proto::{
 use libsignal_service::protocol::{Aci, ServiceId};
 use std::collections::BTreeSet;
 
-use super::account::{self, ACCEPTED, Account, BLOCKED, Group, PROFILE_KEYS, TIMERS, Timer};
+use super::account::{self, ACCEPTED, Account, BLOCKED, Group, PROFILE_KEYS, SENT, TIMERS, Timer};
+use super::files;
 use super::keys::hex;
 use super::library;
 use crate::chat::adapter::{ChangeBatch, Ephemeral, RecoveryJob};
@@ -64,7 +65,7 @@ pub(super) fn aci(binary: Option<&[u8]>, text: Option<&str>) -> Option<String> {
 pub(super) fn capabilities() -> Capabilities {
     Capabilities {
         send: true,
-        send_media: false,
+        send_media: true,
         reply: true,
         edit_own: true,
         delete_own: true,
@@ -675,6 +676,21 @@ impl<'a> Converter<'a> {
             None if origin.peer.is_empty() => return Ok(()),
             None => origin.peer.clone(),
         };
+        if content.group_v2.is_some() && sent.message.is_some() {
+            // For an edit made here. More of them can follow in another.
+            let at = origin.sent.to_string();
+            let known: Option<BTreeSet<String>> = account::load(self.store, SENT, &at)?;
+            let mut reached = known.unwrap_or_default();
+            reached.extend(sent.unidentified_status.iter().filter_map(|to| {
+                aci(
+                    to.destination_service_id_binary.as_deref(),
+                    to.destination_service_id.as_deref(),
+                )
+            }));
+            if !reached.is_empty() {
+                self.write(account::write(SENT, &at, Some(&reached))?);
+            }
+        }
         self.write(PrivateWrite {
             space: ACCEPTED.into(),
             key: conversation,
@@ -784,6 +800,11 @@ fn identified(conversation: &ConversationIdentifier) -> Option<String> {
 
 fn media(pointer: &AttachmentPointer) -> Media {
     let mime = pointer.content_type();
+    // The whole of a message that is too long for one.
+    let name = match (pointer.file_name(), mime) {
+        ("", "text/x-signal-plain") => "message.txt".into(),
+        (name, _) => name.to_string(),
+    };
     let flag = |flag| pointer.flags() & flag as u32 != 0;
     let kind = if flag(AttachmentPointerFlags::VoiceMessage) {
         MediaKind::Voice
@@ -799,13 +820,14 @@ fn media(pointer: &AttachmentPointer) -> Media {
     };
     Media {
         kind,
-        source: hex(&pointer.encode_to_vec()),
-        name: pointer.file_name().to_string(),
+        source: files::source(pointer),
+        name,
         mime: mime.to_string(),
         size: pointer.size().into(),
         width: pointer.width().try_into().unwrap_or(0),
         height: pointer.height().try_into().unwrap_or(0),
         duration_ms: 0,
+        spoiler: false,
     }
 }
 

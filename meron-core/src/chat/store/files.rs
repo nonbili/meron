@@ -1,0 +1,256 @@
+//! Files attached to messages. They are in a folder next to the database, each
+//! named after the message it belongs to, which is how it goes when that does.
+
+use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+
+use super::ChatStore;
+use crate::chat::model::{Content, Media, MediaKind};
+use crate::log::Level;
+
+/// Starts the `source` of a file on its way out: the rest is its name here.
+const LOCAL: &str = "local:";
+/// Starts the name of a file that belongs to no message yet.
+const NEW: &str = "new.";
+
+/// A file's extension: what tells windows and other apps its type. Letters and
+/// digits only, as it goes into a URL.
+fn extension(name: &str, mime: &str) -> String {
+    let named = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|extension| {
+            (1..=16).contains(&extension.len())
+                && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        });
+    let by_type = || {
+        match mime {
+            "image/jpeg" => "jpg",
+            "image/png" => "png",
+            "image/webp" => "webp",
+            "image/gif" => "gif",
+            "video/mp4" => "mp4",
+            "video/webm" => "webm",
+            "video/quicktime" => "mov",
+            "audio/ogg" => "ogg",
+            "audio/mpeg" => "mp3",
+            "audio/mp4" => "m4a",
+            _ => "bin",
+        }
+        .to_string()
+    };
+    named.unwrap_or_else(by_type)
+}
+
+/// What a message's file is called here.
+pub fn file_name(message: i64, media: &Media) -> String {
+    if let Some(name) = media.source.strip_prefix(LOCAL) {
+        return name.to_string();
+    }
+    let id = source_id(media);
+    format!("{message}.{id}.{}", extension(&media.name, &media.mime))
+}
+
+/// Tells an attachment from others without giving away how to get it.
+pub fn source_id(media: &Media) -> String {
+    let digest = Sha256::digest(media.source.as_bytes());
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The files that a message's new content has no use for.
+pub(super) fn left_over(message: i64, old: &Content, new: &Content) -> Vec<String> {
+    let kept: Vec<_> = new
+        .media
+        .iter()
+        .map(|media| file_name(message, media))
+        .collect();
+    let old = old.media.iter().map(|media| file_name(message, media));
+    old.filter(|name| !kept.contains(name)).collect()
+}
+
+/// The files that a message's new content calls by another name: what was sent
+/// from here needn't be fetched again.
+pub(super) fn renamed(message: i64, old: &Content, new: &Content) -> Vec<(String, String)> {
+    old.media
+        .iter()
+        .zip(&new.media)
+        .filter(|(old, new)| old.source.starts_with(LOCAL) && old.source != new.source)
+        .map(|(old, new)| (file_name(message, old), file_name(message, new)))
+        .collect()
+}
+
+fn kind(mime: &str) -> MediaKind {
+    match mime {
+        "image/jpeg" | "image/png" | "image/webp" => MediaKind::Photo,
+        "image/gif" => MediaKind::Animation,
+        _ if mime.starts_with("video/") => MediaKind::Video,
+        _ if mime.starts_with("audio/") => MediaKind::Audio,
+        _ => MediaKind::File,
+    }
+}
+
+fn message_of(name: &str) -> Option<i64> {
+    name.split('.').next()?.parse().ok()
+}
+
+impl ChatStore {
+    fn files_dir(&self) -> PathBuf {
+        self.path().with_file_name("files")
+    }
+
+    fn file_names(&self) -> Vec<String> {
+        let entries = std::fs::read_dir(self.files_dir()).into_iter().flatten();
+        entries
+            .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+            .collect()
+    }
+
+    fn remove_file(&self, name: &str) {
+        if let Err(err) = std::fs::remove_file(self.files_dir().join(name))
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            crate::mlog!(Level::Warn, "chat", "remove an attachment: {err:#}");
+        }
+    }
+
+    /// Whether a message's file is here, and where.
+    pub fn file(&self, message: i64, media: &Media) -> Option<PathBuf> {
+        let path = self.files_dir().join(file_name(message, media));
+        path.is_file().then_some(path)
+    }
+
+    /// The file to send for an attachment of a [`Command::Send`].
+    ///
+    /// [`Command::Send`]: crate::chat::model::Command::Send
+    pub fn outgoing_file(&self, media: &Media) -> Result<PathBuf> {
+        let name = media.source.strip_prefix(LOCAL);
+        let path = self.files_dir().join(name.context("not a file from here")?);
+        if !path.is_file() {
+            bail!("The file is gone");
+        }
+        Ok(path)
+    }
+
+    /// Copy a file the user picked, to send it with [`ChatStore::enqueue`]. It
+    /// may be gone from where it was by the time it goes out.
+    pub fn import_file(&self, from: &Path, name: &str, mime: &str) -> Result<Media> {
+        let local = format!(
+            "{NEW}{}.{}",
+            uuid::Uuid::new_v4().simple(),
+            extension(name, mime)
+        );
+        std::fs::create_dir_all(self.files_dir())?;
+        let size = std::fs::copy(from, self.files_dir().join(&local))
+            .inspect_err(|_| self.remove_file(&local))
+            .with_context(|| format!("Couldn't read {name}"))?;
+        Ok(Media {
+            kind: kind(mime),
+            source: format!("{LOCAL}{local}"),
+            name: name.into(),
+            mime: mime.into(),
+            size: size as i64,
+            width: 0,
+            height: 0,
+            duration_ms: 0,
+            spoiler: false,
+        })
+    }
+
+    /// Give a new message the files it was made with.
+    pub(super) fn claim_files(&self, message: i64, content: &mut Content) -> Result<()> {
+        for media in &mut content.media {
+            let new = media.source.strip_prefix(LOCAL);
+            let Some(rest) = new.and_then(|name| name.strip_prefix(NEW)) else {
+                bail!("not a file from here");
+            };
+            let name = format!("{message}.{rest}");
+            let dir = self.files_dir();
+            std::fs::rename(dir.join(format!("{NEW}{rest}")), dir.join(&name))
+                .context("The file is gone")?;
+            media.source = format!("{LOCAL}{name}");
+        }
+        Ok(())
+    }
+
+    /// Where to put a file while it is fetched. Follow with
+    /// [`ChatStore::keep_download`] or remove it.
+    pub fn new_download(&self) -> Result<PathBuf> {
+        std::fs::create_dir_all(self.files_dir())?;
+        let name = format!("{NEW}{}", uuid::Uuid::new_v4().simple());
+        Ok(self.files_dir().join(name))
+    }
+
+    /// Make a fetched file the message's, unless that was deleted or given
+    /// another one meanwhile.
+    pub fn keep_download(&self, message: i64, media: &Media, from: &Path) -> Result<()> {
+        let name = file_name(message, media);
+        std::fs::rename(from, self.files_dir().join(&name))?;
+        if !self.is_named(message, &name)? {
+            self.remove_file(&name);
+            bail!("The file is no longer in the message");
+        }
+        Ok(())
+    }
+
+    pub(super) fn rename_files(&self, names: &[(String, String)]) {
+        let dir = self.files_dir();
+        for (from, to) in names {
+            // It can be fetched again.
+            if let Err(err) = std::fs::rename(dir.join(from), dir.join(to)) {
+                crate::mlog!(Level::Warn, "chat", "rename an attachment: {err:#}");
+            }
+        }
+    }
+
+    /// Whether a message has a file of this name.
+    fn is_named(&self, message: i64, name: &str) -> Result<bool> {
+        let row = self.message(message)?;
+        Ok(row.is_some_and(|row| {
+            let mut media = row.content.media.iter();
+            media.any(|media| file_name(message, media) == name)
+        }))
+    }
+
+    pub(super) fn remove_named(&self, names: &[String]) {
+        for name in names {
+            self.remove_file(name);
+        }
+    }
+
+    /// Let go of files that were to go out with messages that couldn't be
+    /// queued.
+    pub fn drop_outgoing(&self, all: &[Media]) {
+        for media in all {
+            if let Some(name) = media.source.strip_prefix(LOCAL) {
+                self.remove_file(name);
+            }
+        }
+    }
+
+    pub(super) fn remove_files(&self, messages: &[i64]) {
+        for name in self.file_names() {
+            if message_of(&name).is_some_and(|message| messages.contains(&message)) {
+                self.remove_file(&name);
+            }
+        }
+    }
+
+    /// Remove what a crash left behind. Before anything is fetched or sent.
+    pub fn sweep_files(&self) -> Result<()> {
+        for name in self.file_names() {
+            let known = match message_of(&name) {
+                Some(message) => self.is_named(message, &name)?,
+                None => false,
+            };
+            if !known {
+                self.remove_file(&name);
+            }
+        }
+        Ok(())
+    }
+}

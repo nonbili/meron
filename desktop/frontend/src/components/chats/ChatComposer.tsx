@@ -1,10 +1,19 @@
-import { SendHorizontal, X } from 'lucide-react'
+import { Paperclip, SendHorizontal, X } from 'lucide-react'
 import { observable } from '@legendapp/state'
 import { useValue } from '@legendapp/state/react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import { chatCommand, chatKey } from '../../states/chats'
+import { addAttachments, attached$, attachToChat, detachFromChat } from '../../states/chatFiles'
+import { showToast } from '../../states/ui'
+import { errorMessage } from '../../lib/errors'
+import { pickStagedFiles, stagedAttachment } from '../../lib/composerMedia'
+import type { ComposerAttachment } from '../../types'
 import { IconButton } from '../button/IconButton'
+import { extractClipboardImages, readClipboardImages } from '../chat/quickReplyClipboard'
+import { AttachmentImagePreview } from '../composer/AttachmentImagePreview'
+import { needsClipboardImageFallback, readNativeClipboardImage } from '../composer/composerHelpers'
+import { PendingAttachmentList } from '../composer/PendingAttachmentList'
 import { maskedText, messageText } from './ChatBubble'
 import { useChatLabels } from './labels'
 
@@ -19,6 +28,8 @@ export const drafts$ = observable({
   replies: {} as Record<string, ChatMessage>,
   sending: {} as Record<string, boolean>,
 })
+
+const NONE: ComposerAttachment[] = []
 
 /** Mounted anew for each chat. */
 export function ChatComposer({
@@ -41,6 +52,14 @@ export function ChatComposer({
   const busy = useValue(() => !!drafts$.sending[key].get())
   const editing = composing?.kind === 'edit' ? composing.message : null
   const text = editing ? edited : draft
+  const attached = useValue(() => attached$.files[key].get()) ?? NONE
+  const reading = useValue(() => !!attached$.reading[key].get())
+  const [preview, setPreview] = useState<ComposerAttachment | null>(null)
+  const lastPaste = useRef(0)
+  const canAttach = chat.can_send_files && !editing
+  // An edit leaves them for the next message.
+  const files = editing ? NONE : attached
+  const ready = (!!text.trim() || files.length > 0) && !busy && (!!editing || !reading)
 
   const change = (value: string) => {
     if (editing) return setEdited(value)
@@ -64,7 +83,7 @@ export function ChatComposer({
   }, [text])
 
   const submit = async () => {
-    if (!text.trim() || busy) return
+    if (!ready) return
     drafts$.sending[key].set(true)
     const account = { account_id: chat.account_id }
     const done = editing
@@ -78,15 +97,51 @@ export function ChatComposer({
           chat_id: chat.id,
           text,
           reply_to: composing?.message.id ?? 0,
+          files: files.map(({ key, filename, mime, width = 0, height = 0 }) => ({
+            key,
+            name: filename,
+            mime,
+            width,
+            height,
+          })),
         })
     drafts$.sending[key].delete()
     if (!done) return
     if (!editing) {
       change('')
+      // Any added meanwhile stay.
+      attached$.files[key].set((now) => (now ?? []).filter((file) => !files.includes(file)))
       onSent()
     }
     if (composing) onDone(composing)
     input.current?.focus()
+  }
+
+  const pick = async () => {
+    try {
+      attachToChat(key, await pickStagedFiles(label('attach')))
+    } catch (error) {
+      showToast(errorMessage(error, ''), 'error')
+    }
+    input.current?.focus()
+  }
+
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const images = extractClipboardImages(event.clipboardData)
+    if (!canAttach || !images.length) return
+    event.preventDefault()
+    lastPaste.current = Date.now()
+    attachToChat(key, images)
+  }
+
+  // WebKitGTK often leaves a picture out of the paste itself.
+  const pasteElsewhere = async () => {
+    const started = Date.now()
+    const images = await readClipboardImages().catch(() => [])
+    const native = images.length ? null : await readNativeClipboardImage().catch(() => null)
+    if (lastPaste.current >= started) return
+    if (images.length) attachToChat(key, images)
+    else if (native) addAttachments(key, [stagedAttachment({ ...native, name: native.filename })])
   }
 
   if (!chat.can_send)
@@ -121,7 +176,20 @@ export function ChatComposer({
           />
         </div>
       )}
+      {files.length > 0 && (
+        <div className="mb-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+          <PendingAttachmentList
+            attachments={files}
+            onRemove={(id) => !busy && detachFromChat(key, id)}
+            onPreviewImage={setPreview}
+          />
+        </div>
+      )}
+      {preview && <AttachmentImagePreview attachment={preview} onClose={() => setPreview(null)} />}
       <div className="flex items-end gap-2">
+        {canAttach && (
+          <IconButton icon={Paperclip} label={label('attach')} disabled={busy} onClick={() => void pick()} />
+        )}
         <textarea
           ref={input}
           rows={1}
@@ -131,10 +199,13 @@ export function ChatComposer({
           placeholder={label('placeholder')}
           aria-label={label('placeholder')}
           onChange={(event) => change(event.target.value)}
+          onPaste={paste}
           onKeyDown={(event) => {
             // An input method still composing keeps its keys; WebKit reports that as keyCode 229.
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+              if (canAttach && needsClipboardImageFallback()) void pasteElsewhere()
+            } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
               event.preventDefault()
               void submit()
             } else if (event.key === 'Escape' && composing) {
@@ -149,7 +220,7 @@ export function ChatComposer({
           icon={SendHorizontal}
           variant="accent"
           label={label(editing ? 'save' : 'send')}
-          disabled={!text.trim() || busy}
+          disabled={!ready}
           onClick={() => void submit()}
         />
       </div>

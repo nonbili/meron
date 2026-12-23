@@ -38,9 +38,9 @@ func TestChatNotificationsAreReplacedAndWithdrawn(t *testing.T) {
 	var log []string
 	shown := 0
 	c := &chatNotifications{
-		handles: map[chatRef]string{},
-		show:    func(notification) string { shown++; return fmt.Sprint(shown) },
-		hide:    func(handle string) { log = append(log, handle) },
+		shown: map[chatRef]shownChat{},
+		show:  func(notification) string { shown++; return fmt.Sprint(shown) },
+		hide:  func(handle string) { log = append(log, handle) },
 	}
 	quiet := arrival(3, 1, "", "at night", "")
 	quiet["quiet"] = true
@@ -48,7 +48,12 @@ func TestChatNotificationsAreReplacedAndWithdrawn(t *testing.T) {
 	c.arrived(arrival(3, 1, "", "one", ""), nativeLabels{})
 	c.arrived(arrival(3, 2, "", "two", ""), nativeLabels{})
 	c.arrived(arrival(4, 1, "", "elsewhere", ""), nativeLabels{})
-	c.settled(map[string]any{"account_id": "a1", "chat_id": float64(3)})
+	// The one on screen is still unread, then it isn't.
+	c.settled(map[string]any{"account_id": "a1", "chat_id": float64(3), "left": []any{float64(7)}})
+	if len(log) != 1 {
+		t.Fatalf("withdrew %v", log)
+	}
+	c.settled(map[string]any{"account_id": "a1", "chat_id": float64(3), "left": []any{float64(1)}})
 	c.settled(map[string]any{"account_id": "a2", "chat_id": float64(0)})
 	if want := []string{"1", "2"}; !reflect.DeepEqual(log, want) {
 		t.Fatalf("withdrew %v, want %v", log, want)

@@ -823,6 +823,8 @@ data class Chat(
     val lastMessage: ChatPreview? = null,
     @SerialName("can_send")
     val canSend: Boolean = false,
+    @SerialName("can_send_files")
+    val canSendFiles: Boolean = false,
     @SerialName("can_reply")
     val canReply: Boolean = false,
     @SerialName("can_react")
@@ -850,6 +852,9 @@ data class ChatAccount(
     /** Whether it needs signing in to again. */
     @SerialName("signed_out")
     val signedOut: Boolean = false,
+    /** Whether Meron can get attachments from this service. */
+    @SerialName("can_download")
+    val canDownload: Boolean = false,
 )
 
 /** The chat accounts, and the services another can be added on. */
@@ -871,6 +876,19 @@ data class ChatDeleteParams(
     val forEveryone: Boolean,
 )
 
+/** `chat.download`: fetch an attachment, unless it is here. */
+@Serializable
+data class ChatDownloadParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    /** Which of the message's attachments, from 0. */
+    val index: Long,
+    /** The attachment's id: an edit can put another in its place. */
+    val id: String,
+)
+
 /** `chat.edit`: change a message this account sent. */
 @Serializable
 data class ChatEditParams(
@@ -890,6 +908,13 @@ data class ChatFetchParams(
     val chatId: Long,
     /** The message they come right before, or 0 for the newest. */
     val before: Long = 0L,
+)
+
+/** A file that is here. */
+@Serializable
+data class ChatFile(
+    /** See `ChatMedia::file`. */
+    val file: String = "",
 )
 
 /** A message found by its words. */
@@ -930,12 +955,25 @@ data class ChatListParams(
 
 @Serializable
 data class ChatMedia(
+    /** Tells it from another that takes its place in an edit. */
+    val id: String = "",
     /** `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`. */
     val kind: String = "",
     val name: String = "",
+    val mime: String = "",
     val size: Long = 0L,
+    /** In pixels, or 0 when unknown. */
+    val width: Int = 0,
+    val height: Int = 0,
     @SerialName("duration_ms")
     val durationMs: Long = 0L,
+    /** Whether the sender covered it, to be shown only on request. */
+    val spoiler: Boolean = false,
+    /**
+     * What to ask for under `/media/`, or empty when the file isn't here:
+     * see `chat.download`.
+     */
+    val file: String = "",
 )
 
 @Serializable
@@ -1077,6 +1115,17 @@ data class ChatSearchParams(
     val query: String,
 )
 
+/** A file on this machine, which is copied. */
+@Serializable
+data class ChatSendFile(
+    val path: String,
+    val name: String,
+    val mime: String,
+    /** In pixels, for a picture, or 0 when unknown. */
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
 /** `chat.send`: write in a chat. */
 @Serializable
 data class ChatSendParams(
@@ -1088,6 +1137,8 @@ data class ChatSendParams(
     /** The message it answers, or 0. */
     @SerialName("reply_to")
     val replyTo: Long = 0L,
+    /** What to send with it, each file in a message of its own. */
+    val files: List<ChatSendFile> = emptyList(),
 )
 
 /**

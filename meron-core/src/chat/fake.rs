@@ -378,6 +378,21 @@ impl ChatAdapter for FakeAdapter {
         })
     }
 
+    fn can_download(&self) -> bool {
+        true
+    }
+
+    async fn download(
+        &self,
+        _conversation: &str,
+        _message: &RemoteRef,
+        media: &Media,
+        to: &std::path::Path,
+    ) -> Result<()> {
+        std::fs::write(to, &media.source)?;
+        Ok(())
+    }
+
     async fn execute(&self, prepared: &Prepared) -> Result<Outcome> {
         if self.server.refuse.swap(false, Ordering::SeqCst) {
             return Ok(Outcome::Rejected("not allowed".into()));

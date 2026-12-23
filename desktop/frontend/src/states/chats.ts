@@ -13,6 +13,7 @@ import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
 import { chatText } from '../components/chats/labels'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
+import { forgetAttachments } from './chatFiles'
 import { showToast, ui$ } from './ui'
 
 /** Chats on other services (Telegram, Signal). Mail shown as a conversation is
@@ -353,6 +354,7 @@ export function openNotifiedChat(threadId: string): boolean {
 export async function signOutOfChat(accountId: string, anyway: boolean) {
   await invoke('chat.signOut', { account_id: accountId, anyway })
   if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()
+  forgetAttachments(accountId)
   await Promise.all([loadChatAccounts(), loadChats()])
 }
 

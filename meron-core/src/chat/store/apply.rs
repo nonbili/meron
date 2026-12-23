@@ -4,6 +4,7 @@ use anyhow::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::collections::BTreeSet;
 
+use super::files::{left_over, renamed};
 use super::{ChatEvent, ChatStore, PrivateWrite};
 use crate::chat::adapter::{ChangeBatch, Receipt};
 use crate::chat::model::*;
@@ -24,6 +25,12 @@ pub(super) struct Touched {
     pub conversations: BTreeSet<i64>,
     /// Messages that came in unread.
     arrived: Vec<i64>,
+    /// Messages that are gone, and with them their files.
+    gone: Vec<i64>,
+    /// Files that go by another name now.
+    renamed: Vec<(String, String)>,
+    /// Files that a message no longer has.
+    left_over: Vec<String>,
 }
 
 impl Touched {
@@ -118,6 +125,12 @@ impl ChatStore {
 
     /// Say what a transaction did, once it is committed.
     pub(super) fn tell(&self, touched: Touched) {
+        // First, for whoever looks once told.
+        self.rename_files(&touched.renamed);
+        self.remove_named(&touched.left_over);
+        if !touched.gone.is_empty() {
+            self.remove_files(&touched.gone);
+        }
         if !touched.conversations.is_empty() {
             self.notify(ChatEvent::Changed(
                 touched.conversations.into_iter().collect(),
@@ -212,6 +225,11 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
             Some(id) => {
                 let mut content = content.clone();
                 drop_invalid_entities(&mut content);
+                let old = content_of(tx, id)?;
+                if content.media.is_empty() {
+                    // Only the words change.
+                    content.media.clone_from(&old.media);
+                }
                 let changed = tx.execute(
                     "UPDATE messages SET text = ?2, content = ?3, revision = ?4, edited = 1,
                             state = 'ok'
@@ -219,6 +237,7 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
                     params![id, content.text, content_json(&content)?, revision],
                 )?;
                 if changed > 0 {
+                    touched.left_over.extend(left_over(id, &old, &content));
                     touch(tx, id, touched)?;
                 }
             }
@@ -553,7 +572,7 @@ fn store_message(
         }
         return Ok(());
     }
-    let Some(id) = merge_known(tx, local, &message.refs)? else {
+    let Some(id) = merge_known(tx, local, &message.refs, touched)? else {
         if insert {
             insert_message(tx, message, touched)?;
         } else if let Some(target) = message.refs.first() {
@@ -583,6 +602,13 @@ fn store_message(
         return Ok(());
     }
     let row = MessageColumns::new(tx, message)?;
+    let old = content_of(tx, id)?;
+    if !old.media.is_empty() {
+        touched.renamed.extend(renamed(id, &old, &message.content));
+        touched
+            .left_over
+            .extend(left_over(id, &old, &message.content));
+    }
     tx.prepare_cached(
         "UPDATE messages SET conversation_id = ?2, sender_id = ?3, outgoing = ?4, position = ?5,
                 date = ?6, thread = ?7, reply_scope = ?8, reply_ref = ?9, revision = ?10,
@@ -722,11 +748,23 @@ fn add_refs(tx: &Connection, id: i64, refs: &[RemoteRef]) -> Result<()> {
     Ok(())
 }
 
+fn content_of(tx: &Connection, id: i64) -> Result<Content> {
+    let content: String = tx
+        .prepare_cached("SELECT content FROM messages WHERE id = ?1")?
+        .query_row([id], |row| row.get(0))?;
+    Ok(serde_json::from_str(&content)?)
+}
+
 /// The one row for a message known as `local` and as each of `refs`. A send
 /// can be stored twice, once when the user sent it and once from syncing,
 /// before anything ties the two together; then the first row stays, as others
 /// may point to it.
-fn merge_known(tx: &Connection, local: Option<i64>, refs: &[RemoteRef]) -> Result<Option<i64>> {
+fn merge_known(
+    tx: &Connection,
+    local: Option<i64>,
+    refs: &[RemoteRef],
+    touched: &mut Touched,
+) -> Result<Option<i64>> {
     let mut rows = BTreeSet::new();
     for target in refs {
         rows.extend(find(tx, target)?);
@@ -736,6 +774,9 @@ fn merge_known(tx: &Connection, local: Option<i64>, refs: &[RemoteRef]) -> Resul
     };
     rows.remove(&keep);
     for extra in rows {
+        let names = renamed(keep, &content_of(tx, keep)?, &content_of(tx, extra)?);
+        touched.renamed.extend(names);
+        touched.gone.push(extra);
         tx.execute(
             "UPDATE messages SET
                (conversation_id, sender_id, outgoing, position, date, thread, reply_scope,
@@ -796,7 +837,7 @@ pub(super) fn confirm(
     if is_deleted(tx, &receipt.refs)? {
         return delete_message(tx, local, touched);
     }
-    merge_known(tx, Some(local), &receipt.refs)?;
+    merge_known(tx, Some(local), &receipt.refs, touched)?;
     add_refs(tx, local, &receipt.refs)?;
     // Without a position from the service, it goes after what is there now.
     tx.execute(
@@ -841,6 +882,7 @@ pub(super) fn delete_message(tx: &Connection, id: i64, touched: &mut Touched) ->
         params![conversation, outgoing, position],
     )?;
     touched.insert(conversation);
+    touched.gone.push(id);
     Ok(())
 }
 

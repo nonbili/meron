@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use super::*;
 use crate::chat::conformance::{KEY, eventually};
 use crate::chat::fake::{FakeAdapter, FakeServer};
+use crate::chat::model::*;
 use crate::chat::store::PrivateWrite;
 use crate::chat::{Capabilities, Change, ConversationPatch};
 use crate::commands::chat::run;
@@ -528,6 +529,54 @@ async fn a_new_session_reaches_its_account_after_a_crash() {
     new.write_private(&[write(b"stale")]).unwrap();
     store.adopt_session(&new, &id, |_| true).unwrap();
     assert_eq!(store.private("session", "key").unwrap().unwrap(), b"new");
+    drop((new, store));
+
+    // Or before it could look whether the account is here.
+    accounts.remove(&id).ok();
+    for id in accounts.list().unwrap() {
+        if id != account {
+            accounts.remove(&id).unwrap();
+        }
+    }
+    let (_, new) = accounts.create("fake").unwrap();
+    new.write_private(&[write(b"newer")]).unwrap();
+    new.set_meta(ADDING, &format!("for {account}")).unwrap();
+    new.set_meta(NAME, "Ada").unwrap();
+    // This one's person is here too, with a session that works.
+    let (_, second) = accounts.create("fake").unwrap();
+    second.write_private(&[write(b"second")]).unwrap();
+    second.set_meta(ADDING, "for ").unwrap();
+    second.set_meta(NAME, "Ada").unwrap();
+    drop((new, second));
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    eventually("the second session is ended", || {
+        accounts.list().unwrap() == [account.as_str()]
+    })
+    .await;
+    let store = f.chats.store(&account).unwrap();
+    assert_eq!(store.private("session", "key").unwrap().unwrap(), b"newer");
+    drop(store);
+
+    // The account was removed before its second session could be ended.
+    f.chats.sign_out(&account, true).await.unwrap();
+    let (_, second) = accounts.create("fake").unwrap();
+    second.set_meta(ADDING, DUPLICATE).unwrap();
+    second.set_meta(NAME, "Ada").unwrap();
+    drop(second);
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    assert!(f.chats.accounts().await.unwrap().is_empty());
+    eventually("it is ended all the same", || {
+        accounts.list().unwrap().is_empty()
+    })
+    .await;
 }
 
 fn arrivals(f: &Fixture) -> Vec<(usize, String)> {
@@ -560,8 +609,23 @@ async fn unread_messages_are_announced_until_they_are_read() {
     let settled = News::Settled {
         account: account.clone(),
         chat: id,
+        left: Vec::new(),
     };
     assert!(!f.news.lock().unwrap().contains(&settled));
+
+    // The words of one that is deleted leave the screen.
+    let deleted = f.messages(&chat).await.remove(0);
+    let store = f.chats.store(&account).unwrap();
+    let row = store.message(deleted["id"].as_i64().unwrap());
+    let refs = row.unwrap().unwrap().refs;
+    f.server.push(Change::Deleted(refs));
+    eventually("it is known to be gone", || {
+        f.news.lock().unwrap().iter().any(|news| match news {
+            News::Settled { chat, left, .. } => *chat == id && left.len() == 1,
+            _ => false,
+        })
+    })
+    .await;
     let newest = f.messages(&chat).await.remove(0);
     f.ask(
         "chat.markRead",
@@ -590,4 +654,72 @@ async fn unread_messages_are_announced_until_they_are_read() {
     f.server.say_now("busy", "buy this");
     tokio::time::sleep(ANNOUNCE_AFTER + Duration::from_millis(500)).await;
     assert_eq!(arrivals(&f).len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attachments_are_fetched_and_sent() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let mut message = RemoteMessage {
+        sender: Some("grace".into()),
+        refs: vec![RemoteRef::new("", "1")],
+        ..RemoteMessage::new("room", 1, now_ms(), Content::text("look"))
+    };
+    message.content.media.push(Media {
+        kind: MediaKind::Photo,
+        source: "a tree".into(),
+        name: String::new(),
+        mime: "image/jpeg".into(),
+        size: 6,
+        width: 30,
+        height: 20,
+        duration_ms: 0,
+        spoiler: false,
+    });
+    f.server.push(Change::Message(message));
+    let chat = f.chat(|chat| chat["last_message"]["text"] == "look").await;
+    let shown = f.messages(&chat).await.remove(0);
+    assert_eq!(shown["media"][0]["width"], 30);
+    assert_eq!(shown["media"][0]["file"], "");
+    let ask = json!({ "account_id": account, "message_id": shown["id"], "index": 0, "id": shown["media"][0]["id"] });
+    let other = json!({ "account_id": account, "message_id": shown["id"], "index": 0, "id": "x" });
+    f.run("chat.download", other).await.unwrap_err();
+    let answer = f.ask("chat.download", ask).await;
+    let key = answer["file"].as_str().unwrap().to_string();
+    assert_eq!(f.messages(&chat).await[0]["media"][0]["file"], key);
+    let name = key.strip_prefix(&format!("chats/{account}/")).unwrap();
+    let folder = f.dir.join("chat").join(&account).join("files");
+    assert_eq!(std::fs::read(folder.join(name)).unwrap(), b"a tree");
+    let missing =
+        json!({ "account_id": account, "message_id": shown["id"], "index": 1, "id": "x" });
+    f.run("chat.download", missing).await.unwrap_err();
+
+    let paths = ["one.txt", "two.txt"].map(|name| {
+        let path = f.dir.join(name);
+        std::fs::write(&path, name).unwrap();
+        json!({ "path": path, "name": name, "mime": "text/plain" })
+    });
+    let send = |text: &str, files: Value| json!({ "account_id": account, "chat_id": chat["id"], "text": text, "files": files });
+    f.run("chat.send", send("", json!([]))).await.unwrap_err();
+    let gone = json!([paths[0], { "path": f.dir.join("gone"), "name": "gone", "mime": "" }]);
+    f.run("chat.send", send("hi", gone)).await.unwrap_err();
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    assert_eq!(f.messages(&chat).await.len(), 1);
+    f.ask("chat.send", send("both", json!(paths))).await;
+    f.ask("chat.send", send(&"long ".repeat(300), json!([paths[0]])))
+        .await;
+    let sent = f.messages(&chat).await;
+    let parts: Vec<_> = sent
+        .iter()
+        .rev()
+        .skip(1)
+        .map(|message| {
+            let words = message["runs"].as_array().unwrap().len();
+            (words, message["media"][0]["name"].as_str().unwrap_or(""))
+        })
+        .collect();
+    assert_eq!(
+        parts,
+        [(1, "one.txt"), (0, "two.txt"), (1, ""), (0, "one.txt")]
+    );
 }

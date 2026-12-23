@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
-import { chatKey, chats$, closeChat, openNotifiedChat, timeline$, watchChats } from '../../states/chats'
+import { chatKey, chats$, closeChat, openNotifiedChat, signOutOfChat, timeline$, watchChats } from '../../states/chats'
+import { attached$, detachFromChat, downloads$ } from '../../states/chatFiles'
 import { ui$ } from '../../states/ui'
 import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
@@ -11,7 +12,15 @@ import { ChatPane } from './ChatPane'
 import { ChatsButton } from './ChatsButton'
 import { ChatsList } from './ChatsList'
 
-const account = { id: 'a1', service: 'telegram', name: 'Ada', unread: 1, problem: '', signed_out: false }
+const account = {
+  id: 'a1',
+  service: 'telegram',
+  name: 'Ada',
+  unread: 1,
+  problem: '',
+  signed_out: false,
+  can_download: true,
+}
 
 const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   account_id: 'a1',
@@ -25,6 +34,7 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   last_date: 1_700_000_000_000,
   last_message: null,
   can_send: true,
+  can_send_files: true,
   can_reply: true,
   can_react: true,
   can_edit: true,
@@ -69,7 +79,11 @@ const page = (messages: ChatMessage[], more: Partial<ChatPage> = {}): Partial<Ch
   ...more,
 })
 
+const originalObserver = globalThis.IntersectionObserver
+
 beforeEach(() => {
+  // Everything counts as in view.
+  globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver
   calls = []
   events = {}
   answers = {
@@ -102,6 +116,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  globalThis.IntersectionObserver = originalObserver
   stop?.()
   stop = undefined
   cleanup()
@@ -118,6 +133,8 @@ afterEach(() => {
     typing: {},
   })
   drafts$.set({ text: {}, replies: {}, sending: {} })
+  attached$.set({ files: {}, reading: {} })
+  downloads$.set({})
   ui$.chatsOpen.set(false)
   ui$.setupOpen.set(false)
 })
@@ -159,7 +176,7 @@ it('opens a chat, marks it read and sends a message', async () => {
   expect(called('chat.send')).toEqual([])
   fireEvent.keyDown(input, { key: 'Enter' })
   await waitFor(() => expect(input.value).toBe(''))
-  expect(called('chat.send')).toEqual([{ account_id: 'a1', chat_id: 1, text: 'On my way', reply_to: 0 }])
+  expect(called('chat.send')).toEqual([{ account_id: 'a1', chat_id: 1, text: 'On my way', reply_to: 0, files: [] }])
 })
 
 it('leaves a chat unread while the window is in the background', async () => {
@@ -638,4 +655,132 @@ it('adds an account from Settings in the same dialog', async () => {
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(ui$.setupOpen.peek()).toBe(false)
   expect(chats$.adding.peek()).toBe('')
+})
+
+const media = (kind: string, mime: string, more = {}) => ({
+  kind,
+  mime,
+  name: '',
+  size: 2048,
+  width: 0,
+  height: 0,
+  duration_ms: 0,
+  id: 'ab',
+  spoiler: false,
+  file: '',
+  ...more,
+})
+
+const withMedia = (one: ReturnType<typeof media>) => () =>
+  page([message(12, '', { media: [one] }), message(11, 'See you there')])
+
+it('gets pictures by itself, and other files when asked', async () => {
+  answers['chat.download'] = () => ({ file: 'chats/a1/12.ab.jpg' })
+  answers['chat.messages'] = withMedia(media('photo', 'image/jpeg', { width: 640, height: 320 }))
+  const view = await openBob()
+  const picture = await view.findByRole('button', { name: 'Photo' })
+  expect(picture.querySelector('img')!.getAttribute('src')).toBe('/media/chats/a1/12.ab.jpg')
+  expect(called('chat.download')).toEqual([{ account_id: 'a1', message_id: 12, index: 0, id: 'ab' }])
+  fireEvent.click(picture)
+  expect(document.querySelectorAll('img')).toHaveLength(2)
+  fireEvent.keyDown(window, { key: 'Escape' })
+
+  cleanup()
+  closeChat()
+  answers['chat.messages'] = withMedia(media('file', 'application/pdf', { name: 'plan.pdf' }))
+  answers['chat.download'] = () => {
+    throw new Error('offline')
+  }
+  const other = await openBob()
+  const file = await other.findByRole('button', { name: /plan\.pdf/ })
+  expect(called('chat.download')).toHaveLength(1)
+  fireEvent.click(file)
+  await other.findByText(/be downloaded/)
+  expect(called('mail.openAttachment')).toEqual([])
+  answers['chat.download'] = () => ({ file: 'chats/a1/12.cd.pdf' })
+  answers['mail.openAttachment'] = () => ({ opened: true })
+  fireEvent.click(file)
+  await waitFor(() =>
+    expect(called('mail.openAttachment')).toEqual([{ key: 'chats/a1/12.cd.pdf', filename: 'plan.pdf' }]),
+  )
+})
+
+it('shows a covered picture only when asked', async () => {
+  answers['chat.download'] = () => ({ file: 'chats/a1/12.ab.jpg' })
+  answers['chat.messages'] = withMedia(media('photo', 'image/jpeg', { spoiler: true }))
+  const view = await openBob()
+  const cover = await view.findByRole('button', { name: /Hidden/ })
+  expect(called('chat.download')).toEqual([])
+  fireEvent.click(cover)
+  expect((await view.findByRole('button', { name: 'Photo' })).querySelector('img')).toBeTruthy()
+})
+
+it('shows the new file when an edit replaces one', async () => {
+  answers['chat.download'] = () => ({ file: 'chats/a1/12.ab.jpg' })
+  answers['chat.messages'] = withMedia(media('photo', 'image/jpeg'))
+  const view = await openBob()
+  await view.findByRole('button', { name: 'Photo' })
+  answers['chat.download'] = () => ({ file: 'chats/a1/12.cd.jpg' })
+  answers['chat.messages'] = withMedia(media('photo', 'image/jpeg', { id: 'cd' }))
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  await waitFor(() => expect(view.container.querySelector('img[src$="12.cd.jpg"]')).toBeTruthy())
+})
+
+it('lets go of what was attached when the account is removed', async () => {
+  const file = { key: 'outgoing/one.txt', name: 'one.txt', mime: 'text/plain', size: 5, digest: 'one' }
+  answers['system.pickFiles'] = () => ({ files: [file] })
+  answers['chat.signOut'] = () => ({ ok: true })
+  const view = await openBob()
+  fireEvent.click(view.getByRole('button', { name: 'Attach files' }))
+  await view.findByText('one.txt')
+  await act(() => signOutOfChat('a1', false))
+  expect(attached$.files['a1:1'].peek()).toBeUndefined()
+  expect(called('composer.releaseFiles')).toEqual([{ keys: ['outgoing/one.txt'] }])
+})
+
+it('leaves attachments to a service Meron cannot get them from', async () => {
+  answers['chat.accounts'] = () => ({ services: [], accounts: [{ ...account, can_download: false }] })
+  answers['chat.messages'] = withMedia(media('photo', 'image/jpeg'))
+  const view = await openBob()
+  const photo = await view.findByRole('button', { name: /Photo/ })
+  expect((photo as HTMLButtonElement).disabled).toBe(true)
+  expect(photo.title).toContain('Open it in Telegram')
+  expect(called('chat.download')).toEqual([])
+})
+
+it('sends files, with or without words', async () => {
+  const staged = (name: string) => ({ key: `outgoing/${name}`, name, mime: 'text/plain', size: 5, digest: name })
+  answers['system.pickFiles'] = () => ({ files: [staged('one.txt'), staged('two.txt')] })
+  const view = await openBob()
+  const send = view.getByRole('button', { name: 'Send' }) as HTMLButtonElement
+  expect(send.disabled).toBe(true)
+  fireEvent.click(view.getByRole('button', { name: 'Attach files' }))
+  await view.findByText('two.txt')
+  act(() => detachFromChat('a1:1', attached$.files['a1:1'].peek()![0].id))
+  expect(view.queryByText('one.txt')).toBeNull()
+  expect(called('composer.releaseFiles')).toEqual([{ keys: ['outgoing/one.txt'] }])
+
+  answers['chat.send'] = () => {
+    throw new Error('disk full')
+  }
+  fireEvent.click(send)
+  await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+  await waitFor(() => expect(send.disabled).toBe(false))
+  view.getByText('two.txt')
+  answers['chat.send'] = () => ({ ok: true })
+  fireEvent.click(send)
+  await waitFor(() => expect(view.queryByText('two.txt')).toBeNull())
+  expect(called('chat.send')[1]).toEqual({
+    account_id: 'a1',
+    chat_id: 1,
+    text: '',
+    reply_to: 0,
+    files: [{ key: 'outgoing/two.txt', name: 'two.txt', mime: 'text/plain', width: 0, height: 0 }],
+  })
+})
+
+it('offers no files where they may not be sent', async () => {
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { can_send_files: false })] })
+  const view = await openBob()
+  expect(view.queryByRole('button', { name: 'Attach files' })).toBeNull()
 })

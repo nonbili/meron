@@ -179,6 +179,9 @@ pub struct Media {
     pub height: i32,
     #[serde(default)]
     pub duration_ms: i64,
+    /// Whether the sender covered it, to be shown only on request.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub spoiler: bool,
 }
 
 /// An event in a conversation, for the front-end to put into words.

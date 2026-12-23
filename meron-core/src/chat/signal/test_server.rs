@@ -2,19 +2,25 @@
 //! the real one, both ways: a key that Meron loses or uses twice shows up
 //! here as a message that nobody can read.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use futures::channel::mpsc;
 use futures::{FutureExt, StreamExt};
+use libsignal_service::attachment_cipher::encrypt_in_place;
 use libsignal_service::configuration::SignalServers;
 use libsignal_service::content::{ContentBody, DataMessage, EditMessage, GroupContextV2};
 use libsignal_service::envelope::Envelope;
 use libsignal_service::master_key::StorageServiceKey;
 use libsignal_service::pre_keys::{KyberPreKeyStoreExt, PreKeysStore};
 use libsignal_service::prelude::{ProfileKey, ProtobufMessage};
+use libsignal_service::proto::attachment_pointer::AttachmentIdentifier;
 use libsignal_service::proto::envelope::Type;
-use libsignal_service::proto::{Content as Proto, StorageRecord, content, data_message};
+use libsignal_service::proto::{
+    AttachmentPointer, Content as Proto, StorageRecord, content, data_message,
+};
 use libsignal_service::protocol::*;
+use libsignal_service::sender::AttachmentSpec;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
@@ -150,6 +156,9 @@ pub(super) struct State {
     rooms: BTreeMap<String, Vec<Message>>,
     clock: i64,
     fault: Option<SendFault>,
+    /// Files, encrypted, and how many of them Meron uploaded.
+    pub files: BTreeMap<String, Vec<u8>>,
+    pub uploads: usize,
     /// Whom messages don't reach for now.
     pub unreachable: BTreeSet<String>,
     /// How many receipts get lost on their way to the server.
@@ -202,6 +211,8 @@ impl Server {
                 fault: None,
                 unlinked: false,
                 unlinks: 0,
+                files: BTreeMap::new(),
+                uploads: 0,
                 unreachable: BTreeSet::new(),
                 lose_acks: 0,
                 sent: Vec::new(),
@@ -234,6 +245,32 @@ impl Server {
 
     pub(super) fn signal_adapter(self: &Arc<Self>, store: &Arc<ChatStore>) -> SignalAdapter {
         SignalAdapter::with_network(store.clone(), Arc::new(Connector(self.clone())))
+    }
+
+    /// Encrypt a file and keep it, as whoever sends one does.
+    pub(super) fn store_file(
+        &self,
+        mime: &str,
+        name: Option<String>,
+        mut bytes: Vec<u8>,
+    ) -> AttachmentPointer {
+        let size = bytes.len() as u32;
+        bytes.resize(bytes.len().max(541), 0);
+        encrypt_in_place([1; 16], [9; 64], &mut bytes);
+        let mut state = self.state();
+        let place = format!("file{}", state.files.len());
+        let pointer = AttachmentPointer {
+            content_type: Some(mime.into()),
+            key: Some(vec![9; 64]),
+            size: Some(size),
+            digest: Some(Sha256::digest(&bytes).to_vec()),
+            file_name: name,
+            cdn_number: Some(3),
+            attachment_identifier: Some(AttachmentIdentifier::CdnKey(place.clone())),
+            ..AttachmentPointer::default()
+        };
+        state.files.insert(place, bytes);
+        pointer
     }
 
     /// Queue something for Meron, sent now. Returns when that was.
@@ -479,7 +516,8 @@ impl State {
                 };
                 if let Some(delete) = &message.delete {
                     self.forget(ME, delete.target_sent_timestamp());
-                } else if let Some(body) = &message.body {
+                } else if message.body.is_some() || !message.attachments.is_empty() {
+                    let body = message.body();
                     let newest = self
                         .rooms
                         .get(&room)
@@ -499,6 +537,14 @@ impl State {
             }
             _ => {}
         }
+    }
+}
+
+/// Where a file is, by the name it was given.
+fn file_name(file: &AttachmentPointer) -> &str {
+    match file.attachment_identifier.as_ref() {
+        Some(AttachmentIdentifier::CdnKey(name)) => name,
+        _ => panic!("no name"),
     }
 }
 
@@ -532,6 +578,12 @@ impl Network for Connector {
         let server = self.0.clone();
         super::on_thread(move || async move { Ok(server.link_account(&mut aci, &mut pni).await) })
             .await
+    }
+
+    async fn fetch(&self, _account: &Account, file: &AttachmentPointer) -> Result<Vec<u8>> {
+        let state = self.0.state();
+        let bytes = state.files.get(file_name(file));
+        Ok(bytes.context("Signal no longer has this file")?.clone())
     }
 
     async fn connect(&self, _account: &Account) -> Result<Connection> {
@@ -671,6 +723,19 @@ impl Link for FakeLink {
             bail!("the connection broke");
         }
         Ok(results)
+    }
+
+    async fn upload(
+        &self,
+        _aci: Keys,
+        spec: AttachmentSpec,
+        bytes: Vec<u8>,
+    ) -> std::result::Result<AttachmentPointer, UploadError> {
+        if bytes == b"too large" {
+            return Err(UploadError::TooLarge);
+        }
+        self.0.state().uploads += 1;
+        Ok(self.0.store_file(&spec.content_type, spec.file_name, bytes))
     }
 
     async fn ask_again(

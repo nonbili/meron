@@ -578,6 +578,7 @@ type Chat struct {
 	LastDate        int64        `json:"last_date"`
 	LastMessage     *ChatPreview `json:"last_message"`
 	CanSend         bool         `json:"can_send"`
+	CanSendFiles    bool         `json:"can_send_files"`
 	CanReply        bool         `json:"can_reply"`
 	CanReact        bool         `json:"can_react"`
 	CanEdit         bool         `json:"can_edit"`
@@ -597,6 +598,8 @@ type ChatAccount struct {
 	Problem string `json:"problem"`
 	// Whether it needs signing in to again.
 	SignedOut bool `json:"signed_out"`
+	// Whether Meron can get attachments from this service.
+	CanDownload bool `json:"can_download"`
 }
 
 // The chat accounts, and the services another can be added on.
@@ -613,6 +616,16 @@ type ChatDeleteParams struct {
 	ForEveryone bool   `json:"for_everyone"`
 }
 
+// `chat.download`: fetch an attachment, unless it is here.
+type ChatDownloadParams struct {
+	AccountID string `json:"account_id"`
+	MessageID int64  `json:"message_id"`
+	// Which of the message's attachments, from 0.
+	Index int64 `json:"index"`
+	// The attachment's id: an edit can put another in its place.
+	ID string `json:"id"`
+}
+
 // `chat.edit`: change a message this account sent.
 type ChatEditParams struct {
 	AccountID string `json:"account_id"`
@@ -626,6 +639,12 @@ type ChatFetchParams struct {
 	ChatID    int64  `json:"chat_id"`
 	// The message they come right before, or 0 for the newest.
 	Before *int64 `json:"before,omitempty"`
+}
+
+// A file that is here.
+type ChatFile struct {
+	// See `ChatMedia::file`.
+	File string `json:"file"`
 }
 
 // A message found by its words.
@@ -655,11 +674,22 @@ type ChatListParams struct {
 }
 
 type ChatMedia struct {
+	// Tells it from another that takes its place in an edit.
+	ID string `json:"id"`
 	// `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`.
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-	Size       int64  `json:"size"`
-	DurationMs int64  `json:"duration_ms"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Mime string `json:"mime"`
+	Size int64  `json:"size"`
+	// In pixels, or 0 when unknown.
+	Width      int32 `json:"width"`
+	Height     int32 `json:"height"`
+	DurationMs int64 `json:"duration_ms"`
+	// Whether the sender covered it, to be shown only on request.
+	Spoiler bool `json:"spoiler"`
+	// What to ask for under `/media/`, or empty when the file isn't here:
+	// see `chat.download`.
+	File string `json:"file"`
 }
 
 type ChatMessage struct {
@@ -768,6 +798,16 @@ type ChatSearchParams struct {
 	Query string `json:"query"`
 }
 
+// A file on this machine, which is copied.
+type ChatSendFile struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Mime string `json:"mime"`
+	// In pixels, for a picture, or 0 when unknown.
+	Width  *int32 `json:"width,omitempty"`
+	Height *int32 `json:"height,omitempty"`
+}
+
 // `chat.send`: write in a chat.
 type ChatSendParams struct {
 	AccountID string `json:"account_id"`
@@ -775,6 +815,8 @@ type ChatSendParams struct {
 	Text      string `json:"text"`
 	// The message it answers, or 0.
 	ReplyTo *int64 `json:"reply_to,omitempty"`
+	// What to send with it, each file in a message of its own.
+	Files []ChatSendFile `json:"files,omitempty"`
 }
 
 // `chat.signIn`: the next step in adding a chat account. Not printable: `value`

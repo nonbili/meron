@@ -2,24 +2,27 @@
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
+use std::path::Path;
 use std::sync::Arc;
 
 use super::{
-    ChatDeleteParams, ChatEditParams, ChatFetchParams, ChatListParams, ChatMessageParams,
-    ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams, ChatSignInParams,
-    ChatSignOutParams, NoParams, parse,
+    ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams, ChatListParams,
+    ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
+    ChatSignInParams, ChatSignOutParams, NoParams, parse,
 };
 use crate::chat::service::Chats;
 use crate::chat::text::keep_entities;
 use crate::chat::view::{
-    self, ChatAccount, ChatAccounts, ChatHit, ChatHits, ChatList, ChatSignInStep,
+    self, ChatAccount, ChatAccounts, ChatFile, ChatHit, ChatHits, ChatList, ChatSignInStep,
 };
-use crate::chat::{AuthInput, AuthStep, ChatStore, Command, Content, MessageRow, RemoteRef};
+use crate::chat::{AuthInput, AuthStep, ChatStore, Command, Content, Media, MessageRow, RemoteRef};
 use crate::engine::Engine;
 
 /// How many messages to ask the service for at a time.
 const FETCH: u32 = 50;
 const MAX_PAGE: u32 = 200;
+/// How many characters every service takes along with a file.
+const LONGEST_CAPTION: usize = 1024;
 
 pub(super) async fn dispatch(engine: &Arc<Engine>, command: &str, params: &Value) -> Result<Value> {
     let chats = engine.chats.get();
@@ -63,23 +66,15 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         }
         "chat.send" => {
             let p: ChatSendParams = parse(command, params)?;
-            if p.text.trim().is_empty() {
-                bail!("There is nothing to send");
-            }
-            let id = on(chats, &p.account_id, move |store| {
-                let reply_to = match p.reply_to {
-                    0 => None,
-                    id => Some(target(&message(store, id)?)?),
-                };
-                let command = Command::Send {
-                    conversation: conversation(store, p.chat_id)?,
-                    content: Content::text(p.text),
-                    reply_to,
-                    thread: None,
-                };
-                store.enqueue(command, now_ms())
-            });
-            return Ok(json!({ "ok": true, "message_id": id.await?.unwrap_or(0) }));
+            let account = p.account_id.clone();
+            let id = on(chats, &account, move |store| send(store, p));
+            return Ok(json!({ "ok": true, "message_id": id.await? }));
+        }
+        "chat.download" => {
+            let p: ChatDownloadParams = parse(command, params)?;
+            let download = chats.download(&p.account_id, p.message_id, p.index, &p.id);
+            let file = download.await?;
+            return Ok(serde_json::to_value(ChatFile { file })?);
         }
         "chat.edit" => {
             let p: ChatEditParams = parse(command, params)?;
@@ -163,6 +158,53 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
     Ok(json!({ "ok": true }))
 }
 
+/// Queue a message, and one for each file. The words go with the first file, if
+/// they fit there. Returns the id of the first message.
+fn send(store: &ChatStore, p: ChatSendParams) -> Result<i64> {
+    if p.text.trim().is_empty() && p.files.is_empty() {
+        bail!("There is nothing to send");
+    }
+    let conversation = conversation(store, p.chat_id)?;
+    let mut reply_to = match p.reply_to {
+        0 => None,
+        id => Some(target(&message(store, id)?)?),
+    };
+    // All of them before any is on its way.
+    let mut files = Vec::new();
+    for file in &p.files {
+        match store.import_file(Path::new(&file.path), &file.name, &file.mime) {
+            Ok(media) => files.push(Media {
+                width: file.width,
+                height: file.height,
+                ..media
+            }),
+            Err(err) => {
+                store.drop_outgoing(&files);
+                return Err(err);
+            }
+        }
+    }
+    let mut text = p.text;
+    let mut contents = Vec::new();
+    if files.is_empty() || text.encode_utf16().count() > LONGEST_CAPTION {
+        contents.push(Content::text(std::mem::take(&mut text)));
+    }
+    for file in files {
+        contents.push(Content {
+            media: vec![file],
+            ..Content::text(std::mem::take(&mut text))
+        });
+    }
+    let commands = contents.into_iter().map(|content| Command::Send {
+        conversation: conversation.clone(),
+        content,
+        reply_to: reply_to.take(),
+        thread: None,
+    });
+    let ids = store.enqueue_all(commands.collect(), now_ms())?;
+    Ok(ids.into_iter().flatten().next().unwrap_or(0))
+}
+
 fn now_ms() -> i64 {
     crate::chat::runtime::now_ms()
 }
@@ -220,6 +262,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 unread: info.unread,
                 problem: info.problem,
                 signed_out: info.signed_out,
+                can_download: info.can_download,
             })
             .collect(),
     })

@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use futures::channel::mpsc;
 use futures::stream::LocalBoxStream;
-use futures::{StreamExt, TryStreamExt};
+use futures::{AsyncReadExt, StreamExt, TryStreamExt};
 use libsignal_service::cipher::ServiceCipher;
 use libsignal_service::configuration::{ServiceConfiguration, SignalServers};
 use libsignal_service::content::ContentBody;
@@ -15,10 +15,11 @@ use libsignal_service::messagepipe::{Incoming as PipeIncoming, MessagePipe};
 use libsignal_service::prelude::{
     MessageSender, MessageSenderError, ProfileKey, PushService, ServiceError, StorageServiceKey,
 };
-use libsignal_service::proto::StorageRecord;
 use libsignal_service::proto::manifest_record::identifier::Type as RecordType;
+use libsignal_service::proto::{AttachmentPointer, StorageRecord};
 use libsignal_service::protocol::*;
 use libsignal_service::provisioning::{SecondaryDeviceProvisioning, link_device};
+use libsignal_service::sender::{AttachmentSpec, AttachmentUploadError};
 use libsignal_service::unidentified_access::UnidentifiedAccess;
 use libsignal_service::websocket::{Identified, SignalWebSocket, Unidentified};
 use libsignal_service::{AccountManager, ServiceIdExt, StorageService};
@@ -72,6 +73,11 @@ pub(super) enum SendError {
     Refused(String),
 }
 
+pub(super) enum UploadError {
+    TooLarge,
+    Failed(anyhow::Error),
+}
+
 /// The phone removed this device from the account, for good.
 #[derive(Debug)]
 pub(super) struct Unlinked;
@@ -97,6 +103,17 @@ fn is_refused(err: &ServiceError) -> bool {
     }
 }
 
+/// Whether a file isn't there any more.
+fn is_gone(err: &ServiceError) -> bool {
+    match err {
+        ServiceError::NotFoundError => true,
+        ServiceError::Http(err) => err
+            .status()
+            .is_some_and(|status| matches!(status.as_u16(), 403 | 404 | 410)),
+        _ => false,
+    }
+}
+
 #[async_trait]
 pub(super) trait Network: Send + Sync {
     /// Who may vouch for a sender the server doesn't name.
@@ -108,6 +125,9 @@ pub(super) trait Network: Send + Sync {
 
     /// Fails with [`Unlinked`] when the account no longer has this device.
     async fn connect(&self, account: &Account) -> Result<Connection>;
+
+    /// Get a file, still encrypted.
+    async fn fetch(&self, account: &Account, file: &AttachmentPointer) -> Result<Vec<u8>>;
 }
 
 /// A signed-in connection. `aci` must store changes at once.
@@ -122,6 +142,14 @@ pub(super) trait Link: Send + Sync {
         timestamp: u64,
         group: bool,
     ) -> Result<Vec<std::result::Result<(), SendError>>>;
+
+    /// Encrypt a file and hand it over.
+    async fn upload(
+        &self,
+        aci: Keys,
+        spec: AttachmentSpec,
+        bytes: Vec<u8>,
+    ) -> std::result::Result<AttachmentPointer, UploadError>;
 
     /// Ask for a group message again that came without its key.
     async fn ask_again(
@@ -202,6 +230,28 @@ impl Network for Servers {
                 group_credentials: Mutex::default(),
             }),
         })
+    }
+
+    async fn fetch(&self, account: &Account, file: &AttachmentPointer) -> Result<Vec<u8>> {
+        let most = super::files::most_of(file)?;
+        let mut service = PushService::new(account.servers, None, USER_AGENT);
+        let download = service.get_attachment(file).await.map_err(|err| {
+            // It is kept for some weeks.
+            match is_gone(&err) {
+                true => anyhow::anyhow!("Signal no longer has this file"),
+                false => err.into(),
+            }
+        })?;
+        let mut bytes = Vec::new();
+        download
+            .stream
+            .take(most + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        if bytes.len() as u64 > most {
+            bail!("The file is larger than it should be");
+        }
+        Ok(bytes)
     }
 }
 
@@ -365,6 +415,24 @@ impl Link for ServerLink {
             .into_iter()
             .map(|result| result.map(drop).map_err(send_error))
             .collect())
+    }
+
+    async fn upload(
+        &self,
+        aci: Keys,
+        spec: AttachmentSpec,
+        bytes: Vec<u8>,
+    ) -> std::result::Result<AttachmentPointer, UploadError> {
+        let mut sender = self.sender(aci).await.map_err(UploadError::Failed)?;
+        sender
+            .upload_attachment(spec, bytes, &mut rand_09::rng())
+            .await
+            .map_err(|err| match err {
+                AttachmentUploadError::ServiceError(ServiceError::AttachmentTooLarge) => {
+                    UploadError::TooLarge
+                }
+                err => UploadError::Failed(err.into()),
+            })
     }
 
     async fn ask_again(

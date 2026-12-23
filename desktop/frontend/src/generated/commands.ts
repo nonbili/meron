@@ -30,8 +30,10 @@ import type {
   CertificateProbe,
   ChatAccounts,
   ChatDeleteParams,
+  ChatDownloadParams,
   ChatEditParams,
   ChatFetchParams,
+  ChatFile,
   ChatHits,
   ChatList,
   ChatListParams,
@@ -193,6 +195,7 @@ export const coreCommands = [
   'chat.messages',
   'chat.fetch',
   'chat.search',
+  'chat.download',
   'chat.send',
   'chat.edit',
   'chat.delete',
@@ -395,6 +398,7 @@ export type CoreCommandParams = {
   'chat.messages': ChatMessagesParams
   'chat.fetch': ChatFetchParams
   'chat.search': ChatSearchParams
+  'chat.download': ChatDownloadParams
   'chat.send': ChatSendParams
   'chat.edit': ChatEditParams
   'chat.delete': ChatDeleteParams
@@ -468,6 +472,7 @@ export type CoreCommandResults = {
   'chat.list': ChatList
   'chat.messages': ChatPage
   'chat.search': ChatHits
+  'chat.download': ChatFile
   'tasks.lists': TaskLists
   'tasks.items': TaskPage
   'tasks.forThread': TaskPage

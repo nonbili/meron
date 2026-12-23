@@ -342,7 +342,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"chat.messages": waitsForCore,
 	"chat.fetch":    waitsForCore,
 	"chat.search":   waitsForCore,
-	"chat.send":     waitsForCore,
+	"chat.download": waitsForCore,
 	"chat.edit":     waitsForCore,
 	"chat.delete":   waitsForCore,
 	"chat.react":    waitsForCore,
@@ -803,6 +803,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.watchFolder(command, payload)
 	case "mail.send":
 		return a.mailSend(payload)
+	case "chat.send":
+		return a.chatSend(payload)
 	case "scheduled.create":
 		return a.mailSchedule(payload)
 	case "mail.saveDraft":

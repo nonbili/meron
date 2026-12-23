@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{RwLock, broadcast, watch};
@@ -11,16 +12,23 @@ use super::accounts::Accounts;
 use super::adapter::{AuthInput, AuthStep, ChatAdapter, Ephemeral};
 use super::model::ConversationKind;
 use super::runtime::{AccountRuntime, expire, now_ms};
-use super::store::{ChatEvent, ChatStore, MessageRow};
+use super::store::{ChatEvent, ChatStore, MessageRow, source_id};
 use super::telegram::{self, ApiCredentials, TelegramAdapter};
-use super::view::{ChatPreview, preview};
+use super::view::{ChatPreview, file_key, preview};
 use crate::log::Level;
 
 /// What the user calls the account, or the service does.
 const NAME: &str = "name";
 /// The account whose session a finished sign-in is to replace.
 const JOINS: &str = "joins";
+/// Set in a new account's store until it is known whether it is a new account:
+/// which ones its session may be for, as theirs had ended when it began.
+const ADDING: &str = "adding";
+/// Set there instead once its session is only to be ended. It must never become
+/// an account, not even when the one it doubles was removed.
+const DUPLICATE: &str = "duplicate";
 const GIVEN_UP: &str = "signing in was given up";
+const DOWNLOADS: usize = 4;
 /// Changes this close together are told as one: a first sync brings thousands.
 const GATHER: Duration = Duration::from_millis(100);
 /// How long a message has to be read, in an open chat or on another device,
@@ -95,9 +103,13 @@ pub enum News {
         /// What it is when it has no words, as in a chat's preview.
         kind: String,
     },
-    /// Nothing announced is unread any more in a chat, or, for 0, the account
-    /// is gone.
-    Settled { account: String, chat: i64 },
+    /// Messages that were announced in a chat are read or gone, and these are
+    /// left. For chat 0, that goes for the whole account.
+    Settled {
+        account: String,
+        chat: i64,
+        left: Vec<i64>,
+    },
     Typing {
         account: String,
         chat: i64,
@@ -159,6 +171,7 @@ pub struct AccountInfo {
     /// Whether that is because its session has ended: it needs signing in to
     /// again.
     pub signed_out: bool,
+    pub can_download: bool,
 }
 
 pub struct Chats {
@@ -171,6 +184,17 @@ pub struct Chats {
     sign_ins: Mutex<HashMap<String, Attempt>>,
     /// Held while a signed-in account joins the others, or one leaves.
     adding: tokio::sync::Mutex<()>,
+    /// How many files may be fetched at once.
+    downloads: tokio::sync::Semaphore,
+}
+
+/// A file being fetched, removed unless it was moved to its place.
+struct Unfinished(PathBuf);
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 impl Chats {
@@ -188,15 +212,40 @@ impl Chats {
             running: Mutex::default(),
             sign_ins: Mutex::default(),
             adding: Default::default(),
+            downloads: tokio::sync::Semaphore::new(DOWNLOADS),
         });
         let ids = chats.accounts.list()?;
         // Before the accounts they are for are started.
+        let mut unfinished = Vec::new();
+        let mut duplicates = Vec::new();
         for id in &ids {
-            if let Err(err) = chats.finish_joining(id) {
-                crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
+            match chats.finish_joining(id) {
+                Ok(false) => {}
+                Ok(true) => {
+                    unfinished.push(id);
+                    duplicates.push(id.clone());
+                }
+                Err(err) => {
+                    crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
+                    // Not an account of its own. The next start tries again.
+                    unfinished.push(id);
+                }
             }
         }
+        // Not while the others are still compared with what is here. It may take
+        // long to find out that there is no network.
+        for id in duplicates {
+            let chats = chats.clone();
+            tokio::spawn(async move {
+                if let Err(err) = chats.end_duplicate(&id).await {
+                    crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
+                }
+            });
+        }
         for id in chats.accounts.list()? {
+            if unfinished.contains(&&id) {
+                continue;
+            }
             if let Err(err) = chats.open(&id).await {
                 crate::mlog!(Level::Warn, "chat", "account {id}: {err:#}");
             }
@@ -204,11 +253,47 @@ impl Chats {
         Ok(chats)
     }
 
-    /// Finish what [`Chats::join`] began before Meron went away.
-    fn finish_joining(&self, id: &str) -> Result<()> {
+    /// End a session that an account here has no use for. If the service can't be
+    /// told, the next start tries again.
+    async fn end_duplicate(&self, id: &str) -> Result<()> {
         let (service, store) = self.accounts.open_account(id)?;
-        let Some(account) = store.meta(JOINS)? else {
-            return Ok(());
+        let (adapter, _) = self.services.adapter(&service, &store)?;
+        if let Err(err) = adapter.sign_out().await
+            // Somebody else may have ended it.
+            && !adapter.is_signed_out(&err)
+        {
+            return Err(err);
+        }
+        drop((adapter, store));
+        self.accounts.remove(id)
+    }
+
+    /// Finish what [`Chats::join`] began before Meron went away. True if it is a
+    /// second session of an account whose first still works.
+    fn finish_joining(&self, id: &str) -> Result<bool> {
+        let (service, store) = self.accounts.open_account(id)?;
+        let adding = store.meta(ADDING)?.unwrap_or_default();
+        let account = match store.meta(JOINS)? {
+            Some(account) => account,
+            None if adding.is_empty() => return Ok(false),
+            None if adding == DUPLICATE => return Ok(true),
+            // Signed in, but nobody was told.
+            None => match self.same_person(id, &service, &store)? {
+                // The session it has still works, and what is on its way to
+                // that would be lost with it.
+                Some(account) if !adding.split(' ').any(|ended| ended == account) => {
+                    store.set_meta(ADDING, DUPLICATE)?;
+                    return Ok(true);
+                }
+                Some(account) => {
+                    store.set_meta(JOINS, &account)?;
+                    account
+                }
+                None => {
+                    store.set_meta(ADDING, "")?;
+                    return Ok(false);
+                }
+            },
         };
         if self.accounts.list()?.contains(&account) {
             let (_, old) = self.accounts.open_account(&account)?;
@@ -216,13 +301,64 @@ impl Chats {
             old.adopt_session(&store, id, |space| adapter.is_session(space))?;
         }
         drop(store);
-        self.accounts.remove(id)
+        self.accounts.remove(id)?;
+        Ok(false)
+    }
+
+    /// The accounts that were signed out elsewhere.
+    async fn ended(&self) -> Vec<String> {
+        let running: Vec<_> = self
+            .running()
+            .iter()
+            .map(|(id, account)| (id.clone(), account.clone()))
+            .collect();
+        let mut ended = Vec::new();
+        for (id, account) in running {
+            let runtime = account.runtime.read().await;
+            if runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.is_signed_out())
+            {
+                ended.push(id);
+            }
+        }
+        ended
+    }
+
+    /// Another account here that is the same person's.
+    fn same_person(
+        &self,
+        id: &str,
+        service: &str,
+        store: &Arc<ChatStore>,
+    ) -> Result<Option<String>> {
+        let (adapter, signed_in) = self.services.adapter(service, store)?;
+        let Some(identity) = adapter.identity()?.filter(|_| signed_in) else {
+            return Ok(None);
+        };
+        for other in self.accounts.list()? {
+            if other == id {
+                continue;
+            }
+            let (its_service, store) = self.accounts.open_account(&other)?;
+            // Not another that nobody knows about yet.
+            let pending = store.meta(ADDING)?.is_some_and(|adding| !adding.is_empty());
+            if its_service == service
+                && !pending
+                && let Ok((adapter, _)) = self.services.adapter(service, &store)
+                && matches!(adapter.identity(), Ok(Some(known)) if known == identity)
+            {
+                return Ok(Some(other));
+            }
+        }
+        Ok(None)
     }
 
     async fn open(&self, id: &str) -> Result<()> {
         let (service, store) = self.accounts.open_account(id)?;
         // Before anyone can read them.
         store.remove_expired(now_ms())?;
+        store.sweep_files()?;
         match self.services.adapter(&service, &store) {
             Ok((adapter, true)) => self.run(id, service, store, Ok(adapter)).await,
             // Signing in was cut short, so there is nothing in it yet.
@@ -308,6 +444,8 @@ impl Chats {
         };
         let mut infos = Vec::new();
         for (id, account) in accounts {
+            let adapter = account.adapter.as_ref();
+            let can_download = adapter.is_some_and(|adapter| adapter.can_download());
             let (problem, signed_out) = match &*account.runtime.read().await {
                 Some(runtime) => (runtime.problem(), runtime.is_signed_out()),
                 None => (account.problem.clone(), false),
@@ -324,6 +462,7 @@ impl Chats {
                 unread,
                 problem,
                 signed_out,
+                can_download,
             });
         }
         Ok(infos)
@@ -372,6 +511,51 @@ impl Chats {
         }
     }
 
+    /// Fetch a message's file unless it is here, and say what windows find it
+    /// under.
+    pub async fn download(
+        &self,
+        id: &str,
+        message: i64,
+        index: usize,
+        file: &str,
+    ) -> Result<String> {
+        let account = self.account(id)?;
+        let store = &account.store;
+        let row = store.message(message)?.context("The message is gone")?;
+        let media = row.content.media.get(index).context("no such attachment")?;
+        if source_id(media) != file {
+            bail!("The file was replaced by another");
+        }
+        let key = file_key(store, id, message, media);
+        if !key.is_empty() {
+            return Ok(key);
+        }
+        let target = row.refs.first().context("The file is gone")?;
+        let conversation = store
+            .conversation(row.conversation_id)?
+            .context("The chat is gone")?;
+        let adapter = account
+            .adapter
+            .clone()
+            .context("the account isn't connected")?;
+        let mut closing = account.closing.subscribe();
+        let to = Unfinished(store.new_download()?);
+        let fetch = async {
+            let _turn = self.downloads.acquire().await?;
+            adapter
+                .download(&conversation.remote_id, target, media, &to.0)
+                .await
+        };
+        tokio::select! {
+            fetched = fetch => fetched?,
+            _ = closing.wait_for(|closing| *closing) => bail!("the chat account is gone"),
+        }
+        store.keep_download(message, media, &to.0)?;
+        store.notify(ChatEvent::Changed(vec![row.conversation_id]));
+        Ok(file_key(store, id, message, media))
+    }
+
     /// Begin adding an account. Returns what to call the attempt in
     /// [`Chats::continue_sign_in`].
     pub async fn begin_sign_in(&self, service: &str) -> Result<(String, AuthStep)> {
@@ -379,6 +563,7 @@ impl Chats {
             bail!("this build of Meron doesn't support {service}");
         }
         let (id, store) = self.accounts.create(service)?;
+        store.set_meta(ADDING, &format!("for {}", self.ended().await.join(" ")))?;
         let begun = match self.services.adapter(service, &store) {
             Ok((adapter, _)) => match adapter.authenticate(AuthInput::Start).await {
                 Ok(step) => Ok((adapter, step)),
@@ -437,6 +622,7 @@ impl Chats {
         let name = if name.is_empty() { remote_id } else { name };
         let Some((known, account)) = self.find(&sign_in.service, remote_id) else {
             sign_in.store.set_meta(NAME, name)?;
+            sign_in.store.set_meta(ADDING, "")?;
             self.run(id, sign_in.service, sign_in.store, Ok(sign_in.adapter))
                 .await?;
             return Ok((id.into(), step));
@@ -487,6 +673,12 @@ impl Chats {
         // From here on, the next start finishes it if this doesn't.
         new.set_meta(JOINS, known)?;
         account.closing.send_replace(true);
+        // Whoever knew which messages were announced goes with the account.
+        (self.listener)(News::Settled {
+            account: known.into(),
+            chat: 0,
+            left: Vec::new(),
+        });
         let runtime = account.runtime.write().await.take();
         let store = account.store.clone();
         let hand_over = async {
@@ -560,6 +752,7 @@ impl Chats {
         (self.listener)(News::Settled {
             account: id.into(),
             chat: 0,
+            left: Vec::new(),
         });
         removed
     }
@@ -601,10 +794,18 @@ async fn announce(
                     let Some(ids) = told.get_mut(&chat) else {
                         continue;
                     };
+                    let before = ids.len();
                     ids.retain(|id| store.is_news(*id).unwrap_or(true));
+                    // One that is on screen may be read, or deleted.
+                    if ids.len() < before {
+                        listener(News::Settled {
+                            account: account.clone(),
+                            chat,
+                            left: ids.clone(),
+                        });
+                    }
                     if ids.is_empty() {
                         told.remove(&chat);
-                        listener(News::Settled { account: account.clone(), chat });
                     }
                 }
             }
