@@ -23,6 +23,7 @@
 pub mod accounts;
 pub mod adapter;
 pub mod model;
+mod photo;
 pub mod runtime;
 pub mod search;
 pub mod service;
