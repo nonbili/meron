@@ -284,6 +284,7 @@ async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
             });
         }
         "qr" => AuthInput::Qr,
+        "browser" => AuthInput::Browser,
         "poll" => AuthInput::Poll,
         "server" => AuthInput::Server(p.value),
         "phone" => AuthInput::Phone(p.value),

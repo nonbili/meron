@@ -723,6 +723,59 @@ it('signs in with a phone number, a code and a password', async () => {
   expect(called('chat.signIn').some(({ input }) => input === 'cancel')).toBe(false)
 })
 
+it('signs in to Matrix with a password and a recovery key', async () => {
+  answers['chat.signIn'] = ({ input, value }) =>
+    ({
+      start: signInStep('server'),
+      server: value === 'example.org' ? signInStep('username') : signInStep('server'),
+      username: signInStep('password'),
+      password: signInStep('code', 'recovery'),
+      code: value === 'right' ? signInStep('done', 'Ada') : signInStep('code', 'recovery'),
+    })[input as string]
+  answers['chat.accounts'] = () => ({ services: ['matrix'], accounts: [] })
+  await act(() => addChatAccount('matrix'))
+  const view = render(<AccountDialog />)
+  const enter = async (field: string, value: string) => {
+    fireEvent.change(await view.findByLabelText(field), { target: { value } })
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  }
+  await enter('Homeserver or Matrix ID', 'nowhere')
+  await view.findByText('There is no Matrix server by that name.')
+  await enter('Homeserver or Matrix ID', 'example.org')
+  await enter('Username', 'ada')
+  await enter('Password', 'secret')
+  await enter('Recovery key', 'wrong')
+  await view.findByText('That recovery key isn’t right.')
+  expect(view.getByRole('button', { name: 'Go on without it' })).toBeTruthy()
+  await enter('Recovery key', 'right')
+  await waitFor(() => expect(called('chat.signIn').at(-1)).toEqual({ input: 'code', attempt: 'try', value: 'right' }))
+})
+
+it('signs in to Matrix on a web page, which may have to be pasted', async () => {
+  const opened: string[] = []
+  ;(window as any).runtime.BrowserOpenURL = (url: string) => opened.push(url)
+  let done = false
+  answers['chat.signIn'] = ({ input }) => {
+    if (input === 'start') return signInStep('server')
+    if (input === 'poll' && done) return signInStep('code', 'recovery')
+    return signInStep('browser', 'https://example.org/sso')
+  }
+  answers['chat.accounts'] = () => ({ services: ['matrix'], accounts: [] })
+  await act(() => addChatAccount('matrix'))
+  const view = render(<AccountDialog />)
+  fireEvent.change(await view.findByLabelText('Homeserver or Matrix ID'), { target: { value: 'example.org' } })
+  fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  await waitFor(() => expect(opened).toEqual(['https://example.org/sso']))
+  fireEvent.change(view.getByLabelText('Address of the last page'), { target: { value: 'nonsense' } })
+  fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  await view.findByText('That address isn’t from the end of signing in.')
+  expect(called('chat.signIn').at(-1)).toEqual({ input: 'callback', attempt: 'try', value: 'nonsense' })
+  fireEvent.change(view.getByLabelText('Address of the last page'), { target: { value: '' } })
+  done = true
+  await view.findByLabelText('Recovery key', {}, { timeout: 3000 })
+  expect(opened).toHaveLength(1)
+})
+
 it('lets a sign-in that broke off start over', async () => {
   answers['chat.signIn'] = ({ input }) => {
     if (input === 'code') throw new Error('PHONE_CODE_EXPIRED')

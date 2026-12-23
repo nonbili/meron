@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChatSignInStep } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
+import { openExternal } from '../../lib/native'
 import { loadChatAccounts, loadChats, openChats } from '../../states/chats'
 import { Button } from '../button/Button'
 import { QrCode } from '../dialog/QrCode'
@@ -17,12 +18,28 @@ const giveUp = (attempt: string) => void step({ input: 'cancel', attempt }).catc
 
 /** What each answer is called, and what to say if the service asks for it again. */
 const FIELDS: Record<string, { label: ChatLabel; wrong: ChatLabel; type: string }> = {
+  server: { label: 'server', wrong: 'wrongServer', type: 'text' },
+  username: { label: 'username', wrong: 'wrongUsername', type: 'text' },
+  browser: { label: 'callback', wrong: 'wrongCallback', type: 'text' },
   phone: { label: 'phone', wrong: 'wrongPhone', type: 'tel' },
   code: { label: 'code', wrong: 'wrongCode', type: 'text' },
   password: { label: 'password', wrong: 'wrongPassword', type: 'password' },
 }
 
-const CODE_NOTES: Record<string, ChatLabel> = { app: 'codeApp', sms: 'codeSms', call: 'codeCall', email: 'codeEmail' }
+/** Asked for as a code, which it isn't to the user. It may be left out. */
+const RECOVERY = 'recovery'
+const RECOVERY_FIELD = { label: 'recovery', wrong: 'wrongRecovery', type: 'password' } as const
+
+const fieldFor = (step: ChatSignInStep) =>
+  step.kind === 'code' && step.detail === RECOVERY ? RECOVERY_FIELD : FIELDS[step.kind]
+
+const CODE_NOTES: Record<string, ChatLabel> = {
+  app: 'codeApp',
+  sms: 'codeSms',
+  call: 'codeCall',
+  email: 'codeEmail',
+  recovery: 'recoveryHint',
+}
 
 /** Signs in to an account on `service`: the add-account dialog's panel for it.
  *  Mounted anew for each service; leaving it gives the attempt up. */
@@ -69,22 +86,41 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
     }
   }, [service, round])
 
-  // Whether the code on screen was scanned; it is also replaced now and then.
-  const polling = current?.kind === 'qr' ? current : null
+  // The page to sign in on opens by itself, once.
+  const page = current?.kind === 'browser' ? current.detail : ''
   useEffect(() => {
-    if (!polling || error) return
+    if (page) openExternal(page)
+  }, [page])
+
+  // Whether the code on screen was scanned, or the page is done with; a code is
+  // also replaced now and then.
+  const polling = current && !busy && ['qr', 'browser'].includes(current.kind) ? current : null
+  useEffect(() => {
+    if (!polling || broken) return
     let closed = false
     const timer = setTimeout(() => {
       step({ input: 'poll', attempt: polling.attempt }).then(
-        (next) => !closed && advance(next),
-        (failure) => !closed && setError(errorMessage(failure, '')),
+        (next) => {
+          if (closed) return
+          // What was typed was for this step.
+          if (next.kind !== polling.kind) {
+            setValue('')
+            setError('')
+          }
+          advance(next)
+        },
+        (failure) => {
+          if (closed) return
+          setError(errorMessage(failure, ''))
+          setBroken(true)
+        },
       )
     }, POLL_MS)
     return () => {
       closed = true
       clearTimeout(timer)
     }
-  }, [polling, error])
+  }, [polling, broken])
 
   const answer = async (input: string, typed: string) => {
     if (!current || busy) return
@@ -95,7 +131,8 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
     try {
       const next = await step({ input, attempt: from, value: typed })
       if (attempt.current !== from) return
-      if (next.kind === current.kind) setError(label(FIELDS[next.kind]?.wrong ?? 'unsupportedStep'))
+      if (next.kind === current.kind && fieldFor(next) === fieldFor(current))
+        setError(label(fieldFor(next)?.wrong ?? 'unsupportedStep'))
       else setValue('')
       advance(next)
     } catch (failure) {
@@ -107,15 +144,22 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
     }
   }
 
-  const field = current && FIELDS[current.kind]
+  const field = current && fieldFor(current)
+  const recovering = field === RECOVERY_FIELD
+  const HINTS: Record<string, ChatLabel> = {
+    phone: 'phoneHint',
+    server: 'serverHint',
+    username: 'usernameHint',
+    browser: 'callbackHint',
+  }
   const note =
-    current?.kind === 'phone'
-      ? label('phoneHint')
+    current && HINTS[current.kind]
+      ? label(HINTS[current.kind])
       : current?.kind === 'code'
         ? label(CODE_NOTES[current.detail] ?? 'codeOther')
         : current?.kind === 'password'
           ? [
-              label('passwordNote', { service: name }),
+              label(service === 'matrix' ? 'plainPassword' : 'passwordNote', { service: name }),
               current.detail && label('passwordHint', { hint: current.detail }),
             ]
               .filter(Boolean)
@@ -137,17 +181,25 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
           <QrCode value={current.detail} size={208} label={label('useQr')} />
         </div>
       )}
+      {page && (
+        <div className="mt-4 flex flex-col items-start gap-3">
+          <p className="text-xs leading-relaxed text-secondary">{label('browserNote')}</p>
+          <Button variant="secondary" onClick={() => openExternal(page)}>
+            {label('openBrowser')}
+          </Button>
+        </div>
+      )}
       {field && (
         <Form
           className="mt-4 flex flex-col gap-3"
           onSubmit={(event) => {
             event.preventDefault()
-            void answer(current.kind, value)
+            void answer(current.kind === 'browser' ? 'callback' : current.kind, value)
           }}
         >
           <p className="text-xs leading-relaxed text-secondary">{note}</p>
           <Field
-            key={current.kind}
+            key={recovering ? RECOVERY : current.kind}
             label={label(field.label)}
             type={field.type}
             value={value}
@@ -168,6 +220,16 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
         </p>
       )}
       <div className="mt-3 flex justify-center">
+        {recovering && (
+          <Button variant="ghost" disabled={busy} onClick={() => void answer('code', '')}>
+            {label('skipRecovery')}
+          </Button>
+        )}
+        {service === 'matrix' && (current?.kind === 'username' || current?.kind === 'password') && (
+          <Button variant="ghost" disabled={busy} onClick={() => void answer('browser', '')}>
+            {label('useBrowser')}
+          </Button>
+        )}
         {current?.kind === 'phone' && (
           <Button variant="ghost" disabled={busy} onClick={() => void answer('qr', '')}>
             {label('useQr')}

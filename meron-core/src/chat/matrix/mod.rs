@@ -1,0 +1,203 @@
+//! Matrix, over matrix-sdk-crypto for encryption and ruma for its types.
+//!
+//! An account is on a homeserver of the user's choice. Meron signs in as
+//! another device, and has the account vouch for it if the user has the
+//! recovery key: otherwise others may not send it keys, and messages from
+//! before stay closed.
+//!
+//! - `http`: the homeserver.
+//! - `keys`: encryption keys and sessions, in the account's private state.
+//! - `crypto`: encryption, the account's secrets and the backup of its keys.
+//! - `room`: the rest of that state.
+//! - `sync`, `convert`: from the server's answers to stored batches.
+//! - `html`: formatted text.
+//! - `send`: carrying out commands.
+//! - `files`: attachments.
+//! - `sign_in`: signing in.
+//!
+//! No Matrix type leaves this module.
+
+mod convert;
+mod crypto;
+mod files;
+mod html;
+mod http;
+mod keys;
+mod room;
+mod send;
+mod sign_in;
+mod sync;
+#[cfg(test)]
+pub(super) mod test_server;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{Context, Result};
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::adapter::*;
+use super::model::{Command, Media, RemoteRef};
+use super::store::ChatStore;
+use crypto::Crypto;
+use http::{Client, Internet, Network, refused};
+
+pub const SERVICE: &str = "matrix";
+
+/// Who is signed in, and where.
+const SESSION: &str = "session";
+const ONE: &str = "one";
+
+/// Meanwhile nothing can be received.
+const RECOVER_TIMEOUT: Duration = Duration::from_secs(120);
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Session {
+    user: String,
+    device: String,
+    token: String,
+    /// The server's address.
+    base: String,
+}
+
+pub struct MatrixAdapter {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    store: Arc<ChatStore>,
+    network: Arc<dyn Network>,
+    /// Loaded when first needed, and again after a failure.
+    crypto: Arc<tokio::sync::Mutex<Option<Crypto>>>,
+    signing_in: tokio::sync::Mutex<sign_in::Progress>,
+}
+
+impl Shared {
+    fn find_session(&self) -> Result<Option<Session>> {
+        room::load(&self.store, SESSION, ONE)
+    }
+
+    fn session(&self) -> Result<Session> {
+        self.find_session()?
+            .context("the account isn't signed in to Matrix")
+    }
+
+    fn client(&self) -> Result<(Session, Client)> {
+        let session = self.session()?;
+        let client = Client {
+            network: self.network.clone(),
+            base: session.base.clone(),
+            token: Some(session.token.clone()),
+        };
+        Ok((session, client))
+    }
+}
+
+impl MatrixAdapter {
+    pub fn new(store: Arc<ChatStore>) -> Self {
+        Self::with_network(store, Arc::new(Internet))
+    }
+
+    fn with_network(store: Arc<ChatStore>, network: Arc<dyn Network>) -> Self {
+        Self {
+            shared: Arc::new(Shared {
+                store,
+                network,
+                crypto: Arc::default(),
+                signing_in: Default::default(),
+            }),
+        }
+    }
+
+    pub fn is_signed_in(&self) -> Result<bool> {
+        Ok(self.shared.find_session()?.is_some())
+    }
+}
+
+#[async_trait]
+impl ChatAdapter for MatrixAdapter {
+    fn service(&self) -> &'static str {
+        SERVICE
+    }
+
+    fn identity(&self) -> Result<Option<String>> {
+        Ok(self.shared.find_session()?.map(|session| session.user))
+    }
+
+    fn is_signed_out(&self, err: &anyhow::Error) -> bool {
+        refused(err).is_some_and(|refused| refused.is_signed_out())
+    }
+
+    fn is_session(&self, space: &str) -> bool {
+        space == SESSION || keys::is_session(space)
+    }
+
+    fn sync_mode(&self) -> SyncMode {
+        SyncMode::Checkpoint
+    }
+
+    async fn authenticate(&self, input: AuthInput) -> Result<AuthStep> {
+        self.shared.sign_in(input).await
+    }
+
+    async fn run(&self, checkpoint: Option<Vec<u8>>, sink: Sink) -> Result<()> {
+        self.shared.receive(checkpoint, sink).await
+    }
+
+    async fn recover(&self, job: RecoveryJob, sink: Sink) -> Result<()> {
+        tokio::time::timeout(RECOVER_TIMEOUT, self.shared.find_key(job, sink))
+            .await
+            .context("the server took too long to answer")?
+    }
+
+    async fn load_history(
+        &self,
+        conversation: &str,
+        before: Option<i64>,
+        limit: u32,
+        sink: Sink,
+    ) -> Result<()> {
+        self.shared
+            .load_messages(conversation, before, limit, sink)
+            .await
+    }
+
+    fn can_download(&self) -> bool {
+        true
+    }
+
+    async fn download(
+        &self,
+        _conversation: &str,
+        _message: &RemoteRef,
+        media: &Media,
+        to: &Path,
+    ) -> Result<()> {
+        self.shared.download_file(media, to).await
+    }
+
+    async fn picture(&self, known: &str) -> Result<Picture> {
+        self.shared.own_picture(known).await
+    }
+
+    fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {
+        self.shared.prepare_send(txn, command)
+    }
+
+    async fn execute(&self, prepared: &Prepared) -> Result<Outcome> {
+        self.shared.carry_out(prepared).await
+    }
+
+    async fn sign_out(&self) -> Result<()> {
+        let (_, client) = self.shared.client()?;
+        let path = http::path(&["logout"]);
+        match client.post(&path, &serde_json::json!({})).await {
+            // There is nothing left to end.
+            Err(err) if self.is_signed_out(&err) => Ok(()),
+            answer => answer.map(drop),
+        }
+    }
+}

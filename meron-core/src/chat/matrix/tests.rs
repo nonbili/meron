@@ -1,0 +1,1096 @@
+use matrix_sdk_crypto::secret_storage::SecretStorageKey;
+use matrix_sdk_crypto::{OlmMachine, UserIdentity};
+use ruma::events::secret::request::SecretName;
+use serde_json::{Value, json};
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+use super::MatrixAdapter;
+use super::http::{Client, Internet, path};
+use super::room::{OURS, REACTION, WAITING, muted_rooms};
+use super::test_server::*;
+use crate::chat::adapter::*;
+use crate::chat::conformance::{
+    Account, SendFault, TestService, eventually, same_as_service, send, stored,
+};
+use crate::chat::model::*;
+use crate::chat::runtime::{AccountRuntime, now_ms};
+use crate::chat::store::{ChatEvent, ChatStore, ConversationRow, MessageRow, OutboxState};
+
+struct Fixture {
+    server: Arc<Server>,
+    store: Arc<ChatStore>,
+    runtime: Option<AccountRuntime>,
+    account: Account,
+}
+
+/// Signed in, and running once told to.
+fn signed_in(encrypted: bool) -> Fixture {
+    let server = Server::new(encrypted);
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    Fixture {
+        server,
+        store,
+        runtime: None,
+        account,
+    }
+}
+
+async fn fixture(encrypted: bool) -> Fixture {
+    let mut fixture = signed_in(encrypted);
+    fixture.start().await;
+    fixture
+}
+
+impl Fixture {
+    async fn start(&mut self) {
+        let adapter = self.server.adapter(&self.store);
+        let runtime = AccountRuntime::start(self.store.clone(), adapter).await;
+        self.runtime = Some(runtime.unwrap());
+        eventually("the rooms are here", || self.chat(LOBBY).is_some()).await;
+    }
+
+    async fn stop(&mut self) {
+        self.runtime.take().unwrap().stop().await.unwrap();
+    }
+
+    fn chat(&self, room: &str) -> Option<ConversationRow> {
+        let mut all = self.store.conversations(false).unwrap();
+        all.extend(self.store.conversations(true).unwrap());
+        all.into_iter().find(|row| row.remote_id == room)
+    }
+
+    fn messages(&self, room: &str) -> Vec<MessageRow> {
+        let chat = self.chat(room).unwrap();
+        let mut messages = self.store.timeline(chat.id, None, 100).unwrap();
+        messages.reverse();
+        messages
+    }
+
+    fn texts(&self, room: &str) -> Vec<String> {
+        let messages = self.messages(room).into_iter();
+        messages.map(|message| message.content.text).collect()
+    }
+
+    async fn shows(&self, room: &str, texts: &[&str]) {
+        for _ in 0..500 {
+            if self.texts(room) == texts {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(self.texts(room), texts);
+    }
+
+    async fn sent(&self) {
+        eventually("everything is sent", || {
+            self.store.outbox().unwrap().is_empty()
+        })
+        .await;
+    }
+
+    fn enqueue(&self, command: Command) {
+        self.store.enqueue(command, now_ms()).unwrap();
+    }
+
+    fn requests(&self, start: &str) -> Vec<(String, Value)> {
+        let requests = self.server.state().requests.clone();
+        let requests = requests.into_iter();
+        requests
+            .filter(|(what, _)| what.starts_with(start))
+            .collect()
+    }
+
+    fn say(&self, room: &str, content: Value) -> RemoteRef {
+        RemoteRef::new("", self.server.alice_says(room, content))
+    }
+}
+
+fn words(text: &str) -> Value {
+    json!({ "msgtype": "m.text", "body": text })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rooms_are_described() {
+    let fixture = signed_in(true);
+    let server = fixture.server.clone();
+    server.account_data("m.direct", json!({ ALICE: [ROOM] }));
+    server.set(
+        LOBBY,
+        ALICE,
+        "m.room.name",
+        "",
+        json!({ "name": "The lobby" }),
+    );
+    let powers = json!({ "users": { ALICE: 100 }, "events_default": 50 });
+    server.set(LOBBY, ALICE, "m.room.power_levels", "", powers);
+    server.room_data(
+        LOBBY,
+        "account_data",
+        "m.tag",
+        json!({ "tags": { "m.favourite": {} } }),
+    );
+    let rule = json!({ "rule_id": LOBBY, "actions": [], "enabled": true });
+    server.account_data("m.push_rules", json!({ "global": { "room": [rule] } }));
+    let mut fixture = fixture;
+    fixture.start().await;
+
+    let room = fixture.chat(ROOM).unwrap();
+    assert_eq!(
+        (&*room.title, room.kind),
+        ("Alice", ConversationKind::Direct)
+    );
+    assert!(room.capabilities.send && room.capabilities.react && !room.capabilities.delete_others);
+    let lobby = fixture.chat(LOBBY).unwrap();
+    assert_eq!(
+        (&*lobby.title, lobby.kind),
+        ("The lobby", ConversationKind::Group)
+    );
+    assert!(!lobby.capabilities.send && lobby.pinned);
+    assert!(lobby.muted_until > now_ms());
+
+    // And again when that changes.
+    server.account_data("m.push_rules", json!({ "global": {} }));
+    server.account_data("m.direct", json!({}));
+    server.set(
+        LOBBY,
+        ALICE,
+        "m.room.member",
+        ME,
+        json!({ "membership": "leave" }),
+    );
+    eventually("the changes are here", || {
+        let (room, lobby) = (fixture.chat(ROOM).unwrap(), fixture.chat(LOBBY).unwrap());
+        room.kind == ConversationKind::Group && lobby.muted_until == 0 && !lobby.joined
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spaces_and_unknown_rooms_make_no_chats() {
+    let mut fixture = signed_in(false);
+    let space = "!space:example.org";
+    let create = json!({ "type": "m.space", "room_version": "11" });
+    fixture
+        .server
+        .set(space, ALICE, "m.room.create", "", create);
+    let join = json!({ "membership": "join" });
+    fixture.server.set(space, ME, "m.room.member", ME, join);
+    let gone = "!gone:example.org";
+    let leave = json!({ "membership": "leave" });
+    fixture.server.set(gone, ME, "m.room.member", ME, leave);
+    fixture.start().await;
+    assert!(fixture.chat(space).is_none() && fixture.chat(gone).is_none());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_have_formatting_answers_and_files() {
+    let mut fixture = fixture(false).await;
+    let first = fixture.say(LOBBY, words("first"));
+    fixture.say(
+        LOBBY,
+        json!({
+            "msgtype": "m.text", "format": "org.matrix.custom.html",
+            "body": "> <@alice:example.org> first\n\nso **true**",
+            "formatted_body": "<mx-reply>first</mx-reply>so <b>true</b>",
+            "m.relates_to": { "m.in_reply_to": { "event_id": first.id } },
+        }),
+    );
+    fixture.say(
+        LOBBY,
+        json!({
+            "msgtype": "m.text", "body": "> <@alice:example.org> first\n\nplain",
+            "m.relates_to": { "m.in_reply_to": { "event_id": first.id } },
+        }),
+    );
+    fixture.say(LOBBY, json!({ "msgtype": "m.emote", "body": "waves" }));
+    fixture.say(
+        LOBBY,
+        json!({
+            "msgtype": "m.image", "body": "look", "filename": "a.png",
+            "url": "mxc://example.org/m1", "info": { "mimetype": "image/png", "size": 4, "w": 3 },
+        }),
+    );
+    fixture.say(LOBBY, json!({ "msgtype": "m.location", "body": "here" }));
+    fixture
+        .shows(
+            LOBBY,
+            &["first", "so true", "plain", "* Alice waves", "look", "here"],
+        )
+        .await;
+    let messages = fixture.messages(LOBBY);
+    assert_eq!(messages[0].sender_name, "Alice");
+    assert_eq!(messages[1].reply_to, Some(first.clone()));
+    assert_eq!(messages[1].content.entities[0].kind, EntityKind::Bold);
+    let media = &messages[4].content.media[0];
+    assert_eq!(
+        (media.kind, &*media.name, media.width),
+        (MediaKind::Photo, "a.png", 3)
+    );
+    assert_eq!(messages[5].content.unsupported.as_deref(), Some("location"));
+
+    // In a thread, an answer to nothing in particular is to its start, and
+    // answering it stays there.
+    let threaded = fixture.say(
+        LOBBY,
+        json!({
+            "msgtype": "m.text", "body": "in a thread",
+            "m.relates_to": {
+                "rel_type": "m.thread", "event_id": first.id, "is_falling_back": true,
+                "m.in_reply_to": { "event_id": "$other" },
+            },
+        }),
+    );
+    eventually("it is here", || fixture.messages(LOBBY).len() == 7).await;
+    assert_eq!(fixture.messages(LOBBY)[6].reply_to, Some(first.clone()));
+    fixture.enqueue(Command::Send {
+        conversation: LOBBY.into(),
+        content: Content::text("me too"),
+        reply_to: Some(threaded.clone()),
+        thread: None,
+    });
+    fixture.sent().await;
+    let sent = fixture.server.last_event(LOBBY)["content"].clone();
+    assert_eq!(sent["m.relates_to"]["event_id"], first.id);
+    assert_eq!(
+        sent["m.relates_to"]["m.in_reply_to"]["event_id"],
+        threaded.id
+    );
+    assert_eq!(sent["m.mentions"]["user_ids"], json!([ALICE]));
+    fixture.stop().await;
+}
+
+/// Servers pass on whatever anybody claims to edit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_author_can_edit() {
+    let mut fixture = fixture(false).await;
+    let target = fixture.say(LOBBY, words("mine"));
+    let mallory = "@mallory:example.org";
+    let edit = |text: &str| {
+        json!({
+            "msgtype": "m.text", "body": text, "m.new_content": words(text),
+            "m.relates_to": { "rel_type": "m.replace", "event_id": target.id },
+        })
+    };
+    fixture
+        .server
+        .post(LOBBY, mallory, "m.room.message", edit("forged"));
+    fixture.shows(LOBBY, &["mine"]).await;
+    // Nor of one in the same room that came before.
+    fixture
+        .server
+        .post(LOBBY, mallory, "m.room.message", edit("forged"));
+    fixture.say(LOBBY, words("next"));
+    fixture.shows(LOBBY, &["mine", "next"]).await;
+    fixture.say(LOBBY, edit("better"));
+    fixture.shows(LOBBY, &["better", "next"]).await;
+    assert!(fixture.messages(LOBBY)[0].edited);
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reactions_come_and_go() {
+    let mut fixture = fixture(true).await;
+    let target = fixture.say(ROOM, words("hi"));
+    fixture.shows(ROOM, &["hi"]).await;
+    let reaction = |key: &str| {
+        json!({ "m.relates_to": {
+            "rel_type": "m.annotation", "event_id": target.id, "key": key,
+        }})
+    };
+    let hers = fixture
+        .server
+        .post(ROOM, ALICE, "m.reaction", reaction("👍"));
+    let totals = || {
+        let row = fixture.messages(ROOM).remove(0);
+        let totals = row.reactions.into_iter();
+        totals.map(|t| (t.key, t.count, t.mine)).collect::<Vec<_>>()
+    };
+    eventually("hers is here", || totals() == [("👍".into(), 1, false)]).await;
+    let react = |added: bool| Command::React {
+        conversation: ROOM.into(),
+        target: target.clone(),
+        key: "👍".into(),
+        added,
+    };
+    fixture.enqueue(react(true));
+    eventually("mine is here", || totals() == [("👍".into(), 2, true)]).await;
+    // In the open, even in an encrypted room.
+    assert_eq!(fixture.server.last_event(ROOM)["type"], "m.reaction");
+    fixture.enqueue(react(false));
+    eventually("mine is gone", || totals() == [("👍".into(), 1, false)]).await;
+    assert!(fixture.store.private_all(OURS).unwrap().is_empty());
+    fixture.server.redact(ROOM, ALICE, &hers);
+    eventually("hers is gone", || totals().is_empty()).await;
+    assert!(fixture.store.private_all(REACTION).unwrap().is_empty());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn own_messages_are_encrypted_edited_and_deleted() {
+    let mut fixture = fixture(true).await;
+    fixture.say(ROOM, words("hi"));
+    fixture.shows(ROOM, &["hi"]).await;
+    send(&fixture.store, ROOM, "secret");
+    fixture.shows(ROOM, &["hi", "secret"]).await;
+    fixture.sent().await;
+    let sent = fixture.server.last_event(ROOM);
+    assert_eq!(sent["type"], "m.room.encrypted");
+    assert!(!sent.to_string().contains("secret"));
+    let read = fixture.server.alice_reads(ROOM, &sent).unwrap();
+    assert_eq!(read["content"]["body"], "secret");
+    let target = RemoteRef::new("", sent["event_id"].as_str().unwrap());
+
+    fixture.enqueue(Command::Edit {
+        conversation: ROOM.into(),
+        target: target.clone(),
+        content: Content::text("secret!"),
+    });
+    fixture.shows(ROOM, &["hi", "secret!"]).await;
+    let sent = fixture.server.last_event(ROOM);
+    let read = fixture.server.alice_reads(ROOM, &sent).unwrap();
+    assert_eq!(read["content"]["m.new_content"]["body"], "secret!");
+    assert_eq!(sent["content"]["m.relates_to"]["rel_type"], "m.replace");
+
+    fixture.enqueue(Command::Delete {
+        conversation: ROOM.into(),
+        targets: vec![target],
+        for_everyone: true,
+    });
+    fixture.shows(ROOM, &["hi"]).await;
+    fixture.sent().await;
+    assert_eq!(fixture.server.last_event(ROOM)["type"], "m.room.redaction");
+    fixture.stop().await;
+}
+
+/// The key to a message can come after it, or from the backup.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closed_messages_open_when_their_key_comes() {
+    let mut fixture = signed_in(true);
+    let backed_up = |fixture: &Fixture| std::mem::take(&mut fixture.server.state().backed_up);
+    // Before Meron was a device of the account.
+    let devices = fixture.server.state().devices.get(ME).cloned();
+    fixture.server.change_devices(ME, None);
+    fixture.say(ROOM, words("from before"));
+    fixture.server.change_devices(ME, devices);
+    let keys = backed_up(&fixture);
+    assert_eq!(keys.len(), 1);
+    fixture.start().await;
+    eventually("it is here, closed", || {
+        let messages = fixture.messages(ROOM);
+        messages.len() == 1 && messages[0].state == MessageState::Undecryptable
+    })
+    .await;
+    assert_eq!(fixture.store.private_all(WAITING).unwrap().len(), 1);
+    let id = fixture.messages(ROOM)[0].id;
+    eventually("the backup was asked", || {
+        fixture.store.next_job(i64::MAX).unwrap().is_none()
+    })
+    .await;
+
+    // Its next message has the same key, and the backup has it now.
+    fixture.server.state().backed_up = keys;
+    let edit = json!({
+        "msgtype": "m.text", "body": "edited", "m.new_content": words("edited"),
+        "m.relates_to": {
+            "rel_type": "m.replace",
+            "event_id": fixture.messages(ROOM)[0].refs[0].id,
+        },
+    });
+    fixture.say(ROOM, edit);
+    fixture.shows(ROOM, &["edited"]).await;
+    let message = &fixture.messages(ROOM)[0];
+    assert_eq!((message.id, message.state), (id, MessageState::Ok));
+    // The new key opens the edit alone; the backup has the one before.
+    eventually("nothing waits any longer", || {
+        fixture.store.private_all(WAITING).unwrap().is_empty()
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_go_both_ways() {
+    for (room, encrypted) in [(ROOM, true), (LOBBY, false)] {
+        let mut fixture = fixture(encrypted).await;
+        fixture
+            .server
+            .state()
+            .media
+            .insert("m0".into(), b"old".to_vec());
+        let picked = fixture.account.dir.join("notes.txt");
+        std::fs::write(&picked, b"some notes").unwrap();
+        let media = fixture
+            .store
+            .import_file(&picked, "notes.txt", "text/plain");
+        let content = Content {
+            media: vec![media.unwrap()],
+            ..Content::text("read *this*")
+        };
+        // Tried twice, uploaded once.
+        fixture.server.fail_next_send(SendFault::LostAnswer);
+        fixture.enqueue(Command::Send {
+            conversation: room.into(),
+            content,
+            reply_to: None,
+            thread: None,
+        });
+        fixture.shows(room, &["read *this*"]).await;
+        fixture.sent().await;
+        assert_eq!(fixture.server.state().media.len(), 2);
+        let uploaded = fixture.server.state().media["m1"].clone();
+        assert_eq!(uploaded == b"some notes", !encrypted);
+        let sent = fixture.server.last_event(room);
+        let read = fixture.server.alice_reads(room, &sent).unwrap()["content"].clone();
+        assert_eq!(
+            (&read["msgtype"], &read["filename"]),
+            (&json!("m.file"), &json!("notes.txt"))
+        );
+
+        let adapter = fixture.server.adapter(&fixture.store);
+        eventually("the server's copy is known", || {
+            fixture.messages(room)[0].content.media[0]
+                .source
+                .contains("mxc://")
+        })
+        .await;
+        let media = fixture.messages(room)[0].content.media[0].clone();
+        assert_eq!((&*media.name, media.size), ("notes.txt", 10));
+        let to = fixture.account.dir.join("back");
+        let target = RemoteRef::new("", "$x");
+        adapter.download(room, &target, &media, &to).await.unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"some notes");
+
+        if encrypted {
+            // Changed on the way.
+            fixture.server.state().media.get_mut("m1").unwrap()[0] ^= 1;
+            adapter
+                .download(room, &target, &media, &to)
+                .await
+                .unwrap_err();
+        } else {
+            let old = Media {
+                source: json!({ "url": "mxc://example.org/m0" }).to_string(),
+                ..media
+            };
+            adapter.download(room, &target, &old, &to).await.unwrap();
+            assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        }
+        fixture.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_too_large_is_refused() {
+    let mut fixture = fixture(false).await;
+    let picked = fixture.account.dir.join("big");
+    std::fs::write(&picked, b"too large").unwrap();
+    let media = fixture.store.import_file(&picked, "big", "text/plain");
+    fixture.enqueue(Command::Send {
+        conversation: LOBBY.into(),
+        content: Content {
+            media: vec![media.unwrap()],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    });
+    eventually("it is refused", || {
+        let outbox = fixture.store.outbox().unwrap();
+        outbox.len() == 1 && outbox[0].state == OutboxState::Failed
+    })
+    .await;
+    assert!(
+        fixture.store.outbox().unwrap()[0]
+            .error
+            .contains("too large")
+    );
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_is_told_both_ways() {
+    let mut fixture = signed_in(false);
+    let first = fixture.say(LOBBY, words("one"));
+    fixture.server.reads(LOBBY, ME, &first.id);
+    fixture.say(LOBBY, words("two"));
+    fixture.server.state().unread = 1;
+    fixture.start().await;
+    let unread = || fixture.chat(LOBBY).unwrap().unread;
+    assert_eq!(unread(), 1);
+    let last = fixture.say(LOBBY, words("three"));
+    eventually("it counts", || unread() == 2).await;
+
+    let position = fixture.messages(LOBBY)[2].position;
+    fixture.enqueue(Command::MarkRead {
+        conversation: LOBBY.into(),
+        position,
+    });
+    fixture.sent().await;
+    assert_eq!(unread(), 0);
+    let receipts = fixture.requests("POST rooms");
+    assert_eq!(receipts.len(), 1);
+    assert!(receipts[0].0.ends_with(&*last.id));
+
+    // Read elsewhere, up to a reaction.
+    fixture.say(LOBBY, words("four"));
+    eventually("it counts", || unread() == 1).await;
+    let content = json!({ "m.relates_to": {
+        "rel_type": "m.annotation", "event_id": last.id, "key": "x",
+    }});
+    let reaction = fixture.server.post(LOBBY, ALICE, "m.reaction", content);
+    fixture.server.reads(LOBBY, ME, &reaction);
+    eventually("it is read", || unread() == 0).await;
+
+    send(&fixture.store, LOBBY, "seen?");
+    fixture.sent().await;
+    let mine = fixture.server.last_event(LOBBY);
+    fixture
+        .server
+        .reads(LOBBY, ALICE, mine["event_id"].as_str().unwrap());
+    let chat = fixture.chat(LOBBY).unwrap().id;
+    eventually("she has read it", || {
+        let read = fixture.store.read_marker(chat, ALICE).unwrap();
+        read.is_some_and(|read| read >= fixture.messages(LOBBY).last().unwrap().position)
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typing_is_passed_on() {
+    let mut fixture = fixture(false).await;
+    let mut events = fixture.store.subscribe();
+    let users = json!({ "user_ids": [ME, ALICE] });
+    fixture
+        .server
+        .room_data(LOBBY, "ephemeral", "m.typing", users);
+    let typing = loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv()).await;
+        if let ChatEvent::Ephemeral(event) = event.expect("nobody writes").unwrap() {
+            break event;
+        }
+    };
+    let (conversation, actor) = (LOBBY.into(), ALICE.into());
+    assert_eq!(
+        typing,
+        Ephemeral::Typing {
+            conversation,
+            actor
+        }
+    );
+    fixture.stop().await;
+}
+
+/// More was missed than a sync brings, and the server's count covers it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_missed_counts_as_unread_and_can_be_fetched() {
+    let mut fixture = fixture(false).await;
+    let first = fixture.say(LOBBY, words("first"));
+    fixture.server.reads(LOBBY, ME, &first.id);
+    fixture.shows(LOBBY, &["first"]).await;
+    eventually("it is read", || fixture.chat(LOBBY).unwrap().unread == 0).await;
+    fixture.stop().await;
+    for i in 0..40 {
+        fixture.say(LOBBY, words(&format!("missed {i}")));
+    }
+    fixture.server.state().unread = 40;
+    fixture.start().await;
+    eventually("they are here", || fixture.messages(LOBBY).len() == 31).await;
+    let chat = fixture.chat(LOBBY).unwrap();
+    assert_eq!(chat.unread, 40);
+    let gaps = fixture.store.gaps(chat.id).unwrap();
+    assert_eq!(gaps.len(), 1);
+    let runtime = fixture.runtime.as_ref().unwrap();
+    runtime
+        .load_history(LOBBY, Some(gaps[0].1), 50)
+        .await
+        .unwrap();
+    assert_eq!(stored(&fixture.store), fixture.server.contents());
+    assert!(fixture.store.gaps(chat.id).unwrap().is_empty());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ended_session_is_noticed_and_sends_wait() {
+    let mut fixture = fixture(false).await;
+    fixture.server.state().signed_out = true;
+    fixture.say(LOBBY, words("wake up"));
+    let runtime = fixture.runtime.as_ref().unwrap();
+    eventually("it is noticed", || runtime.is_signed_out()).await;
+    let adapter = fixture.server.adapter(&fixture.store);
+    adapter.sign_out().await.unwrap();
+
+    // Another device now: to the server, what was tried is new.
+    let command = Command::MarkRead {
+        conversation: LOBBY.into(),
+        position: 0,
+    };
+    let mut prepared = adapter.prepare("t", command).unwrap();
+    prepared.identity = b"OLDER".to_vec();
+    let outcome = adapter.execute(&prepared).await.unwrap();
+    assert!(matches!(outcome, Outcome::Rejected(_)));
+    fixture.stop().await;
+}
+
+fn step_of(kind: &str) -> AuthStep {
+    match kind {
+        "username" => AuthStep::Username,
+        "password" => AuthStep::Password {
+            hint: String::new(),
+        },
+        "recovery" => AuthStep::Code {
+            hint: "recovery".into(),
+        },
+        _ => AuthStep::Server,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_in_with_a_password() {
+    let account = Account::new();
+    let store = account.open();
+    let server = Server::new(false);
+    server.state().password_only = true;
+    let adapter = server.matrix_adapter(&store);
+    let answer = async |input| adapter.authenticate(input).await;
+    assert_eq!(answer(AuthInput::Start).await.unwrap(), AuthStep::Server);
+    let nowhere = AuthInput::Server("nowhere.example.net".into());
+    assert!(answer(nowhere).await.is_err());
+    for open in ["http://example.org", "http://10.0.0.1:8008"] {
+        let err = answer(AuthInput::Server(open.into())).await.unwrap_err();
+        assert!(err.to_string().contains("https"));
+    }
+    let typed = AuthInput::Server("example.org".into());
+    assert_eq!(answer(typed).await.unwrap(), step_of("username"));
+    let typed = AuthInput::Server("@me:example.org".into());
+    assert_eq!(answer(typed).await.unwrap(), step_of("password"));
+    let wrong = AuthInput::Password("guess".into());
+    assert_eq!(answer(wrong).await.unwrap(), step_of("password"));
+    assert!(!adapter.is_signed_in().unwrap());
+    let right = AuthInput::Password("secret".into());
+    let done = AuthStep::Done {
+        remote_id: ME.into(),
+        name: "Me".into(),
+    };
+    assert_eq!(answer(right).await.unwrap(), done);
+    assert_eq!(adapter.identity().unwrap().as_deref(), Some(ME));
+    // The page would lead nowhere here.
+    assert!(answer(AuthInput::Browser).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_in_on_a_web_page() {
+    let account = Account::new();
+    let server = Server::new(false);
+    let adapter = server.matrix_adapter(&account.open());
+    let answer = async |input| adapter.authenticate(input).await.unwrap();
+    answer(AuthInput::Start).await;
+    let page = answer(AuthInput::Server("example.org".into())).await;
+    let AuthStep::Browser { url } = &page else {
+        panic!("{page:?}");
+    };
+    let url = url::Url::parse(url).unwrap();
+    assert_eq!(url.path(), "/_matrix/client/v3/login/sso/redirect");
+    let back = url.query_pairs().next().unwrap().1.into_owned();
+    assert_eq!(answer(AuthInput::Poll).await, page);
+
+    let back = url::Url::parse(&back).unwrap();
+    let visit = async |target: String| {
+        let address = ("127.0.0.1", back.port().unwrap());
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let request = format!("GET {target} HTTP/1.1\r\nHost: x\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.unwrap();
+        answer
+    };
+    // Someone else's page can't sign the user in to another account.
+    assert!(visit("/?loginToken=evil".into()).await.contains("404"));
+    assert_eq!(answer(AuthInput::Poll).await, page);
+    let target = format!("{}?loginToken=token", back.path());
+    assert!(visit(target).await.contains("200 OK"));
+    let mut step = page.clone();
+    for _ in 0..100 {
+        step = answer(AuthInput::Poll).await;
+        if step != page {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(matches!(step, AuthStep::Done { .. }));
+
+    // Pasted, for when Meron runs on another computer.
+    answer(AuthInput::Start).await;
+    let page = answer(AuthInput::Server("example.org".into())).await;
+    let nothing = AuthInput::Callback("http://127.0.0.1:9/".into());
+    assert_eq!(answer(nothing).await, page);
+    let pasted = AuthInput::Callback(" http://127.0.0.1:9/x?loginToken=token\n".into());
+    assert!(matches!(answer(pasted).await, AuthStep::Done { .. }));
+}
+
+/// Give the account an identity and a vault, as another app of its would.
+async fn with_vault(server: &Arc<Server>, key: &SecretStorageKey) -> String {
+    let me = <&ruma::UserId>::try_from(ME).unwrap();
+    let phone = OlmMachine::new(me, "PHONE".into()).await;
+    let made = phone.bootstrap_cross_signing(false).await.unwrap();
+    let signing = made.upload_signing_keys_req;
+    let public = [
+        ("master_keys", json!(signing.master_key)),
+        ("self_signing_keys", json!(signing.self_signing_key)),
+        ("user_signing_keys", json!(signing.user_signing_key)),
+    ];
+    for (kind, public) in public {
+        let mut state = server.state();
+        let keys = state.signing.entry(kind.into()).or_default();
+        keys.insert(ME.into(), public);
+    }
+    let private = phone.export_cross_signing_keys().await.unwrap().unwrap();
+    let backup = server.backup_secret();
+    for (name, secret) in [
+        (
+            SecretName::CrossSigningMasterKey,
+            private.master_key.clone().unwrap(),
+        ),
+        (
+            SecretName::CrossSigningSelfSigningKey,
+            private.self_signing_key.clone().unwrap(),
+        ),
+        (
+            SecretName::CrossSigningUserSigningKey,
+            private.user_signing_key.clone().unwrap(),
+        ),
+        (SecretName::RecoveryKey, backup),
+    ] {
+        let locked = key.encrypt(secret.into_bytes(), &name);
+        let content = json!({ "encrypted": { key.key_id(): locked } });
+        server.account_data(name.as_str(), content);
+    }
+    server.account_data(
+        "m.secret_storage.default_key",
+        json!({ "key": key.key_id() }),
+    );
+    let kind = key.event_type().to_string();
+    server.account_data(&kind, serde_json::to_value(key.event_content()).unwrap());
+    key.to_base58()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_recovery_key_has_the_device_trusted_and_opens_older_messages() {
+    let server = Server::new(true);
+    let from_before = "from before";
+    server.say(ROOM, from_before);
+    let typed = with_vault(&server, &SecretStorageKey::new()).await;
+    let account = Account::new();
+    let store = account.open();
+    let adapter = server.matrix_adapter(&store);
+    let answer = async |input| adapter.authenticate(input).await.unwrap();
+    answer(AuthInput::Start).await;
+    answer(AuthInput::Server("example.org".into())).await;
+    let pasted = AuthInput::Callback("http://127.0.0.1:9/?loginToken=token".into());
+    assert_eq!(answer(pasted).await, step_of("recovery"));
+    let wrong = AuthInput::Code("not it".into());
+    assert_eq!(answer(wrong).await, step_of("recovery"));
+    let step = answer(AuthInput::Code(typed)).await;
+    assert!(matches!(step, AuthStep::Done { .. }));
+
+    // Anyone can tell that the account vouches for it.
+    let me = <&ruma::UserId>::try_from(ME).unwrap();
+    let other = OlmMachine::new(<&ruma::UserId>::try_from(ALICE).unwrap(), "X".into()).await;
+    let (id, query) = other.query_keys_for_users([me]);
+    let mut request = ruma::api::client::keys::get_keys::v3::Request::new();
+    request.device_keys = query.device_keys;
+    let keys = server.client(ALICE).ask(request).await.unwrap();
+    other.mark_request_as_sent(&id, &keys).await.unwrap();
+    let device = other.get_device(me, DEVICE.into(), None).await.unwrap();
+    assert!(device.unwrap().is_cross_signed_by_owner());
+    let identity = other.get_identity(me, None).await.unwrap();
+    assert!(matches!(identity, Some(UserIdentity::Other(_))));
+
+    let runtime = AccountRuntime::start(store.clone(), Arc::new(adapter));
+    let runtime = runtime.await.unwrap();
+    same_as_service(&store, &server).await;
+    assert_eq!(server.contents()[ROOM][0].1, from_before);
+    runtime.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_recovery_key_can_be_left_out() {
+    let server = Server::new(true);
+    let passphrase = SecretStorageKey::new_from_passphrase("correct horse");
+    with_vault(&server, &passphrase).await;
+    let account = Account::new();
+    let adapter = server.matrix_adapter(&account.open());
+    let answer = async |input| adapter.authenticate(input).await.unwrap();
+    for (typed, trusted) in [("", false), ("correct horse", true)] {
+        answer(AuthInput::Start).await;
+        answer(AuthInput::Server("example.org".into())).await;
+        let pasted = AuthInput::Callback("http://127.0.0.1:9/?loginToken=token".into());
+        assert_eq!(answer(pasted).await, step_of("recovery"));
+        let step = answer(AuthInput::Code(typed.into())).await;
+        assert!(matches!(step, AuthStep::Done { .. }));
+        let state = server.state();
+        let signed = state.requests.iter();
+        let signed = signed.filter(|(what, _)| what == "POST keys/signatures/upload");
+        assert_eq!(signed.count() > 0, trusted);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_picture_is_fetched_when_it_changes() {
+    let fixture = signed_in(false);
+    let adapter = fixture.server.adapter(&fixture.store);
+    assert_eq!(adapter.picture("").await.unwrap(), Picture::Without);
+    let url = "mxc://example.org/m5";
+    let image = b"png".to_vec();
+    fixture.server.state().avatar = Some(url.into());
+    fixture
+        .server
+        .state()
+        .media
+        .insert("m5".into(), image.clone());
+    let id = url.to_string();
+    assert_eq!(
+        adapter.picture("").await.unwrap(),
+        Picture::New { id, image }
+    );
+    assert_eq!(adapter.picture(url).await.unwrap(), Picture::Same);
+}
+
+#[test]
+fn muted_rooms_are_those_with_a_rule_of_their_own() {
+    let rules = json!({ "global": {
+        "override": [
+            { "rule_id": ".m.rule.master", "enabled": false, "actions": [], "conditions": [] },
+            { "rule_id": "!a:x", "enabled": true, "actions": ["dont_notify"], "conditions": [
+                { "kind": "event_match", "key": "room_id", "pattern": "!a:x" }] },
+            { "rule_id": "two", "enabled": true, "actions": [], "conditions": [
+                { "kind": "event_match", "key": "room_id", "pattern": "!b:x" },
+                { "kind": "event_match", "key": "sender", "pattern": "@x:x" }] },
+        ],
+        "room": [
+            { "rule_id": "!c:x", "enabled": true, "actions": [] },
+            { "rule_id": "!d:x", "enabled": true, "actions": ["notify"] },
+            { "rule_id": "!e:x", "enabled": false, "actions": [] },
+        ],
+    }});
+    let muted: Vec<_> = muted_rooms(&rules).into_iter().collect();
+    assert_eq!(muted, ["!a:x", "!c:x"]);
+}
+
+/// Two accounts, `alice` and `bob` with the password `secret`, on a homeserver
+/// of its own, such as Synapse in a container:
+/// `MERON_MATRIX_SERVER=http://127.0.0.1:8008 cargo test real_server -- --ignored`
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a homeserver"]
+async fn two_accounts_talk_over_a_real_server() {
+    let base = std::env::var("MERON_MATRIX_SERVER").unwrap();
+    let accounts = [Account::new(), Account::new()];
+    let stores = [accounts[0].open(), accounts[1].open()];
+    let mut clients = Vec::new();
+    let mut adapters: Vec<Arc<MatrixAdapter>> = Vec::new();
+    for (store, name) in stores.iter().zip(["alice", "bob"]) {
+        let adapter = Arc::new(MatrixAdapter::new(store.clone()));
+        let answer = async |input| adapter.authenticate(input).await.unwrap();
+        answer(AuthInput::Start).await;
+        answer(AuthInput::Server(base.clone())).await;
+        answer(AuthInput::Username(name.into())).await;
+        let step = answer(AuthInput::Password("secret".into())).await;
+        assert!(matches!(step, AuthStep::Done { .. }), "{step:?}");
+        let session = adapter.shared.session().unwrap();
+        clients.push(Client {
+            network: Arc::new(Internet),
+            base: session.base,
+            token: Some(session.token),
+        });
+        adapters.push(adapter);
+    }
+    let mut runtimes = Vec::new();
+    for (store, adapter) in stores.iter().zip(&adapters) {
+        let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+        runtimes.push(runtime.await.unwrap());
+    }
+    let bob = adapters[1].identity().unwrap().unwrap();
+    let request = json!({
+        "preset": "private_chat", "name": "Real", "invite": [bob],
+        "initial_state": [{
+            "type": "m.room.encryption", "state_key": "",
+            "content": { "algorithm": "m.megolm.v1.aes-sha2" },
+        }],
+    });
+    let made = clients[0].post(&path(&["createRoom"]), &request).await;
+    let room = made.unwrap()["room_id"].as_str().unwrap().to_string();
+    let join = path(&["rooms", &room, "join"]);
+    clients[1].post(&join, &json!({})).await.unwrap();
+    let texts = |who: usize| -> Vec<(String, MessageState)> {
+        let all = stores[who].conversations(false).unwrap();
+        let Some(chat) = all.into_iter().find(|chat| chat.remote_id == room) else {
+            return Vec::new();
+        };
+        let mut rows = stores[who].timeline(chat.id, None, 100).unwrap();
+        rows.reverse();
+        rows.retain(|row| row.content.notice.is_none());
+        rows.into_iter()
+            .map(|row| (row.content.text, row.state))
+            .collect()
+    };
+    let shows = async |expected: &[&str]| {
+        let expected: Vec<_> = expected
+            .iter()
+            .map(|text| (text.to_string(), MessageState::Ok))
+            .collect();
+        for _ in 0..300 {
+            if texts(0) == expected && texts(1) == expected {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{:?}\n{:?}\n{expected:?}", texts(0), texts(1));
+    };
+    for who in 0..2 {
+        eventually("the room is here", || {
+            let all = stores[who].conversations(false).unwrap();
+            all.iter()
+                .any(|chat| chat.remote_id == room && chat.title == "Real")
+        })
+        .await;
+    }
+    send(&stores[0], &room, "hello");
+    shows(&["hello"]).await;
+    send(&stores[1], &room, "hi yourself");
+    shows(&["hello", "hi yourself"]).await;
+
+    let row = |who: usize, at: usize| {
+        let all = stores[who].conversations(false).unwrap();
+        let chat = all.into_iter().find(|chat| chat.remote_id == room).unwrap();
+        let mut rows = stores[who].timeline(chat.id, None, 100).unwrap();
+        rows.reverse();
+        rows.retain(|row| row.content.notice.is_none());
+        rows.remove(at)
+    };
+    let enqueue = |who: usize, command: Command| stores[who].enqueue(command, now_ms()).unwrap();
+    let first = row(0, 0).refs[0].clone();
+    let (conversation, target) = (room.clone(), first.clone());
+    enqueue(
+        0,
+        Command::Edit {
+            conversation,
+            target,
+            content: Content::text("hello!"),
+        },
+    );
+    shows(&["hello!", "hi yourself"]).await;
+    for added in [true, false] {
+        let (conversation, target) = (room.clone(), first.clone());
+        let key = "👍".into();
+        enqueue(
+            1,
+            Command::React {
+                conversation,
+                target,
+                key,
+                added,
+            },
+        );
+        eventually("the reaction is told", || {
+            row(0, 0).reactions.is_empty() != added
+        })
+        .await;
+    }
+    let picked = accounts[0].dir.join("notes.txt");
+    std::fs::write(&picked, b"some notes").unwrap();
+    let media = stores[0].import_file(&picked, "notes.txt", "text/plain");
+    enqueue(
+        0,
+        Command::Send {
+            conversation: room.clone(),
+            content: Content {
+                media: vec![media.unwrap()],
+                ..Content::text("a file")
+            },
+            reply_to: Some(first.clone()),
+            thread: None,
+        },
+    );
+    shows(&["hello!", "hi yourself", "a file"]).await;
+    let received = row(1, 2);
+    assert_eq!(received.reply_to, Some(first.clone()));
+    let to = accounts[1].dir.join("received");
+    let media = &received.content.media[0];
+    let target = &received.refs[0];
+    adapters[1]
+        .download(&room, target, media, &to)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"some notes");
+    enqueue(
+        1,
+        Command::MarkRead {
+            conversation: room.clone(),
+            position: received.position,
+        },
+    );
+    let chats = stores[0].conversations(false).unwrap();
+    let chat = chats.iter().find(|chat| chat.remote_id == room).unwrap().id;
+    eventually("it is read", || {
+        let read = stores[0].read_marker(chat, &bob).unwrap();
+        read.is_some_and(|read| read >= row(0, 2).position)
+    })
+    .await;
+    enqueue(
+        0,
+        Command::Delete {
+            conversation: room.clone(),
+            targets: vec![first],
+            for_everyone: true,
+        },
+    );
+    shows(&["hi yourself", "a file"]).await;
+
+    // Missed while away, more than a sync brings.
+    runtimes.pop().unwrap().stop().await.unwrap();
+    let mut expected = vec!["hi yourself".to_string(), "a file".to_string()];
+    for i in 0..35 {
+        expected.push(format!("missed {i}"));
+        send(&stores[0], &room, &format!("missed {i}"));
+    }
+    for _ in 0..600 {
+        if stores[0].outbox().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let runtime = AccountRuntime::start(stores[1].clone(), adapters[1].clone());
+    let runtime = runtime.await.unwrap();
+    let chats = stores[1].conversations(false).unwrap();
+    let chat = chats.iter().find(|chat| chat.remote_id == room).unwrap().id;
+    // Not the one from before he joined.
+    eventually("the gap is known", || {
+        let gaps = stores[1].gaps(chat).unwrap();
+        gaps.iter().any(|(after, _)| *after > i64::MIN)
+    })
+    .await;
+    while let Some((_, before)) = stores[1].gaps(chat).unwrap().pop() {
+        runtime.load_history(&room, Some(before), 20).await.unwrap();
+    }
+    let expected: Vec<&str> = expected.iter().map(String::as_str).collect();
+    shows(&expected).await;
+    runtime.stop().await.unwrap();
+    runtimes.pop().unwrap().stop().await.unwrap();
+    for adapter in adapters {
+        adapter.sign_out().await.unwrap();
+        let err = adapter
+            .shared
+            .client()
+            .unwrap()
+            .1
+            .get(&path(&["sync"]))
+            .await;
+        assert!(adapter.is_signed_out(&err.unwrap_err()));
+    }
+}

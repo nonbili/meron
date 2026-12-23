@@ -67,6 +67,10 @@ pub struct MessagePlace {
     pub conversation: String,
     pub position: i64,
     pub reply_to: Option<RemoteRef>,
+    pub sender: Option<String>,
+    pub thread: Option<String>,
+    /// Whether syncing brought it, and not only the answer to sending it.
+    pub synced: bool,
     pub content: Content,
 }
 
@@ -359,9 +363,11 @@ impl ChatStore {
         Ok(self
             .conn()
             .prepare_cached(
-                "SELECT c.remote_id, m.position, m.text, m.reply_scope, m.reply_ref, m.content
+                "SELECT c.remote_id, m.position, m.text, m.reply_scope, m.reply_ref, m.content,
+                        a.remote_id, NULLIF(m.thread, ''), m.synced
                  FROM message_refs r JOIN messages m ON m.id = r.message_id
                  JOIN conversations c ON c.id = m.conversation_id
+                 LEFT JOIN actors a ON a.id = m.sender_id
                  WHERE r.scope = ?1 AND r.ref = ?2",
             )?
             .query_row([&target.scope, &target.id], |row| {
@@ -372,6 +378,9 @@ impl ChatStore {
                         (Some(scope), Some(id)) => Some(RemoteRef { scope, id }),
                         _ => None,
                     },
+                    sender: row.get(6)?,
+                    thread: row.get(7)?,
+                    synced: row.get(8)?,
                     content: Content {
                         text: row.get(2)?,
                         ..serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default()
