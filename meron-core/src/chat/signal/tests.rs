@@ -15,6 +15,7 @@ use libsignal_service::protocol::{
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use super::account::{ACCEPTED, ACCOUNT, SENT};
 use super::convert::{message_ref, next_position, to_signal};
 use super::keys::{Identity, Keys, Own};
 use super::test_server::*;
@@ -1189,4 +1190,38 @@ fn mentions_in_the_same_place_do_no_harm() {
         ..Content::text("abcdefg")
     };
     assert_eq!(to_signal(&content).0, "ab\u{FFFC}");
+}
+
+/// Linked again, Meron is another device, with keys and sessions of its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_link_takes_over_the_account() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    send(&f.store, ALICE, "hello");
+    f.sent().await;
+    let spaces = [
+        ("aci.session", format!("{ALICE}.1"), false),
+        ("aci.identity", ALICE.to_string(), true),
+        (ACCEPTED, ALICE.to_string(), true),
+        (SENT, f.server.sent_to(ALICE)[0].0.to_string(), true),
+    ];
+    let there = |space: &str, key: &str| f.store.private(space, key).unwrap().is_some();
+    for (space, key, _) in &spaces {
+        assert!(there(space, key), "{space}");
+    }
+    let account = Account::new();
+    let new = account.open();
+    f.server.sign_in(&new);
+    let adapter = f.server.signal_adapter(&new);
+    f.store
+        .adopt_session(&new, "again", |space| adapter.is_session(space))
+        .unwrap();
+    for (space, key, kept) in &spaces {
+        assert_eq!(there(space, key), *kept, "{space}");
+    }
+    assert_eq!(
+        f.store.private(ACCOUNT, "").unwrap(),
+        new.private(ACCOUNT, "").unwrap()
+    );
 }

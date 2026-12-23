@@ -16,6 +16,8 @@ use crate::log::Level;
 
 /// What the user calls the account, or the service does.
 const NAME: &str = "name";
+/// The account whose session a finished sign-in is to replace.
+const JOINS: &str = "joins";
 const GIVEN_UP: &str = "signing in was given up";
 /// Changes this close together are told as one: a first sync brings thousands.
 const GATHER: Duration = Duration::from_millis(100);
@@ -131,6 +133,9 @@ pub struct AccountInfo {
     pub unread: i64,
     /// Why it isn't syncing, or empty.
     pub problem: String,
+    /// Whether that is because its session has ended: it needs signing in to
+    /// again.
+    pub signed_out: bool,
 }
 
 pub struct Chats {
@@ -141,7 +146,7 @@ pub struct Chats {
     /// By the account's id. One given up is no longer here, though a step of
     /// it may still be on its way.
     sign_ins: Mutex<HashMap<String, Attempt>>,
-    /// Held while a signed-in account joins the others.
+    /// Held while a signed-in account joins the others, or one leaves.
     adding: tokio::sync::Mutex<()>,
 }
 
@@ -161,12 +166,34 @@ impl Chats {
             sign_ins: Mutex::default(),
             adding: Default::default(),
         });
+        let ids = chats.accounts.list()?;
+        // Before the accounts they are for are started.
+        for id in &ids {
+            if let Err(err) = chats.finish_joining(id) {
+                crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
+            }
+        }
         for id in chats.accounts.list()? {
             if let Err(err) = chats.open(&id).await {
                 crate::mlog!(Level::Warn, "chat", "account {id}: {err:#}");
             }
         }
         Ok(chats)
+    }
+
+    /// Finish what [`Chats::join`] began before Meron went away.
+    fn finish_joining(&self, id: &str) -> Result<()> {
+        let (service, store) = self.accounts.open_account(id)?;
+        let Some(account) = store.meta(JOINS)? else {
+            return Ok(());
+        };
+        if self.accounts.list()?.contains(&account) {
+            let (_, old) = self.accounts.open_account(&account)?;
+            let (adapter, _) = self.services.adapter(&service, &store)?;
+            old.adopt_session(&store, id, |space| adapter.is_session(space))?;
+        }
+        drop(store);
+        self.accounts.remove(id)
     }
 
     async fn open(&self, id: &str) -> Result<()> {
@@ -254,9 +281,9 @@ impl Chats {
         };
         let mut infos = Vec::new();
         for (id, account) in accounts {
-            let problem = match &*account.runtime.read().await {
-                Some(runtime) => runtime.problem(),
-                None => account.problem.clone(),
+            let (problem, signed_out) = match &*account.runtime.read().await {
+                Some(runtime) => (runtime.problem(), runtime.is_signed_out()),
+                None => (account.problem.clone(), false),
             };
             let store = account.store.clone();
             let (name, unread) = tokio::task::spawn_blocking(move || {
@@ -269,6 +296,7 @@ impl Chats {
                 name,
                 unread,
                 problem,
+                signed_out,
             });
         }
         Ok(infos)
@@ -347,11 +375,11 @@ impl Chats {
         let attempt = Arc::new(tokio::sync::Mutex::new(Some(sign_in)));
         self.sign_ins().insert(id.clone(), attempt.clone());
         let mut slot = attempt.lock().await;
-        let step = self.finish_if_done(&id, &mut slot, step).await?;
-        Ok((id, step))
+        self.finish_if_done(&id, &mut slot, step).await
     }
 
-    pub async fn continue_sign_in(&self, id: &str, input: AuthInput) -> Result<AuthStep> {
+    /// Returns the attempt's name again or, once done, the account's id.
+    pub async fn continue_sign_in(&self, id: &str, input: AuthInput) -> Result<(String, AuthStep)> {
         let attempt = self.sign_ins().get(id).cloned();
         let attempt = attempt.context(GIVEN_UP)?;
         let mut slot = attempt.lock().await;
@@ -367,9 +395,9 @@ impl Chats {
         id: &str,
         slot: &mut Option<SignIn>,
         step: AuthStep,
-    ) -> Result<AuthStep> {
+    ) -> Result<(String, AuthStep)> {
         let AuthStep::Done { remote_id, name } = &step else {
-            return Ok(step);
+            return Ok((id.into(), step));
         };
         if self.sign_ins().remove(id).is_none() {
             // Given up while the service was letting us in. Whoever did waits
@@ -379,7 +407,19 @@ impl Chats {
         let sign_in = slot.take().context(GIVEN_UP)?;
         // Two at once must not both find that they are the first.
         let _adding = self.adding.lock().await;
-        if self.is_connected(&sign_in.service, remote_id).await {
+        let name = if name.is_empty() { remote_id } else { name };
+        let Some((known, account)) = self.find(&sign_in.service, remote_id) else {
+            sign_in.store.set_meta(NAME, name)?;
+            self.run(id, sign_in.service, sign_in.store, Ok(sign_in.adapter))
+                .await?;
+            return Ok((id.into(), step));
+        };
+        let runtime = account.runtime.read().await;
+        let ended = runtime
+            .as_ref()
+            .is_some_and(|runtime| runtime.is_signed_out());
+        drop(runtime);
+        if !ended {
             if let Err(err) = sign_in.adapter.sign_out().await {
                 crate::mlog!(Level::Warn, "chat", "ending a second session: {err:#}");
             }
@@ -387,33 +427,61 @@ impl Chats {
             self.accounts.remove(id)?;
             bail!("This account has already been added");
         }
-        let name = if name.is_empty() { remote_id } else { name };
-        sign_in.store.set_meta(NAME, name)?;
-        self.run(id, sign_in.service, sign_in.store, Ok(sign_in.adapter))
-            .await?;
-        Ok(step)
+        account.store.set_meta(NAME, name)?;
+        self.join(id, sign_in, &known, account).await?;
+        Ok((known, step))
     }
 
-    /// Whether this person's account is here. One whose session was ended
-    /// elsewhere may be added again; one merely out of reach will be back.
-    async fn is_connected(&self, service: &str, identity: &str) -> bool {
-        let accounts: Vec<_> = self.running().values().cloned().collect();
-        for account in accounts {
+    /// This person's account, if it is here.
+    fn find(&self, service: &str, identity: &str) -> Option<(String, Arc<Account>)> {
+        let running = self.running();
+        let found = running.iter().find(|(_, account)| {
             let known = account.adapter.as_ref().map(|adapter| adapter.identity());
-            if account.service != service
-                || !matches!(known, Some(Ok(Some(known))) if known == identity)
-            {
-                continue;
+            account.service == service
+                && matches!(known, Some(Ok(Some(known))) if known == identity)
+        });
+        found.map(|(id, account)| (id.clone(), account.clone()))
+    }
+
+    /// Give an account whose session has ended the one just signed in to, so
+    /// that everything in it stays.
+    async fn join(
+        &self,
+        id: &str,
+        sign_in: SignIn,
+        known: &str,
+        account: Arc<Account>,
+    ) -> Result<()> {
+        let SignIn {
+            service,
+            store: new,
+            adapter,
+        } = sign_in;
+        // From here on, the next start finishes it if this doesn't.
+        new.set_meta(JOINS, known)?;
+        account.closing.send_replace(true);
+        let runtime = account.runtime.write().await.take();
+        let store = account.store.clone();
+        let hand_over = async {
+            if let Some(runtime) = runtime {
+                runtime.stop().await?;
             }
-            let runtime = account.runtime.read().await;
-            if runtime
-                .as_ref()
-                .is_some_and(|runtime| !runtime.is_signed_out())
-            {
-                return true;
-            }
+            // Nor may a send on its way out write to the old session.
+            let _turn = store.private_turn.clone().lock_owned().await;
+            store.adopt_session(&new, id, |space| adapter.is_session(space))
+        };
+        if let Err(err) = hand_over.await {
+            let problem = Err(anyhow::anyhow!("{err:#}"));
+            self.run(known, service, store, problem).await?;
+            return Err(err);
         }
-        false
+        drop((account, adapter, new));
+        if let Err(err) = self.accounts.remove(id) {
+            crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
+        }
+        let adapter = self.services.adapter(&service, &store);
+        self.run(known, service, store, adapter.map(|(adapter, _)| adapter))
+            .await
     }
 
     /// Give up on adding an account, leaving nothing of it.
@@ -448,6 +516,10 @@ impl Chats {
                 return Err(err);
             }
             crate::mlog!(Level::Warn, "chat", "account {id}: signing out: {err:#}");
+        }
+        let _adding = self.adding.lock().await;
+        if !Arc::ptr_eq(&account, &self.account(id)?) {
+            bail!("the account was just signed in to again");
         }
         account.closing.send_replace(true);
         let runtime = account.runtime.write().await.take();

@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering;
 use super::*;
 use crate::chat::conformance::{KEY, eventually};
 use crate::chat::fake::{FakeAdapter, FakeServer};
+use crate::chat::store::PrivateWrite;
 use crate::chat::{Capabilities, Change, ConversationPatch};
 use crate::commands::chat::run;
 use crate::test_support::TempDir;
@@ -422,4 +423,109 @@ async fn a_refused_message_says_why_and_can_go_again_or_away() {
         f.chat(|chat| chat["last_message"]["state"] == "ok").await;
         assert_eq!(f.messages(&chat).await.len(), left);
     }
+}
+
+/// The session was ended on another device, say.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_in_again_brings_the_account_back_with_everything_in_it() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    f.server.refuse.store(true, Ordering::SeqCst);
+    f.ask(
+        "chat.send",
+        json!({ "account_id": account, "chat_id": chat["id"], "text": "hi" }),
+    )
+    .await;
+    f.chat(|chat| chat["last_message"]["state"] == "failed")
+        .await;
+    let write = |space: &str, value: &[u8]| PrivateWrite {
+        space: space.into(),
+        key: "key".into(),
+        value: Some(value.into()),
+    };
+    let store = f.chats.store(&account).unwrap();
+    store
+        .write_private(&[write("session", b"old"), write("hashes", b"kept")])
+        .unwrap();
+
+    f.server.end_session();
+    let ended = || async { f.ask("chat.accounts", json!({})).await["accounts"][0].clone() };
+    for _ in 0..500 {
+        if ended().await["signed_out"] == true {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(ended().await["signed_out"], true);
+
+    f.server.ended.store(false, Ordering::SeqCst);
+    let (attempt, _) = f.chats.begin_sign_in("fake").await.unwrap();
+    let new = f.chats.sign_ins()[&attempt].clone();
+    let new = new.lock().await.as_ref().unwrap().store.clone();
+    new.write_private(&[write("session", b"new")]).unwrap();
+    drop(new);
+    let password = AuthInput::Password("secret".into());
+    let (id, _) = f.chats.continue_sign_in(&attempt, password).await.unwrap();
+    assert_eq!(id, account);
+    assert_eq!(f.chats.accounts.list().unwrap(), [account.as_str()]);
+    assert_eq!(ended().await["signed_out"], false);
+    let store = f.chats.store(&account).unwrap();
+    let kept = |space| store.private(space, "key").unwrap().unwrap();
+    assert_eq!(
+        (kept("session"), kept("hashes")),
+        (b"new".to_vec(), b"kept".to_vec())
+    );
+
+    // What couldn't be sent can go now, and what comes is heard.
+    f.server.say("room", "welcome back");
+    let failed = f.messages(&chat).await;
+    let failed = failed.iter().find(|m| m["state"] == "failed").unwrap();
+    f.ask(
+        "chat.resend",
+        json!({ "account_id": account, "message_id": failed["id"] }),
+    )
+    .await;
+    for _ in 0..500 {
+        let messages = f.messages(&chat).await;
+        if messages.len() == 3 && messages.iter().all(|m| m["state"] == "ok") {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the account never came back");
+}
+
+/// Meron went away between signing in and handing the session over.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_session_reaches_its_account_after_a_crash() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let accounts = Accounts::open(f.dir.join("chat"), KEY.into()).unwrap();
+    let write = |value: &[u8]| PrivateWrite {
+        space: "session".into(),
+        key: "key".into(),
+        value: Some(value.into()),
+    };
+    let store = f.chats.store(&account).unwrap();
+    store.write_private(&[write(b"old")]).unwrap();
+    drop(store);
+    let (id, new) = accounts.create("fake").unwrap();
+    new.write_private(&[write(b"new")]).unwrap();
+    new.set_meta(JOINS, &account).unwrap();
+    // Handing it over again must not undo what the session has done since.
+    drop(new);
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    assert_eq!(accounts.list().unwrap(), [account.as_str()]);
+    let store = f.chats.store(&account).unwrap();
+    assert_eq!(store.private("session", "key").unwrap().unwrap(), b"new");
+    let (_, new) = accounts.create("fake").unwrap();
+    new.write_private(&[write(b"stale")]).unwrap();
+    store.adopt_session(&new, &id, |_| true).unwrap();
+    assert_eq!(store.private("session", "key").unwrap().unwrap(), b"new");
 }

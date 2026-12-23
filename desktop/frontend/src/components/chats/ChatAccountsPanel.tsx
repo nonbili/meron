@@ -55,8 +55,17 @@ export function ChatAccountsPanel() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[0.8125rem] font-semibold">{account.name}</p>
                 <p className="text-xs text-secondary">{serviceName(account.service)}</p>
-                {account.problem && <p className="text-xs break-words text-rose-500">{account.problem}</p>}
+                {account.problem && (
+                  <p className="text-xs break-words text-rose-500">
+                    {account.signed_out ? label('signedOut') : account.problem}
+                  </p>
+                )}
               </div>
+              {account.signed_out && services.includes(account.service) && (
+                <Button size="sm" variant="secondary" onClick={() => addChatAccount(account.service)}>
+                  {label('signInAgain')}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="danger"

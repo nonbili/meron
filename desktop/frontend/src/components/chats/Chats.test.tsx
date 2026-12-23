@@ -11,7 +11,7 @@ import { ChatPane } from './ChatPane'
 import { ChatsButton } from './ChatsButton'
 import { ChatsList } from './ChatsList'
 
-const account = { id: 'a1', service: 'telegram', name: 'Ada', unread: 1, problem: '' }
+const account = { id: 'a1', service: 'telegram', name: 'Ada', unread: 1, problem: '', signed_out: false }
 
 const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   account_id: 'a1',
@@ -607,6 +607,17 @@ it('asks before removing an account whose service cannot be told', async () => {
   expect(called('chat.signOut')).toEqual([{ account_id: 'a1', anyway: false }])
   fireEvent.click(remove)
   await waitFor(() => expect(called('chat.signOut')).toHaveLength(2))
+})
+
+it('offers to sign in again to an account that was signed out elsewhere', async () => {
+  const ended = { ...account, problem: 'AUTH_KEY_UNREGISTERED', signed_out: true }
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [ended] })
+  stop = watchChats()
+  const view = render(<ChatAccountsPanel />)
+  fireEvent.click(await view.findByRole('button', { name: 'Sign in again' }))
+  expect(view.queryByText(/AUTH_KEY/)).toBeNull()
+  expect(ui$.setupOpen.peek()).toBe(true)
+  expect(chats$.adding.peek()).toBe('telegram')
 })
 
 it('adds an account from Settings in the same dialog', async () => {

@@ -145,6 +145,12 @@ impl ChatAdapter for SignalAdapter {
         err.is::<Unlinked>()
     }
 
+    /// As a new device it has keys and sessions of its own. Those of other
+    /// people stay, to notice when they change.
+    fn is_session(&self, space: &str) -> bool {
+        keys::is_session(space) || [account::ACCOUNT, account::STORAGE].contains(&space)
+    }
+
     fn sync_mode(&self) -> SyncMode {
         SyncMode::Queue
     }

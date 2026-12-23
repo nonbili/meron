@@ -49,6 +49,9 @@ impl std::fmt::Debug for PrivateWrite {
     }
 }
 
+/// Which sign-in the account's session came from, if not its first.
+const SESSION: &str = "session";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatEvent {
     /// These conversations changed, or their messages did.
@@ -175,6 +178,48 @@ impl ChatStore {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         apply::private(&tx, writes)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Take over the session that `from` signed in to, for an account whose own
+    /// has ended. Doing so twice changes nothing: `name` tells sessions apart.
+    pub(crate) fn adopt_session(
+        &self,
+        from: &ChatStore,
+        name: &str,
+        is_session: impl Fn(&str) -> bool,
+    ) -> Result<()> {
+        if self.meta(SESSION)?.as_deref() == Some(name) {
+            return Ok(());
+        }
+        let rows = |conn: &Connection| -> Result<Vec<PrivateWrite>> {
+            let mut stmt = conn.prepare("SELECT space, key, value FROM adapter_state")?;
+            let rows = stmt.query_map([], |row| {
+                Ok(PrivateWrite {
+                    space: row.get(0)?,
+                    key: row.get(1)?,
+                    value: row.get(2)?,
+                })
+            })?;
+            let mut rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            rows.retain(|row| is_session(&row.space));
+            Ok(rows)
+        };
+        let new = rows(&from.conn())?;
+        let mut conn = self.conn();
+        let mut writes = rows(&conn)?;
+        writes.iter_mut().for_each(|old| old.value = None);
+        writes.extend(new);
+        let tx = conn.transaction()?;
+        apply::private(&tx, &writes)?;
+        // What failed for want of a session needn't wait any longer.
+        tx.execute("UPDATE recovery_jobs SET attempts = 0, not_before = 0", [])?;
+        tx.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![SESSION, name],
+        )?;
         tx.commit()?;
         Ok(())
     }

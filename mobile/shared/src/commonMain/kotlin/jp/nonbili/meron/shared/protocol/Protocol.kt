@@ -847,6 +847,9 @@ data class ChatAccount(
     val unread: Long = 0L,
     /** Why it isn't syncing, or empty. */
     val problem: String = "",
+    /** Whether it needs signing in to again. */
+    @SerialName("signed_out")
+    val signedOut: Boolean = false,
 )
 
 /** The chat accounts, and the services another can be added on. */

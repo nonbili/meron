@@ -30,6 +30,8 @@ pub struct ChatAccount {
     pub unread: i64,
     /// Why it isn't syncing, or empty.
     pub problem: String,
+    /// Whether it needs signing in to again.
+    pub signed_out: bool,
 }
 
 /// What signing in to a chat service asks for next.
