@@ -1,0 +1,623 @@
+import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
+import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
+import { chatKey, chats$, closeChat, timeline$, watchChats } from '../../states/chats'
+import { ui$ } from '../../states/ui'
+import { AccountDialog } from '../dialog/AccountDialog'
+import { AppConfirm } from '../dialog/AppConfirm'
+import { ChatAccountsPanel } from './ChatAccountsPanel'
+import { drafts$ } from './ChatComposer'
+import { ChatPane } from './ChatPane'
+import { ChatsButton } from './ChatsButton'
+import { ChatsList } from './ChatsList'
+
+const account = { id: 'a1', service: 'telegram', name: 'Ada', unread: 1, problem: '' }
+
+const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
+  account_id: 'a1',
+  id,
+  kind: 'direct',
+  title,
+  unread: 0,
+  muted: false,
+  pinned: false,
+  archived: false,
+  last_date: 1_700_000_000_000,
+  last_message: null,
+  can_send: true,
+  can_reply: true,
+  can_react: true,
+  can_edit: true,
+  can_delete: true,
+  can_delete_others: false,
+  can_delete_for_me: true,
+  ...more,
+})
+
+const message = (id: number, text: string, more: Partial<ChatMessage> = {}): ChatMessage => ({
+  id,
+  sender_id: 'u5',
+  sender_name: 'Bob',
+  outgoing: false,
+  date: 1_700_000_000_000 + id * 1000,
+  edited: false,
+  state: 'ok',
+  error: '',
+  seen: false,
+  runs: text ? [{ text, styles: [], url: '' }] : [],
+  media: [],
+  notice: null,
+  unsupported: '',
+  reply_to: null,
+  reactions: [],
+  missing_before: false,
+  ...more,
+})
+
+type Answer = (params: any) => unknown
+let answers: Record<string, Answer>
+let calls: { command: string; params: any }[]
+let events: Record<string, (detail: any) => void>
+let stop: (() => void) | undefined
+
+const called = (command: string) => calls.filter((call) => call.command === command).map((call) => call.params)
+/** Without its chat, which is taken from the list. */
+const page = (messages: ChatMessage[], more: Partial<ChatPage> = {}): Partial<ChatPage> => ({
+  messages,
+  next: '',
+  missing_newest: false,
+  ...more,
+})
+
+beforeEach(() => {
+  calls = []
+  events = {}
+  answers = {
+    'chat.accounts': () => ({ services: ['telegram'], accounts: [account] }),
+    'chat.list': () => ({ chats: [chat(1, 'Bob', { unread: 1 }), chat(2, 'Garden', { kind: 'group' })] }),
+    'chat.messages': () => page([message(11, 'See you there'), message(10, 'Hello')]),
+  }
+  const w = window as any
+  w.runtime = {
+    ...w.runtime,
+    EventsOn: (name: string, listener: (detail: any) => void) => {
+      events[name] = listener
+      return () => delete events[name]
+    },
+  }
+  w.go = {
+    main: {
+      App: {
+        Invoke: async (command: string, params: any) => {
+          calls.push({ command, params })
+          const answer: any = (await answers[command]?.(params)) ?? { ok: true }
+          if (command !== 'chat.messages' || 'chat' in answer) return answer
+          const { chats } = answers['chat.list']({}) as { chats: Chat[] }
+          return { ...answer, chat: chats.find(({ id }) => id === params.chat_id) ?? null }
+        },
+      },
+    },
+  }
+  document.hasFocus = () => true
+})
+
+afterEach(() => {
+  stop?.()
+  stop = undefined
+  cleanup()
+  closeChat()
+  chats$.set({
+    services: [],
+    accounts: [],
+    list: null,
+    archived: false,
+    loadError: '',
+    selected: '',
+    adding: '',
+    changes: 0,
+    typing: {},
+  })
+  drafts$.set({ text: {}, replies: {}, sending: {} })
+  ui$.chatsOpen.set(false)
+  ui$.setupOpen.set(false)
+})
+
+async function openBob() {
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+      <AppConfirm />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: /Bob/ }))
+  await view.findByText('See you there')
+  return view
+}
+
+const menuOf = (element: HTMLElement) => fireEvent.contextMenu(element.closest('article')!)
+
+it('stays out of the rail until there is an account', async () => {
+  const view = render(<ChatsButton variant="rail" />)
+  expect(view.queryByRole('button')).toBeNull()
+  stop = watchChats()
+  const button = await view.findByRole('button', { name: 'Chats' })
+  expect(button.parentElement!.textContent).toBe('1')
+  fireEvent.click(button)
+  expect(ui$.chatsOpen.peek()).toBe(true)
+})
+
+it('opens a chat, marks it read and sends a message', async () => {
+  const view = await openBob()
+  await waitFor(() => expect(called('chat.markRead')).toEqual([{ account_id: 'a1', message_id: 11 }]))
+
+  const input = view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: 'On my way' } })
+  fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })
+  fireEvent.keyDown(input, { key: 'Enter', isComposing: true })
+  expect(called('chat.send')).toEqual([])
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(input.value).toBe(''))
+  expect(called('chat.send')).toEqual([{ account_id: 'a1', chat_id: 1, text: 'On my way', reply_to: 0 }])
+})
+
+it('leaves a chat unread while the window is in the background', async () => {
+  document.hasFocus = () => false
+  await openBob()
+  expect(called('chat.markRead')).toEqual([])
+  document.hasFocus = () => true
+  fireEvent.focus(window)
+  expect(called('chat.markRead')).toHaveLength(1)
+})
+
+it('keeps the text of a message that could not be queued', async () => {
+  answers['chat.send'] = () => {
+    throw new Error('The chat is gone')
+  }
+  const view = await openBob()
+  const input = view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: 'On my way' } })
+  fireEvent.click(view.getByRole('button', { name: 'Send' }))
+  await waitFor(() => expect(ui$.toast.peek()).toBe('The chat is gone'))
+  expect(input.value).toBe('On my way')
+})
+
+it('replies, and edits only its own messages', async () => {
+  answers['chat.messages'] = () => page([message(11, 'See you there', { outgoing: true }), message(10, 'Hello')])
+  const view = await openBob()
+  menuOf(view.getByText('Hello'))
+  expect(view.queryByRole('button', { name: 'Edit' })).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'Reply' }))
+  expect(view.getByText('Replying to Bob')).toBeTruthy()
+  const input = view.getByRole('textbox', { name: 'Message' })
+  fireEvent.change(input, { target: { value: 'Hi' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')[0]?.reply_to).toBe(10))
+  await waitFor(() => expect(view.queryByText('Replying to Bob')).toBeNull())
+
+  menuOf(view.getByText('See you there'))
+  fireEvent.click(view.getByRole('button', { name: 'Edit' }))
+  fireEvent.change(input, { target: { value: 'See you here' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.edit')).toEqual([{ account_id: 'a1', message_id: 11, text: 'See you here' }]))
+})
+
+it('offers only the deletions a chat has, and asks first', async () => {
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { can_delete_for_me: false })] })
+  answers['chat.messages'] = () => page([message(11, 'See you there', { outgoing: true })])
+  const view = await openBob()
+  menuOf(view.getAllByText('See you there')[0])
+  expect(view.queryByRole('button', { name: 'Delete for me' })).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'Delete for everyone' }))
+  const confirmation = await view.findByRole('alertdialog')
+  expect(called('chat.delete')).toEqual([])
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Delete for everyone' }))
+  await waitFor(() => expect(called('chat.delete')).toEqual([{ account_id: 'a1', message_id: 11, for_everyone: true }]))
+})
+
+it('says why a message was not sent, and sends it again', async () => {
+  answers['chat.messages'] = () =>
+    page([message(11, 'See you there', { outgoing: true, state: 'failed', error: 'not allowed' })])
+  const view = await openBob()
+  expect(view.getByRole('alert').textContent).toBe('Not sent: not allowed')
+  fireEvent.click(view.getByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(called('chat.resend')).toEqual([{ account_id: 'a1', message_id: 11 }]))
+})
+
+it('shows what others do as it happens', async () => {
+  const view = await openBob()
+  act(() => events['chat.typing']({ account_id: 'a1', chat_id: 1, name: 'Bob' }))
+  expect(view.getByText('Bob is typing…')).toBeTruthy()
+  answers['chat.messages'] = () => page([message(12, 'Running late'), message(11, 'See you there')])
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  expect(await view.findByText('Running late')).toBeTruthy()
+  expect(view.queryByText('Bob is typing…')).toBeNull()
+})
+
+it('gets missing messages from the service when a chat is opened', async () => {
+  let fetched = false
+  answers['chat.fetch'] = () => {
+    fetched = true
+    return { ok: true }
+  }
+  answers['chat.messages'] = () =>
+    fetched
+      ? page([message(11, 'See you there'), message(10, 'Hello')])
+      : page([message(11, 'See you there', { missing_before: true })])
+  const view = await openBob()
+  expect(await view.findByText('Hello')).toBeTruthy()
+  expect(called('chat.fetch')).toEqual([{ account_id: 'a1', chat_id: 1, before: 11 }])
+})
+
+it('shows formatting, and links only to places it may open', async () => {
+  answers['chat.messages'] = () =>
+    page([
+      message(11, 'See you there'),
+      message(10, '', {
+        runs: [
+          { text: 'bold', styles: ['bold'], url: '' },
+          { text: ' at https://example.org ', styles: [], url: '' },
+          { text: 'click me', styles: ['link'], url: 'javascript:alert(1)' },
+          { text: 'surprise', styles: ['spoiler'], url: 'https://example.org/hidden' },
+        ],
+      }),
+    ])
+  const view = await openBob()
+  expect(view.getByText('bold').tagName).toBe('STRONG')
+  expect(view.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['https://example.org'])
+  expect(view.getByText('bold').closest('article')!.textContent).toContain('click me')
+  const spoiler = view.getByRole('button', { name: 'Hidden text. Click to show it.' })
+  fireEvent.click(view.getByText('surprise'))
+  expect(view.getAllByRole('link')).toHaveLength(2)
+  expect(spoiler.isConnected).toBe(false)
+  expect(view.queryByRole('button', { name: 'Hidden text. Click to show it.' })).toBeNull()
+})
+
+it('finds messages and opens the chat at one, pages back', async () => {
+  answers['chat.search'] = () => ({
+    hits: [
+      {
+        account_id: 'a1',
+        chat_id: 2,
+        message_id: 3,
+        chat_title: 'Garden',
+        sender_name: 'Cleo',
+        date: 1_700_000_000_000,
+        text: 'the greenhouse',
+      },
+    ],
+  })
+  answers['chat.messages'] = ({ before }) =>
+    before ? page([message(3, 'the greenhouse key')]) : page([message(9, 'newer')], { next: '9:9' })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  fireEvent.change(await view.findByRole('searchbox'), { target: { value: 'greenhouse' } })
+  fireEvent.click(await view.findByRole('button', { name: /Cleo: the greenhouse/ }))
+  expect(await view.findByText('the greenhouse key')).toBeTruthy()
+  expect(chats$.selected.peek()).toBe('a1:2')
+  await waitFor(() => expect(timeline$.target.peek()).toBe(0))
+})
+
+const greenhouse = {
+  account_id: 'a1',
+  chat_id: 3,
+  message_id: 3,
+  chat_title: 'Allotment',
+  sender_name: 'Cleo',
+  date: 1_700_000_000_000,
+  text: 'the greenhouse',
+}
+
+async function find(view: ReturnType<typeof render>) {
+  fireEvent.change(await view.findByRole('searchbox'), { target: { value: 'greenhouse' } })
+  return view.findByRole('button', { name: /Cleo: the greenhouse/ })
+}
+
+/** The chat is in the archive, so not in the list; and what is new in it is
+ *  below the message found. */
+it('shows a message found in the archive, and leaves what follows it unread', async () => {
+  const scrollIntoView = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = function () {
+    this.closest('section')!.querySelector('.overflow-y-auto')!.scrollTop = -500
+  }
+  try {
+    answers['chat.search'] = () => ({ hits: [greenhouse] })
+    answers['chat.messages'] = () =>
+      page([message(9, 'newer'), message(3, 'the greenhouse key')], {
+        chat: chat(3, 'Allotment', { unread: 1, archived: true }),
+      })
+    stop = watchChats()
+    const view = render(
+      <>
+        <ChatsList />
+        <ChatPane />
+      </>,
+    )
+    fireEvent.click(await find(view))
+    expect(await view.findByText('the greenhouse key')).toBeTruthy()
+    expect(view.getByRole('heading', { name: 'Allotment' })).toBeTruthy()
+    await waitFor(() => expect(timeline$.seeking.peek()).toBe(false))
+    await act(async () => {})
+    expect(called('chat.markRead')).toEqual([])
+  } finally {
+    Element.prototype.scrollIntoView = scrollIntoView
+  }
+})
+
+it('takes the messages found away with their account', async () => {
+  answers['chat.search'] = () => ({ hits: [greenhouse] })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  await find(view)
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [] })
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [] }))
+  await waitFor(() => expect(view.queryByText(/the greenhouse/)).toBeNull())
+})
+
+it('marks nothing read for a message that is gone, until the user goes on', async () => {
+  answers['chat.search'] = () => ({ hits: [greenhouse] })
+  answers['chat.messages'] = () => page([message(9, 'newer')], { chat: chat(3, 'Allotment', { unread: 1 }) })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  fireEvent.click(await find(view))
+  await waitFor(() => expect(ui$.toast.peek()).toBe('That message is no longer here, or too far back.'))
+  await waitFor(() => expect(timeline$.loading.peek()).toBe(false))
+  expect(called('chat.markRead')).toEqual([])
+  fireEvent.pointerDown(view.getByText('newer'))
+  expect(called('chat.markRead')).toHaveLength(1)
+})
+
+it('keeps a reply with its draft', async () => {
+  const view = await openBob()
+  menuOf(view.getByText('Hello'))
+  fireEvent.click(view.getByRole('button', { name: 'Reply' }))
+  fireEvent.change(view.getByRole('textbox', { name: 'Message' }), { target: { value: 'Hi' } })
+  fireEvent.click(view.getByRole('button', { name: /Garden/ }))
+  await view.findByRole('heading', { name: 'Garden' })
+  expect(view.queryByText('Replying to Bob')).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: /Bob/ }))
+  expect(await view.findByText('Replying to Bob')).toBeTruthy()
+  fireEvent.keyDown(view.getByRole('textbox', { name: 'Message' }), { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')[0]?.reply_to).toBe(10))
+  await waitFor(() => expect(view.queryByText('Replying to Bob')).toBeNull())
+})
+
+it('forgets what a reply was to once that is deleted, and keeps the draft', async () => {
+  const view = await openBob()
+  menuOf(view.getByText('Hello'))
+  fireEvent.click(view.getByRole('button', { name: 'Reply' }))
+  fireEvent.change(view.getByRole('textbox', { name: 'Message' }), { target: { value: 'Hi' } })
+  view.getByRole('searchbox').focus()
+  answers['chat.messages'] = () => page([])
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  await waitFor(() => expect(view.queryByText('Replying to Bob')).toBeNull())
+  expect(view.queryByText('Hello')).toBeNull()
+  expect(document.activeElement).toBe(view.getByRole('searchbox'))
+  expect((view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('Hi')
+})
+
+it('keeps a reply picked while another message is being sent', async () => {
+  const view = await openBob()
+  let sent = () => {}
+  answers['chat.send'] = () => new Promise<void>((resolve) => (sent = resolve))
+  const input = view.getByRole('textbox', { name: 'Message' })
+  fireEvent.change(input, { target: { value: 'Hi' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  menuOf(view.getByText('Hello'))
+  fireEvent.click(view.getByRole('button', { name: 'Reply' }))
+  await act(async () => sent())
+  expect((input as HTMLTextAreaElement).value).toBe('')
+  expect(view.getByText('Replying to Bob')).toBeTruthy()
+})
+
+it('opens the other chat a quoted message is in', async () => {
+  const quote = { message_id: 3, chat_id: 2, sender_name: 'Cleo', outgoing: false, text: 'the greenhouse' }
+  answers['chat.messages'] = ({ chat_id }) =>
+    chat_id === 2 ? page([message(3, 'there')]) : page([message(10, 'See you there', { reply_to: quote })])
+  const view = await openBob()
+  fireEvent.click(view.getByRole('button', { name: /the greenhouse/ }))
+  expect(await view.findByText('there')).toBeTruthy()
+  expect(chats$.selected.peek()).toBe(chatKey({ account_id: 'a1', id: 2 }))
+})
+
+it('forgets a message found once it is deleted', async () => {
+  answers['chat.search'] = () => ({ hits: [greenhouse] })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  await find(view)
+  answers['chat.search'] = () => ({ hits: [] })
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [3] }))
+  await waitFor(() => expect(view.queryByText(/the greenhouse/)).toBeNull(), { timeout: 3000 })
+})
+
+it('does not count a chat behind a dialog as read', async () => {
+  const dialog = document.createElement('div')
+  const elementFromPoint = document.elementFromPoint
+  document.elementFromPoint = () => dialog
+  try {
+    await openBob()
+    expect(called('chat.markRead')).toEqual([])
+    document.elementFromPoint = () => null
+    fireEvent.pointerMove(window)
+    expect(called('chat.markRead')).toHaveLength(1)
+    fireEvent.pointerMove(window)
+    expect(called('chat.markRead')).toHaveLength(1)
+  } finally {
+    document.elementFromPoint = elementFromPoint
+  }
+})
+
+it('keeps the messages being read when newer ones arrive', async () => {
+  const all = Array.from({ length: 60 }, (_, index) => message(index + 1, `number ${index + 1}`))
+  answers['chat.messages'] = ({ before, limit }) => {
+    const older = all.filter(({ id }) => !before || id < Number(before)).reverse()
+    const shown = older.slice(0, limit)
+    return page(shown, { next: older.length > limit ? String(shown.at(-1)!.id) : '' })
+  }
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: /Bob/ }))
+  await view.findByText('number 60')
+  expect(timeline$.messages.peek().at(-1)!.id).toBe(11)
+  const scroller = view.getByText('number 60').closest('.overflow-y-auto')!
+  Object.defineProperty(scroller, 'scrollHeight', { value: 5000, configurable: true })
+  scroller.scrollTop = -500
+  fireEvent.scroll(scroller)
+  for (let id = 61; id <= 65; id++) {
+    all.push(message(id, `number ${id}`))
+    act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+    await view.findByText(`number ${id}`)
+  }
+  expect(view.getByText('number 11')).toBeTruthy()
+  // Nor does each bring another page of older ones.
+  expect(called('chat.messages').some(({ before }) => before && Number(before) <= 11)).toBe(false)
+})
+
+it('sends a message once, even when its chat is left and opened again meanwhile', async () => {
+  let accept = (_: unknown) => {}
+  answers['chat.send'] = () => new Promise((resolve) => (accept = resolve))
+  const view = await openBob()
+  const box = () => view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  fireEvent.change(box(), { target: { value: 'On my way' } })
+  fireEvent.keyDown(box(), { key: 'Enter' })
+  fireEvent.click(view.getByRole('button', { name: /Garden/ }))
+  await view.findByRole('heading', { name: 'Garden' })
+  expect(box().value).toBe('')
+  fireEvent.click(view.getByRole('button', { name: /Bob/ }))
+  await view.findByRole('heading', { name: 'Bob' })
+  fireEvent.keyDown(box(), { key: 'Enter' })
+  expect(called('chat.send')).toHaveLength(1)
+  expect(box().readOnly).toBe(true)
+  await act(async () => accept({ ok: true }))
+  await waitFor(() => expect(box().value).toBe(''))
+  expect(box().readOnly).toBe(false)
+})
+
+it('says so when a chat cannot be read or an edit is refused', async () => {
+  answers['chat.messages'] = () => {
+    throw new Error('disk trouble')
+  }
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: /Bob/ }))
+  expect((await view.findByRole('alert')).textContent).toBe('disk trouble')
+  expect(view.queryByText('No messages here yet')).toBeNull()
+  act(() => events['chat.refused']({ account_id: 'a1', chat_id: 1, text: 'See you {here}', reason: 'too late' }))
+  expect(ui$.toast.peek()).toBe('The message stays as it was: too late. Your edit was: See you {here}')
+})
+
+const signInStep = (kind: string, detail = '') => ({ attempt: 'try', kind, detail })
+
+it('signs in with a phone number, a code and a password', async () => {
+  answers['chat.signIn'] = ({ input, value }) =>
+    ({
+      start: signInStep('phone'),
+      phone: signInStep('code', 'app'),
+      code: value === '12345' ? signInStep('password', 'a pet') : signInStep('code', 'app'),
+      password: signInStep('done', 'Ada'),
+    })[input as string]
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  fireEvent.click(await view.findByRole('button', { name: /Telegram/ }))
+  expect(view.queryByRole('button', { name: 'Save Account' })).toBeNull()
+  const answer = (label: string, value: string) => {
+    fireEvent.change(view.getByLabelText(label), { target: { value } })
+    fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  }
+  await view.findByLabelText('Phone number')
+  answer('Phone number', '+1 555 0100')
+  await view.findByLabelText('Code')
+  answer('Code', '1')
+  expect((await view.findByRole('alert')).textContent).toBe('That code isn’t right.')
+  answer('Code', '12345')
+  await view.findByLabelText('Password')
+  expect(view.getByText(/Hint: a pet/)).toBeTruthy()
+  expect(view.queryByRole('alert')).toBeNull()
+  answer('Password', 'secret')
+  await waitFor(() => expect(chats$.adding.peek()).toBe(''))
+  expect(ui$.chatsOpen.peek()).toBe(true)
+  expect(called('chat.signIn').some(({ input }) => input === 'cancel')).toBe(false)
+})
+
+it('lets a sign-in that broke off start over', async () => {
+  answers['chat.signIn'] = ({ input }) => {
+    if (input === 'code') throw new Error('PHONE_CODE_EXPIRED')
+    return input === 'phone' ? signInStep('code', 'app') : signInStep('phone')
+  }
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  fireEvent.click(await view.findByRole('button', { name: /Telegram/ }))
+  fireEvent.change(await view.findByLabelText('Phone number'), { target: { value: '+1 555 0100' } })
+  expect(view.queryByRole('button', { name: 'Start over' })).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  fireEvent.change(await view.findByLabelText('Code'), { target: { value: '12345' } })
+  fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Start over' }))
+  expect(await view.findByLabelText('Phone number')).toBeTruthy()
+  expect(called('chat.signIn')).toContainEqual({ input: 'cancel', attempt: 'try' })
+})
+
+it('gives an unfinished sign-in up', async () => {
+  answers['chat.signIn'] = () => signInStep('qr', 'tg://login?token=x')
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  fireEvent.click(await view.findByRole('button', { name: /Telegram/ }))
+  await view.findByRole('img', { name: 'Use a QR code' })
+  fireEvent.click(view.getByRole('button', { name: /IMAP/ }))
+  await waitFor(() => expect(called('chat.signIn').at(-1)).toEqual({ input: 'cancel', attempt: 'try' }))
+  expect(view.queryByRole('img', { name: 'Use a QR code' })).toBeNull()
+})
+
+it('asks before removing an account whose service cannot be told', async () => {
+  answers['chat.signOut'] = ({ anyway }) => {
+    if (!anyway) throw new Error('offline')
+    return { ok: true }
+  }
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatAccountsPanel />
+      <AppConfirm />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: 'Sign out' }))
+  fireEvent.click(within(await view.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }))
+  const remove = await view.findByRole('button', { name: 'Remove anyway' })
+  expect(called('chat.signOut')).toEqual([{ account_id: 'a1', anyway: false }])
+  fireEvent.click(remove)
+  await waitFor(() => expect(called('chat.signOut')).toHaveLength(2))
+})
+
+it('adds an account from Settings in the same dialog', async () => {
+  answers['chat.signIn'] = () => signInStep('phone')
+  stop = watchChats()
+  const view = render(<ChatAccountsPanel />)
+  fireEvent.click(await view.findByRole('button', { name: 'Add Telegram account' }))
+  expect(ui$.setupOpen.peek()).toBe(true)
+  const dialog = render(<AccountDialog />)
+  expect(await dialog.findByLabelText('Phone number')).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(ui$.setupOpen.peek()).toBe(false)
+  expect(chats$.adding.peek()).toBe('')
+})

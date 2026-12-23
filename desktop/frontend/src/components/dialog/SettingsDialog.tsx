@@ -11,6 +11,7 @@ import {
   Plus,
   Columns3,
   Lock,
+  MessageCircle,
   Pause,
   BellOff,
   MessagesSquare,
@@ -39,6 +40,9 @@ import { SettingsMessagesSection } from './SettingsMessagesSection'
 import { SettingsComposerSection } from './SettingsComposerSection'
 import { SyncSettingsPanel } from './SyncSettingsPanel'
 import { ProfilesSettingsPanel } from './ProfilesSettingsPanel'
+import { ChatAccountsPanel } from '../chats/ChatAccountsPanel'
+import { useChatLabels } from '../chats/labels'
+import { chats$ } from '../../states/chats'
 import { openProfile } from '../../lib/profileStorage'
 
 export { AccountPanel } from './AccountPanel'
@@ -62,6 +66,7 @@ const PAGE_IDS = new Set<string>([
   'encryption',
   'calendars',
   'profiles',
+  'chats',
 ])
 
 export function SettingsDialog() {
@@ -70,6 +75,9 @@ export function SettingsDialog() {
   const locked = useValue(accountsLocked)
   const addable = useValue(mailboxesAddable)
   const boards = useValue(settings$.kanbanBoards)
+  const chatLabel = useChatLabels()
+  // Nothing to set where the build has no chat services.
+  const hasChats = useValue(() => chats$.services.get().length > 0 || chats$.accounts.get().length > 0)
   // The selected account or board id ("" = General; account, board, and section
   // ids never collide). Kept in shared state so flows outside the dialog (e.g.
   // saving a new account, the board context menu) can navigate the panel.
@@ -81,7 +89,9 @@ export function SettingsDialog() {
   const selectedBoard = !selectedAccount ? boards.find((board) => board.id === selected) : undefined
   // A removed account/board (or a stale id) falls back to General.
   const activeKey: string =
-    selectedAccount || selectedBoard || (PAGE_IDS.has(selected) && !(locked && selected === 'sync'))
+    selectedAccount ||
+    selectedBoard ||
+    (PAGE_IDS.has(selected) && !(locked && selected === 'sync') && (hasChats || selected !== 'chats'))
       ? selected
       : 'general'
 
@@ -103,6 +113,7 @@ export function SettingsDialog() {
   // underneath, so cancelling or saving returns here).
   const onAddAccount = (mode: SetupMode) => {
     ui$.setupMode.set(mode)
+    chats$.adding.set('')
     ui$.setupOpen.set(true)
   }
 
@@ -142,6 +153,12 @@ export function SettingsDialog() {
             <CalendarDays size={15} className="shrink-0" />
             <span>{t('settings.calendars.nav')}</span>
           </NavItem>
+          {hasChats && (
+            <NavItem active={activeKey === 'chats'} onClick={() => selectAccount('chats')}>
+              <MessageCircle size={15} className="shrink-0" />
+              <span className="truncate">{chatLabel('accounts')}</span>
+            </NavItem>
+          )}
           <NavItem active={activeKey === 'encryption'} onClick={() => selectAccount('encryption')}>
             <Lock size={15} className="shrink-0" />
             <span>{t('crypto.peers.nav')}</span>
@@ -204,6 +221,8 @@ export function SettingsDialog() {
             <ProfilesSettingsPanel />
           ) : selected === 'mcp' ? (
             <McpSettingsPanel />
+          ) : activeKey === 'chats' ? (
+            <ChatAccountsPanel />
           ) : activeKey === 'sync' ? (
             <SyncSettingsPanel />
           ) : selected === 'encryption' ? (

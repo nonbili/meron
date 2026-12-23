@@ -118,6 +118,8 @@ export const ui$ = observable({
   // Scheduled mail, from the rail: like the full calendar it takes the main
   // pane, a list and a reader in place of the thread list and conversation.
   scheduledOpen: false,
+  // Chats on other services, likewise: the list of them and the open one.
+  chatsOpen: false,
   contactsOpen: false,
   // Command palette (⌘/Ctrl+K). Ephemeral: open flag, search query, and the
   // highlighted row index.
@@ -201,10 +203,11 @@ export function dismissToast() {
 }
 
 /** Make way for mail, a board or a composer in the main pane, which the full
- * calendar and Scheduled each stand in for while open. */
+ * calendar, Scheduled and chats each stand in for while open. */
 export function leaveMainViews() {
   ui$.calendarOpen.set(false)
   ui$.scheduledOpen.set(false)
+  ui$.chatsOpen.set(false)
 }
 
 // Success confirmations last ~2.2s; errors stay until dismissed or replaced.

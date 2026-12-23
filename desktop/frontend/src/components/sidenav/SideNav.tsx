@@ -44,6 +44,7 @@ import { CustomViewRail } from './CustomViewRail'
 import { BoardDialog, type BoardDialogState } from './BoardDialog'
 import { useTitleBar } from '../titlebar/TitleBar'
 import { ScheduledMailButton } from '../scheduled/ScheduledMail'
+import { ChatsButton, useHasChats } from '../chats/ChatsButton'
 import { useScheduledSummary } from '../../states/scheduled'
 import type { Account } from '../../types'
 
@@ -63,13 +64,15 @@ export function SideNav() {
   const tasksPanelOpen = useValue(ui$.tasksPanelOpen)
   const calendarEnabled = useValue(settings$.calendarEnabled)
   const calendarOpen = useValue(ui$.calendarOpen)
-  // The full calendar and Scheduled each take the main pane over whatever the rail had selected.
+  // The full calendar, Scheduled and chats each take the main pane over whatever the rail had selected.
   const scheduledOpen = useValue(ui$.scheduledOpen)
-  const mainViewOpen = calendarOpen || scheduledOpen
+  const chatsOpen = useValue(ui$.chatsOpen)
+  const mainViewOpen = calendarOpen || scheduledOpen || chatsOpen
   const contactsOpen = useValue(ui$.contactsOpen)
   const showCalendar = useValue(settings$.showCalendarInSideNav) && calendarEnabled
   // The tile shows while anything is scheduled, and stays while its view is open (see ScheduledMailButton).
   const hasScheduled = useScheduledSummary().count > 0 || scheduledOpen
+  const hasPinned = useHasChats() || showCalendar || hasScheduled
   const calendarPanelOpen = useValue(ui$.calendarPanelOpen)
   const narrow = useNarrowWindow()
   // The utility button toggles the panel, or the full view on a narrow window
@@ -323,9 +326,8 @@ export function SideNav() {
         list rather than in it — always in the same place, never scrolled away.
         It has no number shortcut; those count the items above. The panel
         toggle among the utilities (or in the title bar) has its own icon. */}
-      {(showCalendar || hasScheduled) && (showUnifiedInbox || hasBoards || hasAccounts) && (
-        <div className={`mb-[9px] ${railDivider}`} />
-      )}
+      {hasPinned && (showUnifiedInbox || hasBoards || hasAccounts) && <div className={`mb-[9px] ${railDivider}`} />}
+      <ChatsButton variant="rail" className={showCalendar || hasScheduled ? 'mb-3' : undefined} />
       {/* Mail waiting to go out sits above the calendar, pinned with it so the
         reminder never scrolls away, and only while there is some. */}
       <ScheduledMailButton variant="rail" className={showCalendar ? 'mb-3' : undefined} />
@@ -356,8 +358,8 @@ export function SideNav() {
         </>
       )}
 
-      {utilities && (showUnifiedInbox || hasBoards || hasAccounts || showCalendar || hasScheduled) && (
-        <div className={`${showCalendar || hasScheduled ? 'my-[9px]' : 'mb-[9px]'} ${railDivider}`} />
+      {utilities && (showUnifiedInbox || hasBoards || hasAccounts || hasPinned) && (
+        <div className={`${hasPinned ? 'my-[9px]' : 'mb-[9px]'} ${railDivider}`} />
       )}
 
       {/* Utilities */}

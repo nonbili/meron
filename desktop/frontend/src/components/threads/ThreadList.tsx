@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, PointerEventHandler } from 'react'
 import { Plus, SquarePen, MoreHorizontal, Loader2 } from 'lucide-react'
+import { ChatsButton } from '../chats/ChatsButton'
 import { ScheduledMailButton } from '../scheduled/ScheduledMail'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
@@ -411,6 +412,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                   />
                 )}
                 {/* Compose remains in the header when the side navigation is hidden. */}
+                <ChatsButton className="min-[769px]:hidden" />
                 <ScheduledMailButton className="min-[769px]:hidden" />
                 {hasSendableAccount && !isStarredView && !isRSSAccount && (
                   <IconButton
