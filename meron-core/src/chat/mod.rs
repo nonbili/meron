@@ -11,6 +11,7 @@
 //! - [`runtime`]: keeps an account syncing and works through its outbox.
 //! - [`accounts`]: which accounts exist, and removing one for good.
 //! - [`search`]: one result list across accounts.
+//! - [`telegram`]: the first service.
 //!
 //! A service's guarantees differ, and the types say so rather than pretend:
 //! a message may have no id on the service, history may have gaps, and a send
@@ -22,6 +23,7 @@ pub mod model;
 pub mod runtime;
 pub mod search;
 pub mod store;
+pub mod telegram;
 pub mod text;
 
 #[cfg(test)]
