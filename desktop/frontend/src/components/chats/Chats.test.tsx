@@ -1,15 +1,29 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
-import { chatKey, chats$, closeChat, openNotifiedChat, signOutOfChat, timeline$, watchChats } from '../../states/chats'
+import {
+  addChatAccount,
+  chatKey,
+  chats$,
+  closeChat,
+  openChats,
+  openNotifiedChat,
+  signOutOfChat,
+  timeline$,
+  watchChats,
+} from '../../states/chats'
 import { attached$, detachFromChat, downloads$ } from '../../states/chatFiles'
+import { accounts$ } from '../../states/accounts'
+import { moveRailAccount, railAccounts, railItems } from '../../states/rail'
+import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
+import type { Account } from '../../types'
+import { SideNav } from '../sidenav/SideNav'
 import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
 import { ChatAccountsPanel } from './ChatAccountsPanel'
 import { drafts$ } from './ChatComposer'
 import { ChatPane } from './ChatPane'
-import { ChatsButton } from './ChatsButton'
 import { ChatsList } from './ChatsList'
 
 const account = {
@@ -20,6 +34,7 @@ const account = {
   problem: '',
   signed_out: false,
   can_download: true,
+  avatar: '',
 }
 
 const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
@@ -128,7 +143,10 @@ afterEach(() => {
     archived: false,
     loadError: '',
     selected: '',
-    adding: '',
+    account: '',
+    adding: null,
+    returning: false,
+    leaving: {},
     changes: 0,
     typing: {},
   })
@@ -137,6 +155,10 @@ afterEach(() => {
   downloads$.set({})
   ui$.chatsOpen.set(false)
   ui$.setupOpen.set(false)
+  accounts$.set([])
+  settings$.hiddenSideNavAccounts.set([])
+  settings$.sideNavAccountOrder.set([])
+  settings$.showUnreadAccountBadge.set(false)
 })
 
 async function openBob() {
@@ -155,14 +177,130 @@ async function openBob() {
 
 const menuOf = (element: HTMLElement) => fireEvent.contextMenu(element.closest('article')!)
 
-it('stays out of the rail until there is an account', async () => {
-  const view = render(<ChatsButton variant="rail" />)
-  expect(view.queryByRole('button')).toBeNull()
+const work = { ...account, id: 'a2', service: 'signal', name: 'Ada at work', unread: 2 }
+const twoAccounts = () => {
+  answers['chat.accounts'] = () => ({ services: ['telegram', 'signal'], accounts: [account, work] })
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob'), chat(2, 'Garden', { account_id: 'a2' })] })
+}
+const mailbox = (id: string) => ({ id, email: `${id}@example.com`, display_name: id }) as Account
+const order = () => railAccounts().map(({ id }) => id)
+
+it('has one tile for an account, among the mail accounts', async () => {
+  accounts$.set([mailbox('m1')])
+  settings$.showUnreadAccountBadge.set(true)
+  const view = render(<SideNav />)
+  expect(view.queryByRole('button', { name: /Telegram/ })).toBeNull()
   stop = watchChats()
-  const button = await view.findByRole('button', { name: 'Chats' })
-  expect(button.parentElement!.textContent).toBe('1')
-  fireEvent.click(button)
+  const tile = await view.findByRole('button', { name: 'Ada (Telegram)' })
+  expect(view.queryByRole('button', { name: 'Chats' })).toBeNull()
+  expect(tile.textContent).toBe('A1')
+  expect(tile.parentElement).toBe(view.getByTitle(/^m1 /).parentElement)
+  fireEvent.keyDown(tile, { key: 'Enter', code: 'Enter' })
   expect(ui$.chatsOpen.peek()).toBe(true)
+  expect(tile.getAttribute('aria-current')).toBe('page')
+})
+
+it('lists the chats of one account, or of all', async () => {
+  twoAccounts()
+  stop = watchChats()
+  const view = render(
+    <>
+      <SideNav />
+      <ChatsList />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: 'Ada at work (Signal)' }))
+  expect(await view.findByRole('heading', { name: 'Ada at work' })).toBeTruthy()
+  const list = view.container.querySelector('section')!
+  expect(within(list).queryByText('Bob')).toBeNull()
+  answers['chat.search'] = () => ({ hits: [] })
+  fireEvent.change(view.getByRole('searchbox'), { target: { value: 'tea' } })
+  await waitFor(() => expect(called('chat.search')).toEqual([{ query: 'tea', account_id: 'a2' }]))
+  fireEvent.change(view.getByRole('searchbox'), { target: { value: '' } })
+  fireEvent.click(within(list).getByText('Garden'))
+  expect(chats$.selected.peek()).toBe('a2:2')
+
+  fireEvent.click(view.getByRole('button', { name: 'Chats' }))
+  expect(within(list).getByText('Bob')).toBeTruthy()
+  expect(chats$.selected.peek()).toBe('a2:2')
+  fireEvent.click(view.getByRole('button', { name: 'Ada (Telegram)' }))
+  expect(chats$.selected.peek()).toBe('')
+})
+
+it('goes to the account of a notification', async () => {
+  twoAccounts()
+  stop = watchChats()
+  await waitFor(() => expect(chats$.accounts.peek()).toHaveLength(2))
+  openChats('a1')
+  openNotifiedChat('meron-chat#a2#2#7')
+  expect(chats$.account.peek()).toBe('a2')
+  openChats()
+  openNotifiedChat('meron-chat#a1#1#7')
+  expect(chats$.account.peek()).toBe('')
+})
+
+it('keeps chat accounts where they were put between mail accounts', () => {
+  accounts$.set([mailbox('m1'), mailbox('m2'), mailbox('m3')])
+  chats$.accounts.set([account, work])
+  expect(order()).toEqual(['m1', 'm2', 'm3', 'a1', 'a2'])
+  settings$.hiddenSideNavAccounts.set(['m2'])
+  moveRailAccount('a1', 'm1')
+  expect(order()).toEqual(['a1', 'm1', 'm3', 'a2'])
+  expect(called('account.reorder')).toEqual([])
+  moveRailAccount('m3', 'a1')
+  expect(order()).toEqual(['m3', 'a1', 'm1', 'a2'])
+  expect(called('account.reorder')).toEqual([{ accounts: ['m3', 'm2', 'm1'] }])
+  settings$.hiddenSideNavAccounts.set([])
+  expect(order()).toEqual(['m3', 'a1', 'm2', 'm1', 'a2'])
+  // One more of each, and one gone.
+  accounts$.set([...accounts$.peek().slice(1), mailbox('m4')])
+  expect(order()).toEqual(['a1', 'm2', 'm1', 'a2', 'm4'])
+  expect(railItems().map(({ kind }) => kind)).toEqual([
+    'unified',
+    'chats',
+    'chat',
+    'account',
+    'account',
+    'chat',
+    'account',
+  ])
+})
+
+it('leads to the chats of an account without a tile', async () => {
+  settings$.hiddenSideNavAccounts.set(['a1'])
+  stop = watchChats()
+  const view = render(<SideNav />)
+  const all = await view.findByRole('button', { name: 'Chats' })
+  fireEvent.click(all)
+  expect(all.getAttribute('aria-current')).toBe('page')
+})
+
+it('keeps the place of a hidden chat account', () => {
+  accounts$.set([mailbox('m1'), mailbox('m2')])
+  chats$.accounts.set([account, work])
+  settings$.sideNavAccountOrder.set(['m1', 'a1', 'm2', 'a2'])
+  settings$.hiddenSideNavAccounts.set(['a1'])
+  moveRailAccount('a2', 'm2')
+  expect(order()).toEqual(['m1', 'a2', 'm2'])
+  settings$.hiddenSideNavAccounts.set([])
+  expect(order()).toEqual(['m1', 'a2', 'a1', 'm2'])
+})
+
+it('signs an account out from its tile', async () => {
+  stop = watchChats()
+  const view = render(
+    <>
+      <SideNav />
+      <AppConfirm />
+    </>,
+  )
+  fireEvent.contextMenu(await view.findByRole('button', { name: 'Ada (Telegram)' }))
+  fireEvent.click(view.getByRole('button', { name: 'Sign out' }))
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [] })
+  openChats('a1')
+  fireEvent.click(within(await view.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }))
+  await waitFor(() => expect(ui$.chatsOpen.peek()).toBe(false))
+  expect(called('chat.signOut')).toEqual([{ account_id: 'a1', anyway: false }])
 })
 
 it('opens a chat, marks it read and sends a message', async () => {
@@ -544,6 +682,14 @@ it('says so when a chat cannot be read or an edit is refused', async () => {
   expect(ui$.toast.peek()).toBe('The message stays as it was: too late. Your edit was: See you {here}')
 })
 
+/** The dialog's chat tab, at a service. */
+async function pickTelegram(view: ReturnType<typeof render>) {
+  fireEvent.click(await view.findByRole('tab', { name: 'Chat' }))
+  // Looking at the tab begins nothing.
+  expect(called('chat.signIn')).toEqual([])
+  fireEvent.click(view.getByRole('button', { name: 'Telegram' }))
+}
+
 const signInStep = (kind: string, detail = '') => ({ attempt: 'try', kind, detail })
 
 it('signs in with a phone number, a code and a password', async () => {
@@ -556,7 +702,7 @@ it('signs in with a phone number, a code and a password', async () => {
     })[input as string]
   stop = watchChats()
   const view = render(<AccountDialog />)
-  fireEvent.click(await view.findByRole('button', { name: /Telegram/ }))
+  await pickTelegram(view)
   expect(view.queryByRole('button', { name: 'Save Account' })).toBeNull()
   const answer = (label: string, value: string) => {
     fireEvent.change(view.getByLabelText(label), { target: { value } })
@@ -572,7 +718,7 @@ it('signs in with a phone number, a code and a password', async () => {
   expect(view.getByText(/Hint: a pet/)).toBeTruthy()
   expect(view.queryByRole('alert')).toBeNull()
   answer('Password', 'secret')
-  await waitFor(() => expect(chats$.adding.peek()).toBe(''))
+  await waitFor(() => expect(chats$.adding.peek()).toBeNull())
   expect(ui$.chatsOpen.peek()).toBe(true)
   expect(called('chat.signIn').some(({ input }) => input === 'cancel')).toBe(false)
 })
@@ -584,7 +730,7 @@ it('lets a sign-in that broke off start over', async () => {
   }
   stop = watchChats()
   const view = render(<AccountDialog />)
-  fireEvent.click(await view.findByRole('button', { name: /Telegram/ }))
+  await pickTelegram(view)
   fireEvent.change(await view.findByLabelText('Phone number'), { target: { value: '+1 555 0100' } })
   expect(view.queryByRole('button', { name: 'Start over' })).toBeNull()
   fireEvent.click(view.getByRole('button', { name: 'Next' }))
@@ -599,9 +745,10 @@ it('gives an unfinished sign-in up', async () => {
   answers['chat.signIn'] = () => signInStep('qr', 'tg://login?token=x')
   stop = watchChats()
   const view = render(<AccountDialog />)
-  fireEvent.click(await view.findByRole('button', { name: /Telegram/ }))
+  await pickTelegram(view)
   await view.findByRole('img', { name: 'Use a QR code' })
-  fireEvent.click(view.getByRole('button', { name: /IMAP/ }))
+  fireEvent.click(view.getByRole('tab', { name: 'Mail' }))
+  expect(view.getByRole('button', { name: /IMAP/ })).toBeTruthy()
   await waitFor(() => expect(called('chat.signIn').at(-1)).toEqual({ input: 'cancel', attempt: 'try' }))
   expect(view.queryByRole('img', { name: 'Use a QR code' })).toBeNull()
 })
@@ -644,6 +791,37 @@ it('offers to sign in again to an account that was signed out elsewhere', async 
   expect(chats$.adding.peek()).toBe('telegram')
 })
 
+it('goes straight to the service when signing in again', async () => {
+  answers['chat.signIn'] = () => signInStep('phone')
+  stop = watchChats()
+  await waitFor(() => expect(chats$.services.peek()).toHaveLength(1))
+  addChatAccount('telegram', true)
+  const view = render(<AccountDialog />)
+  expect(await view.findByRole('heading', { name: 'Sign in again' })).toBeTruthy()
+  expect(await view.findByLabelText('Phone number')).toBeTruthy()
+  expect(view.queryByRole('tab')).toBeNull()
+})
+
+it('has a tab for each kind of account', async () => {
+  stop = watchChats()
+  ui$.setupMode.set('gmail')
+  const view = render(<AccountDialog />)
+  const tab = (name: string) => view.getByRole('tab', { name })
+  await view.findByRole('tab', { name: 'Chat' })
+  expect(tab('Mail').getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(tab('Mail'), { key: 'ArrowLeft' })
+  expect(tab('RSS').getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(tab('RSS'))
+  expect(view.queryByRole('button', { name: /IMAP/ })).toBeNull()
+  expect(ui$.setupMode.peek()).toBe('rss')
+  fireEvent.click(tab('Mail'))
+  fireEvent.click(view.getByRole('button', { name: /IMAP/ }))
+  fireEvent.click(tab('Chat'))
+  expect(view.getByText('Choose a service to sign in to.')).toBeTruthy()
+  fireEvent.click(tab('Mail'))
+  expect(ui$.setupMode.peek()).toBe('custom')
+})
+
 it('adds an account from Settings in the same dialog', async () => {
   answers['chat.signIn'] = () => signInStep('phone')
   stop = watchChats()
@@ -654,7 +832,7 @@ it('adds an account from Settings in the same dialog', async () => {
   expect(await dialog.findByLabelText('Phone number')).toBeTruthy()
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(ui$.setupOpen.peek()).toBe(false)
-  expect(chats$.adding.peek()).toBe('')
+  expect(chats$.adding.peek()).toBeNull()
 })
 
 const media = (kind: string, mime: string, more = {}) => ({

@@ -45,7 +45,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
       void loadChatAccounts()
       void loadChats()
       onDone()
-      openChats()
+      openChats(next.attempt)
       return
     }
     attempt.current = next.attempt

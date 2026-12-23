@@ -88,6 +88,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "conversation_tabs",
     "dismissed_update_version",
     "hidden_sidenav_accounts",
+    "sidenav_account_order",
     "invite_calendar",
     "kanban_column_width",
     "kanban_lock_scroll",

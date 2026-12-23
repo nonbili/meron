@@ -209,6 +209,20 @@ impl ChatAdapter for SignalAdapter {
         self.shared.download(media, to).await
     }
 
+    async fn picture(&self, known: &str) -> Result<Picture> {
+        let shared = self.shared.clone();
+        let known = known.to_string();
+        on_thread(move || async move {
+            let link = shared.link()?;
+            // Its profile key may have changed since it connected.
+            let account = shared.account()?;
+            tokio::time::timeout(RECOVER_TIMEOUT, link.own_picture(&account, &known))
+                .await
+                .context("Signal took too long to answer")?
+        })
+        .await
+    }
+
     fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {
         self.shared.prepare(txn, command)
     }

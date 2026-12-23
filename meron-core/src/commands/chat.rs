@@ -263,6 +263,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 problem: info.problem,
                 signed_out: info.signed_out,
                 can_download: info.can_download,
+                avatar: info.avatar,
             })
             .collect(),
     })
@@ -349,7 +350,8 @@ async fn fetch(chats: &Chats, p: ChatFetchParams) -> Result<()> {
 }
 
 async fn search(chats: &Chats, p: ChatSearchParams) -> Result<ChatHits> {
-    let stores = chats.stores(None)?;
+    let account = (!p.account_id.is_empty()).then_some(p.account_id.as_str());
+    let stores = chats.stores(account)?;
     let hits = crate::chat::search::search(&stores, &p.query, None, FETCH).await?;
     Ok(ChatHits {
         hits: hits

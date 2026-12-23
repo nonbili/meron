@@ -13,6 +13,7 @@ use super::TelegramAdapter;
 use super::rpc::{Rpc, fetch};
 use super::send::message_id;
 use super::sign_in::other_server;
+use crate::chat::adapter::Picture;
 use crate::chat::model::{Media, MediaKind, RemoteRef};
 use crate::chat::photo::Cleaned;
 
@@ -186,6 +187,67 @@ impl TelegramAdapter {
             bail!("the file ended after {offset} of {} bytes", media.size);
         }
         Ok(())
+    }
+
+    /// The account's own picture, in the small size.
+    pub(super) async fn own_picture(&self, known: &str) -> Result<Picture> {
+        let request = tl::functions::users::GetUsers {
+            id: vec![tl::enums::InputUser::UserSelf],
+        };
+        let me = fetch(&*self.rpc, &request).await?.into_iter().next();
+        let Some(tl::enums::User::User(me)) = me else {
+            bail!("Telegram didn't say who this is");
+        };
+        let Some(tl::enums::UserProfilePhoto::Photo(photo)) = me.photo else {
+            return Ok(Picture::Without);
+        };
+        let id = photo.photo_id.to_string();
+        if id == known {
+            return Ok(Picture::Same);
+        }
+        let request = tl::functions::upload::GetFile {
+            precise: false,
+            cdn_supported: false,
+            location: tl::types::InputPeerPhotoFileLocation {
+                big: false,
+                peer: tl::enums::InputPeer::PeerSelf,
+                photo_id: photo.photo_id,
+            }
+            .into(),
+            offset: 0,
+            limit: PIECE as i32,
+        };
+        let home = self.rpc.home()?;
+        let mut server = At {
+            rpc: &*self.rpc,
+            dc_id: photo.dc_id,
+        };
+        let (mut introduced, mut moved) = (false, false);
+        loop {
+            match fetch(&server, &request).await {
+                Ok(tl::enums::upload::File::File(file)) => {
+                    let image = file.bytes;
+                    return Ok(Picture::New { id, image });
+                }
+                Ok(tl::enums::upload::File::CdnRedirect(_)) => {
+                    bail!("Telegram keeps the picture where Meron can't get it")
+                }
+                Err(err)
+                    if err.is("AUTH_KEY_UNREGISTERED") && server.dc_id != home && !introduced =>
+                {
+                    self.introduce(&server).await?;
+                    introduced = true;
+                }
+                Err(err) => match other_server(&err) {
+                    Some(other) if !moved => {
+                        server.dc_id = other;
+                        moved = true;
+                        introduced = false;
+                    }
+                    _ => return Err(err.into()),
+                },
+            }
+        }
     }
 
     async fn introduce(&self, server: &At<'_>) -> Result<()> {

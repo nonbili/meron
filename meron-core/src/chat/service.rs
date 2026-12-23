@@ -9,12 +9,12 @@ use std::time::Duration;
 use tokio::sync::{RwLock, broadcast, watch};
 
 use super::accounts::Accounts;
-use super::adapter::{AuthInput, AuthStep, ChatAdapter, Ephemeral};
+use super::adapter::{AuthInput, AuthStep, ChatAdapter, Ephemeral, Picture};
 use super::model::ConversationKind;
 use super::runtime::{AccountRuntime, expire, now_ms};
 use super::store::{ChatEvent, ChatStore, MessageRow, source_id};
 use super::telegram::{self, ApiCredentials, TelegramAdapter};
-use super::view::{ChatPreview, file_key, preview};
+use super::view::{ChatPreview, file_key, picture_key, preview};
 use crate::log::Level;
 
 /// What the user calls the account, or the service does.
@@ -34,6 +34,12 @@ const GATHER: Duration = Duration::from_millis(100);
 /// How long a message has to be read, in an open chat or on another device,
 /// before it is announced.
 const ANNOUNCE_AFTER: Duration = Duration::from_secs(1);
+/// How often to see whether an account's picture is still the same.
+const PICTURE_EVERY: Duration = Duration::from_secs(12 * 60 * 60);
+/// When to try again if it couldn't be asked for: at first soon, as the account
+/// may still be connecting, and ever later up to the longest.
+const PICTURE_AGAIN: Duration = Duration::from_secs(5);
+const PICTURE_AGAIN_AT_MOST: Duration = Duration::from_secs(60 * 60);
 
 /// The services this build has, and how to reach them.
 pub trait Services: Send + Sync {
@@ -135,6 +141,8 @@ struct Account {
     adapter: Option<Arc<dyn ChatAdapter>>,
     problem: String,
     listening: tokio::task::AbortHandle,
+    /// Keeps the account's own picture up to date.
+    picture: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Done here when there is no runtime to do it.
     expiring: Option<tokio::task::AbortHandle>,
     /// Whether it is being removed, which nothing should hold up.
@@ -144,8 +152,26 @@ struct Account {
 impl Drop for Account {
     fn drop(&mut self) {
         self.listening.abort();
+        let picture = self.picture.get_mut();
+        if let Some(picture) = picture.unwrap_or_else(|err| err.into_inner()) {
+            picture.abort();
+        }
         if let Some(expiring) = &self.expiring {
             expiring.abort();
+        }
+    }
+}
+
+impl Account {
+    /// Returns once nothing writes the picture any more.
+    async fn stop_picture(&self) {
+        let picture = {
+            let mut held = self.picture.lock().unwrap_or_else(|err| err.into_inner());
+            held.take()
+        };
+        if let Some(picture) = picture {
+            picture.abort();
+            let _ = picture.await;
         }
     }
 }
@@ -172,6 +198,8 @@ pub struct AccountInfo {
     /// again.
     pub signed_out: bool,
     pub can_download: bool,
+    /// Where windows find its picture, or empty.
+    pub avatar: String,
 }
 
 pub struct Chats {
@@ -387,7 +415,7 @@ impl Chats {
                 listener.clone(),
             );
             let arrivals = announce(id, store.clone(), store.subscribe(), listener);
-            tokio::spawn(async { tokio::join!(changes, arrivals) }).abort_handle()
+            async { tokio::join!(changes, arrivals) }
         };
         let (adapter, runtime, problem) = match adapter {
             Ok(adapter) => {
@@ -396,6 +424,12 @@ impl Chats {
             }
             Err(err) => (None, None, format!("{err:#}")),
         };
+        // Only now that nothing can fail: they would go on without an account.
+        let listening = tokio::spawn(listening).abort_handle();
+        let picture = adapter.clone().map(|adapter| {
+            let (id, listener) = (id.to_string(), self.listener.clone());
+            tokio::spawn(follow_picture(id, store.clone(), adapter, listener))
+        });
         let expiring = match runtime {
             Some(_) => None,
             None => Some(tokio::spawn(expire(store.clone())).abort_handle()),
@@ -407,6 +441,7 @@ impl Chats {
             adapter,
             problem,
             listening,
+            picture: Mutex::new(picture),
             expiring,
             closing: watch::Sender::new(false),
         };
@@ -451,8 +486,10 @@ impl Chats {
                 None => (account.problem.clone(), false),
             };
             let store = account.store.clone();
-            let (name, unread) = tokio::task::spawn_blocking(move || {
-                anyhow::Ok((store.meta(NAME)?.unwrap_or_default(), store.unread_chats()?))
+            let of = id.clone();
+            let (name, unread, avatar) = tokio::task::spawn_blocking(move || {
+                let name = store.meta(NAME)?.unwrap_or_default();
+                anyhow::Ok((name, store.unread_chats()?, picture_key(&store, &of)?))
             })
             .await??;
             infos.push(AccountInfo {
@@ -463,6 +500,7 @@ impl Chats {
                 problem,
                 signed_out,
                 can_download,
+                avatar,
             });
         }
         Ok(infos)
@@ -679,6 +717,7 @@ impl Chats {
             chat: 0,
             left: Vec::new(),
         });
+        account.stop_picture().await;
         let runtime = account.runtime.write().await.take();
         let store = account.store.clone();
         let hand_over = async {
@@ -741,6 +780,7 @@ impl Chats {
             bail!("the account was just signed in to again");
         }
         account.closing.send_replace(true);
+        account.stop_picture().await;
         let runtime = account.runtime.write().await.take();
         if let Some(runtime) = runtime {
             runtime.stop().await?;
@@ -756,6 +796,51 @@ impl Chats {
         });
         removed
     }
+}
+
+/// Keep the account's own picture as it is on the service.
+async fn follow_picture(
+    account: String,
+    store: Arc<ChatStore>,
+    adapter: Arc<dyn ChatAdapter>,
+    listener: Listener,
+) {
+    let mut again = PICTURE_AGAIN;
+    loop {
+        let wait = match update_picture(&store, &*adapter).await {
+            Ok(changed) => {
+                if changed {
+                    listener(News::Changed {
+                        account: account.clone(),
+                        chats: Vec::new(),
+                    });
+                }
+                again = PICTURE_AGAIN;
+                PICTURE_EVERY
+            }
+            // Signing in again starts this anew.
+            Err(err) if adapter.is_signed_out(&err) => return,
+            Err(err) => {
+                crate::mlog!(Level::Debug, "chat", "account {account}: picture: {err:#}");
+                let wait = again;
+                again = (again * 2).min(PICTURE_AGAIN_AT_MOST);
+                wait
+            }
+        };
+        tokio::time::sleep(wait).await;
+    }
+}
+
+/// Whether it is another one now.
+async fn update_picture(store: &Arc<ChatStore>, adapter: &dyn ChatAdapter) -> Result<bool> {
+    let known = store.picture_id()?;
+    match adapter.picture(&known).await? {
+        Picture::Same => return Ok(false),
+        Picture::Without if known.is_empty() => return Ok(false),
+        Picture::Without => store.set_picture(None)?,
+        Picture::New { id, image } => store.set_picture(Some((&id, &image)))?,
+    }
+    Ok(true)
 }
 
 /// Tell of messages that come in and stay unread, and when they were read.

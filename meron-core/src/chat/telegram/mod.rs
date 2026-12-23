@@ -244,6 +244,10 @@ impl ChatAdapter for TelegramAdapter {
         self.download_file(conversation, message, media, to).await
     }
 
+    async fn picture(&self, known: &str) -> Result<Picture> {
+        self.own_picture(known).await
+    }
+
     fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {
         send::prepare(&self.store, txn, command)
     }

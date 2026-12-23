@@ -98,7 +98,7 @@ export function CustomViewRail({
 }: {
   /** The account on screen, '' while something else (a board, the calendar) is. */
   activeAccount: string
-  shortcut: (index: number) => string | undefined
+  shortcut: (id: string) => string | undefined
 }) {
   const { t } = useTranslation()
   const views = useValue(settings$.customViews)
@@ -129,12 +129,12 @@ export function CustomViewRail({
         }}
       >
         <SortableContext items={views.map((view) => view.id)} strategy={verticalListSortingStrategy}>
-          {views.map((view, index) => (
+          {views.map((view) => (
             <ViewTile
               key={view.id}
               view={view}
               active={activeAccount === viewAccountId(view.id)}
-              shortcut={shortcut(index)}
+              shortcut={shortcut(view.id)}
               onMenu={(x, y) => setMenu({ view, x, y })}
             />
           ))}

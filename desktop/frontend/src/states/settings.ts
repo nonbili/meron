@@ -219,6 +219,9 @@ export type Settings = {
   kanbanMinimizedColumns: Record<string, boolean>
   /** Account ids hidden from the desktop side navigation. */
   hiddenSideNavAccounts: string[]
+  /** Mail and chat account ids in the desktop side navigation's order, once
+   *  arranged there with a chat account among them: see `states/rail`. */
+  sideNavAccountOrder: string[]
   /** Whether the synthetic unified inbox appears in the desktop side navigation. */
   showUnifiedInboxInSideNav: boolean
   /** Whether the full calendar has an item in the desktop side navigation. */
@@ -330,6 +333,7 @@ const DB_KEY = {
   conversationTabs: 'conversation_tabs',
   kanbanMinimizedColumns: 'kanban_minimized_columns',
   hiddenSideNavAccounts: 'hidden_sidenav_accounts',
+  sideNavAccountOrder: 'sidenav_account_order',
   showUnifiedInboxInSideNav: 'show_unified_inbox_in_sidenav',
   showCalendarInSideNav: 'show_calendar_in_sidenav',
   tasksEnabled: 'tasks_enabled',
@@ -578,6 +582,7 @@ export const settings$ = observable<Settings>({
   conversationTabs: true,
   kanbanMinimizedColumns: {},
   hiddenSideNavAccounts: [],
+  sideNavAccountOrder: [],
   showUnifiedInboxInSideNav: true,
   showCalendarInSideNav: true,
   tasksEnabled: true,
@@ -1048,11 +1053,6 @@ export function setAccountSideNavHidden(accountId: string, hidden: boolean) {
   settings$.hiddenSideNavAccounts.set(hidden ? [...current, accountId] : current.filter((id) => id !== accountId))
 }
 
-export function visibleSideNavAccounts(accounts: Account[]): Account[] {
-  const hidden = new Set(settings$.hiddenSideNavAccounts.peek())
-  return accounts.filter((account) => !hidden.has(account.id))
-}
-
 /** Rebind a shortcut. Binding it back to its default clears the override. */
 export function setShortcutBinding(id: ShortcutId, chord: Chord) {
   const next = { ...settings$.shortcutOverrides.peek(), [id]: chord }
@@ -1244,6 +1244,8 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     const hiddenSideNavAccounts = sanitizeStringArray(prefs[DB_KEY.hiddenSideNavAccounts])
     if (hiddenSideNavAccounts) settings$.hiddenSideNavAccounts.set(hiddenSideNavAccounts)
+    const sideNavAccountOrder = sanitizeStringArray(prefs[DB_KEY.sideNavAccountOrder])
+    if (sideNavAccountOrder) settings$.sideNavAccountOrder.set(sideNavAccountOrder)
 
     if (typeof prefs[DB_KEY.showUnifiedInboxInSideNav] === 'boolean') {
       settings$.showUnifiedInboxInSideNav.set(prefs[DB_KEY.showUnifiedInboxInSideNav] as boolean)

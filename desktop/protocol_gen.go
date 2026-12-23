@@ -600,6 +600,8 @@ type ChatAccount struct {
 	SignedOut bool `json:"signed_out"`
 	// Whether Meron can get attachments from this service.
 	CanDownload bool `json:"can_download"`
+	// Where its picture is, as with `ChatMedia::file`, or empty.
+	Avatar string `json:"avatar"`
 }
 
 // The chat accounts, and the services another can be added on.
@@ -793,9 +795,11 @@ type ChatReaction struct {
 	Mine  bool   `json:"mine"`
 }
 
-// `chat.search`: messages with these words, in every chat.
+// `chat.search`: messages with these words, in the chats of one account, or
+// of all.
 type ChatSearchParams struct {
-	Query string `json:"query"`
+	AccountID *string `json:"account_id,omitempty"`
+	Query     string  `json:"query"`
 }
 
 // A file on this machine, which is copied.

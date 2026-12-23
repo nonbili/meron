@@ -46,6 +46,8 @@ pub(super) struct FakeServer {
     pub(super) signed_out: AtomicUsize,
     /// The session was ended from elsewhere.
     pub(super) ended: AtomicBool,
+    /// The account's picture, and what it is called.
+    pub(super) picture: Mutex<Option<(String, Vec<u8>)>>,
 }
 
 impl FakeServer {
@@ -64,6 +66,7 @@ impl FakeServer {
             held_up: AtomicUsize::new(0),
             signed_out: AtomicUsize::new(0),
             ended: AtomicBool::new(false),
+            picture: Mutex::default(),
         })
     }
 
@@ -375,6 +378,14 @@ impl ChatAdapter for FakeAdapter {
             command,
             delivery: *self.server.delivery.lock().unwrap(),
             identity: format!("id-{txn}").into_bytes(),
+        })
+    }
+
+    async fn picture(&self, known: &str) -> Result<Picture> {
+        Ok(match self.server.picture.lock().unwrap().clone() {
+            None => Picture::Without,
+            Some((id, _)) if id == known => Picture::Same,
+            Some((id, image)) => Picture::New { id, image },
         })
     }
 

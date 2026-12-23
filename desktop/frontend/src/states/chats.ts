@@ -11,10 +11,10 @@ import type {
 } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
-import { chatText } from '../components/chats/labels'
+import { chatText, serviceName } from '../components/chats/labels'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { forgetAttachments } from './chatFiles'
-import { showToast, ui$ } from './ui'
+import { confirmAction, showToast, ui$ } from './ui'
 
 /** Chats on other services (Telegram, Signal). Mail shown as a conversation is
  *  `components/chat` and `states/mail`. */
@@ -22,6 +22,8 @@ export const chats$ = observable({
   /** The services this build can add an account on. */
   services: [] as string[],
   accounts: [] as ChatAccount[],
+  /** The account whose chats are listed, or empty for all of them. */
+  account: '',
   /** Every account's chats, or null until loaded. */
   list: null as Chat[] | null,
   archived: false,
@@ -35,6 +37,8 @@ export const chats$ = observable({
   returning: false,
   /** Counts the times something changed in any chat. */
   changes: 0,
+  /** The accounts being signed out of. */
+  leaving: {} as Record<string, boolean>,
   /** Who is typing in each chat. */
   typing: {} as Record<string, string>,
 })
@@ -87,6 +91,14 @@ function oneAtATime(work: () => Promise<void>) {
       next = null
       return (running = work())
     }))
+}
+
+/** The one account whose chats are listed, or null for several. */
+export function listedAccount(): ChatAccount | null {
+  const accounts = chats$.accounts.get()
+  if (accounts.length === 1) return accounts[0]
+  const id = chats$.account.get()
+  return accounts.find((account) => account.id === id) ?? null
 }
 
 export const loadChatAccounts = oneAtATime(async () => {
@@ -324,8 +336,9 @@ export async function chatCommand(command: string, params: Record<string, unknow
   return true
 }
 
-export async function searchChats(query: string): Promise<ChatHit[]> {
-  return (await invoke<ChatHits>('chat.search', { query })).hits
+/** Find messages in one account's chats, or in all with an empty `account_id`. */
+export async function searchChats(query: string, account_id: string): Promise<ChatHit[]> {
+  return (await invoke<ChatHits>('chat.search', { query, account_id })).hits
 }
 
 /** Open the add-account dialog at a chat service, `returning` to sign in again
@@ -335,8 +348,15 @@ export function addChatAccount(service: string, returning = false) {
   ui$.setupOpen.set(true)
 }
 
-/** Show chats in the main pane, as the rail's calendar item does the calendar. */
-export function openChats() {
+/** Show one account's chats in the main pane, or with an empty id everybody's,
+ *  as the rail's calendar item does the calendar. */
+export function openChats(accountId = '') {
+  if (accountId !== chats$.account.peek()) {
+    chats$.account.set(accountId)
+    if (chats$.archived.peek()) showArchivedChats(false)
+  }
+  const selected = chats$.selected.peek()
+  if (accountId && selected && chatOf(selected).account_id !== accountId) closeChat()
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   ui$.calendarOpen.set(false)
   ui$.scheduledOpen.set(false)
@@ -349,7 +369,8 @@ const CHAT_THREAD = 'meron-chat#'
 export function openNotifiedChat(threadId: string): boolean {
   if (!threadId.startsWith(CHAT_THREAD)) return false
   const [account_id, id] = threadId.slice(CHAT_THREAD.length).split('#')
-  openChats()
+  // Among all chats it is there too.
+  openChats(ui$.chatsOpen.peek() && !chats$.account.peek() ? '' : account_id)
   void openChat({ account_id, id: Number(id) })
   return true
 }
@@ -359,6 +380,34 @@ export async function signOutOfChat(accountId: string, anyway: boolean) {
   if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()
   forgetAttachments(accountId)
   await Promise.all([loadChatAccounts(), loadChats()])
+  if (!chats$.accounts.peek().length) ui$.chatsOpen.set(false)
+}
+
+/** The same once the user agrees. */
+export async function confirmSignOutOfChat(account: ChatAccount) {
+  const service = serviceName(account.service)
+  const confirmed = await confirmAction({
+    title: chatText('signOut'),
+    message: chatText('confirmSignOut', { name: account.name, service }),
+    confirmLabel: chatText('signOut'),
+    tone: 'danger',
+  })
+  if (!confirmed) return
+  chats$.leaving[account.id].set(true)
+  try {
+    await signOutOfChat(account.id, false)
+  } catch (error) {
+    // Leaving a session open there is for the user to decide.
+    const anyway = await confirmAction({
+      title: chatText('signOut'),
+      message: chatText('signOutFailed', { service, error: errorMessage(error, '') }),
+      confirmLabel: chatText('removeAnyway'),
+      tone: 'danger',
+    })
+    if (anyway) await signOutOfChat(account.id, true).catch((failure) => showToast(errorMessage(failure, ''), 'error'))
+  } finally {
+    chats$.leaving[account.id].delete()
+  }
 }
 
 /** Follow what happens in the accounts, for as long as the app runs. */

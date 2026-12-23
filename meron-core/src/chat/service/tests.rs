@@ -174,8 +174,11 @@ async fn an_account_is_added_used_and_removed() {
     assert_eq!(messages[0]["reply_to"]["message_id"], hello["id"]);
     assert_eq!(messages[0]["reply_to"]["text"], "hello");
 
-    let found = f.ask("chat.search", json!({ "query": "hello" })).await;
-    assert_eq!(found["hits"][0]["message_id"], hello["id"]);
+    for of in ["", &account] {
+        let query = json!({ "query": "hello", "account_id": of });
+        let found = f.ask("chat.search", query).await;
+        assert_eq!(found["hits"][0]["message_id"], hello["id"]);
+    }
 
     // The fake can't be told, as when offline.
     assert!(f.chats.sign_out("nobody", true).await.is_err());
@@ -722,4 +725,56 @@ async fn attachments_are_fetched_and_sent() {
         parts,
         [(1, "one.txt"), (0, "two.txt"), (1, ""), (0, "one.txt")]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_has_the_picture_it_has_on_the_service() {
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 1];
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1];
+    let mut f = Fixture::new().await;
+    let put = |f: &Fixture, id: &str, image: &[u8]| {
+        *f.server.picture.lock().unwrap() = Some((id.into(), image.to_vec()));
+    };
+    put(&f, "first", JPEG);
+    let account = f.sign_in().await;
+    let shown = async |f: &Fixture| f.chats.accounts().await.unwrap().remove(0).avatar;
+    let folder = |f: &Fixture| f.dir.join("chat").join(&account).join("files");
+    // Asked for again at each start.
+    for (image, extension) in [(JPEG, "jpg"), (PNG, "png")] {
+        let mut avatar = String::new();
+        for _ in 0..500 {
+            avatar = shown(&f).await;
+            if avatar.ends_with(extension) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let name = avatar.strip_prefix(&format!("chats/{account}/")).unwrap();
+        assert!(name.ends_with(extension));
+        assert_eq!(std::fs::read(folder(&f).join(name)).unwrap(), image);
+        assert_eq!(std::fs::read_dir(folder(&f)).unwrap().count(), 1);
+
+        put(&f, "second", PNG);
+        let Fixture {
+            chats, server, dir, ..
+        } = f;
+        drop(chats);
+        f = start(dir, server).await;
+        // The one there was stays until the new one is here.
+        assert!(!shown(&f).await.is_empty());
+    }
+    *f.server.picture.lock().unwrap() = None;
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    for _ in 0..500 {
+        if shown(&f).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(shown(&f).await, "");
+    assert_eq!(std::fs::read_dir(folder(&f)).unwrap().count(), 0);
 }
