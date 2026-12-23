@@ -131,6 +131,7 @@ func TestSidecarAwaitsAnswerOnlyForSends(t *testing.T) {
 		"mail.send":      true,
 		"mail.react":     true,
 		"invite.respond": true,
+		"chat.send":      true,
 		"save_draft":     false,
 		"messages.move":  false,
 		"account.list":   false,

@@ -12,6 +12,7 @@ mod account_settings;
 mod accounts;
 mod avatar;
 mod calendar;
+pub(crate) mod chat;
 mod connection_settings;
 mod contacts;
 mod drafts;
@@ -195,6 +196,7 @@ pub async fn dispatch(
         command if command.starts_with("scheduled.") => {
             outbox::dispatch(engine, host, command, params).await
         }
+        command if command.starts_with("chat.") => chat::dispatch(engine, command, params).await,
         command if command.starts_with("tasks.") => {
             tasks::dispatch(engine, host, command, params).await
         }

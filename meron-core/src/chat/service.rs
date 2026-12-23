@@ -1,0 +1,533 @@
+//! Every chat account of the profile, running: what the `chat.*` commands
+//! work on.
+
+use anyhow::{Context, Result, bail};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::sync::{RwLock, broadcast, watch};
+
+use super::accounts::Accounts;
+use super::adapter::{AuthInput, AuthStep, ChatAdapter, Ephemeral};
+use super::runtime::{AccountRuntime, expire, now_ms};
+use super::store::{ChatEvent, ChatStore};
+use super::telegram::{self, ApiCredentials, TelegramAdapter};
+use crate::log::Level;
+
+/// What the user calls the account, or the service does.
+const NAME: &str = "name";
+const GIVEN_UP: &str = "signing in was given up";
+/// Changes this close together are told as one: a first sync brings thousands.
+const GATHER: Duration = Duration::from_millis(100);
+
+/// The services this build has, and how to reach them.
+pub trait Services: Send + Sync {
+    fn names(&self) -> Vec<&'static str>;
+    /// The adapter for an account, and whether it is signed in.
+    fn adapter(
+        &self,
+        service: &str,
+        store: &Arc<ChatStore>,
+    ) -> Result<(Arc<dyn ChatAdapter>, bool)>;
+}
+
+/// The real ones.
+pub struct BuiltIn;
+
+impl Services for BuiltIn {
+    fn names(&self) -> Vec<&'static str> {
+        let mut names = Vec::new();
+        if ApiCredentials::from_env().is_some() {
+            names.push(telegram::SERVICE);
+        }
+        names
+    }
+
+    fn adapter(
+        &self,
+        service: &str,
+        store: &Arc<ChatStore>,
+    ) -> Result<(Arc<dyn ChatAdapter>, bool)> {
+        match service {
+            telegram::SERVICE => {
+                let credentials = ApiCredentials::from_env()
+                    .context("this build of Meron has no Telegram API ID")?;
+                let adapter = TelegramAdapter::new(store.clone(), credentials)?;
+                let signed_in = adapter.is_signed_in()?;
+                Ok((Arc::new(adapter), signed_in))
+            }
+            _ => bail!("this build of Meron doesn't support {service}"),
+        }
+    }
+}
+
+/// Something a window showing chats wants to know.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    /// These chats changed; none named means any may have, or the account did.
+    Changed { account: String, chats: Vec<i64> },
+    Typing {
+        account: String,
+        chat: i64,
+        name: String,
+    },
+    /// The service refused a change to a message, for this reason.
+    Refused {
+        account: String,
+        chat: i64,
+        /// What an edit would have made of the message.
+        text: String,
+        reason: String,
+    },
+}
+
+pub type Listener = Arc<dyn Fn(News) + Send + Sync>;
+
+struct Account {
+    service: String,
+    store: Arc<ChatStore>,
+    /// `None` when it couldn't be started, for `problem`.
+    runtime: RwLock<Option<AccountRuntime>>,
+    adapter: Option<Arc<dyn ChatAdapter>>,
+    problem: String,
+    listening: tokio::task::AbortHandle,
+    /// Done here when there is no runtime to do it.
+    expiring: Option<tokio::task::AbortHandle>,
+    /// Whether it is being removed, which nothing should hold up.
+    closing: watch::Sender<bool>,
+}
+
+impl Drop for Account {
+    fn drop(&mut self) {
+        self.listening.abort();
+        if let Some(expiring) = &self.expiring {
+            expiring.abort();
+        }
+    }
+}
+
+/// One step at a time, and empty once it is over.
+type Attempt = Arc<tokio::sync::Mutex<Option<SignIn>>>;
+
+struct SignIn {
+    service: String,
+    store: Arc<ChatStore>,
+    adapter: Arc<dyn ChatAdapter>,
+}
+
+/// An account, as a list of them shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountInfo {
+    pub id: String,
+    pub service: String,
+    pub name: String,
+    pub unread: i64,
+    /// Why it isn't syncing, or empty.
+    pub problem: String,
+}
+
+pub struct Chats {
+    accounts: Accounts,
+    services: Box<dyn Services>,
+    listener: Listener,
+    running: Mutex<BTreeMap<String, Arc<Account>>>,
+    /// By the account's id. One given up is no longer here, though a step of
+    /// it may still be on its way.
+    sign_ins: Mutex<HashMap<String, Attempt>>,
+    /// Held while a signed-in account joins the others.
+    adding: tokio::sync::Mutex<()>,
+}
+
+impl Chats {
+    /// Start every account. One that can't start is still listed, with the
+    /// reason, and holds up none of the others.
+    pub async fn start(
+        accounts: Accounts,
+        services: Box<dyn Services>,
+        listener: Listener,
+    ) -> Result<Arc<Self>> {
+        let chats = Arc::new(Self {
+            accounts,
+            services,
+            listener,
+            running: Mutex::default(),
+            sign_ins: Mutex::default(),
+            adding: Default::default(),
+        });
+        for id in chats.accounts.list()? {
+            if let Err(err) = chats.open(&id).await {
+                crate::mlog!(Level::Warn, "chat", "account {id}: {err:#}");
+            }
+        }
+        Ok(chats)
+    }
+
+    async fn open(&self, id: &str) -> Result<()> {
+        let (service, store) = self.accounts.open_account(id)?;
+        // Before anyone can read them.
+        store.remove_expired(now_ms())?;
+        match self.services.adapter(&service, &store) {
+            Ok((adapter, true)) => self.run(id, service, store, Ok(adapter)).await,
+            // Signing in was cut short, so there is nothing in it yet.
+            Ok((adapter, false)) => {
+                drop((adapter, store));
+                self.accounts.remove(id)
+            }
+            Err(err) => self.run(id, service, store, Err(err)).await,
+        }
+    }
+
+    async fn run(
+        &self,
+        id: &str,
+        service: String,
+        store: Arc<ChatStore>,
+        adapter: Result<Arc<dyn ChatAdapter>>,
+    ) -> Result<()> {
+        // Before it runs, to miss nothing.
+        let listening = tokio::spawn(listen(
+            id.to_string(),
+            store.clone(),
+            store.subscribe(),
+            self.listener.clone(),
+        ))
+        .abort_handle();
+        let (adapter, runtime, problem) = match adapter {
+            Ok(adapter) => {
+                let runtime = AccountRuntime::start(store.clone(), adapter.clone()).await?;
+                (Some(adapter), Some(runtime), String::new())
+            }
+            Err(err) => (None, None, format!("{err:#}")),
+        };
+        let expiring = match runtime {
+            Some(_) => None,
+            None => Some(tokio::spawn(expire(store.clone())).abort_handle()),
+        };
+        let account = Account {
+            service,
+            store,
+            runtime: RwLock::new(runtime),
+            adapter,
+            problem,
+            listening,
+            expiring,
+            closing: watch::Sender::new(false),
+        };
+        self.running().insert(id.to_string(), Arc::new(account));
+        self.changed(id);
+        Ok(())
+    }
+
+    fn running(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<Account>>> {
+        self.running.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn sign_ins(&self) -> std::sync::MutexGuard<'_, HashMap<String, Attempt>> {
+        self.sign_ins.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn changed(&self, account: &str) {
+        (self.listener)(News::Changed {
+            account: account.into(),
+            chats: Vec::new(),
+        });
+    }
+
+    pub fn services(&self) -> Vec<&'static str> {
+        self.services.names()
+    }
+
+    pub async fn accounts(&self) -> Result<Vec<AccountInfo>> {
+        let accounts: Vec<_> = {
+            let running = self.running();
+            running
+                .iter()
+                .map(|(id, account)| (id.clone(), account.clone()))
+                .collect()
+        };
+        let mut infos = Vec::new();
+        for (id, account) in accounts {
+            let problem = match &*account.runtime.read().await {
+                Some(runtime) => runtime.problem(),
+                None => account.problem.clone(),
+            };
+            let store = account.store.clone();
+            let (name, unread) = tokio::task::spawn_blocking(move || {
+                anyhow::Ok((store.meta(NAME)?.unwrap_or_default(), store.unread_chats()?))
+            })
+            .await??;
+            infos.push(AccountInfo {
+                id,
+                service: account.service.clone(),
+                name,
+                unread,
+                problem,
+            });
+        }
+        Ok(infos)
+    }
+
+    /// The stores to read: one account's, or everyone's.
+    pub fn stores(&self, account: Option<&str>) -> Result<Vec<(String, Arc<ChatStore>)>> {
+        match account {
+            Some(id) => Ok(vec![(id.to_string(), self.store(id)?)]),
+            None => Ok(self
+                .running()
+                .iter()
+                .map(|(id, account)| (id.clone(), account.store.clone()))
+                .collect()),
+        }
+    }
+
+    pub fn store(&self, account: &str) -> Result<Arc<ChatStore>> {
+        Ok(self.account(account)?.store.clone())
+    }
+
+    fn account(&self, id: &str) -> Result<Arc<Account>> {
+        let account = self.running().get(id).cloned();
+        account.context("the chat account is gone")
+    }
+
+    /// Fetch about `limit` messages older than `before`, or the newest, from
+    /// the service into the store.
+    pub async fn load_history(
+        &self,
+        account: &str,
+        conversation: &str,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<()> {
+        let account = self.account(account)?;
+        let mut closing = account.closing.subscribe();
+        let fetch = async {
+            let runtime = account.runtime.read().await;
+            let runtime = runtime.as_ref().context("the account isn't connected")?;
+            runtime.load_history(conversation, before, limit).await
+        };
+        tokio::select! {
+            fetched = fetch => fetched,
+            _ = closing.wait_for(|closing| *closing) => bail!("the chat account is gone"),
+        }
+    }
+
+    /// Begin adding an account. Returns what to call the attempt in
+    /// [`Chats::continue_sign_in`].
+    pub async fn begin_sign_in(&self, service: &str) -> Result<(String, AuthStep)> {
+        if !self.services().contains(&service) {
+            bail!("this build of Meron doesn't support {service}");
+        }
+        let (id, store) = self.accounts.create(service)?;
+        let begun = match self.services.adapter(service, &store) {
+            Ok((adapter, _)) => match adapter.authenticate(AuthInput::Start).await {
+                Ok(step) => Ok((adapter, step)),
+                Err(err) => Err(err),
+            },
+            Err(err) => Err(err),
+        };
+        let (adapter, step) = match begun {
+            Ok(begun) => begun,
+            Err(err) => {
+                drop(store);
+                self.accounts.remove(&id)?;
+                return Err(err);
+            }
+        };
+        let sign_in = SignIn {
+            service: service.into(),
+            store,
+            adapter,
+        };
+        let attempt = Arc::new(tokio::sync::Mutex::new(Some(sign_in)));
+        self.sign_ins().insert(id.clone(), attempt.clone());
+        let mut slot = attempt.lock().await;
+        let step = self.finish_if_done(&id, &mut slot, step).await?;
+        Ok((id, step))
+    }
+
+    pub async fn continue_sign_in(&self, id: &str, input: AuthInput) -> Result<AuthStep> {
+        let attempt = self.sign_ins().get(id).cloned();
+        let attempt = attempt.context(GIVEN_UP)?;
+        let mut slot = attempt.lock().await;
+        let step = {
+            let sign_in = slot.as_ref().context(GIVEN_UP)?;
+            sign_in.adapter.authenticate(input).await?
+        };
+        self.finish_if_done(id, &mut slot, step).await
+    }
+
+    async fn finish_if_done(
+        &self,
+        id: &str,
+        slot: &mut Option<SignIn>,
+        step: AuthStep,
+    ) -> Result<AuthStep> {
+        let AuthStep::Done { remote_id, name } = &step else {
+            return Ok(step);
+        };
+        if self.sign_ins().remove(id).is_none() {
+            // Given up while the service was letting us in. Whoever did waits
+            // for the slot, to remove the account.
+            if let Some(sign_in) = slot
+                && let Err(err) = sign_in.adapter.sign_out().await
+            {
+                crate::mlog!(Level::Warn, "chat", "ending an unwanted session: {err:#}");
+            }
+            bail!(GIVEN_UP);
+        }
+        let sign_in = slot.take().context(GIVEN_UP)?;
+        // Two at once must not both find that they are the first.
+        let _adding = self.adding.lock().await;
+        if self.is_connected(&sign_in.service, remote_id).await {
+            if let Err(err) = sign_in.adapter.sign_out().await {
+                crate::mlog!(Level::Warn, "chat", "ending a second session: {err:#}");
+            }
+            drop(sign_in);
+            self.accounts.remove(id)?;
+            bail!("This account has already been added");
+        }
+        let name = if name.is_empty() { remote_id } else { name };
+        sign_in.store.set_meta(NAME, name)?;
+        self.run(id, sign_in.service, sign_in.store, Ok(sign_in.adapter))
+            .await?;
+        Ok(step)
+    }
+
+    /// Whether this person's account is here. One whose session was ended
+    /// elsewhere may be added again; one merely out of reach will be back.
+    async fn is_connected(&self, service: &str, identity: &str) -> bool {
+        let accounts: Vec<_> = self.running().values().cloned().collect();
+        for account in accounts {
+            let known = account.adapter.as_ref().map(|adapter| adapter.identity());
+            if account.service != service
+                || !matches!(known, Some(Ok(Some(known))) if known == identity)
+            {
+                continue;
+            }
+            let runtime = account.runtime.read().await;
+            if runtime
+                .as_ref()
+                .is_some_and(|runtime| !runtime.is_signed_out())
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Give up on adding an account, leaving nothing of it.
+    pub async fn cancel_sign_in(&self, id: &str) -> Result<()> {
+        let Some(attempt) = self.sign_ins().remove(id) else {
+            return Ok(());
+        };
+        let sign_in = attempt.lock().await.take();
+        if sign_in.is_none() {
+            return Ok(());
+        }
+        drop(sign_in);
+        self.accounts.remove(id)
+    }
+
+    /// End the account's session and remove everything stored for it. When the
+    /// service can't be told, that is an error unless `anyway`: the session
+    /// would stay open there.
+    pub async fn sign_out(&self, id: &str, anyway: bool) -> Result<()> {
+        let account = self.account(id)?;
+        let told = match &account.adapter {
+            Some(adapter) => adapter.sign_out().await,
+            None => Err(anyhow::anyhow!("{}", account.problem)),
+        };
+        if let Err(err) = told {
+            if !anyway {
+                return Err(err);
+            }
+            crate::mlog!(Level::Warn, "chat", "account {id}: signing out: {err:#}");
+        }
+        account.closing.send_replace(true);
+        let runtime = account.runtime.write().await.take();
+        if let Some(runtime) = runtime {
+            runtime.stop().await?;
+        }
+        self.running().remove(id);
+        drop(account);
+        let removed = self.accounts.remove(id);
+        self.changed(id);
+        removed
+    }
+}
+
+/// Pass on what happens in an account's store.
+async fn listen(
+    account: String,
+    store: Arc<ChatStore>,
+    mut events: broadcast::Receiver<ChatEvent>,
+    listener: Listener,
+) {
+    use broadcast::error::RecvError;
+    loop {
+        let mut chats = BTreeSet::new();
+        // Missed some: anything may have changed.
+        let mut all = false;
+        let mut take = |event| match event {
+            Ok(ChatEvent::Changed(ids)) => {
+                chats.extend(ids);
+                true
+            }
+            Ok(ChatEvent::Ephemeral(Ephemeral::Typing {
+                conversation,
+                actor,
+            })) => {
+                if let Ok(Some(chat)) = store.conversation_id(&conversation) {
+                    let name = store.actor_name(&actor).ok().flatten();
+                    listener(News::Typing {
+                        account: account.clone(),
+                        chat,
+                        name: name.unwrap_or_default(),
+                    });
+                }
+                true
+            }
+            Ok(ChatEvent::Refused {
+                conversation,
+                text,
+                reason,
+            }) => {
+                listener(News::Refused {
+                    account: account.clone(),
+                    chat: conversation,
+                    text,
+                    reason,
+                });
+                true
+            }
+            Ok(ChatEvent::Status) | Err(RecvError::Lagged(_)) => {
+                all = true;
+                true
+            }
+            Err(RecvError::Closed) => false,
+        };
+        if !take(events.recv().await) {
+            return;
+        }
+        let gathered = tokio::time::sleep(GATHER);
+        tokio::pin!(gathered);
+        loop {
+            tokio::select! {
+                () = &mut gathered => break,
+                event = events.recv() => if !take(event) { return },
+            }
+        }
+        if all || !chats.is_empty() {
+            listener(News::Changed {
+                account: account.clone(),
+                chats: if all {
+                    Vec::new()
+                } else {
+                    chats.into_iter().collect()
+                },
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

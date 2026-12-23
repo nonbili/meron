@@ -149,6 +149,34 @@ object CoreCommands {
         CoreCommand("scheduled.cancel", remote = false, ScheduledIdParams.serializer(), JsonElement.serializer())
     val scheduledDismiss =
         CoreCommand("scheduled.dismiss", remote = false, ScheduledIdParams.serializer(), JsonElement.serializer())
+    val chatAccounts =
+        CoreCommand("chat.accounts", remote = false, NoParams.serializer(), ChatAccounts.serializer())
+    val chatSignIn =
+        CoreCommand("chat.signIn", remote = false, ChatSignInParams.serializer(), ChatSignInStep.serializer())
+    val chatSignOut =
+        CoreCommand("chat.signOut", remote = false, ChatSignOutParams.serializer(), JsonElement.serializer())
+    val chatList =
+        CoreCommand("chat.list", remote = false, ChatListParams.serializer(), ChatList.serializer())
+    val chatMessages =
+        CoreCommand("chat.messages", remote = false, ChatMessagesParams.serializer(), ChatPage.serializer())
+    val chatFetch =
+        CoreCommand("chat.fetch", remote = false, ChatFetchParams.serializer(), JsonElement.serializer())
+    val chatSearch =
+        CoreCommand("chat.search", remote = false, ChatSearchParams.serializer(), ChatHits.serializer())
+    val chatSend =
+        CoreCommand("chat.send", remote = false, ChatSendParams.serializer(), JsonElement.serializer())
+    val chatEdit =
+        CoreCommand("chat.edit", remote = false, ChatEditParams.serializer(), JsonElement.serializer())
+    val chatDelete =
+        CoreCommand("chat.delete", remote = false, ChatDeleteParams.serializer(), JsonElement.serializer())
+    val chatReact =
+        CoreCommand("chat.react", remote = false, ChatReactParams.serializer(), JsonElement.serializer())
+    val chatMarkRead =
+        CoreCommand("chat.markRead", remote = false, ChatMessageParams.serializer(), JsonElement.serializer())
+    val chatResend =
+        CoreCommand("chat.resend", remote = false, ChatMessageParams.serializer(), JsonElement.serializer())
+    val chatDiscard =
+        CoreCommand("chat.discard", remote = false, ChatMessageParams.serializer(), JsonElement.serializer())
     val tasksLists =
         CoreCommand("tasks.lists", remote = true, NoParams.serializer(), TaskLists.serializer())
     val tasksItems =
@@ -291,6 +319,20 @@ object CoreCommands {
             scheduledSendNow,
             scheduledCancel,
             scheduledDismiss,
+            chatAccounts,
+            chatSignIn,
+            chatSignOut,
+            chatList,
+            chatMessages,
+            chatFetch,
+            chatSearch,
+            chatSend,
+            chatEdit,
+            chatDelete,
+            chatReact,
+            chatMarkRead,
+            chatResend,
+            chatDiscard,
             tasksLists,
             tasksItems,
             tasksForThread,

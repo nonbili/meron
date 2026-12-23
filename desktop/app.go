@@ -330,6 +330,21 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		return nil, a.engineUnavailable()
 	},
 	"mail.markStarred": answer(map[string]any{"ok": true}),
+	"chat.accounts":    answer(map[string]any{"services": []any{}, "accounts": []any{}}),
+	// The rest of chat is the core's.
+	"chat.signIn":   waitsForCore,
+	"chat.signOut":  waitsForCore,
+	"chat.list":     waitsForCore,
+	"chat.messages": waitsForCore,
+	"chat.fetch":    waitsForCore,
+	"chat.search":   waitsForCore,
+	"chat.send":     waitsForCore,
+	"chat.edit":     waitsForCore,
+	"chat.delete":   waitsForCore,
+	"chat.react":    waitsForCore,
+	"chat.markRead": waitsForCore,
+	"chat.resend":   waitsForCore,
+	"chat.discard":  waitsForCore,
 	// The outbox is the core's: nothing to show or change without it.
 	"scheduled.list":       waitsForCore,
 	"scheduled.read":       waitsForCore,

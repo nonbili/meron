@@ -1,0 +1,13 @@
+{
+  "cases": [
+    {
+      "name": "on a host without chat accounts",
+      "params": {},
+      "result": {
+        "accounts": [],
+        "services": []
+      }
+    }
+  ],
+  "command": "chat.accounts"
+}

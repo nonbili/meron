@@ -159,6 +159,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.move":            map[string]any{"ok": true},
 		"mail.copy":            map[string]any{"ok": true},
 		"mail.archive":         map[string]any{"ok": true},
+		"chat.accounts":        map[string]any{"services": []any{}, "accounts": []any{}},
 		"mail.tagList":         map[string]any{"tags": []any{}},
 		"mail.rules":           map[string]any{"rules": []any{}},
 		"mail.ruleStatus":      map[string]any{"log": []any{}, "running": map[string]any{}},
@@ -201,6 +202,8 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		"mail.react",
 		// So are the folders.
 		"mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.folderSetNotify",
+		// So is chat.
+		"chat.signIn", "chat.signOut", "chat.list", "chat.messages", "chat.fetch", "chat.search", "chat.send", "chat.edit", "chat.delete", "chat.react", "chat.markRead", "chat.resend", "chat.discard",
 		// So are the boards.
 		"tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
 	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {

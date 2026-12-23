@@ -1,6 +1,7 @@
 package meron
 
 import (
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -162,5 +163,34 @@ func skipInWebVersion(t *testing.T) {
 	t.Helper()
 	if serverMode {
 		t.Skip("the web version has a profile of its own")
+	}
+}
+
+// The directory above may be anybody's.
+func TestDotEnvAboveSetsOnlyTheTelegramID(t *testing.T) {
+	for _, key := range []string{"MERON_TELEGRAM_API_ID", "MERON_CORE_SERVER", "MERON_TEST_OWN"} {
+		t.Setenv(key, "")
+	}
+	above := t.TempDir()
+	dir := filepath.Join(above, "desktop")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for path, text := range map[string]string{
+		filepath.Join(above, ".env.local"): "MERON_CORE_SERVER=/elsewhere\nexport MERON_TELEGRAM_API_ID='123'\n",
+		filepath.Join(dir, ".env.local"):   "MERON_TEST_OWN=yes\n",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	loadDotEnvLocal()
+	for key, want := range map[string]string{
+		"MERON_TELEGRAM_API_ID": "123", "MERON_CORE_SERVER": "", "MERON_TEST_OWN": "yes",
+	} {
+		if got := os.Getenv(key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
 	}
 }

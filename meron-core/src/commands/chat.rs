@@ -1,0 +1,324 @@
+//! Chat accounts and their messages (`chat.*`), on hosts that run them.
+
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+use super::{
+    ChatDeleteParams, ChatEditParams, ChatFetchParams, ChatListParams, ChatMessageParams,
+    ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams, ChatSignInParams,
+    ChatSignOutParams, NoParams, parse,
+};
+use crate::chat::service::Chats;
+use crate::chat::text::keep_entities;
+use crate::chat::view::{
+    self, ChatAccount, ChatAccounts, ChatHit, ChatHits, ChatList, ChatSignInStep,
+};
+use crate::chat::{AuthInput, AuthStep, ChatStore, Command, Content, MessageRow, RemoteRef};
+use crate::engine::Engine;
+
+/// How many messages to ask the service for at a time.
+const FETCH: u32 = 50;
+const MAX_PAGE: u32 = 200;
+
+pub(super) async fn dispatch(engine: &Arc<Engine>, command: &str, params: &Value) -> Result<Value> {
+    let chats = engine.chats.get();
+    if command == "chat.accounts" {
+        parse::<NoParams>(command, params)?;
+        if chats.is_none() {
+            return Ok(serde_json::to_value(ChatAccounts::default())?);
+        }
+    }
+    run(chats.context("Chat isn't available here")?, command, params).await
+}
+
+pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<Value> {
+    match command {
+        "chat.accounts" => return Ok(serde_json::to_value(accounts(chats).await?)?),
+        "chat.signIn" => {
+            let step = sign_in(chats, parse(command, params)?).await?;
+            return Ok(serde_json::to_value(step)?);
+        }
+        "chat.signOut" => {
+            let p: ChatSignOutParams = parse(command, params)?;
+            chats.sign_out(&p.account_id, p.anyway).await?;
+        }
+        "chat.list" => {
+            let p: ChatListParams = parse(command, params)?;
+            return Ok(serde_json::to_value(list(chats, p).await?)?);
+        }
+        "chat.messages" => {
+            let p: ChatMessagesParams = parse(command, params)?;
+            let account = p.account_id.clone();
+            let page = on(chats, &p.account_id, move |store| {
+                let limit = p.limit.clamp(1, MAX_PAGE);
+                view::page(store, &account, p.chat_id, &p.before, limit, now_ms())
+            });
+            return Ok(serde_json::to_value(page.await?)?);
+        }
+        "chat.fetch" => fetch(chats, parse(command, params)?).await?,
+        "chat.search" => {
+            let p: ChatSearchParams = parse(command, params)?;
+            return Ok(serde_json::to_value(search(chats, p).await?)?);
+        }
+        "chat.send" => {
+            let p: ChatSendParams = parse(command, params)?;
+            if p.text.trim().is_empty() {
+                bail!("There is nothing to send");
+            }
+            let id = on(chats, &p.account_id, move |store| {
+                let reply_to = match p.reply_to {
+                    0 => None,
+                    id => Some(target(&message(store, id)?)?),
+                };
+                let command = Command::Send {
+                    conversation: conversation(store, p.chat_id)?,
+                    content: Content::text(p.text),
+                    reply_to,
+                    thread: None,
+                };
+                store.enqueue(command, now_ms())
+            });
+            return Ok(json!({ "ok": true, "message_id": id.await?.unwrap_or(0) }));
+        }
+        "chat.edit" => {
+            let p: ChatEditParams = parse(command, params)?;
+            if p.text.trim().is_empty() {
+                bail!("There is nothing to send");
+            }
+            change(
+                chats,
+                p.account_id,
+                p.message_id,
+                move |conversation, row| {
+                    Ok(Command::Edit {
+                        conversation,
+                        target: target(row)?,
+                        content: Content {
+                            entities: keep_entities(&row.content, &p.text),
+                            ..Content::text(p.text)
+                        },
+                    })
+                },
+            )
+            .await?;
+        }
+        "chat.delete" => {
+            let p: ChatDeleteParams = parse(command, params)?;
+            change(
+                chats,
+                p.account_id,
+                p.message_id,
+                move |conversation, row| {
+                    Ok(Command::Delete {
+                        conversation,
+                        targets: vec![target(row)?],
+                        for_everyone: p.for_everyone,
+                    })
+                },
+            )
+            .await?;
+        }
+        "chat.react" => {
+            let p: ChatReactParams = parse(command, params)?;
+            change(
+                chats,
+                p.account_id,
+                p.message_id,
+                move |conversation, row| {
+                    Ok(Command::React {
+                        conversation,
+                        target: target(row)?,
+                        key: p.key,
+                        added: p.added,
+                    })
+                },
+            )
+            .await?;
+        }
+        "chat.markRead" => {
+            let p: ChatMessageParams = parse(command, params)?;
+            change(chats, p.account_id, p.message_id, |conversation, row| {
+                // One not sent yet has no place in the chat, and would count as
+                // reading whatever comes.
+                target(row)?;
+                Ok(Command::MarkRead {
+                    conversation,
+                    position: row.position,
+                })
+            })
+            .await?;
+        }
+        "chat.resend" | "chat.discard" => {
+            let p: ChatMessageParams = parse(command, params)?;
+            let again = command == "chat.resend";
+            on(chats, &p.account_id, move |store| match again {
+                true => store.resend(p.message_id),
+                false => store.discard(p.message_id),
+            })
+            .await?;
+        }
+        other => bail!("unknown command: {other}"),
+    }
+    Ok(json!({ "ok": true }))
+}
+
+fn now_ms() -> i64 {
+    crate::chat::runtime::now_ms()
+}
+
+/// Work on an account's store, off the async threads.
+async fn on<T: Send + 'static>(
+    chats: &Chats,
+    account: &str,
+    work: impl FnOnce(&ChatStore) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let store = chats.store(account)?;
+    tokio::task::spawn_blocking(move || work(&store)).await?
+}
+
+async fn change(
+    chats: &Chats,
+    account: String,
+    id: i64,
+    command: impl FnOnce(String, &MessageRow) -> Result<Command> + Send + 'static,
+) -> Result<()> {
+    on(chats, &account, move |store| {
+        let row = message(store, id)?;
+        let conversation = conversation(store, row.conversation_id)?;
+        store.enqueue(command(conversation, &row)?, now_ms())
+    })
+    .await?;
+    Ok(())
+}
+
+fn message(store: &ChatStore, id: i64) -> Result<MessageRow> {
+    store.message(id)?.context("The message is gone")
+}
+
+fn target(row: &MessageRow) -> Result<RemoteRef> {
+    let target = row.refs.first().cloned();
+    target.context("The message isn't sent yet")
+}
+
+fn conversation(store: &ChatStore, id: i64) -> Result<String> {
+    let row = store.conversation(id)?;
+    Ok(row.context("The chat is gone")?.remote_id)
+}
+
+async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
+    Ok(ChatAccounts {
+        services: chats.services().into_iter().map(Into::into).collect(),
+        accounts: chats
+            .accounts()
+            .await?
+            .into_iter()
+            .map(|info| ChatAccount {
+                id: info.id,
+                service: info.service,
+                name: info.name,
+                unread: info.unread,
+                problem: info.problem,
+            })
+            .collect(),
+    })
+}
+
+async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
+    let input = match p.input.as_str() {
+        "start" => {
+            let (attempt, step) = chats.begin_sign_in(&p.service).await?;
+            return Ok(sign_in_step(attempt, step));
+        }
+        "cancel" => {
+            chats.cancel_sign_in(&p.attempt).await?;
+            return Ok(ChatSignInStep {
+                attempt: p.attempt,
+                kind: "cancelled".into(),
+                detail: String::new(),
+            });
+        }
+        "qr" => AuthInput::Qr,
+        "poll" => AuthInput::Poll,
+        "server" => AuthInput::Server(p.value),
+        "phone" => AuthInput::Phone(p.value),
+        "username" => AuthInput::Username(p.value),
+        "code" => AuthInput::Code(p.value),
+        "password" => AuthInput::Password(p.value),
+        "callback" => AuthInput::Callback(p.value),
+        _ => bail!("signing in has no such step"),
+    };
+    let step = chats.continue_sign_in(&p.attempt, input).await?;
+    Ok(sign_in_step(p.attempt, step))
+}
+
+fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
+    let (kind, detail) = match step {
+        AuthStep::Qr { payload, .. } => ("qr", payload),
+        AuthStep::Server => ("server", String::new()),
+        AuthStep::Phone => ("phone", String::new()),
+        AuthStep::Username => ("username", String::new()),
+        AuthStep::Code { hint } => ("code", hint),
+        AuthStep::Password { hint } => ("password", hint),
+        AuthStep::Browser { url } => ("browser", url),
+        AuthStep::Done { name, .. } => ("done", name),
+    };
+    ChatSignInStep {
+        attempt,
+        kind: kind.into(),
+        detail,
+    }
+}
+
+async fn list(chats: &Chats, p: ChatListParams) -> Result<ChatList> {
+    let account = (!p.account_id.is_empty()).then_some(p.account_id.as_str());
+    let stores = chats.stores(account)?;
+    let mut all = tokio::task::spawn_blocking(move || {
+        let now = now_ms();
+        let mut all = Vec::new();
+        for (account, store) in stores {
+            for row in store.conversations(p.archived)? {
+                all.push(view::chat(&store, &account, row, now)?);
+            }
+        }
+        anyhow::Ok(all)
+    })
+    .await??;
+    all.sort_by_key(|chat| std::cmp::Reverse((chat.pinned, chat.last_date)));
+    Ok(ChatList { chats: all })
+}
+
+/// Get messages that aren't here from the service: those before a message, or
+/// the newest.
+async fn fetch(chats: &Chats, p: ChatFetchParams) -> Result<()> {
+    let (chat, before) = on(chats, &p.account_id, move |store| {
+        let before = match p.before {
+            0 => None,
+            id => Some(message(store, id)?.position).filter(|position| *position < i64::MAX),
+        };
+        Ok((conversation(store, p.chat_id)?, before))
+    })
+    .await?;
+    chats
+        .load_history(&p.account_id, &chat, before, FETCH)
+        .await
+}
+
+async fn search(chats: &Chats, p: ChatSearchParams) -> Result<ChatHits> {
+    let stores = chats.stores(None)?;
+    let hits = crate::chat::search::search(&stores, &p.query, None, FETCH).await?;
+    Ok(ChatHits {
+        hits: hits
+            .into_iter()
+            .map(|hit| ChatHit {
+                account_id: hit.account,
+                chat_id: hit.row.conversation_id,
+                message_id: hit.row.message_id,
+                chat_title: hit.row.conversation_title,
+                sender_name: hit.row.sender_name,
+                date: hit.row.date,
+                text: hit.row.text,
+            })
+            .collect(),
+    })
+}

@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "error": "Chat isn't available here",
+      "name": "on a host without chat accounts",
+      "params": {
+        "input": "start",
+        "service": "telegram"
+      },
+      "result": null
+    }
+  ],
+  "command": "chat.signIn"
+}

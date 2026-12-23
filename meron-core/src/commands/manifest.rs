@@ -16,6 +16,8 @@ use crate::avatar::SenderImage;
 #[cfg(feature = "schema")]
 use crate::calendar::events::{CalendarItems, EventInput};
 #[cfg(feature = "schema")]
+use crate::chat::view::{ChatAccounts, ChatHits, ChatList, ChatPage, ChatSignInStep};
+#[cfg(feature = "schema")]
 use crate::engine::scheduled::{ScheduledContent, ScheduledList};
 #[cfg(feature = "schema")]
 use crate::protocol::DiscoveredMailSettings;
@@ -166,6 +168,22 @@ manifest! {
     "scheduled.sendNow" => Refused, ScheduledRescheduleParams -> _;
     "scheduled.cancel" => Refused, ScheduledIdParams -> _;
     "scheduled.dismiss" => Refused, ScheduledIdParams -> _;
+    // Chat accounts run on the user's own machine: a worker comes and goes,
+    // and would hold the keys to their chats on the server.
+    "chat.accounts" => Refused, NoParams -> ChatAccounts;
+    "chat.signIn" => Refused, ChatSignInParams -> ChatSignInStep;
+    "chat.signOut" => Refused, ChatSignOutParams -> _;
+    "chat.list" => Refused, ChatListParams -> ChatList;
+    "chat.messages" => Refused, ChatMessagesParams -> ChatPage;
+    "chat.fetch" => Refused, ChatFetchParams -> _;
+    "chat.search" => Refused, ChatSearchParams -> ChatHits;
+    "chat.send" => Refused, ChatSendParams -> _;
+    "chat.edit" => Refused, ChatEditParams -> _;
+    "chat.delete" => Refused, ChatDeleteParams -> _;
+    "chat.react" => Refused, ChatReactParams -> _;
+    "chat.markRead" => Refused, ChatMessageParams -> _;
+    "chat.resend" => Refused, ChatMessageParams -> _;
+    "chat.discard" => Refused, ChatMessageParams -> _;
     // Boards: the user's own task lists. A worker has no CalDAV or Google
     // account to sync them with.
     "tasks.lists" => Allowed, NoParams -> TaskLists;

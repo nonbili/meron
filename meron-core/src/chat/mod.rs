@@ -11,6 +11,8 @@
 //! - [`runtime`]: keeps an account syncing and works through its outbox.
 //! - [`accounts`]: which accounts exist, and removing one for good.
 //! - [`search`]: one result list across accounts.
+//! - [`service`]: all accounts, running, and signing in and out.
+//! - [`view`]: what the frontends get to see.
 //! - [`telegram`]: the first service.
 //!
 //! A service's guarantees differ, and the types say so rather than pretend:
@@ -22,9 +24,11 @@ pub mod adapter;
 pub mod model;
 pub mod runtime;
 pub mod search;
+pub mod service;
 pub mod store;
 pub mod telegram;
 pub mod text;
+pub mod view;
 
 #[cfg(test)]
 mod conformance;

@@ -287,6 +287,8 @@ async fn run() {
         out.clone(),
     ));
 
+    tokio::spawn(sidecar::dispatch::chat::start(engine.clone(), out.clone()));
+
     if let Err(err) = scheduled::recover_interrupted(&engine) {
         meron_core::elog!("scheduled mail recovery: {err:#}");
     }

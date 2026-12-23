@@ -1,0 +1,496 @@
+//! Chats and messages as the frontends show them. What only the core needs
+//! (positions, the services' own ids, where files are) stays out, and text
+//! comes cut into runs, so no frontend has to count bytes.
+
+use anyhow::Result;
+use serde::Serialize;
+use std::collections::BTreeSet;
+
+use super::model::*;
+use super::store::{ChatStore, ConversationRow, MessageRow, TimelineCursor};
+use super::text::masked;
+
+/// The chat accounts, and the services another can be added on.
+#[derive(Debug, Default, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatAccounts {
+    /// Empty where chat isn't available.
+    pub services: Vec<String>,
+    pub accounts: Vec<ChatAccount>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatAccount {
+    pub id: String,
+    /// `telegram` or `signal`.
+    pub service: String,
+    pub name: String,
+    /// Chats with something unread, leaving out muted and archived ones.
+    pub unread: i64,
+    /// Why it isn't syncing, or empty.
+    pub problem: String,
+}
+
+/// What signing in to a chat service asks for next.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSignInStep {
+    /// Names this attempt in the next request. The account's id once done.
+    pub attempt: String,
+    /// `qr`, `phone`, `code`, `password`, `server`, `username`, `browser` or
+    /// `done`.
+    pub kind: String,
+    /// What to show with it: the code to scan, where a login code was sent, a
+    /// password's hint, or the page to open.
+    pub detail: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatList {
+    /// Pinned first, then by newest message.
+    pub chats: Vec<Chat>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Chat {
+    pub account_id: String,
+    pub id: i64,
+    /// `direct`, `group` or `channel`.
+    pub kind: String,
+    pub title: String,
+    pub unread: i64,
+    pub muted: bool,
+    pub pinned: bool,
+    pub archived: bool,
+    /// When its newest message was sent, in milliseconds.
+    pub last_date: i64,
+    pub last_message: Option<ChatPreview>,
+    pub can_send: bool,
+    pub can_reply: bool,
+    pub can_react: bool,
+    pub can_edit: bool,
+    pub can_delete: bool,
+    pub can_delete_others: bool,
+    pub can_delete_for_me: bool,
+}
+
+/// A chat's newest message, in a line.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatPreview {
+    pub text: String,
+    pub sender_name: String,
+    pub outgoing: bool,
+    /// See [`ChatMessage::state`].
+    pub state: String,
+    /// What it is when it has no words: a kind of attachment, of notice, or
+    /// of message Meron can't show. Empty for text.
+    pub kind: String,
+}
+
+/// A page of a chat's messages, newest first.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatPage {
+    /// The chat itself, or null when it is gone.
+    pub chat: Option<Chat>,
+    pub messages: Vec<ChatMessage>,
+    /// Asks for the next, older page; empty when nothing older is stored.
+    pub next: String,
+    /// Whether the service has newer messages than the newest one here.
+    pub missing_newest: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMessage {
+    pub id: i64,
+    /// Tells senders apart; empty when unknown.
+    pub sender_id: String,
+    pub sender_name: String,
+    pub outgoing: bool,
+    /// In milliseconds.
+    pub date: i64,
+    pub edited: bool,
+    /// `ok`, `undecryptable`, or for this account's own: `pending`, `failed`
+    /// or `uncertain`, when nobody can tell whether it was sent.
+    pub state: String,
+    /// Why sending failed, or empty.
+    pub error: String,
+    /// Whether anybody else has read it, for this account's own.
+    pub seen: bool,
+    pub runs: Vec<ChatTextRun>,
+    pub media: Vec<ChatMedia>,
+    pub notice: Option<ChatNotice>,
+    /// A kind of message Meron can't show, or empty.
+    pub unsupported: String,
+    pub reply_to: Option<ChatQuote>,
+    pub reactions: Vec<ChatReaction>,
+    /// Whether the service has messages right before this one that aren't
+    /// here.
+    pub missing_before: bool,
+}
+
+/// A piece of a message's text with one look.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatTextRun {
+    pub text: String,
+    /// `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `code`,
+    /// `pre`, `quote`, `link` and `mention`.
+    pub styles: Vec<String>,
+    /// Where a link goes.
+    pub url: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMedia {
+    /// `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`.
+    pub kind: String,
+    pub name: String,
+    pub size: i64,
+    pub duration_ms: i64,
+}
+
+/// Something that happened in a chat.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatNotice {
+    pub kind: String,
+    /// Who it is about, besides the sender.
+    pub names: Vec<String>,
+    /// Such as a new title.
+    pub detail: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatQuote {
+    /// 0 when the message isn't here.
+    pub message_id: i64,
+    /// The chat it is in, which can be another one.
+    pub chat_id: i64,
+    pub sender_name: String,
+    pub outgoing: bool,
+    pub text: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatReaction {
+    pub key: String,
+    pub count: i64,
+    pub mine: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatHits {
+    pub hits: Vec<ChatHit>,
+}
+
+/// A message found by its words.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatHit {
+    pub account_id: String,
+    pub chat_id: i64,
+    pub message_id: i64,
+    pub chat_title: String,
+    pub sender_name: String,
+    pub date: i64,
+    pub text: String,
+}
+
+pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) -> Result<Chat> {
+    let last = store.timeline_rows(row.id, None, 1)?.pop();
+    let can = &row.capabilities;
+    Ok(Chat {
+        account_id: account.into(),
+        id: row.id,
+        kind: row.kind.as_str().into(),
+        title: row.title,
+        unread: row.unread,
+        muted: row.muted_until > now,
+        pinned: row.pinned,
+        archived: row.archived,
+        last_date: row.last_date,
+        last_message: last.map(preview),
+        can_send: can.send && row.joined,
+        can_reply: can.reply,
+        can_react: can.react,
+        can_edit: can.edit_own,
+        can_delete: can.delete_own,
+        can_delete_others: can.delete_others,
+        can_delete_for_me: can.delete_for_me,
+    })
+}
+
+fn preview(message: MessageRow) -> ChatPreview {
+    let content = message.content;
+    let kind = match (&content.notice, &content.unsupported, content.media.first()) {
+        (Some(notice), ..) => notice.kind.clone(),
+        (_, Some(unsupported), _) => unsupported.clone(),
+        (.., Some(media)) => media_kind(media.kind).into(),
+        _ => String::new(),
+    };
+    ChatPreview {
+        // A line's worth: a message can be a book.
+        text: masked(&content).chars().take(200).collect(),
+        sender_name: message.sender_name,
+        outgoing: message.outgoing,
+        state: message.state.as_str().into(),
+        kind,
+    }
+}
+
+fn media_kind(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Photo => "photo",
+        MediaKind::Video => "video",
+        MediaKind::Audio => "audio",
+        MediaKind::Voice => "voice",
+        MediaKind::Sticker => "sticker",
+        MediaKind::Animation => "animation",
+        MediaKind::File => "file",
+    }
+}
+
+fn read_cursor(cursor: &str) -> Option<TimelineCursor> {
+    let (position, id) = cursor.split_once(':')?;
+    Some(TimelineCursor {
+        position: position.parse().ok()?,
+        id: id.parse().ok()?,
+    })
+}
+
+/// Up to `limit` messages older than `cursor`.
+pub fn page(
+    store: &ChatStore,
+    account: &str,
+    id: i64,
+    cursor: &str,
+    limit: u32,
+    now: i64,
+) -> Result<ChatPage> {
+    let row = store.conversation(id)?;
+    let info = row.map(|row| chat(store, account, row, now)).transpose()?;
+    let before = read_cursor(cursor);
+    // One more than asked for, to know what comes before the last.
+    let mut rows = store.timeline(id, before, limit + 1)?;
+    let older = (rows.len() > limit as usize).then(|| rows.pop()).flatten();
+    let gaps = store.gaps(id)?;
+    let missing = |after: i64, before: i64| {
+        gaps.iter()
+            .any(|(from, to)| after.max(*from) < before.min(*to))
+    };
+    let newest = rows
+        .iter()
+        .map(|row| row.position)
+        .find(|at| *at < i64::MAX);
+    let missing_newest = before.is_none() && missing(newest.unwrap_or(i64::MIN), i64::MAX);
+    let next = match (&older, rows.last()) {
+        (Some(_), Some(last)) => format!("{}:{}", last.position, last.id),
+        _ => String::new(),
+    };
+    let seen_until = store.read_by_others(id)?;
+    let positions: Vec<i64> = rows.iter().map(|row| row.position).collect();
+    let oldest = older.map_or(i64::MIN, |row| row.position);
+    let mut messages = Vec::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        let after = positions.get(index + 1).copied().unwrap_or(oldest);
+        // One not sent yet follows whatever comes.
+        let missing_before = row.position < i64::MAX && missing(after, row.position);
+        let seen = row.outgoing && seen_until.is_some_and(|until| row.position <= until);
+        messages.push(message(store, row, seen, missing_before)?);
+    }
+    Ok(ChatPage {
+        chat: info,
+        messages,
+        next,
+        missing_newest,
+    })
+}
+
+fn message(
+    store: &ChatStore,
+    row: MessageRow,
+    seen: bool,
+    missing_before: bool,
+) -> Result<ChatMessage> {
+    let reply_to = match &row.reply_to {
+        Some(target) => Some(match store.message_id(target)? {
+            Some(id) => {
+                let quoted = store.message(id)?;
+                ChatQuote {
+                    message_id: id,
+                    chat_id: quoted
+                        .as_ref()
+                        .map_or(row.conversation_id, |quoted| quoted.conversation_id),
+                    sender_name: quoted
+                        .as_ref()
+                        .map(|quoted| quoted.sender_name.clone())
+                        .unwrap_or_default(),
+                    outgoing: quoted.as_ref().is_some_and(|quoted| quoted.outgoing),
+                    text: quoted
+                        .map(|quoted| masked(&quoted.content).chars().take(200).collect())
+                        .unwrap_or_default(),
+                }
+            }
+            None => ChatQuote {
+                message_id: 0,
+                chat_id: 0,
+                sender_name: String::new(),
+                outgoing: false,
+                text: String::new(),
+            },
+        }),
+        None => None,
+    };
+    let error = match row.state {
+        MessageState::Failed => store.send_error(row.id)?.unwrap_or_default(),
+        _ => String::new(),
+    };
+    let content = row.content;
+    let notice = match content.notice {
+        Some(notice) => {
+            let mut names = Vec::new();
+            for actor in &notice.actors {
+                names.push(store.actor_name(actor)?.unwrap_or_default());
+            }
+            Some(ChatNotice {
+                kind: notice.kind,
+                names,
+                detail: notice.detail,
+            })
+        }
+        None => None,
+    };
+    Ok(ChatMessage {
+        id: row.id,
+        sender_id: row.sender.unwrap_or_default(),
+        sender_name: row.sender_name,
+        outgoing: row.outgoing,
+        date: row.date,
+        edited: row.edited,
+        state: row.state.as_str().into(),
+        error,
+        seen,
+        runs: runs(&content.text, &content.entities),
+        media: content
+            .media
+            .into_iter()
+            .map(|media| ChatMedia {
+                kind: media_kind(media.kind).into(),
+                name: media.name,
+                size: media.size,
+                duration_ms: media.duration_ms,
+            })
+            .collect(),
+        notice,
+        unsupported: content.unsupported.unwrap_or_default(),
+        reply_to,
+        reactions: row
+            .reactions
+            .into_iter()
+            .map(|total| ChatReaction {
+                key: total.key,
+                count: total.count,
+                mine: total.mine,
+            })
+            .collect(),
+        missing_before,
+    })
+}
+
+/// Cut `text` wherever its formatting changes. Formatting that doesn't fit the
+/// text is left out.
+fn runs(text: &str, entities: &[Entity]) -> Vec<ChatTextRun> {
+    let entities: Vec<_> = entities
+        .iter()
+        .filter(|entity| entity.start < entity.end && text.get(entity.start..entity.end).is_some())
+        .collect();
+    let mut cuts = BTreeSet::from([0, text.len()]);
+    for entity in &entities {
+        cuts.extend([entity.start, entity.end]);
+    }
+    let cuts: Vec<usize> = cuts.into_iter().collect();
+    cuts.windows(2)
+        .map(|cut| {
+            let mut run = ChatTextRun {
+                text: text[cut[0]..cut[1]].into(),
+                ..ChatTextRun::default()
+            };
+            for entity in &entities {
+                if entity.start > cut[0] || entity.end < cut[1] {
+                    continue;
+                }
+                let style = match &entity.kind {
+                    EntityKind::Bold => "bold",
+                    EntityKind::Italic => "italic",
+                    EntityKind::Underline => "underline",
+                    EntityKind::Strikethrough => "strikethrough",
+                    EntityKind::Spoiler => "spoiler",
+                    EntityKind::Code => "code",
+                    EntityKind::Pre { .. } => "pre",
+                    EntityKind::Quote => "quote",
+                    EntityKind::Link { url } => {
+                        run.url = url.clone();
+                        "link"
+                    }
+                    EntityKind::Mention { .. } => "mention",
+                };
+                if !run.styles.iter().any(|known| known == style) {
+                    run.styles.push(style.into());
+                }
+            }
+            run
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_cut_where_its_look_changes() {
+        let entity = |start, end, kind| Entity { start, end, kind };
+        let text = "héllo wörld";
+        let cut = runs(
+            text,
+            &[
+                entity(0, 6, EntityKind::Bold),
+                entity(3, 13, EntityKind::Italic),
+                // Through the middle of a letter, and past the end.
+                entity(2, 4, EntityKind::Code),
+                entity(5, 99, EntityKind::Code),
+            ],
+        );
+        let cut: Vec<_> = cut
+            .iter()
+            .map(|run| (&*run.text, run.styles.join(" ")))
+            .collect();
+        assert_eq!(
+            cut,
+            [
+                ("hé", "bold".to_string()),
+                ("llo", "bold italic".into()),
+                (" wörld", "italic".into()),
+            ]
+        );
+        assert!(runs("", &[]).is_empty());
+        let link = entity(
+            0,
+            2,
+            EntityKind::Link {
+                url: "https://example.org".into(),
+            },
+        );
+        assert_eq!(runs("go", &[link])[0].url, "https://example.org");
+    }
+}

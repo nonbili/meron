@@ -1,0 +1,415 @@
+use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
+
+use super::*;
+use crate::chat::conformance::{KEY, eventually};
+use crate::chat::fake::{FakeAdapter, FakeServer};
+use crate::chat::{Capabilities, Change, ConversationPatch};
+use crate::commands::chat::run;
+use crate::test_support::TempDir;
+
+struct Fake {
+    server: Arc<FakeServer>,
+}
+
+impl Services for Fake {
+    fn names(&self) -> Vec<&'static str> {
+        vec!["fake"]
+    }
+
+    fn adapter(
+        &self,
+        service: &str,
+        store: &Arc<ChatStore>,
+    ) -> Result<(Arc<dyn ChatAdapter>, bool)> {
+        if service != "fake" {
+            bail!("no {service} here");
+        }
+        let adapter = FakeAdapter {
+            server: self.server.clone(),
+        };
+        Ok((Arc::new(adapter), store.meta(NAME)?.is_some()))
+    }
+}
+
+struct Fixture {
+    chats: Arc<Chats>,
+    server: Arc<FakeServer>,
+    news: Arc<Mutex<Vec<News>>>,
+    dir: TempDir,
+}
+
+async fn start(dir: TempDir, server: Arc<FakeServer>) -> Fixture {
+    let news = Arc::new(Mutex::new(Vec::new()));
+    let heard = news.clone();
+    let chats = Chats::start(
+        Accounts::open(dir.join("chat"), KEY.into()).unwrap(),
+        Box::new(Fake {
+            server: server.clone(),
+        }),
+        Arc::new(move |event| heard.lock().unwrap().push(event)),
+    )
+    .await
+    .unwrap();
+    Fixture {
+        chats,
+        server,
+        news,
+        dir,
+    }
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        start(TempDir::new("chats"), FakeServer::new()).await
+    }
+
+    async fn run(&self, command: &str, params: Value) -> Result<Value> {
+        run(&self.chats, command, &params).await
+    }
+
+    async fn ask(&self, command: &str, params: Value) -> Value {
+        self.run(command, params).await.unwrap()
+    }
+
+    async fn sign_in(&self) -> String {
+        let step = self
+            .ask(
+                "chat.signIn",
+                json!({ "input": "start", "service": "fake" }),
+            )
+            .await;
+        assert_eq!(step["kind"], "password");
+        assert_eq!(step["detail"], "it's secret");
+        let answer =
+            |value| json!({ "input": "password", "attempt": step["attempt"], "value": value });
+        let again = self.ask("chat.signIn", answer("wrong")).await;
+        assert_eq!(again["kind"], "password");
+        let done = self.ask("chat.signIn", answer("secret")).await;
+        assert_eq!(done["kind"], "done");
+        done["attempt"].as_str().unwrap().into()
+    }
+
+    /// The account's only chat, once `check` holds for it.
+    async fn chat(&self, check: impl Fn(&Value) -> bool) -> Value {
+        for _ in 0..500 {
+            let list = self.ask("chat.list", json!({})).await;
+            if let Some(chat) = list["chats"].as_array().unwrap().first()
+                && check(chat)
+            {
+                return chat.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the chat never got there");
+    }
+
+    async fn messages(&self, chat: &Value) -> Vec<Value> {
+        let page = self
+            .ask(
+                "chat.messages",
+                json!({ "account_id": chat["account_id"], "chat_id": chat["id"] }),
+            )
+            .await;
+        page["messages"].as_array().unwrap().clone()
+    }
+}
+
+fn text(message: &Value) -> &str {
+    message["runs"][0]["text"].as_str().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_is_added_used_and_removed() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let accounts = f.ask("chat.accounts", json!({})).await;
+    assert_eq!(accounts["services"], json!(["fake"]));
+    assert_eq!(accounts["accounts"][0]["name"], "Ada");
+    assert_eq!(accounts["accounts"][0]["problem"], "");
+
+    f.server.push(Change::Conversation(ConversationPatch {
+        title: Some("Room".into()),
+        capabilities: Some(Capabilities {
+            send: true,
+            ..Capabilities::default()
+        }),
+        ..ConversationPatch::new("room")
+    }));
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    assert_eq!(chat["title"], "Room");
+    assert_eq!(chat["can_send"], true);
+    assert_eq!(chat["last_message"]["text"], "hello");
+    let accounts = f.ask("chat.accounts", json!({})).await;
+    assert_eq!(accounts["accounts"][0]["unread"], 1);
+    eventually("the window hears of it", || {
+        f.news.lock().unwrap().contains(&News::Changed {
+            account: account.clone(),
+            chats: vec![chat["id"].as_i64().unwrap()],
+        })
+    })
+    .await;
+
+    let hello = f.messages(&chat).await.remove(0);
+    f.ask(
+        "chat.send",
+        json!({ "account_id": account, "chat_id": chat["id"], "text": "hi", "reply_to": hello["id"] }),
+    )
+    .await;
+    f.ask(
+        "chat.markRead",
+        json!({ "account_id": account, "message_id": hello["id"] }),
+    )
+    .await;
+    f.chat(|chat| chat["unread"] == 0 && chat["last_message"]["state"] == "ok")
+        .await;
+    let messages = f.messages(&chat).await;
+    assert_eq!(
+        messages.iter().map(text).collect::<Vec<_>>(),
+        ["hi", "hello"]
+    );
+    assert_eq!(messages[0]["reply_to"]["message_id"], hello["id"]);
+    assert_eq!(messages[0]["reply_to"]["text"], "hello");
+
+    let found = f.ask("chat.search", json!({ "query": "hello" })).await;
+    assert_eq!(found["hits"][0]["message_id"], hello["id"]);
+
+    // The fake can't be told, as when offline.
+    assert!(f.chats.sign_out("nobody", true).await.is_err());
+    f.ask(
+        "chat.signOut",
+        json!({ "account_id": account, "anyway": true }),
+    )
+    .await;
+    assert!(f.chats.accounts().await.unwrap().is_empty());
+    assert!(!f.dir.join("chat").join(&account).exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accounts_come_back_and_unfinished_ones_do_not() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let begin = json!({ "input": "start", "service": "fake" });
+    let given_up = f.ask("chat.signIn", begin.clone()).await["attempt"].clone();
+    f.ask(
+        "chat.signIn",
+        json!({ "input": "cancel", "attempt": given_up }),
+    )
+    .await;
+    let cut_short = f.ask("chat.signIn", begin).await["attempt"].clone();
+    let there = |dir: &TempDir, id: &Value| dir.join("chat").join(id.as_str().unwrap()).exists();
+    assert!(!there(&f.dir, &given_up));
+    assert!(there(&f.dir, &cut_short));
+    let input = json!({ "input": "password", "attempt": given_up, "value": "secret" });
+    assert!(f.run("chat.signIn", input).await.is_err());
+
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let accounts = f.chats.accounts().await.unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, account);
+    assert!(!there(&f.dir, &cut_short));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_on_a_missing_service_is_kept_and_says_why() {
+    let f = Fixture::new().await;
+    f.sign_in().await;
+    let accounts = Accounts::open(f.dir.join("chat"), KEY.into()).unwrap();
+    let (id, store) = accounts.create("elsewhere").unwrap();
+    store.set_meta(NAME, "Ada").unwrap();
+    drop(store);
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let accounts = f.chats.accounts().await.unwrap();
+    assert_eq!(accounts.len(), 2);
+    let missing = accounts.iter().find(|account| account.id == id).unwrap();
+    assert_eq!(missing.problem, "no elsewhere here");
+    // What is in it still disappears on time.
+    let account = f.chats.account(&id).unwrap();
+    let expiring = account.expiring.as_ref().unwrap();
+    assert!(!expiring.is_finished());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_account_is_not_added_twice() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let (attempt, _) = f.chats.begin_sign_in("fake").await.unwrap();
+    let password = AuthInput::Password("secret".into());
+    let err = f.chats.continue_sign_in(&attempt, password).await;
+    assert_eq!(
+        err.unwrap_err().to_string(),
+        "This account has already been added"
+    );
+    let accounts = f.chats.accounts().await.unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, account);
+    assert_eq!(f.chats.accounts.list().unwrap(), [account.as_str()]);
+}
+
+/// Its session can't be ended, so removing it is for the user to decide.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_that_cannot_start_is_not_removed_without_asking() {
+    let f = Fixture::new().await;
+    let accounts = Accounts::open(f.dir.join("chat"), KEY.into()).unwrap();
+    let (id, store) = accounts.create("elsewhere").unwrap();
+    drop(store);
+    f.chats.open(&id).await.unwrap();
+    let err = f.chats.sign_out(&id, false).await.unwrap_err();
+    assert_eq!(err.to_string(), "no elsewhere here");
+    assert_eq!(accounts.list().unwrap(), [id.as_str()]);
+    f.chats.sign_out(&id, true).await.unwrap();
+    assert!(accounts.list().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn giving_up_while_being_let_in_ends_the_session() {
+    let f = Fixture::new().await;
+    let (id, _) = f.chats.begin_sign_in("fake").await.unwrap();
+    let slow = f.server.slow.lock().await;
+    let held_up = || f.server.held_up.load(Ordering::SeqCst) == 1;
+    let answer = f
+        .chats
+        .continue_sign_in(&id, AuthInput::Password("secret".into()));
+    let give_up = async {
+        eventually("the answer is on its way", held_up).await;
+        let cancel = f.chats.cancel_sign_in(&id);
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            drop(slow);
+        };
+        tokio::join!(cancel, release).0
+    };
+    let (answered, given_up) = tokio::join!(answer, give_up);
+    assert!(answered.is_err());
+    given_up.unwrap();
+    assert_eq!(f.server.signed_out.load(Ordering::SeqCst), 1);
+    assert!(f.chats.accounts().await.unwrap().is_empty());
+    assert!(!f.dir.join("chat").join(&id).exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_out_does_not_wait_for_history() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say("room", "hello");
+    f.chat(|chat| chat["unread"] == 1).await;
+    let _slow = f.server.slow.lock().await;
+    let sign_out = async {
+        eventually("the history is on its way", || {
+            f.server.held_up.load(Ordering::SeqCst) == 1
+        })
+        .await;
+        f.chats.sign_out(&account, false).await
+    };
+    let fetch = f.chats.load_history(&account, "room", None, 10);
+    let both = async { tokio::join!(fetch, sign_out) };
+    let (fetched, signed_out) = tokio::time::timeout(Duration::from_secs(10), both)
+        .await
+        .unwrap();
+    assert!(fetched.is_err());
+    signed_out.unwrap();
+    assert!(!f.dir.join("chat").join(&account).exists());
+}
+
+/// What is missing is pointed at, fetched, and then no longer missing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn holes_in_history_are_shown_and_filled() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    for number in 1..=5 {
+        f.server.say("room", &format!("message {number}"));
+    }
+    let chat = f.chat(|chat| chat["unread"] == 5).await;
+    let store = f.chats.store(&account).unwrap();
+    let id = chat["id"].as_i64().unwrap();
+    let positions: Vec<i64> = store
+        .timeline(id, None, 10)
+        .unwrap()
+        .iter()
+        .map(|row| row.position)
+        .collect();
+    f.server.push(Change::Gap {
+        conversation: "room".into(),
+        after: Some(positions[3]),
+        before: Some(positions[1]),
+    });
+    let mut flags = Vec::new();
+    for _ in 0..500 {
+        let messages = f.messages(&chat).await;
+        flags = messages
+            .iter()
+            .map(|message| message["missing_before"] == true)
+            .collect();
+        if flags.contains(&true) {
+            // Everything before the newer end of the hole.
+            f.ask(
+                "chat.fetch",
+                json!({ "account_id": account, "chat_id": id, "before": messages[1]["id"] }),
+            )
+            .await;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(flags, [false, true, true, false, false]);
+    let messages = f.messages(&chat).await;
+    assert_eq!(messages.len(), 5);
+    assert!(messages.iter().all(|m| m["missing_before"] == false));
+
+    // And in pages.
+    let ask = |before: Value| json!({ "account_id": account, "chat_id": id, "limit": 2, "before": before });
+    let mut seen = Vec::new();
+    let mut next = json!("");
+    loop {
+        let page = f.ask("chat.messages", ask(next)).await;
+        seen.extend(
+            page["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| text(m).to_string()),
+        );
+        next = page["next"].clone();
+        if next == "" {
+            break;
+        }
+    }
+    let all: Vec<_> = (1..=5).rev().map(|n| format!("message {n}")).collect();
+    assert_eq!(seen, all);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_message_says_why_and_can_go_again_or_away() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    for (command, left) in [("chat.discard", 1), ("chat.resend", 2)] {
+        f.server.refuse.store(true, Ordering::SeqCst);
+        f.ask(
+            "chat.send",
+            json!({ "account_id": account, "chat_id": chat["id"], "text": "hi" }),
+        )
+        .await;
+        f.chat(|chat| chat["last_message"]["state"] == "failed")
+            .await;
+        let failed = f.messages(&chat).await.remove(0);
+        assert_eq!(failed["error"], "not allowed");
+        f.ask(
+            command,
+            json!({ "account_id": account, "message_id": failed["id"] }),
+        )
+        .await;
+        f.chat(|chat| chat["last_message"]["state"] == "ok").await;
+        assert_eq!(f.messages(&chat).await.len(), left);
+    }
+}
