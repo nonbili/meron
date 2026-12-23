@@ -171,6 +171,10 @@ const KINDS: Record<string, ChatLabel> = {
   expired: 'expired',
 }
 
+/** Every kind there is a word for. */
+export const mediaKinds = () =>
+  Object.fromEntries(Object.entries(KINDS).map(([kind, label]) => [kind, chatText(label)]))
+
 /** What an attachment, or a message Meron can't show, is; empty if there is no
  *  better word than that. */
 export function kindText(label: ChatLabels, kind: string): string {

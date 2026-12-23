@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
-import { chatKey, chats$, closeChat, timeline$, watchChats } from '../../states/chats'
+import { chatKey, chats$, closeChat, openNotifiedChat, timeline$, watchChats } from '../../states/chats'
 import { ui$ } from '../../states/ui'
 import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
@@ -607,6 +607,13 @@ it('asks before removing an account whose service cannot be told', async () => {
   expect(called('chat.signOut')).toEqual([{ account_id: 'a1', anyway: false }])
   fireEvent.click(remove)
   await waitFor(() => expect(called('chat.signOut')).toHaveLength(2))
+})
+
+it('opens the chat whose notification was clicked', async () => {
+  expect(openNotifiedChat('someone@example.com#INBOX#5')).toBe(false)
+  expect(openNotifiedChat('meron-chat#a1#2#7')).toBe(true)
+  expect(ui$.chatsOpen.peek()).toBe(true)
+  expect(chats$.selected.peek()).toBe('a1:2')
 })
 
 it('offers to sign in again to an account that was signed out elsewhere', async () => {

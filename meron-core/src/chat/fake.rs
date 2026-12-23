@@ -107,15 +107,30 @@ impl FakeServer {
         self.changed.notify_waiters();
     }
 
-    /// Someone else writes in `conversation`.
+    /// Someone else writes in `conversation`, in 1970.
     pub(super) fn say(&self, conversation: &str, text: &str) -> RemoteRef {
+        self.say_at(conversation, text, None)
+    }
+
+    /// Someone else writes just now.
+    pub(super) fn say_now(&self, conversation: &str, text: &str) -> RemoteRef {
+        let now = super::runtime::now_ms();
+        self.say_at(conversation, text, Some(now))
+    }
+
+    fn say_at(&self, conversation: &str, text: &str, date: Option<i64>) -> RemoteRef {
         let _posting = self.posting.lock().unwrap();
         let position = self.next_position();
         let target = RemoteRef::new("", position.to_string());
         self.push(Change::Message(RemoteMessage {
             refs: vec![target.clone()],
             sender: Some("grace".into()),
-            ..RemoteMessage::new(conversation, position, position * 1000, Content::text(text))
+            ..RemoteMessage::new(
+                conversation,
+                position,
+                date.unwrap_or(position * 1000),
+                Content::text(text),
+            )
         }));
         target
     }

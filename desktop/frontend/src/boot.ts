@@ -8,6 +8,7 @@ import { CALENDAR_SESSION_KEYS, restoreCalendarSession } from './states/calendar
 import { accounts$ } from './states/accounts'
 import { CONTACTS_PREF_KEYS, restoreContacts } from './states/contacts'
 import { openMailtoCompose, openThreadTabById, restoreTabSession, restoreThreadWindowDrafts } from './states/compose'
+import { openNotifiedChat } from './states/chats'
 import { sweepComposerFiles } from './lib/composerMedia'
 
 // App bootstrap: load the system check, accounts, and persisted settings in
@@ -70,7 +71,7 @@ export async function boot() {
     for (const detail of pendingClicks as { threadId?: string; threadKey?: string }[]) {
       const threadId = detail?.threadId || detail?.threadKey
       // In click order, so the last one clicked ends up selected.
-      if (threadId) await openThreadTabById(threadId).catch(() => {})
+      if (threadId && !openNotifiedChat(threadId)) await openThreadTabById(threadId).catch(() => {})
     }
   }
 }

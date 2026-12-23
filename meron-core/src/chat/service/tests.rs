@@ -529,3 +529,65 @@ async fn a_new_session_reaches_its_account_after_a_crash() {
     store.adopt_session(&new, &id, |_| true).unwrap();
     assert_eq!(store.private("session", "key").unwrap().unwrap(), b"new");
 }
+
+fn arrivals(f: &Fixture) -> Vec<(usize, String)> {
+    let news = f.news.lock().unwrap();
+    news.iter()
+        .filter_map(|news| match news {
+            News::Arrived { count, text, .. } => Some((*count, text.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unread_messages_are_announced_until_they_are_read() {
+    let f = Fixture::new().await;
+    // What was there before is no news.
+    f.server.say("room", "long ago");
+    let account = f.sign_in().await;
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    let id = chat["id"].as_i64().unwrap();
+    f.server.say_now("room", "hello");
+    eventually("hello is announced", || {
+        arrivals(&f) == [(1, "hello".to_string())]
+    })
+    .await;
+    f.server.say_now("room", "anyone?");
+    eventually("so is the next", || arrivals(&f).len() == 2).await;
+    assert_eq!(arrivals(&f)[1], (2, "anyone?".to_string()));
+
+    let settled = News::Settled {
+        account: account.clone(),
+        chat: id,
+    };
+    assert!(!f.news.lock().unwrap().contains(&settled));
+    let newest = f.messages(&chat).await.remove(0);
+    f.ask(
+        "chat.markRead",
+        json!({ "account_id": account, "message_id": newest["id"] }),
+    )
+    .await;
+    eventually("reading them ends it", || {
+        f.news.lock().unwrap().contains(&settled)
+    })
+    .await;
+
+    // One read right away, as in an open chat, isn't announced, nor is one in
+    // a muted chat.
+    f.server.say_now("room", "quick");
+    f.chat(|chat| chat["unread"] == 1).await;
+    let newest = f.messages(&chat).await.remove(0);
+    f.ask(
+        "chat.markRead",
+        json!({ "account_id": account, "message_id": newest["id"] }),
+    )
+    .await;
+    f.server.push(Change::Conversation(ConversationPatch {
+        muted_until: Some(i64::MAX),
+        ..ConversationPatch::new("busy")
+    }));
+    f.server.say_now("busy", "buy this");
+    tokio::time::sleep(ANNOUNCE_AFTER + Duration::from_millis(500)).await;
+    assert_eq!(arrivals(&f).len(), 2);
+}

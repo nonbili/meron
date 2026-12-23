@@ -9,9 +9,11 @@ use tokio::sync::{RwLock, broadcast, watch};
 
 use super::accounts::Accounts;
 use super::adapter::{AuthInput, AuthStep, ChatAdapter, Ephemeral};
+use super::model::ConversationKind;
 use super::runtime::{AccountRuntime, expire, now_ms};
-use super::store::{ChatEvent, ChatStore};
+use super::store::{ChatEvent, ChatStore, MessageRow};
 use super::telegram::{self, ApiCredentials, TelegramAdapter};
+use super::view::{ChatPreview, preview};
 use crate::log::Level;
 
 /// What the user calls the account, or the service does.
@@ -21,6 +23,9 @@ const JOINS: &str = "joins";
 const GIVEN_UP: &str = "signing in was given up";
 /// Changes this close together are told as one: a first sync brings thousands.
 const GATHER: Duration = Duration::from_millis(100);
+/// How long a message has to be read, in an open chat or on another device,
+/// before it is announced.
+const ANNOUNCE_AFTER: Duration = Duration::from_secs(1);
 
 /// The services this build has, and how to reach them.
 pub trait Services: Send + Sync {
@@ -75,6 +80,24 @@ impl Services for BuiltIn {
 pub enum News {
     /// These chats changed; none named means any may have, or the account did.
     Changed { account: String, chats: Vec<i64> },
+    /// Unread messages came in that the user should hear of. Replaces what was
+    /// said of the chat before.
+    Arrived {
+        account: String,
+        chat: i64,
+        title: String,
+        /// How many the user was told of and hasn't read.
+        count: usize,
+        /// The newest of them, and who wrote it if the title doesn't say.
+        message: i64,
+        sender: String,
+        text: String,
+        /// What it is when it has no words, as in a chat's preview.
+        kind: String,
+    },
+    /// Nothing announced is unread any more in a chat, or, for 0, the account
+    /// is gone.
+    Settled { account: String, chat: i64 },
     Typing {
         account: String,
         chat: i64,
@@ -219,13 +242,17 @@ impl Chats {
         adapter: Result<Arc<dyn ChatAdapter>>,
     ) -> Result<()> {
         // Before it runs, to miss nothing.
-        let listening = tokio::spawn(listen(
-            id.to_string(),
-            store.clone(),
-            store.subscribe(),
-            self.listener.clone(),
-        ))
-        .abort_handle();
+        let listening = {
+            let (id, listener) = (id.to_string(), self.listener.clone());
+            let changes = listen(
+                id.clone(),
+                store.clone(),
+                store.subscribe(),
+                listener.clone(),
+            );
+            let arrivals = announce(id, store.clone(), store.subscribe(), listener);
+            tokio::spawn(async { tokio::join!(changes, arrivals) }).abort_handle()
+        };
         let (adapter, runtime, problem) = match adapter {
             Ok(adapter) => {
                 let runtime = AccountRuntime::start(store.clone(), adapter.clone()).await?;
@@ -530,8 +557,115 @@ impl Chats {
         drop(account);
         let removed = self.accounts.remove(id);
         self.changed(id);
+        (self.listener)(News::Settled {
+            account: id.into(),
+            chat: 0,
+        });
         removed
     }
+}
+
+/// Tell of messages that come in and stay unread, and when they were read.
+async fn announce(
+    account: String,
+    store: Arc<ChatStore>,
+    mut events: broadcast::Receiver<ChatEvent>,
+    listener: Listener,
+) {
+    use broadcast::error::RecvError;
+    // By chat: what the user was told of.
+    let mut told: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+    let mut arrived = Vec::new();
+    let mut due = None;
+    loop {
+        let wait = async {
+            match due {
+                Some(due) => tokio::time::sleep_until(due).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            event = events.recv() => {
+                let changed = match event {
+                    Ok(ChatEvent::Arrived(ids)) => {
+                        arrived.extend(ids);
+                        due.get_or_insert(tokio::time::Instant::now() + ANNOUNCE_AFTER);
+                        continue;
+                    }
+                    Ok(ChatEvent::Changed(ids)) => ids,
+                    Err(RecvError::Lagged(_)) => told.keys().copied().collect(),
+                    Err(RecvError::Closed) => return,
+                    Ok(_) => continue,
+                };
+                for chat in changed {
+                    let Some(ids) = told.get_mut(&chat) else {
+                        continue;
+                    };
+                    ids.retain(|id| store.is_news(*id).unwrap_or(true));
+                    if ids.is_empty() {
+                        told.remove(&chat);
+                        listener(News::Settled { account: account.clone(), chat });
+                    }
+                }
+            }
+            () = wait => {
+                due = None;
+                let mut chats = BTreeSet::new();
+                for id in std::mem::take(&mut arrived) {
+                    let news = store.is_news(id).unwrap_or(false);
+                    if news && let Ok(Some(message)) = store.message(id)
+                        // Somebody joining is no message.
+                        && message.content.notice.is_none()
+                    {
+                        told.entry(message.conversation_id).or_default().push(id);
+                        chats.insert(message.conversation_id);
+                    }
+                }
+                for chat in chats {
+                    match arrival(&store, &account, chat, &told[&chat]) {
+                        Ok(Some(news)) => listener(news),
+                        Ok(None) => {}
+                        Err(err) => crate::mlog!(Level::Warn, "chat", "a notification: {err:#}"),
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn arrival(store: &ChatStore, account: &str, chat: i64, messages: &[i64]) -> Result<Option<News>> {
+    let mut newest = None;
+    for id in messages {
+        let message = store.message(*id)?;
+        if message.as_ref().map(|row| row.position)
+            > newest.as_ref().map(|row: &MessageRow| row.position)
+        {
+            newest = message;
+        }
+    }
+    let (Some(row), Some(message)) = (store.conversation(chat)?, newest) else {
+        return Ok(None);
+    };
+    let id = message.id;
+    let ChatPreview {
+        text,
+        sender_name,
+        kind,
+        ..
+    } = preview(message);
+    Ok(Some(News::Arrived {
+        account: account.into(),
+        chat,
+        count: messages.len(),
+        message: id,
+        sender: match row.kind {
+            ConversationKind::Group => sender_name,
+            _ => String::new(),
+        },
+        title: row.title,
+        text,
+        kind,
+    }))
 }
 
 /// Pass on what happens in an account's store.
@@ -578,6 +712,7 @@ async fn listen(
                 });
                 true
             }
+            Ok(ChatEvent::Arrived(_)) => true,
             Ok(ChatEvent::Status) | Err(RecvError::Lagged(_)) => {
                 all = true;
                 true

@@ -11,7 +11,8 @@ import { onMeronServer } from './lib/gateway'
 import { tellProfileNotice } from './lib/profileNotice'
 import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail, watchGatewayPrefs } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
-import { watchChats } from './states/chats'
+import { mediaKinds } from './components/chats/labels'
+import { openNotifiedChat, watchChats } from './states/chats'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
 import { reloadAccounts, watchSyncEvents } from './states/sync'
@@ -230,6 +231,7 @@ export function useAppEffects() {
       noSubject: t('notify.noSubject'),
       unknownSender: t('notify.unknownSender'),
       copyCode: t('notification.actionCopyCode'),
+      chatKinds: mediaKinds(),
     }).catch(() => {})
     // Reflect the resolved locale to <html lang>/dir, driving :lang() CJK glyph
     // selection (see index.css) and RTL. Synced to a paint-time cache in settings.
@@ -573,7 +575,7 @@ export function useAppEffects() {
       'notification-clicked',
       (detail: { account?: string; threadId?: string; threadKey?: string }) => {
         const threadId = detail?.threadId || detail?.threadKey
-        if (threadId) {
+        if (threadId && !openNotifiedChat(threadId)) {
           void openThreadTabById(threadId)
         }
       },

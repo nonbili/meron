@@ -199,6 +199,28 @@ impl ChatStore {
             .query_row([crate::chat::runtime::now_ms()], |row| row.get(0))?)
     }
 
+    /// Whether the user would want to hear of a message: it is unread, also
+    /// counting what the service is yet to be told, in a chat that is neither
+    /// muted nor archived.
+    pub fn is_news(&self, message: i64) -> Result<bool> {
+        Ok(self
+            .conn()
+            .prepare_cached(
+                "SELECT EXISTS (
+                   SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                   WHERE m.id = ?1 AND NOT m.outgoing
+                     AND c.unread > 0 AND c.archived = 0 AND c.muted_until <= ?2
+                     AND m.position > max(
+                       COALESCE((SELECT position FROM read_markers
+                                 WHERE conversation_id = c.id AND reader = ''),
+                                -9223372036854775808),
+                       COALESCE((SELECT max(json_extract(command, '$.mark_read.position'))
+                                 FROM outbox WHERE conversation_id = c.id),
+                                -9223372036854775808)))",
+            )?
+            .query_row([message, crate::chat::runtime::now_ms()], |row| row.get(0))?)
+    }
+
     pub fn message(&self, id: i64) -> Result<Option<MessageRow>> {
         let conn = self.conn();
         let row = conn

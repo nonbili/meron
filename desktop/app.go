@@ -112,6 +112,10 @@ type App struct {
 	notificationClickListened bool
 	pendingNotificationClicks []map[string]string
 
+	// What to do to the chats' notifications, in order.
+	chatNotificationsOnce sync.Once
+	chatNotifications     chan<- func(*chatNotifications)
+
 	updaterOnce        sync.Once
 	updater            *updater
 	updateChannelOnce  sync.Once
@@ -554,6 +558,9 @@ func (a *App) InvokeContext(ctx context.Context, command string, payload map[str
 	}
 	if err == nil && notifyReconcileCommands[command] {
 		a.requestNotificationReconcile()
+	}
+	if step, ok := result.(map[string]any); ok && command == "chat.signIn" && step["kind"] == "done" {
+		_, _ = afterAccountAdded(nil, err)
 	}
 	elapsed := time.Since(start)
 	if err == nil && quietCommands[command] && elapsed < slowInvoke {

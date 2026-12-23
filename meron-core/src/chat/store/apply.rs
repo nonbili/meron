@@ -14,12 +14,28 @@ use crate::chat::text::drop_invalid_entities;
 /// will: they are about history nobody has scrolled to.
 const EARLY_CHANGES_KEPT: i64 = 10_000;
 
-type Touched = BTreeSet<i64>;
+/// How old a message may be to still be announced: a first sync, or one after
+/// a night offline, brings many that aren't news.
+const NEWS_FOR: i64 = 10 * 60 * 1000;
+
+/// What a transaction did, by the conversations it did it in.
+#[derive(Default)]
+pub(super) struct Touched {
+    pub conversations: BTreeSet<i64>,
+    /// Messages that came in unread.
+    arrived: Vec<i64>,
+}
+
+impl Touched {
+    pub fn insert(&mut self, conversation: i64) {
+        self.conversations.insert(conversation);
+    }
+}
 
 impl ChatStore {
     /// Store a batch from run `generation`, all of it or, on an error, nothing.
     pub(crate) fn commit(&self, generation: i64, batch: ChangeBatch) -> Result<()> {
-        let mut touched = Touched::new();
+        let mut touched = Touched::default();
         {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -56,9 +72,7 @@ impl ChatStore {
         if !batch.jobs.is_empty() {
             self.jobs_changed.notify_one();
         }
-        if !touched.is_empty() {
-            self.notify(ChatEvent::Changed(touched.into_iter().collect()));
-        }
+        self.tell(touched);
         Ok(())
     }
 
@@ -78,7 +92,7 @@ impl ChatStore {
 
     /// Remove messages whose time is up.
     pub fn remove_expired(&self, now: i64) -> Result<usize> {
-        let mut touched = Touched::new();
+        let mut touched = Touched::default();
         let expired = {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -98,10 +112,20 @@ impl ChatStore {
             tx.commit()?;
             ids.len()
         };
-        if !touched.is_empty() {
-            self.notify(ChatEvent::Changed(touched.into_iter().collect()));
-        }
+        self.tell(touched);
         Ok(expired)
+    }
+
+    /// Say what a transaction did, once it is committed.
+    pub(super) fn tell(&self, touched: Touched) {
+        if !touched.conversations.is_empty() {
+            self.notify(ChatEvent::Changed(
+                touched.conversations.into_iter().collect(),
+            ));
+        }
+        if !touched.arrived.is_empty() {
+            self.notify(ChatEvent::Arrived(touched.arrived));
+        }
     }
 }
 
@@ -606,6 +630,9 @@ fn insert_message(tx: &Connection, message: &RemoteMessage, touched: &mut Touche
             "UPDATE conversations SET unread = unread + 1 WHERE id = ?1",
             [row.conversation],
         )?;
+        if message.date > now_ms() - NEWS_FOR {
+            touched.arrived.push(id);
+        }
     }
     touched.insert(row.conversation);
     apply_early(tx, &message.refs, touched)

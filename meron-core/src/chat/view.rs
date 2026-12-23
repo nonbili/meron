@@ -232,7 +232,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
     })
 }
 
-fn preview(message: MessageRow) -> ChatPreview {
+pub(super) fn preview(message: MessageRow) -> ChatPreview {
     let content = message.content;
     let kind = match (&content.notice, &content.unsupported, content.media.first()) {
         (Some(notice), ..) => notice.kind.clone(),
