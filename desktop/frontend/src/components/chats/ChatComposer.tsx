@@ -1,0 +1,158 @@
+import { SendHorizontal, X } from 'lucide-react'
+import { observable } from '@legendapp/state'
+import { useValue } from '@legendapp/state/react'
+import { useEffect, useRef, useState } from 'react'
+import type { Chat, ChatMessage } from '../../generated/protocol'
+import { chatCommand, chatKey } from '../../states/chats'
+import { IconButton } from '../button/IconButton'
+import { maskedText, messageText } from './ChatBubble'
+import { useChatLabels } from './labels'
+
+/** What the next message is about. */
+export type Composing = { kind: 'reply' | 'edit'; message: ChatMessage } | null
+
+/** Unsent text by chat, for as long as the app runs, and the chats whose text
+ *  is being sent: one can be left and opened again meanwhile. */
+export const drafts$ = observable({
+  text: {} as Record<string, string>,
+  /** The message each is a reply to. */
+  replies: {} as Record<string, ChatMessage>,
+  sending: {} as Record<string, boolean>,
+})
+
+/** Mounted anew for each chat. */
+export function ChatComposer({
+  chat,
+  composing,
+  onDone,
+  onSent,
+}: {
+  chat: Chat
+  composing: Composing
+  onDone: (done: NonNullable<Composing>) => void
+  onSent: () => void
+}) {
+  const label = useChatLabels()
+  const key = chatKey(chat)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const mounted = useRef(false)
+  const draft = useValue(() => drafts$.text[key].get() ?? '')
+  const [edited, setEdited] = useState('')
+  const busy = useValue(() => !!drafts$.sending[key].get())
+  const editing = composing?.kind === 'edit' ? composing.message : null
+  const text = editing ? edited : draft
+
+  const change = (value: string) => {
+    if (editing) return setEdited(value)
+    if (value) drafts$.text[key].set(value)
+    else drafts$.text[key].delete()
+  }
+
+  useEffect(() => {
+    if (composing?.kind === 'edit') setEdited(messageText(composing.message))
+    // Not when a reply ends by itself: the user may be typing elsewhere.
+    if (composing || !mounted.current) input.current?.focus()
+    mounted.current = true
+  }, [composing?.kind, composing?.message.id])
+
+  // As tall as its text, up to a point.
+  useEffect(() => {
+    const element = input.current
+    if (!element) return
+    element.style.height = 'auto'
+    element.style.height = `${Math.min(element.scrollHeight, 200)}px`
+  }, [text])
+
+  const submit = async () => {
+    if (!text.trim() || busy) return
+    drafts$.sending[key].set(true)
+    const account = { account_id: chat.account_id }
+    const done = editing
+      ? await chatCommand('chat.edit', {
+          ...account,
+          message_id: editing.id,
+          text,
+        })
+      : await chatCommand('chat.send', {
+          ...account,
+          chat_id: chat.id,
+          text,
+          reply_to: composing?.message.id ?? 0,
+        })
+    drafts$.sending[key].delete()
+    if (!done) return
+    if (!editing) {
+      change('')
+      onSent()
+    }
+    if (composing) onDone(composing)
+    input.current?.focus()
+  }
+
+  if (!chat.can_send)
+    return (
+      <p className="shrink-0 border-t border-border/60 px-4 py-3 text-center text-xs text-secondary">
+        {label('readOnly')}
+      </p>
+    )
+
+  return (
+    <div className="shrink-0 border-t border-border/60 px-4 py-3">
+      {composing && (
+        <div className="mb-2 flex items-center gap-2 border-l-2 border-accent pl-2 text-xs">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">
+              {editing
+                ? label('editing')
+                : label('replyingTo', {
+                    name: composing.message.outgoing ? label('you') : composing.message.sender_name || label('unknown'),
+                  })}
+            </span>
+            <span className="block truncate text-secondary">{maskedText(composing.message)}</span>
+          </span>
+          <IconButton
+            icon={X}
+            size="sm"
+            label={label('cancel')}
+            onClick={() => {
+              onDone(composing)
+              input.current?.focus()
+            }}
+          />
+        </div>
+      )}
+      <div className="flex items-end gap-2">
+        <textarea
+          ref={input}
+          rows={1}
+          dir="auto"
+          value={text}
+          readOnly={busy}
+          placeholder={label('placeholder')}
+          aria-label={label('placeholder')}
+          onChange={(event) => change(event.target.value)}
+          onKeyDown={(event) => {
+            // An input method still composing keeps its keys; WebKit reports that as keyCode 229.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return
+            if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+              event.preventDefault()
+              void submit()
+            } else if (event.key === 'Escape' && composing) {
+              event.preventDefault()
+              event.stopPropagation()
+              onDone(composing)
+            }
+          }}
+          className="max-h-[200px] min-w-0 flex-1 resize-none rounded-xl border border-border bg-chats px-3.5 py-2 text-sm text-primary placeholder-secondary outline-none focus:border-accent"
+        />
+        <IconButton
+          icon={SendHorizontal}
+          variant="accent"
+          label={label(editing ? 'save' : 'send')}
+          disabled={!text.trim() || busy}
+          onClick={() => void submit()}
+        />
+      </div>
+    </div>
+  )
+}

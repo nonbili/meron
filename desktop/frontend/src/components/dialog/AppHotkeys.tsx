@@ -78,10 +78,10 @@ function threadSearchVisible(): boolean {
   return !kanban$.activeBoardId.peek() || !!kanbanPaneThreadId()
 }
 
-// The full calendar and Scheduled replace mail; the event editor (from either calendar,
+// The full calendar, Scheduled and chats replace mail; the event editor (from either calendar,
 // the panel included) is a modal over it.
 function mailCovered(): boolean {
-  return ui$.calendarOpen.peek() || ui$.scheduledOpen.peek() || !!calendar$.editor.peek()
+  return ui$.calendarOpen.peek() || ui$.scheduledOpen.peek() || ui$.chatsOpen.peek() || !!calendar$.editor.peek()
 }
 
 // Bare shortcuts are thread-list/conversation actions. They apply in the kanban

@@ -134,6 +134,7 @@ export const scheduledView$ = observable({
 export function openScheduled() {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   ui$.calendarOpen.set(false)
+  ui$.chatsOpen.set(false)
   ui$.scheduledOpen.set(true)
 }
 

@@ -9,6 +9,7 @@ import { useValue } from '@legendapp/state/react'
 import { invoke } from '../../lib/bridge'
 import { boot } from '../../boot'
 import { ui$, type SetupMode } from '../../states/ui'
+import { chats$ } from '../../states/chats'
 import { accounts$, mailServersFixed } from '../../states/accounts'
 import { discoverCalendarServer } from '../../states/caldav'
 import { settings$ } from '../../states/settings'
@@ -286,7 +287,8 @@ export function useAccountDialog() {
         const id = res.added.account?.id
         if (reconnectAccount) clearSyncErrorFor(id ?? reconnectAccount.id)
         ui$.reconnectAccountId.set('')
-        ui$.setupOpen.set(false)
+        // Unless the user went on to add a chat account there.
+        if (!chats$.adding.peek()) ui$.setupOpen.set(false)
         await boot()
         selectCreatedAccount(before, id)
         return
@@ -321,7 +323,8 @@ export function useAccountDialog() {
         })
         if (reconnectId) clearSyncErrorFor(added.account?.id ?? reconnectId)
         ui$.reconnectAccountId.set('')
-        ui$.setupOpen.set(false)
+        // Unless the user went on to add a chat account there.
+        if (!chats$.adding.peek()) ui$.setupOpen.set(false)
         await boot()
         const created = selectCreatedAccount(before, added.account?.id)
         offerCalendar(before, created, provider)
@@ -562,7 +565,7 @@ export function useAccountDialog() {
         createdId = added.account?.id ?? ''
       }
       if (reconnectId) clearSyncErrorFor(createdId || reconnectId)
-      ui$.setupOpen.set(false)
+      if (!chats$.adding.peek()) ui$.setupOpen.set(false)
       ui$.reconnectAccountId.set('')
       await boot()
       const created = selectCreatedAccount(before, createdId)

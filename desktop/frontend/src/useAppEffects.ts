@@ -11,6 +11,7 @@ import { onMeronServer } from './lib/gateway'
 import { tellProfileNotice } from './lib/profileNotice'
 import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail, watchGatewayPrefs } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
+import { watchChats } from './states/chats'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
 import { reloadAccounts, watchSyncEvents } from './states/sync'
@@ -70,6 +71,8 @@ export function useAppEffects() {
   useEffect(() => {
     tellProfileNotice()
   }, [])
+
+  useEffect(watchChats, [])
 
   useEffect(() => {
     let active = true

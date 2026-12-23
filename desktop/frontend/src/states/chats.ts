@@ -1,0 +1,391 @@
+import { observable } from '@legendapp/state'
+import type {
+  Chat,
+  ChatAccount,
+  ChatAccounts,
+  ChatHit,
+  ChatHits,
+  ChatList,
+  ChatMessage,
+  ChatPage,
+} from '../generated/protocol'
+import { invoke } from '../lib/bridge'
+import { errorMessage } from '../lib/errors'
+import { chatText } from '../components/chats/labels'
+import { isNarrowWindow } from '../lib/useNarrowWindow'
+import { showToast, ui$ } from './ui'
+
+/** Chats on other services (Telegram, Signal). Mail shown as a conversation is
+ *  `components/chat` and `states/mail`. */
+export const chats$ = observable({
+  /** The services this build can add an account on. */
+  services: [] as string[],
+  accounts: [] as ChatAccount[],
+  /** Every account's chats, or null until loaded. */
+  list: null as Chat[] | null,
+  archived: false,
+  loadError: '',
+  /** The open chat, as `chatKey` names it. */
+  selected: '',
+  /** The service picked in the add-account dialog; empty for a kind of mail
+   *  account. */
+  adding: '',
+  /** Counts the times something changed in any chat. */
+  changes: 0,
+  /** Who is typing in each chat. */
+  typing: {} as Record<string, string>,
+})
+
+/** The messages of the open chat. */
+export const timeline$ = observable({
+  key: '',
+  /** What the list says of it too, unless it is in the other one, archived or
+   *  not. */
+  chat: null as Chat | null,
+  /** Newest first. */
+  messages: [] as ChatMessage[],
+  /** Asks for the page after them; empty at the oldest one stored. */
+  next: '',
+  missingNewest: false,
+  loading: false,
+  error: '',
+  /** The message to bring into view, once it is here: a search result. */
+  target: 0,
+  /** Whether it is still being looked for, or wasn't found and the user hasn't
+   *  done anything since. */
+  seeking: false,
+})
+
+type ChatRef = { account_id: string; id: number }
+
+export const chatKey = (chat: ChatRef) => `${chat.account_id}:${chat.id}`
+
+/** The commands' parameters for the chat a key names. */
+function chatOf(key: string) {
+  const at = key.lastIndexOf(':')
+  return { account_id: key.slice(0, at), chat_id: Number(key.slice(at + 1)) }
+}
+
+const PAGE = 50
+const MAX_PAGE = 200
+/** Enough to fill a tall window. */
+const SCREENFUL = 30
+/** How far back a search result is looked for: 10,000 messages. */
+const TARGET_PAGES = 50
+const TYPING_MS = 6_000
+
+/** Runs `work` one at a time. All who ask while it runs share the next run, so
+ *  that results come in order, and come even while everything keeps changing. */
+function oneAtATime(work: () => Promise<void>) {
+  let running = Promise.resolve()
+  let next: Promise<void> | null = null
+  return () =>
+    (next ??= running.then(() => {
+      next = null
+      return (running = work())
+    }))
+}
+
+export const loadChatAccounts = oneAtATime(async () => {
+  try {
+    const { services, accounts } = await invoke<ChatAccounts>('chat.accounts')
+    chats$.assign({ services, accounts })
+  } catch {
+    // Startup and engine errors are handled by the app.
+  }
+})
+
+export const loadChats = oneAtATime(async () => {
+  const archived = chats$.archived.peek()
+  const wanted = () => chats$.archived.peek() === archived
+  try {
+    const { chats } = await invoke<ChatList>('chat.list', { archived })
+    if (wanted()) chats$.assign({ list: chats, loadError: '' })
+  } catch (error) {
+    if (wanted()) chats$.loadError.set(errorMessage(error, ''))
+  }
+})
+
+export function showArchivedChats(archived: boolean) {
+  chats$.assign({ archived, list: null })
+  void loadChats()
+}
+
+const readPage = (key: string, before: string, limit: number) =>
+  invoke<ChatPage>('chat.messages', { ...chatOf(key), before, limit })
+
+/** One opening of a chat. */
+type Session = {
+  key: string
+  /** How many of the newest messages to show, if there are that many. */
+  depth: number
+  /** Whether the chat is seen at its end, rather than scrolled back. */
+  atEnd: boolean
+  /** The oldest message shown when `depth` was last reached: how far back
+   *  someone reading there needs. */
+  floor: { depth: number; oldest: ChatMessage | undefined }
+  /** The reading going on, and the one to follow it. */
+  reading: Promise<void>
+  next: Promise<void> | null
+}
+
+let session: Session | null = null
+
+/** Read the open chat again, at least `depth` messages back. A reading already
+ *  going on is let finish, so that a busy chat gets to show something; all who
+ *  ask meanwhile share the one after it. */
+function reloadTimeline(depth = PAGE): Promise<void> {
+  const current = session
+  if (!current) return Promise.resolve()
+  current.depth = Math.max(current.depth, depth)
+  current.next ??= current.reading
+    .catch(() => {})
+    .then(() => {
+      current.next = null
+      current.reading = readTimeline(current)
+      return current.reading
+    })
+  return current.next
+}
+
+async function readTimeline(current: Session) {
+  if (session !== current) return
+  const { key, depth, floor } = current
+  // Someone reading further back must not lose their place to newer messages.
+  const oldest = current.atEnd || depth > floor.depth ? undefined : floor.oldest
+  const reached = ({ id, date }: ChatMessage) => !oldest || id === oldest.id || date < oldest.date
+  const messages: ChatMessage[] = []
+  let first: ChatPage | undefined
+  let next = ''
+  do {
+    const left = depth - messages.length
+    const page = await readPage(key, next, left > 0 ? Math.min(left, MAX_PAGE) : PAGE)
+    if (session !== current) return
+    first ??= page
+    messages.push(...page.messages)
+    next = page.next
+  } while (next && (messages.length < depth || !messages.some(reached)))
+  if (!oldest) current.floor = { depth, oldest: messages.at(-1) }
+  timeline$.assign({ chat: first.chat, messages, next, missingNewest: first.missing_newest, error: '' })
+}
+
+/** Read the open chat again after something happened in it. */
+function refreshTimeline() {
+  const current = session
+  return reloadTimeline().catch((error) => {
+    if (session === current) timeline$.error.set(errorMessage(error, ''))
+  })
+}
+
+/** Say whether the open chat is seen at its end. */
+export function setAtEnd(atEnd: boolean) {
+  if (session) session.atEnd = atEnd
+}
+
+/** Get what is missing right before a message, or at the end, from the service. */
+async function fetchMissing(key: string, before: number) {
+  await invoke('chat.fetch', { ...chatOf(key), before })
+  if (timeline$.key.peek() === key) await reloadTimeline(timeline$.messages.peek().length + PAGE)
+}
+
+/** Run `work` for the open chat, unless something is loading already. */
+async function whileLoading(work: (key: string) => Promise<void>) {
+  const current = session
+  if (!current || timeline$.loading.peek()) return
+  timeline$.loading.set(true)
+  try {
+    await work(current.key)
+    if (session === current) timeline$.error.set('')
+  } catch (error) {
+    if (session === current) timeline$.error.set(errorMessage(error, ''))
+  } finally {
+    if (session === current) timeline$.loading.set(false)
+  }
+}
+
+/** Open a chat, at its newest message or at `target`. */
+export async function openChat(chat: ChatRef, target = 0) {
+  const key = chatKey(chat)
+  chats$.selected.set(key)
+  // Going to another message of the same chat leaves what is being written.
+  const known = timeline$.key.peek() === key ? timeline$.chat.peek() : null
+  session = {
+    key,
+    depth: PAGE,
+    atEnd: true,
+    floor: { depth: 0, oldest: undefined },
+    reading: Promise.resolve(),
+    next: null,
+  }
+  timeline$.set({
+    key,
+    chat: known,
+    messages: [],
+    next: '',
+    missingNewest: false,
+    loading: false,
+    error: '',
+    target: 0,
+    seeking: target > 0,
+  })
+  const opened = session
+  await whileLoading(async () => {
+    await reloadTimeline()
+    const open = () => session === opened
+    if (target) {
+      const isTarget = (message: ChatMessage) => message.id === target
+      let at = timeline$.messages.peek().findIndex(isTarget)
+      if (at < 0) {
+        // Count how far back it is, and then show everything up to there.
+        let seen = timeline$.messages.peek().length
+        let next = timeline$.next.peek()
+        for (let pages = 0; at < 0 && next && pages < TARGET_PAGES; pages++) {
+          const page = await readPage(key, next, MAX_PAGE)
+          if (!open()) return
+          const index = page.messages.findIndex(isTarget)
+          if (index >= 0) at = seen + index
+          seen += page.messages.length
+          next = page.next
+        }
+        if (at >= 0) await reloadTimeline(at + PAGE)
+      }
+      if (!open()) return
+      if (timeline$.messages.peek().some(isTarget)) timeline$.assign({ target, seeking: false })
+      else showToast(chatText('notFound'), 'error')
+      return
+    }
+    if (open() && timeline$.missingNewest.peek()) await fetchMissing(key, 0)
+    // A first sync brings each chat's last message only.
+    const messages = timeline$.messages.peek()
+    const oldest = messages.at(-1)
+    if (open() && messages.length < SCREENFUL && oldest?.missing_before) await fetchMissing(key, oldest.id)
+  })
+}
+
+/** The user moved on from looking for a message that isn't there. */
+export function stopSeeking() {
+  if (timeline$.seeking.peek() && !timeline$.loading.peek()) timeline$.seeking.set(false)
+}
+
+export function closeChat() {
+  chats$.selected.set('')
+  session = null
+  timeline$.assign({
+    key: '',
+    chat: null,
+    messages: [],
+    next: '',
+    loading: false,
+    error: '',
+    target: 0,
+    seeking: false,
+  })
+}
+
+/** Whether there is anything older to show or fetch. */
+export const hasOlder = (messages: ChatMessage[], next: string) => !!next || !!messages.at(-1)?.missing_before
+
+export function loadOlder() {
+  return whileLoading(async (key) => {
+    const messages = timeline$.messages.peek()
+    if (timeline$.next.peek()) await reloadTimeline(messages.length + PAGE)
+    else if (messages.at(-1)?.missing_before) await fetchMissing(key, messages.at(-1)!.id)
+  })
+}
+
+/** Fill the hole right before a message; 0 for the one at the end. */
+export function loadMissing(before: number) {
+  return whileLoading((key) => fetchMissing(key, before))
+}
+
+/** Tell the service that the open chat is read up to its newest message. */
+export function markOpenChatRead() {
+  const chat = timeline$.chat.peek()
+  if (!chat?.unread) return
+  // One still being sent has no place in the chat yet.
+  const newest = timeline$.messages.peek().find(({ state }) => state === 'ok' || state === 'undecryptable')
+  if (newest) void invoke('chat.markRead', { account_id: chat.account_id, message_id: newest.id }).catch(console.error)
+}
+
+/** Send a command about the open chat or a message in it, and show the outcome
+ *  at once. Whether it was accepted. */
+export async function chatCommand(command: string, params: Record<string, unknown>): Promise<boolean> {
+  try {
+    await invoke(command, params)
+  } catch (error) {
+    showToast(errorMessage(error, command), 'error')
+    return false
+  }
+  // Not waited for: the command is done, however busy the chat.
+  void refreshTimeline()
+  return true
+}
+
+export async function searchChats(query: string): Promise<ChatHit[]> {
+  return (await invoke<ChatHits>('chat.search', { query })).hits
+}
+
+/** Open the add-account dialog at a chat service. */
+export function addChatAccount(service: string) {
+  chats$.adding.set(service)
+  ui$.setupOpen.set(true)
+}
+
+/** Show chats in the main pane, as the rail's calendar item does the calendar. */
+export function openChats() {
+  if (isNarrowWindow()) ui$.contactsOpen.set(false)
+  ui$.calendarOpen.set(false)
+  ui$.scheduledOpen.set(false)
+  ui$.chatsOpen.set(true)
+}
+
+export async function signOutOfChat(accountId: string, anyway: boolean) {
+  await invoke('chat.signOut', { account_id: accountId, anyway })
+  if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()
+  await Promise.all([loadChatAccounts(), loadChats()])
+}
+
+/** Follow what happens in the accounts, for as long as the app runs. */
+export function watchChats() {
+  const eventsOn = (window as any).runtime?.EventsOn
+  const typingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const stopTyping = (key: string) => {
+    clearTimeout(typingTimers.get(key))
+    typingTimers.delete(key)
+    chats$.typing[key].delete()
+  }
+  const reload = () => {
+    void loadChatAccounts()
+    void loadChats()
+  }
+  const offChanged = eventsOn?.('chat.changed', (detail: { account_id: string; chat_ids: number[] }) => {
+    reload()
+    chats$.changes.set((count) => count + 1)
+    const { account_id, chat_ids } = detail
+    // What was being typed has likely arrived.
+    for (const id of chat_ids) stopTyping(chatKey({ account_id, id }))
+    const open = chatOf(timeline$.key.peek())
+    if (open.account_id === account_id && (!chat_ids.length || chat_ids.includes(open.chat_id))) void refreshTimeline()
+  })
+  const offTyping = eventsOn?.('chat.typing', (detail: { account_id: string; chat_id: number; name: string }) => {
+    const key = chatKey({ account_id: detail.account_id, id: detail.chat_id })
+    clearTimeout(typingTimers.get(key))
+    chats$.typing[key].set(detail.name)
+    typingTimers.set(
+      key,
+      setTimeout(() => stopTyping(key), TYPING_MS),
+    )
+  })
+  const offRefused = eventsOn?.('chat.refused', ({ text, reason }: { text: string; reason: string }) =>
+    showToast(text ? chatText('editRefused', { text, reason }) : chatText('refused', { reason }), 'error'),
+  )
+  const offReady = eventsOn?.('ready', reload)
+  reload()
+  return () => {
+    offChanged?.()
+    offTyping?.()
+    offRefused?.()
+    offReady?.()
+    typingTimers.forEach((timer) => clearTimeout(timer))
+  }
+}

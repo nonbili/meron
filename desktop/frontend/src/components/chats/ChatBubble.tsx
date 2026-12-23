@@ -1,0 +1,260 @@
+import { AlertCircle, Check, CheckCheck, Clock, Copy, Paperclip, Pencil, Reply, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import type { Chat, ChatMessage, ChatQuote } from '../../generated/protocol'
+import { useTranslation } from '../../lib/i18n'
+import { copyText } from '../../lib/native'
+import { clsx } from '../../lib/utils'
+import { chatCommand } from '../../states/chats'
+import { REACTION_EMOJI } from '../../states/reactions'
+import { confirmAction } from '../../states/ui'
+import { FloatingContextMenu } from '../menu/FloatingContextMenu'
+import { MenuItem } from '../menu/MenuItem'
+import { ChatText } from './ChatText'
+import { kindText, noticeText, serviceName, useChatLabels } from './labels'
+
+export const messageText = (message: ChatMessage) => message.runs.map((run) => run.text).join('')
+
+/** The same without what spoilers hide, for where they can't be uncovered. */
+export const maskedText = (message: ChatMessage) =>
+  message.runs.map(({ text, styles }) => (styles.includes('spoiler') ? text.replace(/\S/gu, '▒') : text)).join('')
+
+const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+
+function duration(ms: number) {
+  const seconds = Math.round(ms / 1000)
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+function StateMark({ message }: { message: ChatMessage }) {
+  const label = useChatLabels()
+  if (!message.outgoing) return null
+  const [Icon, text] =
+    message.state === 'pending'
+      ? ([Clock, 'pending'] as const)
+      : message.state === 'failed' || message.state === 'uncertain'
+        ? ([AlertCircle, message.state] as const)
+        : message.seen
+          ? ([CheckCheck, 'seen'] as const)
+          : ([Check, 'sent'] as const)
+  return <Icon size={12} role="img" aria-label={label(text)} className={message.seen ? 'text-accent' : undefined} />
+}
+
+export function ChatBubble({
+  chat,
+  service,
+  message,
+  /** Whether it starts a run of messages from one sender. */
+  first,
+  highlighted,
+  onReply,
+  onEdit,
+  onQuote,
+}: {
+  chat: Chat
+  service: string
+  message: ChatMessage
+  first: boolean
+  highlighted: boolean
+  onReply: () => void
+  onEdit: () => void
+  onQuote: (quote: ChatQuote) => void
+}) {
+  const { t } = useTranslation()
+  const label = useChatLabels()
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const sender = message.outgoing ? label('you') : message.sender_name || label('unknown')
+  const ids = { account_id: chat.account_id, message_id: message.id }
+
+  if (message.notice)
+    return (
+      <p data-message={message.id} className="mx-auto my-2 max-w-[80%] text-center text-xs text-secondary">
+        {noticeText(label, message.notice, sender)}
+      </p>
+    )
+
+  const text = messageText(message)
+  const sent = message.state === 'ok'
+  const stuck = message.state === 'failed' || message.state === 'uncertain'
+  const canDelete = message.outgoing ? chat.can_delete : chat.can_delete_others
+  const react = (key: string, added: boolean) => void chatCommand('chat.react', { ...ids, key, added })
+  const mine = new Set(message.reactions.filter((reaction) => reaction.mine).map((reaction) => reaction.key))
+
+  const remove = async (forEveryone: boolean) => {
+    const confirmed = await confirmAction({
+      title: label('confirmDelete'),
+      message: maskedText(message).slice(0, 200) || kindText(label, message.media[0]?.kind ?? message.unsupported),
+      confirmLabel: label(forEveryone ? 'deleteForEveryone' : 'deleteForMe'),
+      tone: 'danger',
+    })
+    if (confirmed) await chatCommand('chat.delete', { ...ids, for_everyone: forEveryone })
+  }
+
+  const item = (icon: typeof Reply, text: string, run: () => void, danger = false) => {
+    const Icon = icon
+    return (
+      <MenuItem
+        icon={<Icon size={13} className={danger ? undefined : 'text-secondary'} />}
+        label={text}
+        danger={danger}
+        onClick={() => {
+          setMenu(null)
+          run()
+        }}
+      />
+    )
+  }
+
+  return (
+    <div
+      data-message={message.id}
+      className={clsx('flex flex-col', message.outgoing ? 'items-end' : 'items-start', first ? 'mt-3' : 'mt-0.5')}
+    >
+      {first && !message.outgoing && chat.kind === 'group' && (
+        <span className="mb-0.5 ml-3 text-[0.6875rem] font-semibold text-secondary">{sender}</span>
+      )}
+      <article
+        aria-label={`${sender}, ${time(message.date)}`}
+        tabIndex={0}
+        onContextMenu={(event) => {
+          // A link keeps the webview's own menu.
+          if ((event.target as Element).closest('a')) return
+          event.preventDefault()
+          // From the keyboard there is no pointer to open it at.
+          const box = event.currentTarget.getBoundingClientRect()
+          setMenu({ x: event.clientX || box.left, y: event.clientY || box.bottom })
+        }}
+        className={clsx(
+          'max-w-[min(80%,36rem)] rounded-2xl px-3 py-1.5 text-primary transition-shadow focus-visible:outline-2 focus-visible:outline-accent/50',
+          message.outgoing ? 'bg-accent/15' : 'bg-raised',
+          highlighted && 'ring-2 ring-accent/60',
+        )}
+      >
+        {message.reply_to && (
+          <button
+            type="button"
+            disabled={!message.reply_to.message_id}
+            onClick={() => onQuote(message.reply_to!)}
+            className="mb-1 block w-full max-w-full min-w-0 cursor-pointer border-l-2 border-accent/60 pl-2 text-left text-xs disabled:cursor-default"
+          >
+            {message.reply_to.message_id ? (
+              <>
+                <span className="block truncate font-semibold">
+                  {message.reply_to.outgoing ? label('you') : message.reply_to.sender_name || label('unknown')}
+                </span>
+                <span className="block truncate text-secondary">{message.reply_to.text}</span>
+              </>
+            ) : (
+              <span className="text-secondary italic">{label('goneQuote')}</span>
+            )}
+          </button>
+        )}
+        {message.media.map((media, index) => (
+          <div
+            key={index}
+            title={label('mediaElsewhere', { service: serviceName(service) })}
+            className="my-1 flex items-center gap-2 rounded-lg bg-black/[0.04] px-2.5 py-1.5 text-xs dark:bg-white/[0.06]"
+          >
+            <Paperclip size={13} aria-hidden="true" className="shrink-0 text-secondary" />
+            <span className="min-w-0 truncate">{media.name || kindText(label, media.kind) || label('mediaFile')}</span>
+            {media.duration_ms > 0 && <span className="shrink-0 text-secondary">{duration(media.duration_ms)}</span>}
+          </div>
+        ))}
+        {message.unsupported && (
+          <p className="text-xs text-secondary italic">
+            {[kindText(label, message.unsupported), label('unsupported', { service: serviceName(service) })]
+              .filter(Boolean)
+              .join('. ')}
+          </p>
+        )}
+        {message.state === 'undecryptable' && <p className="text-xs text-secondary italic">{label('undecryptable')}</p>}
+        {message.runs.length > 0 && <ChatText runs={message.runs} />}
+        <div className="flex items-center justify-end gap-1 text-[0.625rem] text-secondary">
+          {message.edited && <span>{label('edited')}</span>}
+          <time dateTime={new Date(message.date).toISOString()} title={new Date(message.date).toLocaleString()}>
+            {time(message.date)}
+          </time>
+          <StateMark message={message} />
+        </div>
+      </article>
+      {message.reactions.length > 0 && (
+        <div className="mt-1 flex flex-wrap gap-1">
+          {message.reactions.map((reaction) => (
+            <button
+              key={reaction.key}
+              type="button"
+              aria-pressed={reaction.mine}
+              aria-label={`${reaction.key} ${reaction.count}`}
+              disabled={!chat.can_react}
+              onClick={() => react(reaction.key, !reaction.mine)}
+              className={clsx(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-sm leading-5 enabled:cursor-pointer',
+                reaction.mine
+                  ? 'border-accent/50 bg-accent/15'
+                  : 'border-border/40 bg-black/[0.04] dark:bg-white/[0.06]',
+              )}
+            >
+              {reaction.key}
+              {reaction.count > 1 && <span className="text-[0.6875rem] text-secondary">{reaction.count}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {stuck && (
+        <div className="mt-1 flex max-w-[80%] items-center gap-2 text-xs text-rose-500">
+          <span role="alert" className="min-w-0 break-words">
+            {label(message.state === 'failed' ? 'failed' : 'uncertain')}
+            {message.error && `: ${message.error}`}
+          </span>
+          {(['resend', 'discard'] as const).map((command) => (
+            <button
+              key={command}
+              type="button"
+              className="shrink-0 cursor-pointer font-semibold underline underline-offset-2"
+              onClick={() => void chatCommand(`chat.${command}`, ids)}
+            >
+              {label(command)}
+            </button>
+          ))}
+        </div>
+      )}
+      {menu && (
+        <FloatingContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          overlay
+          className="fixed z-50 min-w-48 shadow-xl"
+        >
+          {chat.can_react && sent && (
+            <div role="group" aria-label={label('react')} className="flex gap-1 px-1 pb-1">
+              {REACTION_EMOJI.map((emoji) => (
+                <button
+                  key={emoji}
+                  type="button"
+                  aria-pressed={mine.has(emoji)}
+                  aria-label={`${label('react')} ${emoji}`}
+                  onClick={() => {
+                    setMenu(null)
+                    react(emoji, !mine.has(emoji))
+                  }}
+                  className={clsx(
+                    'flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-lg transition-colors',
+                    mine.has(emoji) ? 'bg-accent/15' : 'hover:bg-hover',
+                  )}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          )}
+          {chat.can_send && chat.can_reply && sent && item(Reply, label('reply'), onReply)}
+          {text && item(Copy, label('copy'), () => void copyText(text))}
+          {chat.can_edit && message.outgoing && sent && text && item(Pencil, label('edit'), onEdit)}
+          {sent && chat.can_delete_for_me && item(Trash2, label('deleteForMe'), () => void remove(false), true)}
+          {sent && canDelete && item(Trash2, label('deleteForEveryone'), () => void remove(true), true)}
+          {stuck && item(Trash2, t('buttons.discard'), () => void chatCommand('chat.discard', ids), true)}
+        </FloatingContextMenu>
+      )}
+    </div>
+  )
+}

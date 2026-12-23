@@ -1,0 +1,293 @@
+import { useValue } from '@legendapp/state/react'
+import { ArrowLeft, MessageCircle } from 'lucide-react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Chat, ChatMessage } from '../../generated/protocol'
+import {
+  chatKey,
+  chats$,
+  closeChat,
+  hasOlder,
+  loadMissing,
+  loadOlder,
+  markOpenChatRead,
+  openChat,
+  setAtEnd,
+  stopSeeking,
+  timeline$,
+} from '../../states/chats'
+import { showToast } from '../../states/ui'
+import { Avatar } from '../avatar/Avatar'
+import { Button } from '../button/Button'
+import { IconButton } from '../button/IconButton'
+import { EmptyState } from '../empty-state/EmptyState'
+import { ChatBubble } from './ChatBubble'
+import { ChatComposer, drafts$, type Composing } from './ChatComposer'
+import { chatText, serviceName, useChatLabels } from './labels'
+
+/** How close to the oldest message, in pixels, to get the ones before it. */
+const NEAR_TOP = 400
+/** How close to the newest message still counts as being at it. */
+const NEAR_BOTTOM = 40
+const HIGHLIGHT_MS = 2_000
+const CLOSING_MS = 300
+/** Messages of one sender this close together read as one turn. */
+const TURN_MS = 5 * 60_000
+
+/** The scroller starts at the newest message, and counts down from there. */
+const isAtBottom = (scroller: HTMLElement) => Math.abs(scroller.scrollTop) < NEAR_BOTTOM
+
+/** Whether a dialog or the like is over it. */
+function isCovered(element: HTMLElement) {
+  const { left, top, width, height } = element.getBoundingClientRect()
+  const there = document.elementFromPoint?.(left + width / 2, top + height / 2)
+  return !!there && !element.contains(there) && !there.contains(element)
+}
+
+const dayOf = (message: ChatMessage) => new Date(message.date).toDateString()
+
+function dayLabel(ms: number) {
+  const date = new Date(ms)
+  const sameYear = date.getFullYear() === new Date().getFullYear()
+  return date.toLocaleDateString([], {
+    weekday: 'short',
+    month: 'long',
+    day: 'numeric',
+    year: sameYear ? undefined : 'numeric',
+  })
+}
+
+/** The open chat, in the conversation's place. */
+export function ChatPane() {
+  const label = useChatLabels()
+  const selected = useValue(chats$.selected)
+  const listed = useValue(() => chats$.list.get()?.find((chat) => chatKey(chat) === selected))
+  const loaded = useValue(timeline$.chat)
+  const chat = loaded && chatKey(loaded) === selected ? loaded : listed
+  if (!selected)
+    return (
+      <section className="hidden min-w-0 flex-1 bg-app min-[769px]:block">
+        <EmptyState icon={MessageCircle} title={label('select')} />
+      </section>
+    )
+  return <OpenChat key={selected} chat={chat} />
+}
+
+function OpenChat({ chat }: { chat: Chat | undefined }) {
+  const label = useChatLabels()
+  const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking } = useValue(timeline$)
+  const service = useValue(
+    () => chats$.accounts.get().find((account) => account.id === chat?.account_id)?.service ?? '',
+  )
+  const typing = useValue(() => (chat ? chats$.typing[chatKey(chat)].get() : undefined))
+  const scroller = useRef<HTMLDivElement>(null)
+  // An edit ends with leaving the chat; a reply waits there with its draft.
+  const [editing, setEditing] = useState<ChatMessage | null>(null)
+  const key = useValue(timeline$.key)
+  const replyTo = useValue(() => drafts$.replies[key].get())
+  // As it is now, if it is among those loaded.
+  const reply = messages.find((message) => message.id === replyTo?.id) ?? replyTo
+  useEffect(() => {
+    const oldest = messages.at(-1)
+    // Not known while it may be further back.
+    if (!replyTo || loading || error || !loaded || (next && oldest && oldest.date >= replyTo.date)) return
+    if (messages.some((message) => message.id === replyTo.id)) return
+    // Deleted, or its time ran out.
+    drafts$.replies[key].delete()
+    showToast(chatText('replyGone'), 'error')
+  }, [messages, next, loading, error, loaded, replyTo])
+  const composing = useMemo<Composing>(
+    () => (editing ? { kind: 'edit', message: editing } : reply ? { kind: 'reply', message: reply } : null),
+    [editing, reply],
+  )
+  const [highlighted, setHighlighted] = useState(0)
+  const [atBottom, setAtBottom] = useState(true)
+  // A message in view and where, to keep it there when newer ones come in.
+  const anchor = useRef<{ id: string; top: number }>(null)
+
+  const show = (id: number) => {
+    const element = scroller.current?.querySelector(`[data-message="${id}"]`)
+    // A quoted message can be further back than what is loaded.
+    if (!element) return void (chat && openChat(chat, id))
+    element.scrollIntoView({ block: 'center' })
+    setHighlighted(id)
+  }
+  useEffect(() => {
+    if (!highlighted) return
+    const timer = setTimeout(() => setHighlighted(0), HIGHLIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [highlighted])
+  useEffect(() => {
+    if (!target) return
+    show(target)
+    timeline$.target.set(0)
+  }, [target])
+
+  const remember = () => {
+    const element = scroller.current
+    if (!element) return
+    const { top, height } = element.getBoundingClientRect()
+    // Newest first, so near the end this looks at few.
+    const rows = element.querySelectorAll<HTMLElement>('[data-message]')
+    const row = [...rows].find((candidate) => candidate.getBoundingClientRect().top < top + height / 2)
+    anchor.current = row ? { id: row.dataset.message!, top: row.getBoundingClientRect().top } : null
+  }
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element && anchor.current && !isAtBottom(element)) {
+      const row = element.querySelector(`[data-message="${anchor.current.id}"]`)
+      if (row) element.scrollTop += row.getBoundingClientRect().top - anchor.current.top
+    }
+    remember()
+  }, [messages])
+
+  // Read means seen: at the end of the chat, in a window in use.
+  const unread = chat?.unread ?? 0
+  const newest = messages[0]?.id
+  useEffect(() => {
+    if (!unread || !atBottom || !newest || seeking || target) return
+    let done = false
+    const mark = () => {
+      const element = scroller.current
+      // Scrolling to a search result has moved it already, whatever `atBottom` says.
+      if (done || !element || !document.hasFocus() || !isAtBottom(element) || isCovered(element)) return
+      done = true
+      stop()
+      markOpenChatRead()
+    }
+    // Any of them can be the first sign that what covered the chat is gone.
+    const signs = ['focus', 'pointermove', 'keyup'] as const
+    const stop = () => signs.forEach((sign) => window.removeEventListener(sign, mark))
+    signs.forEach((sign) => window.addEventListener(sign, mark))
+    // A click may be what closes it, which takes a moment.
+    let closing: ReturnType<typeof setTimeout>
+    const click = () => {
+      clearTimeout(closing)
+      closing = setTimeout(mark, CLOSING_MS)
+    }
+    window.addEventListener('click', click)
+    mark()
+    return () => {
+      stop()
+      clearTimeout(closing)
+      window.removeEventListener('click', click)
+    }
+  }, [unread, atBottom, newest, seeking, target])
+
+  const title = chat?.title || label('unknown')
+  const gap = (before: number) => (
+    <div className="my-3 flex justify-center">
+      <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadMissing(before)}>
+        {label('loadMissing')}
+      </Button>
+    </div>
+  )
+
+  return (
+    <section
+      aria-label={title}
+      className="flex min-w-0 flex-1 flex-col bg-app"
+      onWheel={stopSeeking}
+      onPointerDown={stopSeeking}
+      onKeyDown={stopSeeking}
+    >
+      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
+        <IconButton
+          icon={ArrowLeft}
+          size="sm"
+          label={label('back')}
+          className="min-[769px]:hidden"
+          onClick={closeChat}
+        />
+        <Avatar name={title} size={28} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold">{title}</h2>
+          <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">
+            {typing === undefined
+              ? serviceName(service)
+              : typing
+                ? label('typing', { name: typing })
+                : label('someoneTyping')}
+          </p>
+        </div>
+      </header>
+      {error && (
+        <p role="alert" className="shrink-0 px-4 py-2 text-xs text-rose-500">
+          {error}
+        </p>
+      )}
+      {/* Upside down, so that it stays at the newest message, and older ones
+        coming in don't move the rest. */}
+      <div
+        ref={scroller}
+        className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-3 [overflow-anchor:none]"
+        onScroll={(event) => {
+          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
+          const up = Math.abs(scrollTop)
+          setAtBottom(isAtBottom(event.currentTarget))
+          setAtEnd(isAtBottom(event.currentTarget))
+          remember()
+          if (scrollHeight - clientHeight - up < NEAR_TOP && !error && hasOlder(messages, next)) void loadOlder()
+        }}
+      >
+        {missingNewest && gap(0)}
+        {messages.map((message, index) => {
+          const older = messages[index + 1]
+          const newDay = !older || dayOf(older) !== dayOf(message)
+          const first =
+            newDay ||
+            !!older.notice ||
+            older.outgoing !== message.outgoing ||
+            older.sender_id !== message.sender_id ||
+            message.date - older.date > TURN_MS
+          return (
+            <Fragment key={message.id}>
+              {chat && (
+                <ChatBubble
+                  chat={chat}
+                  service={service}
+                  message={message}
+                  first={first}
+                  highlighted={highlighted === message.id}
+                  onReply={() => {
+                    setEditing(null)
+                    drafts$.replies[key].set(message)
+                  }}
+                  onEdit={() => setEditing(message)}
+                  onQuote={({ chat_id, message_id }) =>
+                    chat_id === chat.id
+                      ? show(message_id)
+                      : void openChat({ account_id: chat.account_id, id: chat_id }, message_id)
+                  }
+                />
+              )}
+              {newDay && (
+                <h3 className="mx-auto mt-3 rounded-full bg-raised px-3 py-0.5 text-[0.6875rem] font-medium text-secondary">
+                  {dayLabel(message.date)}
+                </h3>
+              )}
+              {message.missing_before && (older ? gap(message.id) : !loading && gap(message.id))}
+            </Fragment>
+          )
+        })}
+        {loading && (
+          <p role="status" className="py-3 text-center text-xs text-secondary">
+            {label('loadingMore')}
+          </p>
+        )}
+        {!loading && !messages.length && !error && <EmptyState icon={MessageCircle} title={label('noMessages')} />}
+      </div>
+      {chat && (
+        <ChatComposer
+          chat={chat}
+          composing={composing}
+          onDone={(done) => {
+            // Another may have been picked while this one was being sent.
+            if (done.kind === 'edit') setEditing((now) => (now === done.message ? null : now))
+            else if (drafts$.replies[key].peek()?.id === done.message.id) drafts$.replies[key].delete()
+          }}
+          onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
+        />
+      )}
+    </section>
+  )
+}

@@ -1,0 +1,271 @@
+import { useValue } from '@legendapp/state/react'
+import { AlertCircle, Archive, ArrowLeft, BellOff, MessageCircle, Pin, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, PointerEventHandler } from 'react'
+import type { Chat, ChatHit } from '../../generated/protocol'
+import { formatThreadDate } from '../../lib/date'
+import { errorMessage } from '../../lib/errors'
+import { useTranslation } from '../../lib/i18n'
+import { useNarrowWindow } from '../../lib/useNarrowWindow'
+import { clsx } from '../../lib/utils'
+import { chatKey, chats$, openChat, searchChats, showArchivedChats } from '../../states/chats'
+import { ui$ } from '../../states/ui'
+import { Avatar } from '../avatar/Avatar'
+import { IconButton } from '../button/IconButton'
+import { EmptyState } from '../empty-state/EmptyState'
+import { TextInput } from '../field/Field'
+import { kindText, serviceName, useChatLabels, type ChatLabels } from './labels'
+
+const SEARCH_DELAY_MS = 250
+const SEARCH_AGAIN_MS = 1_000
+
+/** A chat's newest message in a line. */
+function previewText(label: ChatLabels, chat: Chat): string {
+  const last = chat.last_message
+  if (!last) return ''
+  const words = last.text || kindText(label, last.kind)
+  const who = last.outgoing ? label('you') : chat.kind === 'group' ? last.sender_name : ''
+  return who && words ? `${who}: ${words}` : words
+}
+
+const rowClass = (active: boolean) =>
+  clsx(
+    'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left text-primary transition-colors duration-150 select-none',
+    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/50',
+    active ? 'bg-accent/[0.13] dark:bg-accent/20' : 'hover:bg-hover',
+  )
+
+function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; service: string }) {
+  const label = useChatLabels()
+  const typing = useValue(chats$.typing[chatKey(chat)])
+  const title = chat.title || label('unknown')
+  const failed = chat.last_message?.state === 'failed'
+  return (
+    <button
+      type="button"
+      aria-current={active ? 'true' : undefined}
+      onClick={() => void openChat(chat)}
+      title={[title, service].filter(Boolean).join('\n')}
+      className={rowClass(active)}
+    >
+      <Avatar name={title} size={38} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className={clsx('min-w-0 truncate text-[0.8125rem]', chat.unread ? 'font-semibold' : 'font-medium')}>
+            {title}
+          </span>
+          {chat.muted && <BellOff size={11} aria-label={label('muted')} className="shrink-0 text-secondary" />}
+          <span className="ml-auto shrink-0 text-[0.6875rem] text-secondary">
+            {formatThreadDate(chat.last_date / 1000)}
+          </span>
+        </span>
+        <span className="mt-0.5 flex items-center gap-1.5">
+          <span
+            className={clsx(
+              'min-w-0 flex-1 truncate text-xs',
+              failed ? 'text-rose-500' : typing === undefined ? 'text-secondary' : 'text-accent',
+            )}
+          >
+            {failed ? label('failed') : typing === undefined ? previewText(label, chat) : label('someoneTyping')}
+          </span>
+          {chat.unread > 0 ? (
+            <span
+              aria-label={label('unread', { count: chat.unread })}
+              className={clsx(
+                'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.625rem] font-semibold leading-none text-white',
+                chat.muted ? 'bg-secondary/60' : 'bg-accent-badge',
+              )}
+            >
+              {chat.unread > 999 ? '999+' : chat.unread}
+            </span>
+          ) : (
+            chat.pinned && <Pin size={11} aria-label={label('pinned')} className="shrink-0 text-secondary" />
+          )}
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/** Messages with the words typed, looked up once the typing pauses. */
+function useHits(query: string) {
+  const [state, setState] = useState({ query: '', hits: [] as ChatHit[], error: '' })
+  // How much had changed when the newest search began.
+  const searched = useRef(0)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const current = useRef(query)
+  current.current = query
+  const busy = useRef(false)
+  const search = () => {
+    busy.current = true
+    searched.current = chats$.changes.peek()
+    const wanted = () => current.current === query
+    searchChats(query)
+      .then(
+        (hits) => wanted() && setState({ query, hits, error: '' }),
+        (error) => wanted() && setState({ query, hits: [], error: errorMessage(error, '') }),
+      )
+      .finally(() => {
+        if (wanted()) busy.current = false
+      })
+  }
+  useEffect(() => {
+    busy.current = false
+    clearTimeout(timer.current)
+    if (query) timer.current = setTimeout(search, SEARCH_DELAY_MS)
+    return () => clearTimeout(timer.current)
+  }, [query])
+  const done = state.query === query
+  // What was found may be gone since, and there may be more. Looked up now and
+  // then, not each time: a first sync changes something all the while.
+  useEffect(() => {
+    if (!query || !done) return
+    const again = setInterval(() => {
+      if (!busy.current && searched.current !== chats$.changes.peek()) search()
+    }, SEARCH_AGAIN_MS)
+    return () => clearInterval(again)
+  }, [query, done])
+  return { ...state, done }
+}
+
+/** The chats of every account, in the thread list's place and width. */
+export function ChatsList({
+  width,
+  onResizeStart,
+}: {
+  width?: number
+  onResizeStart?: PointerEventHandler<HTMLDivElement>
+}) {
+  const { t } = useTranslation()
+  const label = useChatLabels()
+  const narrow = useNarrowWindow()
+  const list = useValue(chats$.list)
+  const archived = useValue(chats$.archived)
+  const loadError = useValue(chats$.loadError)
+  const selected = useValue(chats$.selected)
+  const accounts = useValue(chats$.accounts)
+  const [typed, setTyped] = useState('')
+  const query = typed.trim()
+  const found = useHits(query)
+  // An account signed out of takes its messages along.
+  const hits = found.hits.filter((hit) => accounts.some((account) => account.id === hit.account_id))
+  const shown = query
+    ? (list ?? []).filter((chat) => chat.title.toLowerCase().includes(query.toLowerCase()))
+    : (list ?? [])
+  // Tells accounts apart, so one alone needs none.
+  const accountName = (id: string) => {
+    const account = accounts.length > 1 && accounts.find((candidate) => candidate.id === id)
+    return account ? `${serviceName(account.service)} · ${account.name}` : ''
+  }
+
+  return (
+    <section
+      aria-label={label('title')}
+      className={clsx(
+        'relative flex w-full shrink-0 flex-col bg-chats min-[769px]:w-[var(--thread-list-width)] min-[769px]:border-r min-[769px]:border-border/60',
+        narrow && selected && 'max-[768px]:hidden',
+      )}
+      style={width ? ({ '--thread-list-width': `${width}px` } as CSSProperties) : undefined}
+    >
+      {onResizeStart && (
+        <div
+          className="absolute right-0 top-0 z-30 hidden h-full w-2 translate-x-1 cursor-col-resize min-[769px]:block"
+          onPointerDown={onResizeStart}
+          title={t('layout.resizeThreadList')}
+        >
+          <div className="mx-auto h-full w-px bg-transparent hover:bg-accent" />
+        </div>
+      )}
+      <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 pl-4 pr-2">
+        {archived && (
+          <IconButton label={label('back')} icon={ArrowLeft} size="sm" onClick={() => showArchivedChats(false)} />
+        )}
+        <h2 className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">
+          {label(archived ? 'archived' : 'title')}
+        </h2>
+        {!archived && (
+          <IconButton label={label('archived')} icon={Archive} size="sm" onClick={() => showArchivedChats(true)} />
+        )}
+        <IconButton label={t('buttons.close')} icon={X} size="sm" onClick={() => ui$.chatsOpen.set(false)} />
+      </div>
+      <div className="relative shrink-0 px-3 py-2">
+        <Search
+          size={13}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-1/2 left-5.5 -translate-y-1/2 text-secondary"
+        />
+        <TextInput
+          type="search"
+          surface="hover"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          placeholder={label('search')}
+          aria-label={label('search')}
+          className="w-full pl-7.5!"
+        />
+      </div>
+      {accounts
+        .filter((account) => account.problem)
+        .map((account) => (
+          <p key={account.id} role="status" className="px-4 pb-2 text-xs text-rose-500">
+            {serviceName(account.service)} ({account.name}): {account.problem}
+          </p>
+        ))}
+      {!list && (
+        <div role={loadError ? 'alert' : 'status'} className="contents">
+          <EmptyState icon={loadError ? AlertCircle : MessageCircle} title={loadError || label('loading')} />
+        </div>
+      )}
+      {list?.length === 0 && !query && (
+        <EmptyState icon={MessageCircle} title={label(archived ? 'emptyArchived' : 'empty')} />
+      )}
+      {list && (list.length > 0 || query) && (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <ul>
+            {shown.map((chat) => (
+              <li key={chatKey(chat)}>
+                <ChatRow chat={chat} active={chatKey(chat) === selected} service={accountName(chat.account_id)} />
+              </li>
+            ))}
+          </ul>
+          {query && hits.length > 0 && (
+            <>
+              <h3 className="px-4 pt-3 pb-1 text-[0.6875rem] font-semibold text-secondary">{label('messages')}</h3>
+              <ul>
+                {hits.map((hit) => (
+                  <li key={`${hit.account_id}:${hit.message_id}`}>
+                    <button
+                      type="button"
+                      className={rowClass(false)}
+                      onClick={() => void openChat({ account_id: hit.account_id, id: hit.chat_id }, hit.message_id)}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                            {hit.chat_title || label('unknown')}
+                          </span>
+                          <span className="shrink-0 text-[0.6875rem] text-secondary">
+                            {formatThreadDate(hit.date / 1000)}
+                          </span>
+                        </span>
+                        <span className="mt-0.5 line-clamp-2 text-xs break-words text-secondary">
+                          {hit.sender_name && `${hit.sender_name}: `}
+                          {hit.text}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {query && found.done && !shown.length && !hits.length && (
+            <p role="status" className="px-4 py-6 text-center text-xs text-secondary">
+              {found.error || label('noResults')}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

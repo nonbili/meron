@@ -1,4 +1,8 @@
 import { X, RefreshCw } from 'lucide-react'
+import { useValue } from '@legendapp/state/react'
+import { chats$ } from '../../states/chats'
+import { ChatSignIn } from '../chats/ChatSignIn'
+import { serviceName, useChatLabels } from '../chats/labels'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { FeedSettingsFields } from './FeedSettingsFields'
@@ -33,6 +37,13 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
   // A Meron server with mail servers of its own offers one way only.
   const choice = setupProviders().length > 1
 
+  // Telegram and the like, in the rail beside the kinds of mail account. Not in
+  // first-run setup, which is over once there is a mail account.
+  const chatLabel = useChatLabels()
+  const hasChatServices = useValue(() => chats$.services.get().length > 0)
+  const adding = useValue(chats$.adding)
+  const chatService = isSetup || reconnecting ? '' : adding
+
   // OAuth providers sign in *and* save in one step (pollProfile saves the account
   // and closes the dialog on success), so the standalone "Save Account" button is
   // never reachable for them — the in-form sign-in button is the only CTA. Manual
@@ -42,6 +53,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
   const onClose = () => {
     if (isSetup) return
     ui$.reconnectAccountId.set('')
+    chats$.adding.set('')
     ui$.setupOpen.set(false)
   }
 
@@ -113,19 +125,36 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
       {/* Body: add-account shows provider selection; reconnect already knows
             the provider, so it uses the full width for the active form. */}
       <div className="flex h-[500px] min-h-0">
-        {!reconnecting && choice && <AccountProviderRail mode={mode} setMode={setMode} />}
+        {!reconnecting && (choice || hasChatServices) && <AccountProviderRail mode={mode} setMode={setMode} />}
         <div className="flex-1 min-w-0 overflow-y-auto p-5 flex flex-col gap-4">
           <div>
-            <h3 className="text-[0.8125rem] font-bold tracking-tight leading-tight">{active?.label}</h3>
+            <h3 className="text-[0.8125rem] font-bold tracking-tight leading-tight">
+              {chatService ? serviceName(chatService) : active?.label}
+            </h3>
             <p className="text-[0.65625rem] text-secondary mt-0.5 font-medium">
-              {active ? t(active.descriptionKey, { defaultValue: active.defaultDescription }) : null}
+              {chatService
+                ? chatLabel('messenger')
+                : active
+                  ? t(active.descriptionKey, { defaultValue: active.defaultDescription })
+                  : null}
             </p>
           </div>
           <div className="flex flex-col gap-3.5">
-            <AccountDialogForm ctl={ctl} classes={classes} isSetup={false} />
+            {chatService ? (
+              <ChatSignIn
+                key={chatService}
+                service={chatService}
+                onDone={() => {
+                  onClose()
+                  ui$.settingsOpen.set(false)
+                }}
+              />
+            ) : (
+              <AccountDialogForm ctl={ctl} classes={classes} isSetup={false} />
+            )}
           </div>
-          <AccountDialogError error={ctl.error} />
-          {ctl.certPrompt && (
+          {!chatService && <AccountDialogError error={ctl.error} />}
+          {!chatService && ctl.certPrompt && (
             <CertificateTrustPanel
               prompt={ctl.certPrompt}
               onTrust={ctl.trustCertificate}
@@ -140,7 +169,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
         <Button variant="ghost" onClick={onClose}>
           {t('buttons.cancel')}
         </Button>
-        {!isOAuth && <SaveButton ctl={ctl} isSetup={false} />}
+        {!isOAuth && !chatService && <SaveButton ctl={ctl} isSetup={false} />}
       </div>
     </Dialog>
   )
