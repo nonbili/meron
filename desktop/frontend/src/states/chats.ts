@@ -28,9 +28,11 @@ export const chats$ = observable({
   loadError: '',
   /** The open chat, as `chatKey` names it. */
   selected: '',
-  /** The service picked in the add-account dialog; empty for a kind of mail
-   *  account. */
-  adding: '',
+  /** The service picked in the add-account dialog's chat tab, empty before one
+   *  is; null in the other tabs. */
+  adding: null as string | null,
+  /** Whether that is to sign in again to an account that is already here. */
+  returning: false,
   /** Counts the times something changed in any chat. */
   changes: 0,
   /** Who is typing in each chat. */
@@ -326,9 +328,10 @@ export async function searchChats(query: string): Promise<ChatHit[]> {
   return (await invoke<ChatHits>('chat.search', { query })).hits
 }
 
-/** Open the add-account dialog at a chat service. */
-export function addChatAccount(service: string) {
-  chats$.adding.set(service)
+/** Open the add-account dialog at a chat service, `returning` to sign in again
+ *  to an account there. */
+export function addChatAccount(service: string, returning = false) {
+  chats$.assign({ adding: service, returning })
   ui$.setupOpen.set(true)
 }
 

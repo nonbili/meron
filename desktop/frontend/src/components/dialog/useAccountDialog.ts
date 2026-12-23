@@ -104,8 +104,13 @@ export function useAccountDialog() {
     feed_url: '',
     feedSettings: defaultFeedSettings,
   })
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  // A browser sign-in goes on while another form is filled in and saved, so it
+  // has its own of these.
+  const [formError, setFormError] = useState('')
+  const [oauthError, setOAuthError] = useState('')
+  const [savingForm, setSavingForm] = useState(false)
+  const [savingOAuth, setSavingOAuth] = useState(false)
+  const isOAuth = mode === 'gmail' || mode === 'outlook'
   const [discovering, setDiscovering] = useState(false)
   const [discoverNote, setDiscoverNote] = useState('')
   const [appPasswordHint, setAppPasswordHint] = useState<AppPasswordHint | null>(null)
@@ -129,13 +134,15 @@ export function useAccountDialog() {
     expires_in: number
   }>(null)
 
-  const selectCreatedAccount = (before: Set<string>, createdId?: string) => {
+  const selectCreatedAccount = (before: Set<string>, createdId: string | undefined, open: boolean) => {
     const accounts = accounts$.peek()
     const created =
       (createdId ? accounts.find((acc) => acc.id === createdId) : null) ?? accounts.find((acc) => !before.has(acc.id))
     if (!created) return null
-    openMailAccount(created.id)
-    ui$.selectedThread.set('')
+    if (open) {
+      openMailAccount(created.id)
+      ui$.selectedThread.set('')
+    }
     return created
   }
 
@@ -209,7 +216,8 @@ export function useAccountDialog() {
       feed_url: '',
       feedSettings: defaultFeedSettings,
     })
-    setError('')
+    setFormError('')
+    setOAuthError('')
     setExchangedTokens(null)
     setAppPasswordHint(null)
     setSignInHint(null)
@@ -244,6 +252,14 @@ export function useAccountDialog() {
     setSignInHint(null)
   }
 
+  /** Whether the form a sign-in was begun in is still the one in front, not
+   * another the user went on to while the browser was open. Google and Microsoft
+   * share the one OAuth form. */
+  const oauthFormInFront = () => {
+    const form = ui$.setupMode.peek()
+    return mountedRef.current && chats$.adding.peek() === null && (form === 'gmail' || form === 'outlook')
+  }
+
   async function pollProfile(intervalId: any, provider: 'gmail' | 'outlook', state?: string) {
     const addCommand = provider === 'outlook' ? 'account.addOutlookOAuth' : 'account.addGmailOAuth'
     const providerLabel = provider === 'outlook' ? 'Microsoft' : 'Google'
@@ -273,10 +289,7 @@ export function useAccountDialog() {
         clearInterval(intervalId)
         ;(window as any)._oauthPollInterval = null
         setWaitingForGoogle(false)
-        // The user may have moved to another form while the browser was open;
-        // Google and Microsoft share the one OAuth form.
-        const oauthForm = ui$.setupMode.peek()
-        if (oauthForm === 'gmail' || oauthForm === 'outlook') setError(res.error)
+        setOAuthError(res.error)
         return
       }
       if (res.exchanged && res.added) {
@@ -286,11 +299,11 @@ export function useAccountDialog() {
         setWaitingForGoogle(false)
         const id = res.added.account?.id
         if (reconnectAccount) clearSyncErrorFor(id ?? reconnectAccount.id)
-        ui$.reconnectAccountId.set('')
-        // Unless the user went on to add a chat account there.
-        if (!chats$.adding.peek()) ui$.setupOpen.set(false)
+        if (mountedRef.current) ui$.reconnectAccountId.set('')
+        const inFront = oauthFormInFront()
+        if (inFront) ui$.setupOpen.set(false)
         await boot()
-        selectCreatedAccount(before, id)
+        selectCreatedAccount(before, id, inFront)
         return
       }
       if (res.exchanged && res.profile) {
@@ -298,12 +311,14 @@ export function useAccountDialog() {
         clearInterval(intervalId)
         ;(window as any)._oauthPollInterval = null
         setWaitingForGoogle(false)
-        setLoading(true)
-        setForm((f) => ({
-          ...f,
-          email: res.profile!.email,
-          display_name: res.profile!.display_name,
-        }))
+        setSavingOAuth(true)
+        if (oauthFormInFront()) {
+          setForm((f) => ({
+            ...f,
+            email: res.profile!.email,
+            display_name: res.profile!.display_name,
+          }))
+        }
         setExchangedTokens({
           avatar_url: res.profile!.avatar_url,
           access_token: res.profile!.access_token,
@@ -322,26 +337,26 @@ export function useAccountDialog() {
           expires_in: res.profile.expires_in,
         })
         if (reconnectId) clearSyncErrorFor(added.account?.id ?? reconnectId)
-        ui$.reconnectAccountId.set('')
-        // Unless the user went on to add a chat account there.
-        if (!chats$.adding.peek()) ui$.setupOpen.set(false)
+        if (mountedRef.current) ui$.reconnectAccountId.set('')
+        const inFront = oauthFormInFront()
+        if (inFront) ui$.setupOpen.set(false)
         await boot()
-        const created = selectCreatedAccount(before, added.account?.id)
+        const created = selectCreatedAccount(before, added.account?.id, inFront)
         offerCalendar(before, created, provider)
       }
     } catch (err) {
       console.error('Failed to poll profile', err)
       setWaitingForGoogle(false)
-      setError(errorMessage(err, `${providerLabel} sign-in completed, but account save failed`))
+      setOAuthError(errorMessage(err, `${providerLabel} sign-in completed, but account save failed`))
     } finally {
-      setLoading(false)
+      setSavingOAuth(false)
     }
   }
 
   async function beginOAuth(provider: 'gmail' | 'outlook' = oauthProvider) {
     const providerLabel = provider === 'outlook' ? 'Microsoft' : 'Google'
     try {
-      setError('')
+      setOAuthError('')
       ui$.setupMode.set(provider)
       setWaitingForGoogle(true)
       // A poll left from an earlier sign-in would hear this one replaced it.
@@ -373,7 +388,7 @@ export function useAccountDialog() {
       }
     } catch (err) {
       setWaitingForGoogle(false)
-      setError(errorMessage(err, `Failed to begin ${providerLabel} sign in`))
+      setOAuthError(errorMessage(err, `Failed to begin ${providerLabel} sign in`))
     }
   }
 
@@ -500,6 +515,9 @@ export function useAccountDialog() {
   }
 
   async function submit(certPin?: string, smtpCertPin?: string) {
+    const setError = isOAuth ? setOAuthError : setFormError
+    const setLoading = isOAuth ? setSavingOAuth : setSavingForm
+    const savedForm = ui$.setupMode.peek()
     pins.current = { imap: certPin, smtp: smtpCertPin }
     try {
       setError('')
@@ -565,14 +583,25 @@ export function useAccountDialog() {
         createdId = added.account?.id ?? ''
       }
       if (reconnectId) clearSyncErrorFor(createdId || reconnectId)
-      if (!chats$.adding.peek()) ui$.setupOpen.set(false)
-      ui$.reconnectAccountId.set('')
+      // Unless the user went on to another form, maybe to sign in there, or
+      // closed this dialog.
+      const inFront = mountedRef.current && chats$.adding.peek() === null && ui$.setupMode.peek() === savedForm
+      if (inFront) ui$.setupOpen.set(false)
+      else {
+        // Nothing of this account may go to the next one's server.
+        setForm((now) => ({
+          ...now,
+          ...(now.password === form.password ? { password: '' } : {}),
+          ...(now.email === form.email ? { email: '', username: '' } : {}),
+        }))
+      }
+      if (mountedRef.current) ui$.reconnectAccountId.set('')
       await boot()
-      const created = selectCreatedAccount(before, createdId)
+      const created = selectCreatedAccount(before, createdId, inFront)
       // When the dialog was opened from within Settings, drop straight into the
       // new account's panel; boot() has refreshed accounts$, so the one id not in
       // the pre-save snapshot is the account we just created.
-      if (ui$.settingsOpen.peek()) {
+      if (inFront && ui$.settingsOpen.peek()) {
         if (created) ui$.accountSettingsId.set(created.id)
       }
       offerCalendar(before, created, mode)
@@ -603,6 +632,7 @@ export function useAccountDialog() {
     }
   }
 
+  const loading = isOAuth ? savingOAuth : savingForm
   const saveDisabled =
     loading ||
     (mode === 'gmail' || mode === 'outlook'
@@ -620,7 +650,7 @@ export function useAccountDialog() {
     outlookConfigured,
     form,
     setForm,
-    error,
+    error: isOAuth ? oauthError : formError,
     loading,
     discovering,
     discoverNote,

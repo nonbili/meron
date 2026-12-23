@@ -1,4 +1,4 @@
-import { KeyRound, Mail, MessageCircle, Rss, Send } from 'lucide-react'
+import { KeyRound, Mail, Rss } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SetupMode } from '../../states/ui'
 import { onMeronServer } from '../../lib/gateway'
@@ -79,11 +79,7 @@ export const PROVIDERS: ProviderDef[] = [
   },
 ]
 
-/** A chat service's icon in the same picker. */
-export function chatServiceIcon(service: string, size: number): ReactNode {
-  if (service === 'telegram') return <Send size={size} className="text-sky-500" />
-  return <MessageCircle size={size} className={service === 'signal' ? 'text-blue-500' : 'text-accent'} />
-}
+export type AccountTab = 'mail' | 'chat' | 'rss'
 
 /** The setup tabs this window offers: on a Meron server, only mailboxes are
  * added, and with a password only where they are on its own mail servers. */

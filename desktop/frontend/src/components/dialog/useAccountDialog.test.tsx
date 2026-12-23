@@ -454,6 +454,111 @@ describe('account setup, reconnect and edit', () => {
     return email
   }
 
+  it.each([
+    ['password', 'gmail'],
+    ['sign-in', 'rss'],
+  ] as const)('stays with the form in front when a slow %s save finishes', async (slow, next) => {
+    prepareGmailSetup()
+    const kept = { ...account, id: 'kept@example.test', email: 'kept@example.test', needs_reconnect: false }
+    accounts$.set([kept])
+    listedAccounts = [kept, ...listedAccounts]
+    ui$.setupOpen.set(true)
+    ui$.selectedAccount.set(kept.id)
+    const command = slow === 'password' ? 'account.addPassword' : 'account.addGmailOAuth'
+    const app = (window as any).go.main.App
+    const invoke = app.Invoke
+    let finish = () => {}
+    app.Invoke = async (name: string, payload: any) => {
+      if (name === command) await new Promise<void>((done) => (finish = done))
+      if (name === 'app.prefsGet') return { prefs: { session_account: kept.id } }
+      return invoke(name, payload)
+    }
+    if (slow === 'password') ui$.setupMode.set('custom')
+    const hook = renderHook(() => useAccountDialog())
+    await act(async () => {
+      if (slow === 'password') {
+        hook.result.current.setForm((form) => ({ ...form, email: profileEmail, password: 'mail-only' }))
+      } else await hook.result.current.beginOAuth('gmail')
+    })
+    await act(async () => {
+      if (slow === 'password') void hook.result.current.save()
+      else jest.advanceTimersByTime(1000)
+    })
+    act(() => ui$.setupMode.set(next))
+    // The other form was saved meanwhile, which closed the dialog.
+    if (slow === 'sign-in') ui$.setupOpen.set(false)
+    await act(async () => finish())
+    expect(accounts$.peek().some((entry) => entry.email === profileEmail)).toBe(true)
+    expect(ui$.setupOpen.peek()).toBe(slow === 'password')
+    expect(hook.result.current.form.password).toBe('')
+    expect(ui$.selectedAccount.peek()).toBe(kept.id)
+  })
+
+  it('leaves a newer dialog alone when the save of a closed one finishes', async () => {
+    const app = (window as any).go.main.App
+    const invoke = app.Invoke
+    let finish = () => {}
+    app.Invoke = async (name: string, payload: any) => {
+      if (name === 'account.addPassword') await new Promise<void>((done) => (finish = done))
+      return invoke(name, payload)
+    }
+    ui$.reconnectAccountId.set('')
+    ui$.setupMode.set('custom')
+    const closed = renderHook(() => useAccountDialog())
+    await act(async () =>
+      closed.result.current.setForm((form) => ({ ...form, email: 'slow@example.test', password: 'mail-only' })),
+    )
+    await act(async () => void closed.result.current.save())
+    closed.unmount()
+    ui$.reconnectAccountId.set(account.id)
+    ui$.setupOpen.set(true)
+    renderHook(() => useAccountDialog())
+    await act(async () => finish())
+    expect(saved?.email).toBe('slow@example.test')
+    expect(ui$.setupOpen.peek()).toBe(true)
+    expect(ui$.reconnectAccountId.peek()).toBe(account.id)
+  })
+
+  it('says why a sign-in failed on its own form only', async () => {
+    prepareGmailSetup()
+    accounts$.set([{ ...account, needs_reconnect: false }])
+    ui$.setupOpen.set(true)
+    pollError = 'Access was denied'
+    render(<SetupFlow />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    })
+    fireEvent.click(screen.getByRole('tab', { name: 'RSS' }))
+    await act(async () => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByText(pollError)).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Mail' }))
+    expect(screen.getByText(pollError)).toBeTruthy()
+  })
+
+  it('leaves another form alone when a sign-in finishes, and asks about the calendar after it', async () => {
+    prepareGmailSetup()
+    accounts$.set([{ ...account, needs_reconnect: false }])
+    ui$.setupOpen.set(true)
+    ui$.selectedAccount.set('unified')
+    render(<SetupFlow />)
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in with Google' }))
+    })
+    fireEvent.click(screen.getByRole('tab', { name: 'RSS' }))
+    fireEvent.change(screen.getByLabelText('Account Name'), { target: { value: 'My feeds' } })
+    await act(async () => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(accounts$.peek().some((entry) => entry.email === profileEmail)).toBe(true)
+    expect((screen.getByLabelText('Account Name') as HTMLInputElement).value).toBe('My feeds')
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(ui$.selectedAccount.peek()).toBe('unified')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('dialog').textContent).toContain('Google Calendar')
+  })
+
   it('skips the calendar prompt when discovery finds no service', async () => {
     await addCustomMailbox()
     expect(screen.queryByRole('dialog')).toBeNull()
