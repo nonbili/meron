@@ -2,6 +2,7 @@ package meron
 
 import (
 	"fmt"
+	"slices"
 	"sync"
 )
 
@@ -14,14 +15,20 @@ type chatRef struct {
 	chat    int64
 }
 
+// shownChat is a notification on screen, and the message it shows.
+type shownChat struct {
+	handle  string
+	message float64
+}
+
 // chatNotifications are the ones on screen, as far as we know: one a chat.
 // Showing and hiding take turns, so that a chat read while its notification is
 // on the way still loses it.
 type chatNotifications struct {
-	mu      sync.Mutex
-	handles map[chatRef]string
-	show    func(notification) string
-	hide    func(string)
+	mu    sync.Mutex
+	shown map[chatRef]shownChat
+	show  func(notification) string
+	hide  func(string)
 }
 
 func chatOf(detail map[string]any) chatRef {
@@ -62,24 +69,28 @@ func (c *chatNotifications) arrived(detail map[string]any, labels nativeLabels) 
 	ref := chatOf(detail)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if old := c.handles[ref]; old != "" {
-		c.hide(old)
-		delete(c.handles, ref)
+	if old, ok := c.shown[ref]; ok {
+		c.hide(old.handle)
+		delete(c.shown, ref)
 	}
 	if handle := c.show(chatNotification(detail, labels)); handle != "" {
-		c.handles[ref] = handle
+		message, _ := detail["message_id"].(float64)
+		c.shown[ref] = shownChat{handle: handle, message: message}
 	}
 }
 
-// settled withdraws a chat's notification, or those of an account that is gone.
+// settled withdraws a chat's notification unless its message is among those
+// left, or those of an account that is gone.
 func (c *chatNotifications) settled(detail map[string]any) {
 	gone := chatOf(detail)
+	left, _ := detail["left"].([]any)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for ref, handle := range c.handles {
-		if ref == gone || gone.chat == 0 && ref.account == gone.account {
-			c.hide(handle)
-			delete(c.handles, ref)
+	for ref, shown := range c.shown {
+		if ref == gone && !slices.Contains(left, any(shown.message)) ||
+			gone.chat == 0 && ref.account == gone.account {
+			c.hide(shown.handle)
+			delete(c.shown, ref)
 		}
 	}
 }
@@ -90,9 +101,9 @@ func (a *App) watchChatNotifications() chan<- func(*chatNotifications) {
 	work := make(chan func(*chatNotifications), 256)
 	go func() {
 		chats := &chatNotifications{
-			handles: map[chatRef]string{},
-			show:    a.showNotification,
-			hide:    a.hideNotification,
+			shown: map[chatRef]shownChat{},
+			show:  a.showNotification,
+			hide:  a.hideNotification,
 		}
 		for step := range work {
 			step(chats)

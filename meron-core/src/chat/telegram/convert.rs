@@ -572,16 +572,31 @@ fn content(
     let unsupported = match media {
         // A link's preview; the link itself is in the text.
         None | Some(MessageMedia::Empty | MessageMedia::WebPage(_)) => None,
+        // Gone some seconds after it is opened, so not to be kept here.
+        Some(MessageMedia::Photo(tl::types::MessageMediaPhoto {
+            ttl_seconds: Some(_),
+            ..
+        }))
+        | Some(MessageMedia::Document(tl::types::MessageMediaDocument {
+            ttl_seconds: Some(_),
+            ..
+        })) => Some("view_once"),
         Some(MessageMedia::Photo(media)) => match media.photo {
             Some(tl::enums::Photo::Photo(photo)) => {
-                content.media.push(photo_media(&photo));
+                content.media.push(Media {
+                    spoiler: media.spoiler,
+                    ..photo_media(&photo)
+                });
                 None
             }
             _ => Some("expired"),
         },
         Some(MessageMedia::Document(media)) => match media.document {
             Some(tl::enums::Document::Document(document)) => {
-                content.media.push(document_media(&document));
+                content.media.push(Media {
+                    spoiler: media.spoiler,
+                    ..document_media(&document)
+                });
                 None
             }
             _ => Some("expired"),
@@ -737,6 +752,7 @@ fn photo_media(photo: &tl::types::Photo) -> Media {
         width,
         height,
         duration_ms: 0,
+        spoiler: false,
     }
 }
 
@@ -757,6 +773,7 @@ fn document_media(document: &tl::types::Document) -> Media {
         width: 0,
         height: 0,
         duration_ms: 0,
+        spoiler: false,
     };
     let (mut sticker, mut animated) = (false, false);
     for attribute in &document.attributes {

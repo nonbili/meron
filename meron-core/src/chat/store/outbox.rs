@@ -99,10 +99,37 @@ fn entry((mut entry, command, identity, delivery): RawEntry) -> Result<OutboxEnt
 impl ChatStore {
     /// Record what the user asked for. A message shows up in the conversation
     /// at once, marked pending; its id is returned.
-    pub fn enqueue(&self, mut command: Command, now: i64) -> Result<Option<i64>> {
-        let (conversation, message) = {
-            let mut conn = self.conn();
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    pub fn enqueue(&self, command: Command, now: i64) -> Result<Option<i64>> {
+        let ids = self.enqueue_all(vec![command], now)?;
+        Ok(ids.into_iter().next().flatten())
+    }
+
+    /// Record several at once: all of them or, on an error, none, whose files
+    /// are gone then.
+    pub fn enqueue_all(&self, mut commands: Vec<Command>, now: i64) -> Result<Vec<Option<i64>>> {
+        let queued = self.try_enqueue(&mut commands, now);
+        if queued.is_err() {
+            for command in &commands {
+                if let Command::Send { content, .. } = command {
+                    self.drop_outgoing(&content.media);
+                }
+            }
+        }
+        let (conversations, messages) = queued?;
+        self.sends_changed.notify_one();
+        self.notify(ChatEvent::Changed(conversations));
+        Ok(messages)
+    }
+
+    fn try_enqueue(
+        &self,
+        commands: &mut [Command],
+        now: i64,
+    ) -> Result<(Vec<i64>, Vec<Option<i64>>)> {
+        let mut queued = (Vec::new(), Vec::new());
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for command in commands {
             let conversation: i64 = tx
                 .query_row(
                     "SELECT id FROM conversations WHERE remote_id = ?1",
@@ -111,15 +138,15 @@ impl ChatStore {
                 )
                 .optional()?
                 .context("no such conversation")?;
-            if let Command::Edit { target, .. } | Command::React { target, .. } = &command
+            if let Command::Edit { target, .. } | Command::React { target, .. } = &*command
                 && !is_known(&tx, target)?
             {
                 bail!("the message is gone");
             }
-            if let Command::Send { content, .. } | Command::Edit { content, .. } = &mut command {
+            if let Command::Send { content, .. } | Command::Edit { content, .. } = &mut *command {
                 drop_invalid_entities(content);
             }
-            let message = match &command {
+            let message = match &mut *command {
                 Command::Send {
                     content,
                     reply_to,
@@ -127,6 +154,7 @@ impl ChatStore {
                     ..
                 } => {
                     let id = next_id(&tx)?;
+                    self.claim_files(id, content)?;
                     tx.execute(
                         "INSERT INTO messages (id, conversation_id, sender_id, outgoing, position,
                                                date, thread, reply_scope, reply_ref, state, text,
@@ -166,15 +194,16 @@ impl ChatStore {
                     uuid::Uuid::new_v4().simple().to_string(),
                     conversation,
                     message,
-                    serde_json::to_string(&command)?
+                    serde_json::to_string(command)?
                 ],
             )?;
-            tx.commit()?;
-            (conversation, message)
-        };
-        self.sends_changed.notify_one();
-        self.notify(ChatEvent::Changed(vec![conversation]));
-        Ok(message)
+            if !queued.0.contains(&conversation) {
+                queued.0.push(conversation);
+            }
+            queued.1.push(message);
+        }
+        tx.commit()?;
+        Ok(queued)
     }
 
     /// The next entry to send. Entries of one conversation go in order: a
@@ -254,8 +283,16 @@ impl ChatStore {
                         Some(message) => confirm(&tx, message, receipt, &mut touched)?,
                         None => carried_out(&tx, &serde_json::from_str(&command)?, &mut touched)?,
                     }
+                    let synced = message.map(|message| is_synced(&tx, message)).transpose()?;
                     for change in &receipt.changes {
                         apply(&tx, change, &mut touched)?;
+                    }
+                    // What the receipt says of the message didn't come from
+                    // syncing, which may still have older ones to bring.
+                    if let Some(message) = message
+                        && synced == Some(false)
+                    {
+                        tx.execute("UPDATE messages SET synced = 0 WHERE id = ?1", [message])?;
                     }
                 }
                 Outcome::Accepted if message.is_some() => {
@@ -352,6 +389,14 @@ impl ChatStore {
         let rows = stmt.query_map([], raw_entry)?;
         rows.map(|row| entry(row?)).collect()
     }
+}
+
+fn is_synced(tx: &Connection, message: i64) -> Result<bool> {
+    let query = "SELECT synced FROM messages WHERE id = ?1";
+    let synced = tx
+        .query_row(query, [message], |row| row.get(0))
+        .optional()?;
+    Ok(synced.unwrap_or(false))
 }
 
 fn mark_message(

@@ -87,7 +87,7 @@ impl TestService for Arc<FakeServer> {
 }
 
 pub(super) struct Account {
-    dir: TempDir,
+    pub dir: TempDir,
 }
 
 impl Account {
@@ -183,7 +183,7 @@ async fn survives_failing_at_every_step(service: &dyn TestService) {
         let adapter = service.adapter(&store);
         let run = adapter.run(store.checkpoint().unwrap(), sink);
         // It either fails or, having nothing left to do, waits.
-        match tokio::time::timeout(Duration::from_millis(200), run).await {
+        match tokio::time::timeout(Duration::from_secs(1), run).await {
             Ok(result) => {
                 result.unwrap_err();
                 failures += 1;

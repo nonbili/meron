@@ -1,4 +1,4 @@
-import { AlertCircle, Check, CheckCheck, Clock, Copy, Paperclip, Pencil, Reply, Trash2 } from 'lucide-react'
+import { AlertCircle, Check, CheckCheck, Clock, Copy, Download, Pencil, Reply, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Chat, ChatMessage, ChatQuote } from '../../generated/protocol'
 import { useTranslation } from '../../lib/i18n'
@@ -9,6 +9,7 @@ import { REACTION_EMOJI } from '../../states/reactions'
 import { confirmAction } from '../../states/ui'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
+import { ChatMedia, saveChatMedia } from './ChatMedia'
 import { ChatText } from './ChatText'
 import { kindText, noticeText, serviceName, useChatLabels } from './labels'
 
@@ -19,11 +20,6 @@ export const maskedText = (message: ChatMessage) =>
   message.runs.map(({ text, styles }) => (styles.includes('spoiler') ? text.replace(/\S/gu, '▒') : text)).join('')
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-
-function duration(ms: number) {
-  const seconds = Math.round(ms / 1000)
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-}
 
 function StateMark({ message }: { message: ChatMessage }) {
   const label = useChatLabels()
@@ -42,6 +38,7 @@ function StateMark({ message }: { message: ChatMessage }) {
 export function ChatBubble({
   chat,
   service,
+  canDownload,
   message,
   /** Whether it starts a run of messages from one sender. */
   first,
@@ -52,6 +49,7 @@ export function ChatBubble({
 }: {
   chat: Chat
   service: string
+  canDownload: boolean
   message: ChatMessage
   first: boolean
   highlighted: boolean
@@ -149,15 +147,16 @@ export function ChatBubble({
           </button>
         )}
         {message.media.map((media, index) => (
-          <div
-            key={index}
-            title={label('mediaElsewhere', { service: serviceName(service) })}
-            className="my-1 flex items-center gap-2 rounded-lg bg-black/[0.04] px-2.5 py-1.5 text-xs dark:bg-white/[0.06]"
-          >
-            <Paperclip size={13} aria-hidden="true" className="shrink-0 text-secondary" />
-            <span className="min-w-0 truncate">{media.name || kindText(label, media.kind) || label('mediaFile')}</span>
-            {media.duration_ms > 0 && <span className="shrink-0 text-secondary">{duration(media.duration_ms)}</span>}
-          </div>
+          <ChatMedia
+            // An edit can put another file in its place.
+            key={`${index}:${media.id}:${media.spoiler}`}
+            accountId={chat.account_id}
+            service={service}
+            available={canDownload}
+            messageId={message.id}
+            index={index}
+            media={media}
+          />
         ))}
         {message.unsupported && (
           <p className="text-xs text-secondary italic">
@@ -249,6 +248,18 @@ export function ChatBubble({
           )}
           {chat.can_send && chat.can_reply && sent && item(Reply, label('reply'), onReply)}
           {text && item(Copy, label('copy'), () => void copyText(text))}
+          {message.media.map(
+            (media, index) =>
+              (media.file || canDownload) && (
+                <div key={index}>
+                  {item(
+                    Download,
+                    label('saveFile'),
+                    () => void saveChatMedia(chat.account_id, message.id, index, media),
+                  )}
+                </div>
+              ),
+          )}
           {chat.can_edit && message.outgoing && sent && text && item(Pencil, label('edit'), onEdit)}
           {sent && chat.can_delete_for_me && item(Trash2, label('deleteForMe'), () => void remove(false), true)}
           {sent && canDelete && item(Trash2, label('deleteForEveryone'), () => void remove(true), true)}

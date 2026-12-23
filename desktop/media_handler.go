@@ -41,6 +41,16 @@ func mediaHandler() http.Handler {
 			secure.ServeHTTP(w, r)
 			return
 		}
+		if key, ok := strings.CutPrefix(r.URL.Path, "/media/"); ok && strings.HasPrefix(key, chatMediaPrefix) {
+			dir, name, ok := chatFile(key)
+			if !ok {
+				http.NotFound(w, r)
+				return
+			}
+			r.URL.Path = "/media/" + name
+			mediaHandlerAt(dir).ServeHTTP(w, r)
+			return
+		}
 		plain.ServeHTTP(w, r)
 	})
 }

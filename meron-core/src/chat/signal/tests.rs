@@ -2,6 +2,7 @@ use libsignal_service::content::{
     ContentBody, DataMessage, DataMessageFlags, DecryptionErrorMessage, EditMessage,
     GroupContextV2, Reaction, ReceiptMessage, SyncMessage, TypingMessage, sync_message,
 };
+use libsignal_service::proto::attachment_pointer::AttachmentIdentifier;
 use libsignal_service::proto::content::Content as Proto;
 use libsignal_service::proto::data_message::{AdminDelete, Delete, PollCreate};
 use libsignal_service::proto::{
@@ -15,15 +16,19 @@ use libsignal_service::protocol::{
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::account::{ACCEPTED, ACCOUNT, SENT};
+use super::account::{ACCEPTED, ACCOUNT, ASKED, SENT, UPLOADED};
 use super::convert::{message_ref, next_position, to_signal};
 use super::keys::{Identity, Keys, Own};
 use super::test_server::*;
 use crate::chat::adapter::*;
-use crate::chat::conformance::{Account, TestService, eventually, same_as_service, send, stored};
+use crate::chat::conformance::{
+    Account, SendFault, TestService, eventually, same_as_service, send, stored,
+};
 use crate::chat::model::*;
 use crate::chat::runtime::{AccountRuntime, now_ms};
-use crate::chat::store::{ChatEvent, ChatStore, ConversationRow, MessageRow, OutboxState};
+use crate::chat::store::{
+    ChatEvent, ChatStore, ConversationRow, MessageRow, OutboxState, PrivateWrite,
+};
 
 struct Fixture {
     server: Arc<Server>,
@@ -1205,7 +1210,11 @@ async fn a_new_link_takes_over_the_account() {
         ("aci.identity", ALICE.to_string(), true),
         (ACCEPTED, ALICE.to_string(), true),
         (SENT, f.server.sent_to(ALICE)[0].0.to_string(), true),
+        // Who is in a group now is to be asked again.
+        (ASKED, "group:1".to_string(), false),
     ];
+    let asked = super::account::write(ASKED, "group:1", Some(&()));
+    f.store.write_private(&[asked.unwrap()]).unwrap();
     let there = |space: &str, key: &str| f.store.private(space, key).unwrap().is_some();
     for (space, key, _) in &spaces {
         assert!(there(space, key), "{space}");
@@ -1224,4 +1233,262 @@ async fn a_new_link_takes_over_the_account() {
         f.store.private(ACCOUNT, "").unwrap(),
         new.private(ACCOUNT, "").unwrap()
     );
+}
+
+/// Signal has the files for some weeks. After that there is nothing to get.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_received_file_is_fetched_and_checked() {
+    let f = fixture().await;
+    let tree = f.server.store_file("image/jpeg", None, b"a tree".to_vec());
+    let mut swapped = f.server.store_file("text/plain", None, b"one".to_vec());
+    swapped.digest = tree.digest.clone();
+    let mut gone = tree.clone();
+    gone.attachment_identifier = Some(AttachmentIdentifier::CdnKey("long ago".into()));
+    let sent = f.server.deliver(
+        ALICE,
+        DataMessage {
+            attachments: vec![tree, swapped, gone],
+            ..f.server.text(false, "look")
+        },
+    );
+    f.settled().await;
+    let row = f.messages(ALICE).remove(0);
+    let adapter = f.server.signal_adapter(&f.store);
+    let to = f.store.new_download().unwrap();
+    let [tree, swapped, gone] = &row.content.media[..] else {
+        panic!("three files");
+    };
+    let fetch = |media| adapter.download(ALICE, &row.refs[0], media, &to);
+    fetch(tree).await.unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"a tree");
+    std::fs::remove_file(&to).unwrap();
+    fetch(swapped).await.unwrap_err();
+    let err = fetch(gone).await.unwrap_err();
+    assert!(err.to_string().contains("no longer"));
+    assert!(!to.exists());
+
+    // An edit is of the words.
+    f.server.deliver(
+        ALICE,
+        EditMessage {
+            target_sent_timestamp: Some(sent),
+            data_message: Some(f.server.text(false, "look at this")),
+        },
+    );
+    f.settled().await;
+    let edited = f.messages(ALICE).remove(0);
+    assert_eq!(edited.content.text, "look at this");
+    assert_eq!(edited.content.media, row.content.media);
+}
+
+fn send_file(f: &Fixture, to: &str, text: &str, bytes: &[u8]) -> i64 {
+    let picked = f.account.dir.join("notes.txt");
+    std::fs::write(&picked, bytes).unwrap();
+    let media = f.store.import_file(&picked, "notes.txt", "text/plain");
+    let command = Command::Send {
+        conversation: to.into(),
+        content: Content {
+            media: vec![media.unwrap()],
+            ..Content::text(text)
+        },
+        reply_to: None,
+        thread: None,
+    };
+    f.store.enqueue(command, now_ms()).unwrap().unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_is_uploaded_once_and_stays_with_its_message() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    // Tried twice.
+    f.server.fail_next_send(SendFault::LostSend);
+    let id = send_file(&f, ALICE, "", b"hello");
+    f.sent().await;
+    assert_eq!(f.server.state().uploads, 1);
+    let (_, message) = f.server.sent_to(ALICE).remove(0);
+    assert_eq!(message.body, None);
+    let [file] = &message.attachments[..] else {
+        panic!("one file");
+    };
+    assert_eq!((file.file_name(), file.size()), ("notes.txt", 5));
+
+    // What it says about the file is enough to get it back.
+    let row = f.store.message(id).unwrap().unwrap();
+    let media = &row.content.media[0];
+    let kept = f.store.file(id, media).unwrap();
+    assert_eq!(std::fs::read(&kept).unwrap(), b"hello");
+    let to = f.store.new_download().unwrap();
+    let adapter = f.server.signal_adapter(&f.store);
+    adapter
+        .download(ALICE, &row.refs[0], media, &to)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"hello");
+
+    f.enqueue(Command::Edit {
+        conversation: ALICE.into(),
+        target: row.refs[0].clone(),
+        content: Content::text("my notes"),
+    });
+    f.sent().await;
+    let edit = f.server.state().sent.iter().find_map(|sent| {
+        let Proto::EditMessage(edit) = &sent.content else {
+            return None;
+        };
+        edit.data_message.clone()
+    });
+    assert_eq!(edit.unwrap().attachments, message.attachments);
+    let row = f.store.message(id).unwrap().unwrap();
+    assert_eq!(row.content.text, "my notes");
+    assert_eq!(f.store.file(id, &row.content.media[0]), Some(kept));
+
+    // Where a photo was taken stays here.
+    let photo = b"\xff\xd8\xff\xfe\0\x06home\xff\xd9";
+    let id = send_file(&f, ALICE, "", photo);
+    f.sent().await;
+    let (_, message) = f.server.sent_to(ALICE).pop().unwrap();
+    assert_eq!(message.attachments[0].size(), 12);
+    let row = f.store.message(id).unwrap().unwrap();
+    let media = &row.content.media[0];
+    let fetch = adapter.download(ALICE, &row.refs[0], media, &to);
+    fetch.await.unwrap();
+    // Where it was put is not kept any longer than the message.
+    assert!(f.store.private_all(UPLOADED).unwrap().is_empty());
+    let there = std::fs::read(&to).unwrap();
+    assert_eq!(there, b"\xff\xd8\xff\xef\0\x06\0\0\0\0\xff\xd9");
+    let kept = f.store.file(id, &row.content.media[0]).unwrap();
+    assert_eq!(std::fs::read(kept).unwrap(), photo);
+
+    let id = send_file(&f, ALICE, "", b"too large");
+    eventually("it is refused", || {
+        f.store.message(id).unwrap().unwrap().state == MessageState::Failed
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_they_could_not_get_is_sent_to_them_again() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    send_file(&f, ALICE, "", b"hello");
+    f.sent().await;
+    let first = f.server.sent_to(ALICE).remove(0);
+    f.server.deliver(
+        ALICE,
+        ContentBody::DecryptionErrorMessage(DecryptionErrorMessage {
+            ratchet_key: None,
+            timestamp: Some(first.0),
+            device_id: Some(2),
+        }),
+    );
+    eventually("it is sent again", || f.server.sent_to(ALICE).len() == 2).await;
+    let again = f.server.sent_to(ALICE).remove(1);
+    assert_eq!(again.0, first.0);
+    assert_eq!(again.1.attachments, first.1.attachments);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_group_is_asked_who_is_in_it_and_an_edit_goes_to_those_who_were() {
+    let f = fixture_on(Server::new(true)).await;
+    let group = the_group();
+    f.server.deliver(ALICE, f.server.text(true, "hi all"));
+    eventually("the group is known", || {
+        f.chat(&group).is_some_and(|chat| chat.capabilities.send)
+    })
+    .await;
+    // Linked again since: nobody knows who is still in it.
+    let forget = PrivateWrite {
+        space: ASKED.into(),
+        key: group.clone(),
+        value: None,
+    };
+    f.store.write_private(&[forget]).unwrap();
+    let id = send_file(&f, &group, "", b"hello");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(f.server.sent_to(ALICE).is_empty());
+    let sink = f.store.clone();
+    let asked = super::account::write(ASKED, &group, Some(&()));
+    sink.write_private(&[asked.unwrap()]).unwrap();
+    f.sent().await;
+    assert_eq!(f.server.sent_to(ALICE).len(), 1);
+
+    // As if Bob had joined after that.
+    let row = f.store.message(id).unwrap().unwrap();
+    let (_, sent) = super::convert::parse_ref(&row.refs[0]).unwrap();
+    let reached = super::account::write(SENT, &sent.to_string(), Some(&[ALICE]));
+    f.store.write_private(&[reached.unwrap()]).unwrap();
+    f.enqueue(Command::Edit {
+        conversation: group,
+        target: row.refs[0].clone(),
+        content: Content::text("my notes"),
+    });
+    f.sent().await;
+    let state = f.server.state();
+    let edits = state
+        .sent
+        .iter()
+        .filter(|sent| matches!(sent.content, Proto::EditMessage(_)));
+    let to: Vec<_> = edits.map(|sent| sent.to.clone()).collect();
+    assert_eq!(to, [ALICE]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_of_what_the_phone_sent_goes_to_those_who_got_it() {
+    let f = fixture_on(Server::new(true)).await;
+    let group = the_group();
+    f.server.deliver(ALICE, f.server.text(true, "hi all"));
+    eventually("the group is known", || {
+        f.chat(&group).is_some_and(|chat| chat.capabilities.send)
+    })
+    .await;
+    let from_phone = |at: u64, to: &[&str]| {
+        let file = f.server.store_file("text/plain", None, b"hello".to_vec());
+        f.phone_tells(sync_message::Content::Sent(sync::Sent {
+            timestamp: Some(at),
+            message: Some(DataMessage {
+                attachments: vec![file],
+                ..f.server.text(true, "notes")
+            }),
+            unidentified_status: to
+                .iter()
+                .map(|id| sync::sent::UnidentifiedDeliveryStatus {
+                    destination_service_id: Some(id.to_string()),
+                    ..Default::default()
+                })
+                .collect(),
+            ..sync::Sent::default()
+        }));
+    };
+    let edit = |text: &str| {
+        let row = f.messages(&group).pop().unwrap();
+        f.enqueue(Command::Edit {
+            conversation: group.clone(),
+            target: row.refs[0].clone(),
+            content: Content::text(text),
+        });
+    };
+    let edited = || {
+        let state = f.server.state();
+        let edits = state
+            .sent
+            .iter()
+            .filter(|sent| matches!(sent.content, Proto::EditMessage(_)));
+        edits.map(|sent| sent.to.clone()).collect::<Vec<_>>()
+    };
+    let at = now_ms() as u64;
+    from_phone(at, &[ALICE]);
+    f.settled().await;
+    edit("my notes");
+    f.sent().await;
+    assert_eq!(edited(), [ALICE]);
+
+    // Nobody knows who got this one.
+    from_phone(at + 5000, &[]);
+    f.settled().await;
+    edit("more notes");
+    f.sent().await;
+    assert_eq!(edited(), [ALICE]);
 }

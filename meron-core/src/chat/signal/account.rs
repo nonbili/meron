@@ -153,6 +153,9 @@ impl Timer {
 pub(super) const ACCOUNT: &str = "account";
 /// By conversation.
 pub(super) const GROUPS: &str = "groups";
+/// Groups that the server was asked about since this device was linked. While it
+/// wasn't, people may have left whom nothing should reach any more.
+pub(super) const ASKED: &str = "asked_groups";
 pub(super) const TIMERS: &str = "timers";
 /// Conversations, which for people are their ACIs. A blocked person's messages
 /// still arrive: the server doesn't know who sent them.
@@ -164,6 +167,9 @@ pub(super) const ACCEPTED: &str = "accepted";
 pub(super) const PROFILE_KEYS: &str = "profile_keys";
 /// By transaction: which members of a group a message has reached.
 pub(super) const DELIVERED: &str = "delivered";
+/// By transaction: where the files of a message on its way were uploaded to,
+/// and when.
+pub(super) const UPLOADED: &str = "uploaded";
 /// By the time of a message Meron sent: whom it reached, who may ask for it
 /// again.
 pub(super) const SENT: &str = "sent";

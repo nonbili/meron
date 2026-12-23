@@ -28,7 +28,7 @@ pub(super) struct Progress {
 }
 
 /// Accounts live on one of several servers, and only that one signs them in.
-fn other_server(err: &InvocationError) -> Option<i32> {
+pub(super) fn other_server(err: &InvocationError) -> Option<i32> {
     match err {
         InvocationError::Rpc(rpc) if rpc.code == 303 => rpc.value?.try_into().ok(),
         _ => None,

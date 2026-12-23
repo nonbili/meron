@@ -11,9 +11,11 @@ use serde::{Deserialize, Serialize};
 
 use super::TelegramAdapter;
 use super::convert::{Converter, PAID, entities, message_ref, peer_key, reaction};
+use super::files;
 use super::rpc::{call, fetch};
 use crate::chat::adapter::*;
-use crate::chat::model::{Change, Command, RemoteRef};
+use crate::chat::model::{Change, Command, Content, Media, RemoteRef};
+use crate::chat::photo::Cleaned;
 use crate::chat::store::ChatStore;
 
 /// How many pages back to look for a message that was sent.
@@ -52,6 +54,12 @@ pub(super) fn prepare(store: &ChatStore, txn: &str, command: Command) -> Result<
     {
         bail!("Messages here can only be deleted for everyone.");
     }
+    if let Command::Send { content, .. } = &command {
+        if content.media.len() > 1 {
+            bail!("a Telegram message has one attachment");
+        }
+        content.media.iter().try_for_each(files::check_size)?;
+    }
     let identity = Identity {
         random_id: random_id(txn).context("a transaction that isn't a UUID")?,
         after: store
@@ -66,7 +74,7 @@ pub(super) fn prepare(store: &ChatStore, txn: &str, command: Command) -> Result<
     })
 }
 
-fn message_id(target: &RemoteRef) -> Result<i32> {
+pub(super) fn message_id(target: &RemoteRef) -> Result<i32> {
     target
         .id
         .parse()
@@ -243,6 +251,26 @@ impl TelegramAdapter {
         let topic: Option<i32> = thread.as_deref().map(str::parse).transpose()?;
         // A message goes into a topic by answering its first message.
         let answered = reply_to.as_ref().map(message_id).transpose()?.or(topic);
+        let reply_to = answered.map(|reply_to_msg_id| {
+            tl::types::InputReplyToMessage {
+                reply_to_msg_id,
+                top_msg_id: topic,
+                reply_to_peer_id: None,
+                quote_text: None,
+                quote_entities: None,
+                quote_offset: None,
+                monoforum_peer_id: None,
+                todo_item_id: None,
+                poll_option: None,
+                quote_rich: None,
+            }
+            .into()
+        });
+        if let Some(media) = content.media.first() {
+            return self
+                .send_file(prepared, peer, content, media, reply_to)
+                .await;
+        }
         let request = tl::functions::messages::SendMessage {
             no_webpage: false,
             silent: false,
@@ -254,21 +282,7 @@ impl TelegramAdapter {
             invert_media: false,
             allow_paid_floodskip: false,
             peer: peer.clone(),
-            reply_to: answered.map(|reply_to_msg_id| {
-                tl::types::InputReplyToMessage {
-                    reply_to_msg_id,
-                    top_msg_id: topic,
-                    reply_to_peer_id: None,
-                    quote_text: None,
-                    quote_entities: None,
-                    quote_offset: None,
-                    monoforum_peer_id: None,
-                    todo_item_id: None,
-                    poll_option: None,
-                    quote_rich: None,
-                }
-                .into()
-            }),
+            reply_to,
             message: content.text.clone(),
             random_id,
             reply_markup: None,
@@ -289,28 +303,122 @@ impl TelegramAdapter {
                     Ok(Outcome::Confirmed(receipt))
                 }
                 None => {
-                    self.find_sent(conversation, peer, &content.text, after)
+                    self.find_sent(conversation, peer, content, None, after)
                         .await
                 }
             },
             // An earlier try arrived.
             Err(err) if err.is("RANDOM_ID_DUPLICATE") => {
-                self.find_sent(conversation, peer, &content.text, after)
+                self.find_sent(conversation, peer, content, None, after)
                     .await
             }
             Err(err) => failed(err),
         }
     }
 
+    async fn send_file(
+        &self,
+        prepared: &Prepared,
+        peer: tl::enums::InputPeer,
+        content: &Content,
+        media: &Media,
+        reply_to: Option<tl::enums::InputReplyTo>,
+    ) -> Result<Outcome> {
+        let conversation = prepared.command.conversation();
+        let Identity { random_id, after } = serde_json::from_slice(&prepared.identity)?;
+        let file = self.store.outgoing_file(media);
+        // Also a photo sent as such: Telegram would see where it was taken.
+        let file = match file.and_then(|path| Cleaned::open(&path)) {
+            Ok(file) => file,
+            Err(err) => return Ok(Outcome::Rejected(format!("{err:#}"))),
+        };
+        let size = file.len() as i64;
+        let file = match self.upload_file(file, &media.name).await {
+            Ok(file) => file,
+            Err(err) => {
+                return match err.downcast::<InvocationError>() {
+                    Ok(err) => failed(err),
+                    Err(err) => Err(err),
+                };
+            }
+        };
+        let mut as_photo = files::is_photo(media);
+        loop {
+            let request = tl::functions::messages::SendMedia {
+                silent: false,
+                background: false,
+                clear_draft: false,
+                noforwards: false,
+                update_stickersets_order: false,
+                invert_media: false,
+                allow_paid_floodskip: false,
+                peer: peer.clone(),
+                reply_to: reply_to.clone(),
+                media: files::input_media(media, file.clone(), as_photo),
+                message: content.text.clone(),
+                random_id,
+                reply_markup: None,
+                entities: Some(entities(content, &self.peers)),
+                schedule_date: None,
+                schedule_repeat_period: None,
+                send_as: None,
+                quick_reply_shortcut: None,
+                effect: None,
+                allow_paid_stars: None,
+                suggested_post: None,
+            };
+            return match call(&*self.rpc, &request).await {
+                Ok(updates) => match sent_id(updates.clone(), random_id, conversation) {
+                    Some((id, date, ttl)) => {
+                        let mut receipt = receipt(conversation, id, date, ttl);
+                        receipt.changes = self.sent_file(new_messages(updates), id)?;
+                        Ok(Outcome::Confirmed(receipt))
+                    }
+                    None => {
+                        self.find_sent(conversation, peer, content, Some(size), after)
+                            .await
+                    }
+                },
+                Err(err) if err.is("RANDOM_ID_DUPLICATE") => {
+                    self.find_sent(conversation, peer, content, Some(size), after)
+                        .await
+                }
+                // Too long and thin, say. As a file it can be anything.
+                Err(err) if as_photo && (err.is("PHOTO_*") || err.is("IMAGE_*")) => {
+                    as_photo = false;
+                    continue;
+                }
+                Err(err) => failed(err),
+            };
+        }
+    }
+
+    /// What Telegram made of a file: until syncing brings the message, nothing
+    /// else says how to get it again.
+    fn sent_file(&self, messages: Vec<tl::enums::Message>, id: i32) -> Result<Vec<Change>> {
+        let mut converter = Converter::new(self.self_id()?, &self.peers);
+        for message in messages {
+            if message.id() == id {
+                converter.message(message, true);
+            }
+        }
+        Ok(converter.batch.changes)
+    }
+
     /// Telegram has the message and won't say which it is: look for it. It is
     /// the first of ours with that text since before the first try. Should
     /// that be the same words from another device, then syncing brings ours,
     /// and there are two as there should be.
+    ///
+    /// Two files are not the same because their captions are. One is ours if it
+    /// has the `size` that was handed over, or is the only one; Telegram makes
+    /// photos and some videos anew.
     async fn find_sent(
         &self,
         conversation: &str,
         peer: tl::enums::InputPeer,
-        text: &str,
+        content: &Content,
+        size: Option<i64>,
         after: i64,
     ) -> Result<Outcome> {
         use tl::enums::messages::Messages;
@@ -324,7 +432,7 @@ impl TelegramAdapter {
             min_id: 0,
             hash: 0,
         };
-        let mut found = None;
+        let mut found = Vec::new();
         for _ in 0..FIND_PAGES {
             let messages = match fetch(&*self.rpc, &request).await? {
                 Messages::Messages(m) => m.messages,
@@ -335,8 +443,7 @@ impl TelegramAdapter {
             let Some(oldest) = messages.iter().map(|message| message.id()).min() else {
                 break;
             };
-            // Pages go back in time, so the last match is the first message.
-            found = messages
+            let matching = messages
                 .into_iter()
                 .filter_map(|message| match message {
                     tl::enums::Message::Message(message) if message.out => Some(message),
@@ -344,28 +451,80 @@ impl TelegramAdapter {
                 })
                 .filter(|message| {
                     // Telegram cuts off spaces at the ends.
-                    message.message.trim() == text.trim() && i64::from(message.id) > after
-                })
-                .min_by_key(|message| message.id)
-                .or(found);
+                    message.message.trim() == content.text.trim()
+                        && i64::from(message.id) > after
+                        && has_file(message) == size.is_some()
+                });
+            found.extend(matching);
             if i64::from(oldest) <= after {
                 break;
             }
             request.offset_id = oldest;
         }
-        Ok(match found {
-            Some(message) => Outcome::Confirmed(receipt(
-                conversation,
-                message.id,
-                message.date,
-                message.ttl_period,
-            )),
+        if size.is_some() && found.len() > 1 {
+            found.retain(|message| file_size(message) == size);
+            if found.len() != 1 {
+                // Syncing brings them all. Trying again would end here again, and
+                // hold up all that is to follow.
+                return Ok(Outcome::Rejected(
+                    "Telegram got a file like this. See if it is in the chat before sending it \
+                     again"
+                        .into(),
+                ));
+            }
+        }
+        Ok(match found.into_iter().min_by_key(|message| message.id) {
+            Some(message) => {
+                let mut receipt =
+                    receipt(conversation, message.id, message.date, message.ttl_period);
+                if !content.media.is_empty() {
+                    let id = message.id;
+                    receipt.changes = self.sent_file(vec![message.into()], id)?;
+                }
+                Outcome::Confirmed(receipt)
+            }
             // Deleted since, most likely. That is for the user to look into.
             None => Outcome::Rejected(
                 "Telegram already got this message once, but it isn't in the chat".into(),
             ),
         })
     }
+}
+
+fn has_file(message: &tl::types::Message) -> bool {
+    use tl::enums::MessageMedia;
+    matches!(
+        message.media,
+        Some(MessageMedia::Photo(_) | MessageMedia::Document(_))
+    )
+}
+
+fn file_size(message: &tl::types::Message) -> Option<i64> {
+    use tl::enums::{Document, MessageMedia};
+    match &message.media {
+        Some(MessageMedia::Document(media)) => match &media.document {
+            Some(Document::Document(document)) => Some(document.size),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn new_messages(updates: tl::enums::Updates) -> Vec<tl::enums::Message> {
+    use tl::enums::{Update, Updates};
+    let updates = match updates {
+        Updates::Updates(updates) => updates.updates,
+        Updates::Combined(updates) => updates.updates,
+        _ => Vec::new(),
+    };
+    updates
+        .into_iter()
+        .filter_map(|update| match update {
+            Update::NewMessage(update) => Some(update.message),
+            Update::NewChannelMessage(update) => Some(update.message),
+            _ => None,
+        })
+        .collect()
 }
 
 fn receipt(conversation: &str, id: i32, date: i32, ttl: Option<i32>) -> Receipt {

@@ -1626,11 +1626,42 @@ pub struct ChatSendParams {
     /// The message it answers, or 0.
     #[serde(default)]
     pub reply_to: i64,
+    /// What to send with it, each file in a message of its own.
+    #[serde(default)]
+    pub files: Vec<ChatSendFile>,
 }
 
 impl Params for ChatSendParams {
-    const STRICT: &'static [&'static str] = &["reply_to"];
+    const STRICT: &'static [&'static str] = &["reply_to", "files"];
 }
+
+/// A file on this machine, which is copied.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSendFile {
+    pub path: String,
+    pub name: String,
+    pub mime: String,
+    /// In pixels, for a picture, or 0 when unknown.
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+}
+
+/// `chat.download`: fetch an attachment, unless it is here.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatDownloadParams {
+    pub account_id: String,
+    pub message_id: i64,
+    /// Which of the message's attachments, from 0.
+    pub index: usize,
+    /// The attachment's id: an edit can put another in its place.
+    pub id: String,
+}
+
+impl Params for ChatDownloadParams {}
 
 /// `chat.edit`: change a message this account sent.
 #[derive(Debug, Deserialize)]

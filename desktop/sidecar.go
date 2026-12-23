@@ -648,6 +648,9 @@ func sidecarAwaitsAnswer(method string) bool {
 	// the same duplicate.
 	case "chat.send":
 		return true
+	// As long as the file is large. It ends with the connection.
+	case "chat.download":
+		return true
 	}
 	return false
 }

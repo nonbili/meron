@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::collections::BTreeSet;
 
 use super::model::*;
-use super::store::{ChatStore, ConversationRow, MessageRow, TimelineCursor};
+use super::store::{ChatStore, ConversationRow, MessageRow, TimelineCursor, file_name, source_id};
 use super::text::masked;
 
 /// The chat accounts, and the services another can be added on.
@@ -32,6 +32,8 @@ pub struct ChatAccount {
     pub problem: String,
     /// Whether it needs signing in to again.
     pub signed_out: bool,
+    /// Whether Meron can get attachments from this service.
+    pub can_download: bool,
 }
 
 /// What signing in to a chat service asks for next.
@@ -71,6 +73,7 @@ pub struct Chat {
     pub last_date: i64,
     pub last_message: Option<ChatPreview>,
     pub can_send: bool,
+    pub can_send_files: bool,
     pub can_reply: bool,
     pub can_react: bool,
     pub can_edit: bool,
@@ -151,11 +154,30 @@ pub struct ChatTextRun {
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatMedia {
+    /// Tells it from another that takes its place in an edit.
+    pub id: String,
     /// `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`.
     pub kind: String,
     pub name: String,
+    pub mime: String,
     pub size: i64,
+    /// In pixels, or 0 when unknown.
+    pub width: i32,
+    pub height: i32,
     pub duration_ms: i64,
+    /// Whether the sender covered it, to be shown only on request.
+    pub spoiler: bool,
+    /// What to ask for under `/media/`, or empty when the file isn't here:
+    /// see `chat.download`.
+    pub file: String,
+}
+
+/// A file that is here.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatFile {
+    /// See [`ChatMedia::file`].
+    pub file: String,
 }
 
 /// Something that happened in a chat.
@@ -223,6 +245,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
         last_date: row.last_date,
         last_message: last.map(preview),
         can_send: can.send && row.joined,
+        can_send_files: can.send_media && row.joined,
         can_reply: can.reply,
         can_react: can.react,
         can_edit: can.edit_own,
@@ -308,7 +331,7 @@ pub fn page(
         // One not sent yet follows whatever comes.
         let missing_before = row.position < i64::MAX && missing(after, row.position);
         let seen = row.outgoing && seen_until.is_some_and(|until| row.position <= until);
-        messages.push(message(store, row, seen, missing_before)?);
+        messages.push(message(store, account, row, seen, missing_before)?);
     }
     Ok(ChatPage {
         chat: info,
@@ -318,8 +341,17 @@ pub fn page(
     })
 }
 
+/// Where a window finds a message's file, if it is here.
+pub fn file_key(store: &ChatStore, account: &str, message: i64, media: &Media) -> String {
+    match store.file(message, media) {
+        Some(_) => format!("chats/{account}/{}", file_name(message, media)),
+        None => String::new(),
+    }
+}
+
 fn message(
     store: &ChatStore,
+    account: &str,
     row: MessageRow,
     seen: bool,
     missing_before: bool,
@@ -387,10 +419,16 @@ fn message(
             .media
             .into_iter()
             .map(|media| ChatMedia {
+                id: source_id(&media),
                 kind: media_kind(media.kind).into(),
+                file: file_key(store, account, row.id, &media),
                 name: media.name,
+                mime: media.mime,
                 size: media.size,
+                width: media.width,
+                height: media.height,
                 duration_ms: media.duration_ms,
+                spoiler: media.spoiler,
             })
             .collect(),
         notice,

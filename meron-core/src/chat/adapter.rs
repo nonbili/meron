@@ -1,10 +1,11 @@
 //! What a chat service implements.
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use async_trait::async_trait;
+use std::path::Path;
 use std::sync::Arc;
 
-use super::model::{Change, Command, RemoteRef};
+use super::model::{Change, Command, Media, RemoteRef};
 use super::store::{ChatStore, PrivateWrite};
 
 /// Who remembers how far syncing got.
@@ -257,6 +258,22 @@ pub trait ChatAdapter: Send + Sync + 'static {
         limit: u32,
         sink: Sink,
     ) -> Result<()>;
+
+    /// Whether it can fetch attachments: see [`ChatAdapter::download`].
+    fn can_download(&self) -> bool {
+        false
+    }
+
+    /// Fetch a file of a message into `to`.
+    async fn download(
+        &self,
+        _conversation: &str,
+        _message: &RemoteRef,
+        _media: &Media,
+        _to: &Path,
+    ) -> Result<()> {
+        bail!("Meron can't get attachments from here yet");
+    }
 
     /// Fix the identity `command` will be sent under. Sends nothing.
     fn prepare(&self, txn: &str, command: Command) -> Result<Prepared>;

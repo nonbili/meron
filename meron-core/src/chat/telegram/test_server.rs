@@ -116,6 +116,33 @@ fn dialog(conversation: &str, top: i32, pts: Option<i32>) -> tl::types::Dialog {
     dialog
 }
 
+pub fn document(
+    id: i64,
+    dc_id: i32,
+    name: &str,
+    mime: &str,
+    size: usize,
+) -> tl::enums::MessageMedia {
+    let name = tl::types::DocumentAttributeFilename {
+        file_name: name.into(),
+    };
+    let document = tl::types::Document {
+        id,
+        access_hash: id.wrapping_mul(1000),
+        file_reference: vec![1],
+        date: 1,
+        mime_type: mime.into(),
+        size: size as i64,
+        thumbs: None,
+        video_thumbs: None,
+        dc_id,
+        attributes: vec![name.into()],
+    };
+    let mut media: tl::types::MessageMediaDocument = bare(&[no_flags()]);
+    media.document = Some(document.into());
+    media.into()
+}
+
 pub fn rpc_error(code: i32, name: &str) -> InvocationError {
     InvocationError::Rpc(RpcError::from(tl::types::RpcError {
         error_code: code,
@@ -153,6 +180,13 @@ pub struct State {
     pub answers: VecDeque<(u32, Result<Vec<u8>, InvocationError>)>,
     pub requests: Vec<(u32, Vec<u8>)>,
     pub moved_to: Option<i32>,
+    /// Goes with the next message posted.
+    pub attach: Option<tl::enums::MessageMedia>,
+    /// What is in the files, by id, and the pieces of those being handed over.
+    pub files: HashMap<i64, Vec<u8>>,
+    pieces: HashMap<i64, BTreeMap<i32, Vec<u8>>>,
+    /// Which servers were asked besides the account's.
+    pub asked: Vec<i32>,
     /// Runs while the next request of a kind is on its way.
     #[allow(clippy::type_complexity)]
     pub meanwhile: Option<(u32, Box<dyn FnOnce() + Send>)>,
@@ -296,7 +330,8 @@ impl State {
         let numbers = self.sequences.entry(sequence).or_default();
         numbers.last_id += 1;
         let id = numbers.last_id;
-        let message = message(conversation, id, from, self.clock, text);
+        let mut message = message(conversation, id, from, self.clock, text);
+        message.media = self.attach.take();
         self.messages
             .entry(conversation.into())
             .or_default()
@@ -461,9 +496,79 @@ impl State {
         .into()
     }
 
+    fn take_piece(&mut self, id: i64, part: i32, bytes: Vec<u8>) -> Vec<u8> {
+        self.pieces.entry(id).or_default().insert(part, bytes);
+        true.to_bytes()
+    }
+
+    fn take_file(&mut self, request: f::messages::SendMedia) {
+        use tl::enums::InputMedia as Media;
+        let (file, mime, name) = match request.media {
+            Media::UploadedPhoto(media) => (media.file, "image/jpeg".into(), String::new()),
+            Media::UploadedDocument(mut media) => {
+                let tl::enums::DocumentAttribute::Filename(name) = media.attributes.remove(0)
+                else {
+                    panic!("no name");
+                };
+                (media.file, media.mime_type, name.file_name)
+            }
+            other => panic!("no such media: {other:?}"),
+        };
+        let (id, parts) = match file {
+            tl::enums::InputFile::File(file) => (file.id, file.parts),
+            tl::enums::InputFile::Big(file) => (file.id, file.parts),
+            other => panic!("no such file: {other:?}"),
+        };
+        let pieces = &self.pieces[&id];
+        assert!(pieces.keys().copied().eq(0..parts));
+        let bytes = pieces.values().flatten().copied().collect::<Vec<_>>();
+        self.attach = Some(document(id, 2, &name, &mime, bytes.len()));
+        self.files.insert(id, bytes);
+    }
+
+    fn get_file(&self, request: &f::upload::GetFile) -> Result<Vec<u8>, InvocationError> {
+        let tl::enums::InputFileLocation::InputDocumentFileLocation(at) = &request.location else {
+            panic!("not a document");
+        };
+        assert_eq!(at.access_hash, at.id.wrapping_mul(1000));
+        let file = &self.files[&at.id];
+        let start = file.len().min(request.offset as usize);
+        let end = file.len().min(start + request.limit as usize);
+        Ok(tl::enums::upload::File::from(tl::types::upload::File {
+            r#type: tl::enums::storage::FileType::FileUnknown,
+            mtime: 0,
+            bytes: file[start..end].to_vec(),
+        })
+        .to_bytes())
+    }
+
+    fn some_messages(&self, ids: &[tl::enums::InputMessage]) -> Vec<u8> {
+        let wanted = |id: i32| {
+            ids.iter()
+                .any(|input| matches!(input, tl::enums::InputMessage::Id(input) if input.id == id))
+        };
+        let messages = self
+            .messages
+            .values()
+            .flat_map(|messages| messages.values());
+        tl::enums::messages::Messages::from(tl::types::messages::Messages {
+            messages: messages
+                .filter(|message| wanted(message.id))
+                .cloned()
+                .map(Into::into)
+                .collect(),
+            topics: Vec::new(),
+            chats: self.places(),
+            users: people(),
+        })
+        .to_bytes()
+    }
+
     fn take_send(
         &mut self,
-        request: &f::messages::SendMessage,
+        peer: &tl::enums::InputPeer,
+        text: &str,
+        random_id: i64,
     ) -> Result<tl::enums::Updates, InvocationError> {
         let lost = || InvocationError::Io(std::io::ErrorKind::ConnectionReset.into());
         let fault = self.fault.take();
@@ -472,12 +577,12 @@ impl State {
             Some(SendFault::LostSend) => return Err(lost()),
             _ => {}
         }
-        if self.random_ids.contains_key(&request.random_id) {
+        if self.random_ids.contains_key(&random_id) {
             return Err(rpc_error(500, "RANDOM_ID_DUPLICATE"));
         }
-        let conversation = input_key(&request.peer);
-        let (id, updates) = self.post(&conversation, ME, &request.message, Some(request.random_id));
-        self.random_ids.insert(request.random_id, id);
+        let conversation = input_key(peer);
+        let (id, updates) = self.post(&conversation, ME, text, Some(random_id));
+        self.random_ids.insert(random_id, id);
         match fault {
             Some(SendFault::LostAnswer) => Err(lost()),
             _ => Ok(updates),
@@ -591,9 +696,49 @@ impl Rpc for Connection {
             }
             f::messages::GetDialogs::CONSTRUCTOR_ID => state.dialogs(&read(&body)).to_bytes(),
             f::messages::GetHistory::CONSTRUCTOR_ID => state.history(&read(&body)).to_bytes(),
-            f::messages::SendMessage::CONSTRUCTOR_ID => state.take_send(&read(&body))?.to_bytes(),
+            f::messages::SendMessage::CONSTRUCTOR_ID => {
+                let request: f::messages::SendMessage = read(&body);
+                state
+                    .take_send(&request.peer, &request.message, request.random_id)?
+                    .to_bytes()
+            }
+            f::messages::SendMedia::CONSTRUCTOR_ID => {
+                let request: f::messages::SendMedia = read(&body);
+                let (peer, text) = (request.peer.clone(), request.message.clone());
+                let random_id = request.random_id;
+                state.take_file(request);
+                let sent = state.take_send(&peer, &text, random_id);
+                state.attach = None;
+                sent?.to_bytes()
+            }
+            f::upload::SaveFilePart::CONSTRUCTOR_ID => {
+                let request: f::upload::SaveFilePart = read(&body);
+                state.take_piece(request.file_id, request.file_part, request.bytes)
+            }
+            f::upload::SaveBigFilePart::CONSTRUCTOR_ID => {
+                let request: f::upload::SaveBigFilePart = read(&body);
+                state.take_piece(request.file_id, request.file_part, request.bytes)
+            }
+            f::upload::GetFile::CONSTRUCTOR_ID => state.get_file(&read(&body))?,
+            f::messages::GetMessages::CONSTRUCTOR_ID => {
+                let request: f::messages::GetMessages = read(&body);
+                state.some_messages(&request.id)
+            }
+            f::channels::GetMessages::CONSTRUCTOR_ID => {
+                let request: f::channels::GetMessages = read(&body);
+                state.some_messages(&request.id)
+            }
             _ => return Err(rpc_error(400, "METHOD_INVALID")),
         })
+    }
+
+    async fn invoke_in(&self, dc_id: i32, body: Vec<u8>) -> Result<Vec<u8>, InvocationError> {
+        self.0.state().asked.push(dc_id);
+        self.invoke(body).await
+    }
+
+    fn home(&self) -> Result<i32, InvocationError> {
+        Ok(2)
     }
 
     async fn move_to(&self, dc_id: i32) -> Result<(), InvocationError> {

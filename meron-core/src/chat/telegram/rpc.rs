@@ -11,11 +11,20 @@ use super::session::StoreSession;
 
 /// Waits longer than this are for the caller to deal with.
 const LONGEST_FLOOD_WAIT: u32 = 60;
+/// How long an answer may take. The longest is for a piece of a file, sent over
+/// a slow connection.
+const PATIENCE: Duration = Duration::from_secs(120);
 
 #[async_trait]
 pub(super) trait Rpc: Send + Sync {
     /// Send a serialized request to the account's server.
     async fn invoke(&self, body: Vec<u8>) -> Result<Vec<u8>, InvocationError>;
+
+    /// Send it to another of Telegram's servers.
+    async fn invoke_in(&self, dc_id: i32, body: Vec<u8>) -> Result<Vec<u8>, InvocationError>;
+
+    /// The account's server.
+    fn home(&self) -> Result<i32, InvocationError>;
 
     /// The account lives on another server: use that one from now on.
     async fn move_to(&self, dc_id: i32) -> Result<(), InvocationError>;
@@ -33,12 +42,28 @@ fn session_error(err: impl std::error::Error + Send + Sync + 'static) -> Invocat
 #[async_trait]
 impl Rpc for Network {
     async fn invoke(&self, body: Vec<u8>) -> Result<Vec<u8>, InvocationError> {
-        let dc_id = self.session.home_dc_id().map_err(session_error)?;
-        self.handle.raw_invoke_in_dc(dc_id, body).await
+        self.invoke_in(self.home()?, body).await
+    }
+
+    async fn invoke_in(&self, dc_id: i32, body: Vec<u8>) -> Result<Vec<u8>, InvocationError> {
+        let answer = self.handle.raw_invoke_in_dc(dc_id, body);
+        match tokio::time::timeout(PATIENCE, answer).await {
+            Ok(answer) => answer,
+            Err(_) => {
+                // Whatever is wrong with the connection, the next is another.
+                self.handle.disconnect_from_dc(dc_id);
+                let err = std::io::Error::from(std::io::ErrorKind::TimedOut);
+                Err(InvocationError::Io(err))
+            }
+        }
+    }
+
+    fn home(&self) -> Result<i32, InvocationError> {
+        self.session.home_dc_id().map_err(session_error)
     }
 
     async fn move_to(&self, dc_id: i32) -> Result<(), InvocationError> {
-        let old = self.session.home_dc_id().map_err(session_error)?;
+        let old = self.home()?;
         self.session
             .set_home_dc_id(dc_id)
             .await

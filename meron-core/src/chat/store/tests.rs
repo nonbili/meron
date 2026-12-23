@@ -991,3 +991,179 @@ fn a_message_found_does_not_give_its_spoiler_away() {
     let hits = f.store.search("winner", None, 10).unwrap();
     assert_eq!(hits[0].text, "The winner is ▒▒▒▒▒");
 }
+
+fn with_file(id: i64, source: &str) -> RemoteMessage {
+    let mut message = message(id, "look");
+    message.content.media = vec![Media {
+        kind: MediaKind::File,
+        source: source.into(),
+        name: "../notes.TXT".into(),
+        mime: "text/plain".into(),
+        size: 5,
+        width: 0,
+        height: 0,
+        duration_ms: 0,
+        spoiler: false,
+    }];
+    message
+}
+
+fn fetch(store: &ChatStore, row: &MessageRow) -> std::path::PathBuf {
+    let to = store.new_download().unwrap();
+    std::fs::write(&to, "hello").unwrap();
+    let media = &row.content.media[0];
+    store.keep_download(row.id, media, &to).unwrap();
+    store.file(row.id, media).unwrap()
+}
+
+#[test]
+fn a_message_takes_its_files_along() {
+    let f = fixture();
+    f.commit(vec![
+        Change::Message(with_file(1, "one")),
+        Change::Message(with_file(2, "two")),
+        Change::Message(with_file(3, "three")),
+    ]);
+    let rows = f.messages();
+    let files: Vec<_> = rows.iter().map(|row| fetch(&f.store, row)).collect();
+    let folder = f.dir.join("files");
+    assert!(files.iter().all(|file| file.parent() == Some(&*folder)));
+    assert!(files.iter().all(|file| file.extension().unwrap() == "txt"));
+
+    f.commit(vec![Change::Deleted(vec![target(3)])]);
+    assert_eq!(
+        files.iter().map(|file| file.exists()).collect::<Vec<_>>(),
+        [false, true, true]
+    );
+    // One that was being fetched meanwhile has nowhere to go.
+    let to = f.store.new_download().unwrap();
+    std::fs::write(&to, "hello").unwrap();
+    f.store
+        .keep_download(rows[0].id, &rows[0].content.media[0], &to)
+        .unwrap_err();
+
+    std::fs::write(f.store.new_download().unwrap(), "half").unwrap();
+    std::fs::write(folder.join("999.abc.txt"), "left over").unwrap();
+    f.store.sweep_files().unwrap();
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+}
+
+/// Syncing can store a message that is still being sent as another.
+#[test]
+fn a_sent_file_stays_with_a_message_stored_twice() {
+    let f = fixture();
+    f.commit(vec![Change::Message(message(1, "hi"))]);
+    let picked = f.dir.join("notes.txt");
+    std::fs::write(&picked, "hello").unwrap();
+    let media = f.store.import_file(&picked, "notes.txt", "text/plain");
+    let command = Command::Send {
+        conversation: "room".into(),
+        content: Content {
+            media: vec![media.unwrap()],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    };
+    let id = f.store.enqueue(command, 0).unwrap().unwrap();
+    f.commit(vec![Change::Message(with_file(2, "there"))]);
+    let entry = f.store.outbox().unwrap().remove(0);
+    let receipt = Receipt::from(vec![target(2)]);
+    f.store
+        .finish_send(entry.id, &Outcome::Confirmed(receipt), 0)
+        .unwrap();
+    let row = f.store.message(id).unwrap().unwrap();
+    assert_eq!(row.content.media[0].source, "there");
+    let file = f.store.file(id, &row.content.media[0]).unwrap();
+    assert_eq!(std::fs::read(file).unwrap(), b"hello");
+}
+
+/// An edit of the words leaves the files, also when it comes first. Files that
+/// make way for others go.
+#[test]
+fn an_edit_keeps_or_replaces_files() {
+    let f = fixture();
+    let words = |id: i64| Change::Edited {
+        target: target(id),
+        revision: 1,
+        content: Content::text("look at this"),
+    };
+    f.commit(vec![words(1), Change::Message(with_file(1, "one"))]);
+    let row = f.messages().remove(0);
+    assert_eq!(row.content.text, "look at this");
+    let old = fetch(&f.store, &row);
+
+    f.commit(vec![Change::Message(RemoteMessage {
+        revision: 2,
+        ..with_file(1, "another")
+    })]);
+    assert!(!old.exists());
+    // The old one was being fetched meanwhile.
+    let to = f.store.new_download().unwrap();
+    std::fs::write(&to, "hello").unwrap();
+    f.store
+        .keep_download(row.id, &row.content.media[0], &to)
+        .unwrap_err();
+    assert_eq!(std::fs::read_dir(f.dir.join("files")).unwrap().count(), 0);
+}
+
+/// Several files are several messages: all of them or none.
+#[test]
+fn messages_are_queued_together() {
+    let f = fixture();
+    f.commit(vec![Change::Message(message(1, "hi"))]);
+    let picked = f.dir.join("notes.txt");
+    std::fs::write(&picked, "hello").unwrap();
+    let send = |conversation: &str| Command::Send {
+        conversation: conversation.into(),
+        content: Content {
+            media: vec![
+                f.store
+                    .import_file(&picked, "notes.txt", "text/plain")
+                    .unwrap(),
+            ],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    };
+    let commands = vec![send("room"), send("nowhere")];
+    f.store.enqueue_all(commands, 0).unwrap_err();
+    assert_eq!(f.messages().len(), 1);
+    assert!(f.store.outbox().unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(f.dir.join("files")).unwrap().count(), 0);
+    let ids = f.store.enqueue_all(vec![send("room"), send("room")], 0);
+    assert_eq!(ids.unwrap().len(), 2);
+}
+
+/// The answer to a send says nothing about messages that came before it.
+#[test]
+fn a_message_from_before_a_send_still_counts() {
+    let f = fixture();
+    f.commit(vec![Change::Message(message(1, "hi"))]);
+    let command = Command::Send {
+        conversation: "room".into(),
+        content: Content::text("ok"),
+        reply_to: None,
+        thread: None,
+    };
+    let id = f.store.enqueue(command, 0).unwrap().unwrap();
+    let entry = f.store.outbox().unwrap().remove(0);
+    let receipt = Receipt {
+        position: Some(3),
+        changes: vec![Change::MessageUpdated(RemoteMessage {
+            outgoing: true,
+            ..with_file(3, "there")
+        })],
+        ..Receipt::from(vec![target(3)])
+    };
+    f.store
+        .finish_send(entry.id, &Outcome::Confirmed(receipt), 0)
+        .unwrap();
+    let row = f.store.message(id).unwrap().unwrap();
+    assert_eq!(row.content.media.len(), 1);
+    let unread = || f.store.conversations(false).unwrap()[0].unread;
+    let before = unread();
+    f.commit(vec![Change::Message(message(2, "are you there?"))]);
+    assert_eq!(unread(), before + 1);
+}

@@ -10,6 +10,7 @@
 //! - `account`: the rest of that state.
 //! - `receive`, `convert`: from an encrypted envelope to a stored batch.
 //! - `send`: carrying out commands.
+//! - `files`: attachments.
 //! - `library`: contacts, groups, names and repairs.
 //! - `sign_in`: linking.
 //!
@@ -17,6 +18,7 @@
 
 mod account;
 mod convert;
+mod files;
 mod keys;
 mod library;
 mod network;
@@ -32,12 +34,13 @@ use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use libsignal_service::configuration::SignalServers;
 use std::future::Future;
+use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::adapter::*;
-use super::model::Command;
+use super::model::{Command, Media, RemoteRef};
 use super::store::ChatStore;
 use account::Account;
 use network::{Link, Network, Servers, Unlinked};
@@ -100,9 +103,15 @@ impl SignalAdapter {
     }
 
     fn with_network(store: Arc<ChatStore>, network: Arc<dyn Network>) -> Self {
-        Self {
-            shared: Shared::new(store, network),
+        let shared = Shared::new(store, network);
+        if let Err(err) = shared.forget_uploaded() {
+            crate::mlog!(
+                crate::log::Level::Warn,
+                "chat",
+                "signal: forgetting uploads: {err:#}"
+            );
         }
+        Self { shared }
     }
 
     pub fn is_signed_in(&self) -> Result<bool> {
@@ -148,7 +157,8 @@ impl ChatAdapter for SignalAdapter {
     /// As a new device it has keys and sessions of its own. Those of other
     /// people stay, to notice when they change.
     fn is_session(&self, space: &str) -> bool {
-        keys::is_session(space) || [account::ACCOUNT, account::STORAGE].contains(&space)
+        keys::is_session(space)
+            || [account::ACCOUNT, account::STORAGE, account::ASKED].contains(&space)
     }
 
     fn sync_mode(&self) -> SyncMode {
@@ -185,6 +195,20 @@ impl ChatAdapter for SignalAdapter {
         Ok(())
     }
 
+    fn can_download(&self) -> bool {
+        true
+    }
+
+    async fn download(
+        &self,
+        _conversation: &str,
+        _message: &RemoteRef,
+        media: &Media,
+        to: &Path,
+    ) -> Result<()> {
+        self.shared.download(media, to).await
+    }
+
     fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {
         self.shared.prepare(txn, command)
     }
@@ -193,6 +217,10 @@ impl ChatAdapter for SignalAdapter {
         let shared = self.shared.clone();
         let prepared = prepared.clone();
         on_thread(move || async move {
+            // Receiving goes on meanwhile.
+            if let Some(outcome) = shared.upload(&prepared).await? {
+                return Ok(outcome);
+            }
             tokio::time::timeout(SEND_TIMEOUT, shared.execute(prepared))
                 .await
                 .context("Signal took too long to answer")?

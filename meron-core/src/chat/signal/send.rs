@@ -19,9 +19,10 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::Shared;
-use super::account::{self, ACCEPTED, Account, BLOCKED, DELIVERED, Group, SENT, Timer};
+use super::account::{self, ACCEPTED, ASKED, Account, BLOCKED, DELIVERED, Group, SENT, Timer};
 use super::convert::{edited, message_ref, parse_ref, to_signal};
-use super::keys::{Identity, Keys};
+use super::files;
+use super::keys::{Identity, Keys, unhex};
 use super::network::{Link, SendError, Unlinked};
 use crate::chat::adapter::{Delivery, Outcome, Prepared, Receipt};
 use crate::chat::model::*;
@@ -59,10 +60,8 @@ impl Shared {
         let mut count = 1;
         match &command {
             Command::Send { content, .. } | Command::Edit { content, .. } => {
-                if !content.media.is_empty() {
-                    bail!("Meron can't send files on Signal yet.");
-                }
-                if content.text.trim().is_empty() {
+                content.media.iter().try_for_each(files::check)?;
+                if content.text.trim().is_empty() && content.media.is_empty() {
                     bail!("There is nothing to send.");
                 }
                 if to_signal(content).0.len() > LONGEST_TEXT {
@@ -113,15 +112,14 @@ impl Shared {
                 reply_to,
                 ..
             } => {
-                // Its members are on the way: that job comes with the first
-                // mention of a group.
-                if conversation.starts_with("group:")
-                    && Group::load(&self.store, conversation)?.is_none()
-                {
+                if !self.knows_members(conversation)? {
                     return Ok(Outcome::RetryAfter(WAIT));
                 }
+                let Some(content) = self.with_uploaded(txn, content)? else {
+                    return Ok(Outcome::RetryAfter(WAIT));
+                };
                 let body = self.data_message(&account, conversation, sent)?;
-                let body = self.with_words(body, content, reply_to.as_ref())?;
+                let body = self.with_words(body, &content, reply_to.as_ref())?;
                 let newest = self.store.newest_position(conversation)?;
                 receipt.refs = vec![message_ref(&me, sent)];
                 receipt.date = Some(sent as i64);
@@ -129,6 +127,22 @@ impl Shared {
                 receipt.expires_at = Timer::load(&self.store, conversation)?
                     .millis()
                     .map(|ms| now_ms() + ms);
+                if !content.media.is_empty() {
+                    // Says where the files are, to name them in an edit or
+                    // when somebody asks for the message again.
+                    receipt.changes = vec![Change::MessageUpdated(RemoteMessage {
+                        refs: receipt.refs.clone(),
+                        sender: Some(me.clone()),
+                        outgoing: true,
+                        reply_to: reply_to.clone(),
+                        ..RemoteMessage::new(
+                            conversation.clone(),
+                            receipt.position.unwrap_or_default(),
+                            sent as i64,
+                            content,
+                        )
+                    })];
+                }
                 self.post(&link, &keys, txn, conversation, body.into(), sent)
                     .await?
             }
@@ -137,14 +151,28 @@ impl Shared {
                 target,
                 content,
             } => {
+                // Its files are part of it still.
+                let old = self.store.find_message(target)?;
+                let content = Content {
+                    media: old.map(|old| old.content.media).unwrap_or_default(),
+                    ..content.clone()
+                };
                 let (_, target) = parse_ref(target).context("not a Signal message")?;
+                // It says all of the message again, and where its files are,
+                // which is not for somebody who joined the group since.
+                let only: Option<BTreeSet<String>> =
+                    account::load(&self.store, SENT, &target.to_string())?;
+                if only.is_none() && conversation.starts_with("group:") {
+                    let reason = "Meron doesn't know who got this message. Edit it on your phone";
+                    return Ok(Outcome::Rejected(reason.into()));
+                }
                 let body = self.data_message(&account, conversation, sent)?;
                 let body = EditMessage {
                     target_sent_timestamp: Some(target),
-                    data_message: Some(self.with_words(body, content, None)?),
+                    data_message: Some(self.with_words(body, &content, None)?),
                 };
-                receipt.changes = edited(&me, target, sent, content.clone()).into();
-                self.post(&link, &keys, txn, conversation, body.into(), sent)
+                receipt.changes = edited(&me, target, sent, content).into();
+                self.post_to(&link, &keys, txn, conversation, body.into(), sent, only)
                     .await?
             }
             Command::React {
@@ -222,6 +250,14 @@ impl Shared {
         })
     }
 
+    /// Whether it is known who is in a group now. That is on the way otherwise:
+    /// a job for it comes with the first mention of a group, and with linking.
+    pub(super) fn knows_members(&self, conversation: &str) -> Result<bool> {
+        Ok(!conversation.starts_with("group:")
+            || Group::load(&self.store, conversation)?.is_some()
+                && self.store.private(ASKED, conversation)?.is_some())
+    }
+
     /// Send to everyone in a conversation who doesn't have it yet.
     async fn post(
         &self,
@@ -232,6 +268,25 @@ impl Shared {
         body: ContentBody,
         sent: u64,
     ) -> Result<Posted> {
+        self.post_to(link, keys, txn, conversation, body, sent, None)
+            .await
+    }
+
+    /// Send to those of a group who are in `only`, if that is known.
+    #[allow(clippy::too_many_arguments)]
+    async fn post_to(
+        &self,
+        link: &Arc<dyn Link>,
+        keys: &Keys,
+        txn: &str,
+        conversation: &str,
+        body: ContentBody,
+        sent: u64,
+        only: Option<BTreeSet<String>>,
+    ) -> Result<Posted> {
+        if !self.knows_members(conversation)? {
+            return Ok(Posted::Again(WAIT));
+        }
         let group = Group::load(&self.store, conversation)?;
         let me = self.account()?.me();
         let is_group = group.is_some();
@@ -248,7 +303,6 @@ impl Shared {
                 ));
             }
             Some(group) => group.members.into_iter().filter(|id| *id != me).collect(),
-            None if conversation.starts_with("group:") => return Ok(Posted::Again(WAIT)),
             None => vec![conversation.to_string()],
         };
         let record = format!("{txn}:{sent}");
@@ -257,6 +311,7 @@ impl Shared {
         let left: Vec<String> = everyone
             .into_iter()
             .filter(|id| !reached.contains(id))
+            .filter(|id| !is_group || only.as_ref().is_none_or(|only| only.contains(id)))
             .collect();
         let to = left
             .iter()
@@ -341,7 +396,8 @@ impl Shared {
         reply_to: Option<&RemoteRef>,
     ) -> Result<DataMessage> {
         let (text, ranges) = to_signal(content);
-        message.body = Some(text);
+        message.attachments = files::pointers(content);
+        message.body = (!text.is_empty() || message.attachments.is_empty()).then_some(text);
         message.body_ranges = ranges;
         if let Some(target) = reply_to
             && let Some((author, id)) = parse_ref(target)
@@ -457,13 +513,6 @@ fn delete_for_me(conversation: &str, targets: &[RemoteRef]) -> Result<SyncMessag
         ..DeleteForMe::default()
     }
     .into())
-}
-
-fn unhex(text: &str) -> Option<Vec<u8>> {
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(text.get(at..at + 2)?, 16).ok())
-        .collect()
 }
 
 /// Say in a conversation that the other side has new keys: a new phone, or

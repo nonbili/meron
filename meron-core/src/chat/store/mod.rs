@@ -8,11 +8,13 @@
 //! The rules in `store::db::migrations` apply to the migrations here too.
 
 mod apply;
+mod files;
 mod outbox;
 mod read;
 #[cfg(test)]
 mod tests;
 
+pub use files::{file_name, source_id};
 pub use outbox::{OutboxEntry, OutboxState};
 pub use read::{ConversationRow, MessagePlace, MessageRow, SearchRow, TimelineCursor};
 

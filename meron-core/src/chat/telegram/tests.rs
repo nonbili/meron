@@ -971,3 +971,208 @@ async fn deleting_for_one_is_refused_where_it_would_be_for_all() {
     assert!(prepare("u5", false).is_ok());
     assert!(prepare("g5", false).is_ok());
 }
+
+fn bytes(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i / 7) as u8).collect()
+}
+
+/// A file is asked for where it is, by an account that server has yet to meet.
+#[tokio::test]
+async fn a_file_is_fetched_from_wherever_it_is() {
+    for room in ["u5", "c100"] {
+        let server = Server::new("u");
+        let account = Account::new();
+        let store = account.open();
+        server.sign_in(&store);
+        let content = bytes(1_300_000);
+        server.state().files.insert(7, content.clone());
+        server.state().attach = Some(document(7, 3, "plan.pdf", "application/pdf", content.len()));
+        server.say(room, "the plan");
+        let adapter = server.connect(&store, QUEUE);
+        sync(&adapter, &sink(&store)).await;
+        let id = store.conversations(false).unwrap()[0].id;
+        let row = store.timeline(id, None, 1).unwrap().remove(0);
+        let media = &row.content.media[0];
+        assert_eq!(store.file(row.id, media), None);
+
+        let refused = |code, name| Err(rpc_error(code, name));
+        server.answer::<f::upload::GetFile>(refused(401, "AUTH_KEY_UNREGISTERED"));
+        let exported = tl::types::auth::ExportedAuthorization {
+            id: 1,
+            bytes: vec![2],
+        };
+        let exported = tl::enums::auth::ExportedAuthorization::from(exported);
+        server.answer::<f::auth::ExportAuthorization>(Ok(exported.to_bytes()));
+        server.answer::<f::auth::ImportAuthorization>(Ok(authorization().to_bytes()));
+        server.answer::<f::upload::GetFile>(refused(400, "FILE_REFERENCE_EXPIRED"));
+        server.answer::<f::upload::GetFile>(refused(303, "FILE_MIGRATE_4"));
+        let to = store.new_download().unwrap();
+        adapter
+            .download(room, &row.refs[0], media, &to)
+            .await
+            .unwrap();
+        store.keep_download(row.id, media, &to).unwrap();
+        let kept = store.file(row.id, media).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), content);
+        assert_eq!(kept.extension().unwrap(), "pdf");
+        // Refused, introduced, out of date, elsewhere, and then three pieces.
+        assert_eq!(server.state().asked, [3, 3, 3, 3, 4, 4, 4]);
+        assert!(server.state().answers.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_file_is_sent_and_stays_here() {
+    let photo = ("tree.png", "image/png");
+    let movie = ("tree.mp4", "video/mp4");
+    for (room, (name, mime), size, fault, refused) in [
+        ("u5", photo, 700_000, None, false),
+        ("u5", photo, 700_000, None, true),
+        ("c100", movie, 11 * 1024 * 1024, None, false),
+        ("g100", movie, 5, Some(SendFault::LostAnswer), false),
+        ("c100", movie, 5, Some(SendFault::LostSend), false),
+    ] {
+        let server = Server::new("u");
+        let (account, store) = synced(&server, room).await;
+        if let Some(fault) = fault {
+            server.fail_next_send(fault);
+        }
+        if refused {
+            let refusal = Err(rpc_error(400, "PHOTO_INVALID_DIMENSIONS"));
+            server.answer::<f::messages::SendMedia>(refusal);
+        }
+        let picked = account.dir.join(name);
+        std::fs::write(&picked, bytes(size)).unwrap();
+        let media = store.import_file(&picked, name, mime).unwrap();
+        std::fs::remove_file(&picked).unwrap();
+        let content = Content {
+            media: vec![media],
+            ..Content::text("a tree")
+        };
+        let command = Command::Send {
+            conversation: room.into(),
+            content,
+            reply_to: None,
+            thread: None,
+        };
+        let id = store.enqueue(command, now_ms()).unwrap().unwrap();
+        let row = store.message(id).unwrap().unwrap();
+        assert!(store.file(id, &row.content.media[0]).is_some());
+
+        let runtime = AccountRuntime::start(store.clone(), server.adapter(&store))
+            .await
+            .unwrap();
+        same_as_service(&store, &server).await;
+        let row = store.message(id).unwrap().unwrap();
+        let media = &row.content.media[0];
+        assert!(media.source.contains("access_hash"), "{}", media.source);
+        let kept = store.file(id, media).unwrap();
+        assert_eq!(std::fs::read(&kept).unwrap(), bytes(size));
+        let there: Vec<_> = server.state().files.values().cloned().collect();
+        assert!(there.contains(&bytes(size)));
+        let as_photo = server
+            .requests::<f::messages::SendMedia>()
+            .iter()
+            .map(|r| matches!(r.media, tl::enums::InputMedia::UploadedPhoto(_)))
+            .collect::<Vec<_>>();
+        match (mime, refused) {
+            ("image/png", true) => assert_eq!(as_photo, [true, false]),
+            ("image/png", false) => assert_eq!(as_photo, [true]),
+            _ => assert!(!as_photo.contains(&true)),
+        }
+        // Nothing but that is left over.
+        let files = std::fs::read_dir(kept.parent().unwrap()).unwrap();
+        assert_eq!(files.count(), 1);
+        runtime.stop().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn where_a_photo_was_taken_stays_here() {
+    let server = Server::new("u");
+    let (account, store) = synced(&server, "u5").await;
+    let photo = b"\xff\xd8\xff\xfe\0\x06home\xff\xd9";
+    let send = |name: &str, bytes: &[u8]| {
+        let picked = account.dir.join(name);
+        std::fs::write(&picked, bytes).unwrap();
+        // As a file, which Telegram passes on as it is.
+        let media = store.import_file(&picked, name, "application/octet-stream");
+        let command = Command::Send {
+            conversation: "u5".into(),
+            content: Content {
+                media: vec![media.unwrap()],
+                ..Content::default()
+            },
+            reply_to: None,
+            thread: None,
+        };
+        store.enqueue(command, now_ms()).unwrap().unwrap()
+    };
+    let sent = send("tree.jpg", photo);
+    let damaged = send("half.jpg", &photo[..8]);
+    let runtime = AccountRuntime::start(store.clone(), server.adapter(&store))
+        .await
+        .unwrap();
+    eventually("both are dealt with", || {
+        let state = |id| store.message(id).unwrap().unwrap().state;
+        state(sent) == MessageState::Ok && state(damaged) == MessageState::Failed
+    })
+    .await;
+    let there: Vec<_> = server.state().files.values().cloned().collect();
+    assert_eq!(there, [b"\xff\xd8\xff\xef\0\x06\0\0\0\0\xff\xd9".to_vec()]);
+    let row = store.message(sent).unwrap().unwrap();
+    let kept = store.file(sent, &row.content.media[0]).unwrap();
+    assert_eq!(std::fs::read(kept).unwrap(), photo);
+    runtime.stop().await.unwrap();
+}
+
+/// Two files without words are told apart by their size, or not at all.
+#[tokio::test]
+async fn a_file_from_another_device_is_not_taken_for_ours() {
+    for (other, known) in [(9, true), (5, false)] {
+        let server = Server::new("u");
+        let (account, store) = synced(&server, "u5").await;
+        let picked = account.dir.join("tree.bin");
+        std::fs::write(&picked, bytes(5)).unwrap();
+        let media = store.import_file(&picked, "tree.bin", "application/octet-stream");
+        let command = Command::Send {
+            conversation: "u5".into(),
+            content: Content {
+                media: vec![media.unwrap()],
+                ..Content::default()
+            },
+            reply_to: None,
+            thread: None,
+        };
+        let adapter = server.connect(&store, QUEUE);
+        let prepared = adapter.prepare("00000000000000ff0000000000000000", command);
+        let prepared = prepared.unwrap();
+        server.state().attach = Some(document(7, 2, "x", "application/octet-stream", other));
+        server.say_as_me("u5", "");
+        server.fail_next_send(SendFault::LostAnswer);
+        adapter.execute(&prepared).await.unwrap_err();
+        match adapter.execute(&prepared).await.unwrap() {
+            Outcome::Confirmed(receipt) if known => assert_eq!(receipt.position, Some(3)),
+            // Trying on and on would hold up what follows.
+            Outcome::Rejected(_) if !known => {}
+            outcome => panic!("{outcome:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_photo_that_destroys_itself_is_not_kept() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let mut media = document(7, 2, "x.mp4", "video/mp4", 5);
+    if let tl::enums::MessageMedia::Document(media) = &mut media {
+        media.ttl_seconds = Some(10);
+    }
+    server.state().attach = Some(media);
+    server.say("u5", "");
+    sync(&server.connect(&store, QUEUE), &sink(&store)).await;
+    let id = store.conversations(false).unwrap()[0].id;
+    let row = store.timeline(id, None, 1).unwrap().remove(0);
+    assert_eq!(row.content.unsupported.as_deref(), Some("view_once"));
+    assert!(row.content.media.is_empty());
+}

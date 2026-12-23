@@ -15,10 +15,13 @@ import {
   stopSeeking,
   timeline$,
 } from '../../states/chats'
+import { attachToChat } from '../../states/chatFiles'
 import { showToast } from '../../states/ui'
+import { useFileDrop } from '../../lib/useFileDrop'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { DropOverlay } from '../chat/DropOverlay'
 import { EmptyState } from '../empty-state/EmptyState'
 import { ChatBubble } from './ChatBubble'
 import { ChatComposer, drafts$, type Composing } from './ChatComposer'
@@ -75,9 +78,8 @@ export function ChatPane() {
 function OpenChat({ chat }: { chat: Chat | undefined }) {
   const label = useChatLabels()
   const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking } = useValue(timeline$)
-  const service = useValue(
-    () => chats$.accounts.get().find((account) => account.id === chat?.account_id)?.service ?? '',
-  )
+  const account = useValue(() => chats$.accounts.get().find((account) => account.id === chat?.account_id))
+  const service = account?.service ?? ''
   const typing = useValue(() => (chat ? chats$.typing[chatKey(chat)].get() : undefined))
   const scroller = useRef<HTMLDivElement>(null)
   // An edit ends with leaving the chat; a reply waits there with its draft.
@@ -99,6 +101,10 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
     () => (editing ? { kind: 'edit', message: editing } : reply ? { kind: 'reply', message: reply } : null),
     [editing, reply],
   )
+  const { dragging, mayBeLink, dropHandlers } = useFileDrop((files) => attachToChat(key, files), {
+    enabled: !!chat?.can_send && chat.can_send_files && !editing,
+    scope: key,
+  })
   const [highlighted, setHighlighted] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
   // A message in view and where, to keep it there when newer ones come in.
@@ -185,7 +191,8 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
   return (
     <section
       aria-label={title}
-      className="flex min-w-0 flex-1 flex-col bg-app"
+      className="relative flex min-w-0 flex-1 flex-col bg-app"
+      {...dropHandlers}
       onWheel={stopSeeking}
       onPointerDown={stopSeeking}
       onKeyDown={stopSeeking}
@@ -245,6 +252,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
                 <ChatBubble
                   chat={chat}
                   service={service}
+                  canDownload={!!account?.can_download}
                   message={message}
                   first={first}
                   highlighted={highlighted === message.id}
@@ -288,6 +296,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
           onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
         />
       )}
+      {dragging && <DropOverlay passThrough={mayBeLink} />}
     </section>
   )
 }

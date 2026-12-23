@@ -671,6 +671,7 @@ export type Chat = {
   last_date: number
   last_message: ChatPreview | null
   can_send: boolean
+  can_send_files: boolean
   can_reply: boolean
   can_react: boolean
   can_edit: boolean
@@ -690,6 +691,8 @@ export type ChatAccount = {
   problem: string
   /** Whether it needs signing in to again. */
   signed_out: boolean
+  /** Whether Meron can get attachments from this service. */
+  can_download: boolean
 }
 
 /** The chat accounts, and the services another can be added on. */
@@ -706,6 +709,16 @@ export type ChatDeleteParams = {
   for_everyone: boolean
 }
 
+/** `chat.download`: fetch an attachment, unless it is here. */
+export type ChatDownloadParams = {
+  account_id: string
+  message_id: number
+  /** Which of the message's attachments, from 0. */
+  index: number
+  /** The attachment's id: an edit can put another in its place. */
+  id: string
+}
+
 /** `chat.edit`: change a message this account sent. */
 export type ChatEditParams = {
   account_id: string
@@ -719,6 +732,12 @@ export type ChatFetchParams = {
   chat_id: number
   /** The message they come right before, or 0 for the newest. */
   before?: number
+}
+
+/** A file that is here. */
+export type ChatFile = {
+  /** See `ChatMedia::file`. */
+  file: string
 }
 
 /** A message found by its words. */
@@ -748,11 +767,24 @@ export type ChatListParams = {
 }
 
 export type ChatMedia = {
+  /** Tells it from another that takes its place in an edit. */
+  id: string
   /** `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`. */
   kind: string
   name: string
+  mime: string
   size: number
+  /** In pixels, or 0 when unknown. */
+  width: number
+  height: number
   duration_ms: number
+  /** Whether the sender covered it, to be shown only on request. */
+  spoiler: boolean
+  /**
+   * What to ask for under `/media/`, or empty when the file isn't here:
+   * see `chat.download`.
+   */
+  file: string
 }
 
 export type ChatMessage = {
@@ -869,6 +901,16 @@ export type ChatSearchParams = {
   query: string
 }
 
+/** A file on this machine, which is copied. */
+export type ChatSendFile = {
+  path: string
+  name: string
+  mime: string
+  /** In pixels, for a picture, or 0 when unknown. */
+  width?: number
+  height?: number
+}
+
 /** `chat.send`: write in a chat. */
 export type ChatSendParams = {
   account_id: string
@@ -876,6 +918,8 @@ export type ChatSendParams = {
   text: string
   /** The message it answers, or 0. */
   reply_to?: number
+  /** What to send with it, each file in a message of its own. */
+  files?: ChatSendFile[]
 }
 
 /**

@@ -15,12 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Shared;
 use super::account::{
-    self, ACCEPTED, Account, BLOCKED, GROUPS, Group, PROFILE_KEYS, RESETS, SENT, STORAGE, TIMERS,
-    Timer,
+    self, ACCEPTED, ASKED, Account, BLOCKED, GROUPS, Group, PROFILE_KEYS, RESETS, SENT, STORAGE,
+    TIMERS, Timer,
 };
 use super::convert::{
     Fetched, aci, capabilities, direct, group_id, job, message_ref, parse_ref, set_blocked,
 };
+use super::files;
 use super::keys::{Identity, Keys};
 use super::network::{Recipient, Records, SendError};
 use super::send::identity_notices;
@@ -84,6 +85,13 @@ impl Shared {
                     && let Some(records) = link.records(key, known).await?
                 {
                     batch = apply_records(&self.store, account, records)?;
+                }
+                for (id, _) in self.store.private_all(GROUPS)? {
+                    if self.store.private(ASKED, &id)?.is_none()
+                        && let Some(group) = Group::load(&self.store, &id)?
+                    {
+                        batch.jobs.push(group_job(&id, &group.master_key));
+                    }
                 }
             }
             "keys" => {
@@ -197,9 +205,12 @@ impl Shared {
         let Some(found) = self.store.find_message(&message_ref(&account.me(), sent))? else {
             return Ok(None);
         };
+        if !self.knows_members(&found.conversation)? {
+            bail!("nobody knows yet who is in the group");
+        }
         let theirs = found.conversation == to
             || Group::load(&self.store, &found.conversation)?.is_some_and(|group| group.has(to));
-        if !theirs || found.content.text.is_empty() {
+        if !theirs || found.content.text.is_empty() && files::pointers(&found.content).is_empty() {
             return Ok(None);
         }
         let body = self.data_message(account, &found.conversation, sent)?;
@@ -235,6 +246,11 @@ pub(super) fn fetched_group(
 ) -> Result<Fetched> {
     let id = group_id(master_key)?;
     let mut batch = ChangeBatch::default();
+    batch.private.push(PrivateWrite {
+        space: ASKED.into(),
+        key: id.clone(),
+        value: Some(Vec::new()),
+    });
     let Some((group, keys)) = found else {
         let mut known = Group::load(store, &id)?;
         if let Some(group) = &mut known {

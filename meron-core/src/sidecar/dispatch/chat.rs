@@ -48,9 +48,13 @@ async fn try_start(engine: &Engine, out: &Writer) -> anyhow::Result<()> {
                         "quiet": meron_core::quiet_hours::active(&db.lock().unwrap()),
                     }),
                 ),
-                News::Settled { account, chat } => (
+                News::Settled {
+                    account,
+                    chat,
+                    left,
+                } => (
                     "chat.settled",
-                    json!({ "account_id": account, "chat_id": chat }),
+                    json!({ "account_id": account, "chat_id": chat, "left": left }),
                 ),
                 News::Typing {
                     account,
