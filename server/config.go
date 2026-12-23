@@ -54,6 +54,9 @@ const (
 	// users created by the administrator (meron-server adduser); every
 	// mailbox is one they add.
 	signInLocal = "local"
+	// signInOIDC: at an OpenID Connect provider (oidc.go); every mailbox is
+	// one they add.
+	signInOIDC = "oidc"
 )
 
 // defaultListen is this machine only, for a reverse proxy on it.
@@ -97,8 +100,10 @@ type Config struct {
 	// Core is the meron-core binary each worker runs.
 	Core string
 	// SignIn is how users sign in: signInIMAP, with a mailbox on IMAP, or
-	// signInLocal, with an account of the gateway's own.
+	// signInLocal, with an account of the gateway's own, or signInOIDC, at
+	// the provider OIDC names.
 	SignIn string
+	OIDC   OIDCConfig
 	IMAP   Endpoint
 	SMTP   Endpoint
 	// MailboxHosts is where users may add mailboxes: mailboxHostsConfigured,
@@ -144,6 +149,12 @@ type Config struct {
 	RequireWorkerSandbox bool
 }
 
+// withoutMailbox reports whether users sign in with something other than a
+// mailbox: the gateway then has no sign-in password to try on a mail server.
+func (cfg Config) withoutMailbox() bool {
+	return cfg.SignIn == signInLocal || cfg.SignIn == signInOIDC
+}
+
 func configFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Listen:       or(getenv("MERON_SERVER_LISTEN"), defaultListen),
@@ -187,8 +198,15 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	if cfg.MailboxHosts != mailboxHostsConfigured && cfg.MailboxHosts != mailboxHostsAny {
 		return cfg, fmt.Errorf("MERON_SERVER_MAILBOX_HOSTS: %q, want configured or any", cfg.MailboxHosts)
 	}
-	if cfg.SignIn != signInIMAP && cfg.SignIn != signInLocal {
-		return cfg, fmt.Errorf("MERON_SERVER_SIGNIN: %q, want imap or local", cfg.SignIn)
+	switch cfg.SignIn {
+	case signInIMAP, signInLocal:
+	case signInOIDC:
+		var err error
+		if cfg.OIDC, err = oidcConfigFromEnv(getenv); err != nil {
+			return cfg, err
+		}
+	default:
+		return cfg, fmt.Errorf("MERON_SERVER_SIGNIN: %q, want imap, local or oidc", cfg.SignIn)
 	}
 	if (cfg.TLSCert == "") != (cfg.TLSKey == "") {
 		return cfg, fmt.Errorf("MERON_SERVER_TLS_CERT and MERON_SERVER_TLS_KEY go together")

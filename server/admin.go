@@ -386,6 +386,8 @@ func listUsers(u *Users, stdout io.Writer) error {
 		name := "?"
 		if user.Login != nil {
 			name = user.Login.Name
+		} else if user.OIDC != nil {
+			name = user.OIDC.Name
 		} else {
 			for _, account := range user.Accounts {
 				if account.ID == mailAccount {

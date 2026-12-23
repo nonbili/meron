@@ -23,7 +23,7 @@ type serverInfo struct {
 	// Name is the administrator's name for the gateway, for apps to label it
 	// with; empty where none is set.
 	Name string `json:"name,omitempty"`
-	// SignIn is signInIMAP or signInLocal.
+	// SignIn is signInIMAP, signInLocal or signInOIDC.
 	SignIn string `json:"sign_in"`
 	// MailboxHosts is mailboxHostsConfigured or mailboxHostsAny.
 	MailboxHosts string `json:"mailbox_hosts"`

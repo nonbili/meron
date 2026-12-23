@@ -148,7 +148,8 @@ a store a newer one has upgraded.
 **A lost master key** can't be replaced: nobody can open the data without it.
 Move the data folder away and start afresh. Users who sign in with their mailbox
 sign in as before and find their mail, but add their other mailboxes again;
-`local` users are created again.
+`local` users are created again, and `oidc` users add all their mailboxes
+again.
 
 ## Users
 
@@ -160,6 +161,9 @@ How users sign in is `MERON_SERVER_SIGNIN`:
 - `local`: with a user name and password of the gateway's own, which the
   administrator creates. They start with no mailbox: every one is one they
   add, and they may remove any.
+- `oidc`: at an OpenID Connect provider of yours, such as Authentik, Keycloak
+  or Supabase: see [Sign in with OpenID Connect](#sign-in-with-openid-connect).
+  They start with no mailbox too.
 
 The administrator's commands take the same `MERON_SERVER_DATA` and
 `MERON_SERVER_MASTER_KEY` as the gateway, and nothing else; passwords on
@@ -183,6 +187,8 @@ echo 'their password' | MERON_SERVER_DATA=/tmp/meron-server go run . adduser ada
   can't be told from others': each is deleted as it is next presented, or
   once it expires.
 - `users`: lists each user's sign-in name, id, mailbox count and start date.
+  Those who sign in at a provider are listed by the name it last gave; only
+  their id removes them.
 
 `passwd` and `deluser` change what a running gateway holds, so they refuse to
 run while one runs on the data folder (it holds `.lock` there): stop it first.
@@ -200,6 +206,39 @@ don't lock its user out of those.
 
 Failed sign-ins are logged with the client's address and a tag of the name,
 never the name itself.
+
+### Sign in with OpenID Connect
+
+Register the gateway at the provider as a web application that uses the
+authorization code flow, with the redirect URI
+`https://mail.example.com/sign-in/oidc/callback` (your own address), then set:
+
+```sh
+MERON_SERVER_SIGNIN=oidc
+MERON_SERVER_PUBLIC_URL=https://mail.example.com
+MERON_SERVER_OIDC_ISSUER=https://id.example.com
+MERON_SERVER_OIDC_CLIENT_ID=meron
+MERON_SERVER_OIDC_CLIENT_SECRET=...
+```
+
+- The issuer is as the provider names itself in its
+  `/.well-known/openid-configuration`, to the last slash. ID tokens must be
+  signed with a key pair (RS256, ES256), not with the client's secret (HS256).
+- **Everyone the provider lets sign in to this client gets a user here**, made
+  on their first sign-in: limit who may at the provider.
+- A user is known by the provider's subject for them, so a changed address
+  keeps their mail. Another issuer makes everyone a new user.
+- The gateway hears nothing of what happens at the provider later. One
+  disabled there stays signed in here until their session ends: 12 hours
+  unused, 30 days at most, and unused has no limit while the browser is
+  registered for push. `deluser` ends it at once, with their data.
+- Signing out here doesn't sign them out at the provider.
+- The gateway never sees a password to seal their vault with, so whoever holds
+  the data and the master key can open the mailbox passwords in it. With `imap`
+  and `local` that is so only of users with push on.
+- The Android and desktop apps can't sign in to such a gateway yet: only
+  browsers can.
+- Once run so, the data folder is refused by releases from before `oidc`.
 
 ## Mailboxes
 
@@ -260,7 +299,9 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_MEDIA_CAP` | Bytes per user, each, of cached mail images and attachments, of decrypted mail's, and of composer uploads (kept a day); in memory, this is memory. Default 104857600 (100 MiB). |
 | `MERON_SERVER_CACHE_CAP` | Bytes of all users' caches together, checked every 10 s. Past it, the oldest cached images and attachments go, of whoever holds the most first; they are fetched again when needed. Files being attached may take half of it. At least twice `MERON_SERVER_MEDIA_CAP`. Default 805306368 (768 MiB), or three times `MERON_SERVER_MEDIA_CAP` if that is more. |
 | **Users and mailboxes** | |
-| `MERON_SERVER_SIGNIN` | `imap` (default) or `local`: see [Users](#users). |
+| `MERON_SERVER_SIGNIN` | `imap` (default), `local` or `oidc`: see [Users](#users). |
+| `MERON_SERVER_OIDC_ISSUER`, `MERON_SERVER_OIDC_CLIENT_ID`, `MERON_SERVER_OIDC_CLIENT_SECRET` | The provider users sign in at with `oidc`, and the gateway's client there; no secret for a public client. |
+| `MERON_SERVER_PUBLIC_URL` | The gateway's address as browsers reach it, without a path. Required with `oidc`. |
 | `MERON_SERVER_MAILBOX_HOSTS` | `configured` (default) or `any`: see [Mailboxes](#mailboxes). |
 | `MERON_SERVER_MAX_MAILBOXES` | Mailboxes a user may have, the one they sign in with among them. Default 20. Lowered, it takes none away. |
 | `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. |
@@ -303,10 +344,10 @@ secret only the user holds:
 
 | File | What | Opened with |
 | --- | --- | --- |
-| `users/<id>/user.json` | The user's record: their id, the mail accounts their store holds, and for `local` users a salted PBKDF2 hash of the password | The master key |
+| `users/<id>/user.json` | The user's record: their id, the mail accounts their store holds, for `local` users a salted PBKDF2 hash of the password, and for `oidc` users the provider's subject for them and their vault's key | The master key |
 | `signins/<key>` | Leads from a sign-in to a user, named by a keyed hash of the address or user name (which ignores case) | The master key |
 | `sessions/`, `devices/` | Each browser's and device's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie or the device holds |
-| `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |
+| `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with; for `oidc` users, the master key alone |
 | `users/<id>/background.json` | A copy of the mailboxes' secrets, for push while no session is around: written as a device registers, and as the user signs in or changes mailboxes; destroyed once their last device is gone | The master key alone |
 
 Beside them, `format` holds the version of all this, in the clear. The gateway
@@ -314,7 +355,8 @@ and the administrator's commands refuse a folder of a newer version than they
 know, before they open anything in it: an older gateway would drop what it
 can't read. `testdata` has a folder of each version, which the tests open.
 
-So the disk alone, master key and all, opens no session and no vault. A user
+So the disk alone, master key and all, opens no session, and no vault but
+those of `oidc` users. A user
 who signs in with a mailbox loses the vault once that mailbox's password
 changes on the mail server, and the mailboxes they added ask to be
 reconnected. New users get a random id; users from before records existed
@@ -365,7 +407,7 @@ Native clients (the Android, desktop and GNOME apps, in the works) start at
 
 - `name`: what apps label it with (`MERON_SERVER_NAME`), left out when unset;
 - `sign_in`: `imap` or `local`, so the app asks for an email address or a
-  user name;
+  user name, or `oidc`, where `POST /api/sign-in` signs no one in (403);
 - `mailbox_hosts`: `configured` or `any`, so the app asks for a mailbox's
   servers or only its address;
 - `commands`: every method `/api/call` takes here, for the app to offer what

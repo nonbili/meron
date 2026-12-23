@@ -582,7 +582,7 @@ func (s *Server) registerPush(ctx context.Context, session *Session, device stri
 // signed in with, when it isn't the one kept for background work: a device
 // of the old password registering again must not bring it back.
 func (s *Server) checkSignInPassword(ctx context.Context, session *Session) error {
-	if s.cfg.SignIn == signInLocal || session.Credentials == nil {
+	if s.cfg.withoutMailbox() || session.Credentials == nil {
 		return nil
 	}
 	given, err := session.Credentials.Secrets(ctx, mailAccount)

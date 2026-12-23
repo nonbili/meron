@@ -20,7 +20,17 @@ import (
 // gateway then upgrades an older folder in openFormat, under the data
 // folder's lock, and testdata gets a folder of the new format beside the
 // ones before it (TestReadsEarlierFormats).
-const dataFormat = 1
+//
+//   - 1: users who sign in with a mailbox, or with a name of the gateway's own.
+//   - 2: users who sign in at a provider too, their vault's key in their
+//     record: an older gateway would lose it. Only a gateway they sign in to
+//     (MERON_SERVER_SIGNIN=oidc) makes a folder one of these, so the others
+//     can still go back to an earlier release.
+const (
+	dataFormat = 2
+	baseFormat = 1
+	oidcFormat = 2
+)
 
 func formatPath(data string) string { return filepath.Join(data, "format") }
 
@@ -52,7 +62,21 @@ func openFormat(data string) error {
 	if err != nil || said {
 		return err
 	}
-	if err := writeFileAtomic(formatPath(data), []byte(strconv.Itoa(dataFormat)+"\n")); err != nil {
+	return writeFormat(data, baseFormat)
+}
+
+// openFormatFor is openFormat for a gateway run as cfg says, which may need
+// a newer format than the folder's.
+func openFormatFor(cfg Config) error {
+	if err := openFormat(cfg.Data); err != nil || cfg.SignIn != signInOIDC {
+		return err
+	}
+	// Known by now, and oidcFormat the newest there is.
+	return writeFormat(cfg.Data, oidcFormat)
+}
+
+func writeFormat(data string, format int) error {
+	if err := writeFileAtomic(formatPath(data), []byte(strconv.Itoa(format)+"\n")); err != nil {
 		return fmt.Errorf("data format: %w", err)
 	}
 	return nil

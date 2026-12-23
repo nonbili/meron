@@ -139,7 +139,9 @@ type Server struct {
 	// background work is off.
 	background *Background
 	// oauth are the OAuth sign-ins under way (oauth.go).
-	oauth  oauthAttempts
+	oauth oauthAttempts
+	// oidc is the provider users sign in at (signInOIDC), else nil.
+	oidc   *oidcProvider
 	pushes *Pushes
 	pusher *pusher
 	// syncs are the background syncs under way; polled, when each mailbox
@@ -176,6 +178,9 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		guard:      newNetGuard(cfg),
 		neverEnded: make(chan struct{}),
 	}
+	if cfg.SignIn == signInOIDC {
+		srv.oidc = newOIDCProvider(cfg.OIDC)
+	}
 	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
 		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
 	}
@@ -207,8 +212,8 @@ func (s *Server) recheck(session *Session) {
 		session.checking = true
 	}
 	session.checkMu.Unlock()
-	// A user of the gateway's own signs in with no mailbox to try.
-	if !due || session.Credentials == nil || s.cfg.SignIn == signInLocal {
+	// Some sign in with no mailbox to try.
+	if !due || session.Credentials == nil || s.cfg.withoutMailbox() {
 		return
 	}
 	go func() {
@@ -256,6 +261,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET "+healthPath, health)
 	mux.HandleFunc("GET /sign-in", s.signInPage)
 	mux.HandleFunc("POST /sign-in", s.signIn)
+	if s.oidc != nil {
+		mux.HandleFunc("GET "+oidcStartPath, s.oidcStart)
+		mux.HandleFunc("GET "+oidcCallbackPath, s.oidcCallback)
+	}
 	mux.HandleFunc("POST /sign-out", s.signOut)
 	mux.HandleFunc("GET /api/info", s.info)
 	mux.HandleFunc("POST /api/sign-in", s.deviceSignIn)
@@ -351,8 +360,8 @@ var signInTemplate = template.Must(template.New("sign-in").Parse(`<!DOCTYPE html
 body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f6f4;color:#222}
 form{display:grid;gap:12px;width:min(320px,90vw);padding:28px;background:#fff;border-radius:12px;box-shadow:0 1px 4px #0002}
 h1{font-size:20px;margin:0 0 4px}
-input,button{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid #ccc}
-button{background:#222;color:#fff;border:0;cursor:pointer}
+input,button,a{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid #ccc}
+button,a{background:#222;color:#fff;border:0;cursor:pointer;text-align:center;text-decoration:none}
 p{margin:0;color:#b00020}
 </style>
 </head>
@@ -360,9 +369,9 @@ p{margin:0;color:#b00020}
 <form method="post" action="/sign-in">
 <h1>Sign in to Meron</h1>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-{{if .Local}}<input name="email" type="text" autocomplete="username" autocapitalize="none" placeholder="User name" value="{{.Email}}" required autofocus>{{else}}<input name="email" type="email" autocomplete="username" placeholder="Email" value="{{.Email}}" required autofocus>{{end}}
+{{if .OIDC}}<a href="/sign-in/oidc">Sign in</a>{{else}}{{if .Local}}<input name="email" type="text" autocomplete="username" autocapitalize="none" placeholder="User name" value="{{.Email}}" required autofocus>{{else}}<input name="email" type="email" autocomplete="username" placeholder="Email" value="{{.Email}}" required autofocus>{{end}}
 <input name="password" type="password" autocomplete="current-password" placeholder="Password" required>
-<button type="submit">Sign in</button>
+<button type="submit">Sign in</button>{{end}}
 </form>
 </body>
 </html>
@@ -379,8 +388,8 @@ func (s *Server) renderSignIn(w http.ResponseWriter, status int, email, message 
 	w.WriteHeader(status)
 	_ = signInTemplate.Execute(w, struct {
 		Email, Error string
-		Local        bool
-	}{email, message, s.cfg.SignIn == signInLocal})
+		Local, OIDC  bool
+	}{email, message, s.cfg.SignIn == signInLocal, s.cfg.SignIn == signInOIDC})
 }
 
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
@@ -422,6 +431,9 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, id string, expires time
 // limits, and returns the user and name as their sessions keep it, or the
 // status and message to answer with.
 func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User, as string, status int, message string) {
+	if s.cfg.SignIn == signInOIDC {
+		return nil, "", http.StatusForbidden, "This server takes no passwords: sign in on its web page."
+	}
 	if name == "" || password == "" || len(name) > 320 || len(password) > 1024 {
 		return nil, "", http.StatusBadRequest, s.signInPrompt()
 	}

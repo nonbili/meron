@@ -29,7 +29,9 @@ import (
 // so each can open the vault. A user of the gateway's own keeps theirs until
 // they change it; one who signs in with a mailbox loses the vault once that
 // mailbox's password changes on the mail server, and the others ask to be
-// reconnected.
+// reconnected. One who signs in at a provider has no password the gateway
+// sees: their vault's key is random, kept sealed under the master key alone
+// (oidc.go).
 
 // vaultIterations is how hard the vault key is to guess from the master key
 // and a guess at the sign-in password. A session derives it once.
@@ -385,7 +387,17 @@ func (u *Users) credentials(user, password string) *userCredentials {
 
 // vaultKey derives the session's vault key the first time it is needed.
 func (c *userCredentials) vaultKey() ([]byte, error) {
-	c.once.Do(func() { c.key, c.keyErr = c.users.vaultKey(c.user, c.password) })
+	c.once.Do(func() {
+		if c.password == "" {
+			// Signed in at a provider: the key is kept in their record.
+			c.key, c.keyErr = c.users.keptVaultKey(c.user)
+			if c.keyErr == nil && c.key == nil {
+				c.keyErr = errors.New("vault: no password to open it with")
+			}
+			return
+		}
+		c.key, c.keyErr = c.users.vaultKey(c.user, c.password)
+	})
 	return c.key, c.keyErr
 }
 

@@ -16,12 +16,15 @@ import (
 // What every testdata/data-v* folder holds: ada, who signs in with a
 // mailbox, and bob, a user of the gateway's own. Each has a mailbox they
 // added, a browser's session and a device's; ada's phone is registered for
-// push.
+// push. From format 2, also carol, who signs in at a provider, with a
+// mailbox she added.
 const (
 	fixtureAda         = "ada@example.com"
 	fixtureAdaPassword = "ada mailbox password"
 	fixtureBob         = "bob"
 	fixtureBobPassword = "bob gateway password"
+	fixtureIssuer      = "https://id.example.com"
+	fixtureCarol       = "carol@example.com"
 	fixtureAdded       = "added mailbox password"
 	fixtureEndpoint    = "https://push.example.com/ada"
 )
@@ -55,10 +58,16 @@ func TestWriteFormatFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(openFormat(data))
+	must(openFormatFor(Config{Data: data, SignIn: signInOIDC}))
 	keys, err := loadKeys(filepath.Join(data, "master.key"))
 	must(err)
 	users := newUsers(data, keys)
+	carol, err := users.signInOIDC(fixtureIssuer, "carol-subject", fixtureCarol)
+	must(err)
+	carolKey, err := users.credentials(carol.ID, "").vaultKey()
+	must(err)
+	_, err = users.addAccount(carol.ID, carolKey, MailAccount{Email: "added-carol@example.com", Name: "Added"}, passwordSecret(fixtureAdded))
+	must(err)
 	ada, err := users.signIn(fixtureConfig(data, signInIMAP), fixtureAda)
 	must(err)
 	bob, err := users.createLocal(fixtureBob, fixtureBobPassword)
@@ -127,6 +136,9 @@ func TestReadsEarlierFormats(t *testing.T) {
 		t.Run(fmt.Sprintf("v%d", format), func(t *testing.T) {
 			data := copyFixture(t, filepath.Join("testdata", fmt.Sprintf("data-v%d", format)))
 			readsFixture(t, data)
+			if format >= oidcFormat {
+				readsCarol(t, data)
+			}
 		})
 	}
 	// Folders from before the format was written down are of format 1.
@@ -137,6 +149,26 @@ func TestReadsEarlierFormats(t *testing.T) {
 		}
 		readsFixture(t, data)
 	})
+}
+
+func readsCarol(t *testing.T, data string) {
+	t.Helper()
+	keys, err := loadKeys(filepath.Join(data, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := newUsers(data, keys)
+	carol, err := users.signInOIDC(fixtureIssuer, "carol-subject", fixtureCarol)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(carol.Accounts) != 1 {
+		t.Fatalf("carol: %+v", carol)
+	}
+	secret, err := users.credentials(carol.ID, "").Secrets(context.Background(), carol.Accounts[0].ID)
+	if err != nil || !strings.Contains(string(secret), fixtureAdded) {
+		t.Fatalf("carol's added mailbox: %s %v", secret, err)
+	}
 }
 
 func readsFixture(t *testing.T, data string) {

@@ -36,7 +36,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer unlock()
-	if err := openFormat(cfg.Data); err != nil {
+	if err := openFormatFor(cfg); err != nil {
 		log.Fatal(err)
 	}
 	if warning := plainHTTPWarning(cfg); warning != "" {

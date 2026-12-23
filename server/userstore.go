@@ -29,6 +29,9 @@ type User struct {
 	Created  time.Time     `json:"created"`
 	Accounts []MailAccount `json:"accounts"`
 	Login    *LocalLogin   `json:"login,omitempty"`
+	// OIDC is set for a user who signs in at a provider
+	// (MERON_SERVER_SIGNIN=oidc).
+	OIDC *OIDCLogin `json:"oidc,omitempty"`
 	// Background says whether the gateway may work for the user while none
 	// of their sessions is around (background.go); unset, the server's
 	// setting (MERON_SERVER_BACKGROUND) decides.
@@ -95,8 +98,11 @@ var errNoUser = errors.New("no such user")
 // is user (errNoUser otherwise), and creates or changes no one else: for a
 // session of user's brought back without the password checked.
 func (u *Users) find(cfg Config, email, user string) (*User, error) {
-	if cfg.SignIn == signInLocal {
+	switch cfg.SignIn {
+	case signInLocal:
 		return u.localUser(normalizeUserName(email), user)
+	case signInOIDC:
+		return u.findOIDC(cfg.OIDC.Issuer, user)
 	}
 	return u.resolve(cfg, email, false, user)
 }

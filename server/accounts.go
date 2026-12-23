@@ -361,7 +361,7 @@ func (s *Server) onOwnServers(request addPasswordRequest) error {
 // one mailbox's server may go by many names.
 func (s *Server) checkMailbox(r *http.Request, account MailAccount, password string) error {
 	name := normalizeEmail(account.user())
-	if s.cfg.SignIn == signInLocal || endpointKey(account.IMAP) != endpointKey(s.cfg.IMAP) {
+	if s.cfg.withoutMailbox() || endpointKey(account.IMAP) != endpointKey(s.cfg.IMAP) {
 		name = "mailbox\x00" + name
 	}
 	notFailed, ok := s.admitAttempt(r, name, false)
