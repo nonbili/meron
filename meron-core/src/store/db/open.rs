@@ -3,7 +3,9 @@
 //! pragmas, schema migrations and data upgrades, and what happens when the
 //! store belongs to a newer Meron.
 
-use super::migrations::{self, NewerSchema, SCHEMA_VERSION, run_migrations, user_version};
+use super::migrations::{
+    self, Migration, NewerSchema, SCHEMA_VERSION, apply_steps, run_migrations, user_version,
+};
 use super::retry::{with_anyhow_busy_retry, with_busy_retry};
 use super::{data_upgrades, meta_get, meta_set};
 use anyhow::{Context, Result};
@@ -32,7 +34,7 @@ pub fn open_notifying(on_upgrade: impl FnOnce()) -> Result<Connection> {
 /// The store's key from the keychain, resolved once per process. `None` when
 /// the keychain is disabled (tests, headless, `MERON_KEYRING=off`), which
 /// keeps the store plaintext.
-fn store_key() -> Result<Option<String>> {
+pub(crate) fn store_key() -> Result<Option<String>> {
     if let Some(key) = STORE_KEY.get() {
         return Ok(key.clone());
     }
@@ -167,6 +169,35 @@ pub fn open_archive_at(path: impl AsRef<Path>, key: Option<&str>) -> Result<Conn
     with_anyhow_busy_retry(|| run_migrations(&conn)).context("run migrations")?;
     conn.execute_batch(super::super::archive::ARCHIVE_DDL)
         .context("create archive tables")?;
+    Ok(conn)
+}
+
+/// Open a database that has its own schema, `steps`, and must be encrypted:
+/// created with `key` when new, and never upgraded from plaintext or opened by
+/// a version older than the one that last wrote it.
+pub(crate) fn open_encrypted_at(path: &Path, key: &str, steps: &[Migration]) -> Result<Connection> {
+    check_key(key)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    }
+    let conn = open_holding_wal(path)?;
+    conn.busy_timeout(Duration::from_millis(5000))
+        .context("set busy timeout")?;
+    apply_key(&conn, key)?;
+    with_busy_retry(|| {
+        conn.query_row("SELECT count(*) FROM sqlite_master", [], |row| {
+            row.get::<_, i64>(0)
+        })
+    })
+    .with_context(|| format!("{} doesn't open with the store key", path.display()))?;
+    let found = user_version(&conn)?;
+    let supported = steps.last().map_or(0, |step| step.version);
+    if found > supported {
+        return Err(NewerSchema { found, supported }.into());
+    }
+    release_wal(&conn)?;
+    configure_connection(&conn)?;
+    with_anyhow_busy_retry(|| apply_steps(&conn, steps, supported)).context("run migrations")?;
     Ok(conn)
 }
 

@@ -157,16 +157,23 @@ pub(crate) fn run_migrations(conn: &Connection) -> Result<()> {
 /// version and a crash mid-upgrade rolls back cleanly, to re-run next launch.
 /// A store newer than this build fails with [`NewerSchema`], untouched.
 pub(crate) fn migrate_to(conn: &Connection, target: i64) -> Result<()> {
+    apply_steps(conn, MIGRATIONS, target)
+}
+
+/// [`migrate_to`] for a database with its own list of steps (see
+/// `crate::chat::store`).
+pub(crate) fn apply_steps(conn: &Connection, steps: &[Migration], target: i64) -> Result<()> {
+    let supported = steps.last().map_or(0, |step| step.version);
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     let from = user_version(&tx)?;
-    if from > SCHEMA_VERSION {
+    if from > supported {
         return Err(NewerSchema {
             found: from,
-            supported: SCHEMA_VERSION,
+            supported,
         }
         .into());
     }
-    let pending = MIGRATIONS
+    let pending = steps
         .iter()
         .filter(|migration| migration.version > from && migration.version <= target);
     let started = Instant::now();

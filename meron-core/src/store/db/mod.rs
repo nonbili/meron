@@ -20,11 +20,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 pub use backup::{backup_archive_to, backup_database_files};
 pub use lock::{LockAttempt, StoreInUse, StoreLock, lock_store, quit_socket_path};
 pub use migrations::NewerSchema;
+pub(crate) use migrations::{Migration, Step};
 pub use open::{
     accept_newer_schema_at, accept_newer_schemas, app_dir, check_newer_schema_at, newer_schemas,
     open, open_archive, open_archive_at, open_at, open_at_keyed, open_at_notifying, open_notifying,
     store_path,
 };
+pub(crate) use open::{open_encrypted_at, store_key};
 
 #[cfg(test)]
 pub(super) use data_upgrades::{invalidate_body_cache_if_needed, reread_synced_repeat_rules};
