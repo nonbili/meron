@@ -3,14 +3,17 @@ import { ArrowLeft, MessageCircle } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
+  answerInvitation,
   chatKey,
   chats$,
   closeChat,
+  draftKey,
   hasOlder,
   loadMissing,
   loadOlder,
   markOpenChatRead,
   openChat,
+  openThread,
   setAtEnd,
   stopSeeking,
   timeline$,
@@ -65,6 +68,7 @@ export function ChatPane() {
   const selected = useValue(chats$.selected)
   const listed = useValue(() => chats$.list.get()?.find((chat) => chatKey(chat) === selected))
   const loaded = useValue(timeline$.chat)
+  const thread = useValue(timeline$.thread)
   const chat = loaded && chatKey(loaded) === selected ? loaded : listed
   if (!selected)
     return (
@@ -72,19 +76,44 @@ export function ChatPane() {
         <EmptyState icon={MessageCircle} title={label('select')} />
       </section>
     )
-  return <OpenChat key={selected} chat={chat} />
+  return <OpenChat key={draftKey(selected, thread)} chat={chat} />
+}
+
+/** In the composer's place while the user hasn't answered. */
+function Invitation({ chat }: { chat: Chat }) {
+  const label = useChatLabels()
+  const [busy, setBusy] = useState(false)
+  const answer = async (accept: boolean) => {
+    setBusy(true)
+    await answerInvitation(chat, accept)
+    setBusy(false)
+  }
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-3 border-t border-border/60 px-4 py-4">
+      <p className="text-center text-sm break-words">{label('invitation', { name: chat.invited_by })}</p>
+      <div className="flex gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
+          {label('decline')}
+        </Button>
+        <Button disabled={busy} onClick={() => void answer(true)}>
+          {label('accept')}
+        </Button>
+      </div>
+    </div>
+  )
 }
 
 function OpenChat({ chat }: { chat: Chat | undefined }) {
   const label = useChatLabels()
-  const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking } = useValue(timeline$)
+  const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking, thread } = useValue(timeline$)
   const account = useValue(() => chats$.accounts.get().find((account) => account.id === chat?.account_id))
   const service = account?.service ?? ''
   const typing = useValue(() => (chat ? chats$.typing[chatKey(chat)].get() : undefined))
   const scroller = useRef<HTMLDivElement>(null)
   // An edit ends with leaving the chat; a reply waits there with its draft.
   const [editing, setEditing] = useState<ChatMessage | null>(null)
-  const key = useValue(timeline$.key)
+  // Everything below is of what is being written.
+  const key = draftKey(useValue(timeline$.key), thread)
   const replyTo = useValue(() => drafts$.replies[key].get())
   // As it is now, if it is among those loaded.
   const reply = messages.find((message) => message.id === replyTo?.id) ?? replyTo
@@ -150,7 +179,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
   const unread = chat?.unread ?? 0
   const newest = messages[0]?.id
   useEffect(() => {
-    if (!unread || !atBottom || !newest || seeking || target) return
+    if (thread || !unread || !atBottom || !newest || seeking || target) return
     let done = false
     const mark = () => {
       const element = scroller.current
@@ -202,18 +231,20 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
           icon={ArrowLeft}
           size="sm"
           label={label('back')}
-          className="min-[769px]:hidden"
-          onClick={closeChat}
+          className={thread ? undefined : 'min-[769px]:hidden'}
+          onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
         />
         <Avatar name={title} size={28} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{title}</h2>
           <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">
-            {typing === undefined
-              ? serviceName(service)
-              : typing
-                ? label('typing', { name: typing })
-                : label('someoneTyping')}
+            {thread
+              ? label('thread')
+              : typing === undefined
+                ? serviceName(service)
+                : typing
+                  ? label('typing', { name: typing })
+                  : label('someoneTyping')}
           </p>
         </div>
       </header>
@@ -256,6 +287,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
                   message={message}
                   first={first}
                   highlighted={highlighted === message.id}
+                  onThread={thread || !message.thread ? undefined : () => void openThread(chat, message)}
                   onReply={() => {
                     setEditing(null)
                     drafts$.replies[key].set(message)
@@ -282,11 +314,15 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
             {label('loadingMore')}
           </p>
         )}
-        {!loading && !messages.length && !error && <EmptyState icon={MessageCircle} title={label('noMessages')} />}
+        {!loading && !messages.length && !error && !chat?.invited && (
+          <EmptyState icon={MessageCircle} title={label('noMessages')} />
+        )}
       </div>
-      {chat && (
+      {chat?.invited && <Invitation chat={chat} />}
+      {chat && !chat.invited && (
         <ChatComposer
           chat={chat}
+          thread={thread}
           composing={composing}
           onDone={(done) => {
             // Another may have been picked while this one was being sent.

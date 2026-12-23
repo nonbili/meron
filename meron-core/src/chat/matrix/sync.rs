@@ -5,9 +5,10 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use super::convert::{Converter, KEY_JOB, Waiting};
+use super::convert::{Converter, KEY_JOB, Waiting, announced};
 use super::crypto::{Opened, Turn};
-use super::http::{Client, escaped, path};
+use super::http::{Client, escaped, found, path};
+use super::join::Invitation;
 use super::room::*;
 use super::{Session, Shared};
 use crate::chat::adapter::{ChangeBatch, Ephemeral, RecoveryJob, Sink};
@@ -22,6 +23,8 @@ const WAIT: Duration = Duration::from_secs(30);
 const TIMELINE: u32 = 30;
 /// Pages of history to go through for one that has anything in it.
 const PAGES: usize = 10;
+/// How many people to ask the names of for one thread.
+const PEOPLE: usize = 20;
 
 impl Shared {
     pub(super) async fn receive(&self, checkpoint: Option<Vec<u8>>, sink: Sink) -> Result<()> {
@@ -30,6 +33,7 @@ impl Shared {
         let turn = self.turn(&session).await?;
         turn.settle(&client).await?;
         back_up(&turn, &client).await;
+        self.update_trust(&turn, &session.user).await?;
         turn.done();
         let filter = json!({
             "presence": { "types": [] },
@@ -92,7 +96,13 @@ impl Shared {
                 }));
             }
         }
+        for (id, data) in answer["rooms"]["invite"].as_object().into_iter().flatten() {
+            converter.invited(id, &data["invite_state"]["events"])?;
+        }
         converter.account_data(&of_kind("m.push_rules"))?;
+        if converter.regroup {
+            converter.spaces()?;
+        }
         for key in &keys {
             let closed = self
                 .open_waiting(&mut converter, &turn, &key.session_id)
@@ -107,10 +117,12 @@ impl Shared {
         for event in typing {
             sink.ephemeral(event);
         }
+        self.take_backup(&turn, client, sink).await?;
         turn.settle(client).await?;
         if !keys.is_empty() {
             back_up(&turn, client).await;
         }
+        self.update_trust(&turn, &session.user).await?;
         turn.done();
         Ok(())
     }
@@ -129,10 +141,18 @@ impl Shared {
         let known: Option<Room> = load(&self.store, ROOM, id)?;
         if !joined && known.is_none() {
             // An invitation that was turned down, for one.
+            converter.uninvited(id)?;
             return Ok(Vec::new());
+        }
+        if load::<Invitation>(&self.store, INVITES, id)?.is_some() {
+            let ended = write::<()>(INVITES, id, None)?;
+            converter.batch.private.push(ended);
         }
         let first = known.is_none();
         let mut room = known.unwrap_or_default();
+        converter.regroup |= first || room.left == joined;
+        room.left = !joined;
+        let before_children = (room.name.clone(), room.children.clone());
         let timeline = &data["timeline"];
         let events = timeline["events"].as_array();
         let events = events.map(Vec::as_slice).unwrap_or_default();
@@ -153,9 +173,16 @@ impl Shared {
         created.inspect(|event| room.state(event));
         room.summary(&data["summary"]);
         if room.space {
+            for event in events.iter().filter(|event| event["state_key"].is_string()) {
+                room.state(event);
+            }
+            converter.regroup |= before_children != (room.name.clone(), room.children.clone());
             converter.keep(id, &room)?;
+            // It is no chat, though it may have looked like one from outside.
+            converter.uninvited(id)?;
             return Ok(Vec::new());
         }
+        converter.note_room(id, &room);
 
         let before = room.newest;
         let mut start = None;
@@ -168,6 +195,7 @@ impl Shared {
                 room.state(event);
                 converter.member(event);
                 converter.membership(&room, &mut members, event);
+                converter.note_room(id, &room);
             }
             let event_id = event["event_id"].as_str().unwrap_or_default();
             let position = match converter.place(&room, event_id)? {
@@ -243,20 +271,17 @@ impl Shared {
 
         if joined {
             converter.room(id, &room)?;
-            if first
-                && load::<BTreeSet<String>>(&self.store, LISTS, MUTED)?
-                    .is_some_and(|muted| muted.contains(id))
-            {
-                let muted = ConversationPatch {
-                    muted_until: Some(i64::MAX),
-                    ..ConversationPatch::new(id)
-                };
-                let changes = &mut converter.batch.changes;
-                changes.push(Change::ConversationUpdated(muted));
+            for list in [MUTED, MENTIONS].into_iter().filter(|_| first) {
+                let listed = load::<BTreeSet<String>>(&self.store, LISTS, list)?;
+                if listed.is_some_and(|listed| listed.contains(id)) {
+                    let changes = &mut converter.batch.changes;
+                    changes.push(Change::ConversationUpdated(announced(id, list, true)));
+                }
             }
         } else {
             let left = ConversationPatch {
                 joined: Some(false),
+                invited_by: Some(String::new()),
                 ..ConversationPatch::new(id)
             };
             let changes = &mut converter.batch.changes;
@@ -332,6 +357,79 @@ impl Shared {
         }
         let mut batch = converter.batch;
         batch.finished_jobs.push(job.key);
+        batch.private.extend(turn.keys.take());
+        sink.commit(batch).await?;
+        turn.done();
+        Ok(())
+    }
+
+    /// Fetch what isn't here of a thread. It goes where messages are known to be
+    /// missing, so that everything else stays as it was.
+    pub(super) async fn load_thread_messages(
+        &self,
+        id: &str,
+        root: &str,
+        sink: Sink,
+    ) -> Result<()> {
+        let (session, client) = self.client()?;
+        let place = Room::load(&self.store, id)?;
+        if place.missing.is_empty() {
+            return Ok(());
+        }
+        let mut events = Vec::new();
+        let start = path(&["rooms", id, "relations", root, "m.thread"]);
+        let start = start.replace("/client/v3/", "/client/v1/");
+        let mut from = String::new();
+        for _ in 0..PAGES {
+            let page = client
+                .get(&format!("{start}?dir=b&limit=100{from}"))
+                .await?;
+            events.extend(page["chunk"].as_array().cloned().unwrap_or_default());
+            let Some(next) = page["next_batch"].as_str() else {
+                break;
+            };
+            from = format!("&from={}", escaped(next));
+        }
+        events.extend(found(
+            client.get(&path(&["rooms", id, "event", root])).await,
+        )?);
+        // Those who left since may not be known.
+        let mut unknown = BTreeSet::new();
+        for event in &events {
+            if let Some(sender) = event["sender"].as_str()
+                && self.store.actor_name(sender)?.is_none()
+            {
+                unknown.insert(sender);
+            }
+        }
+        let mut people = Vec::new();
+        for user in unknown.into_iter().take(PEOPLE) {
+            let from = path(&["rooms", id, "state", "m.room.member", user]);
+            if let Some(content) = found(client.get(&from).await)? {
+                people.push(json!({
+                    "type": "m.room.member", "state_key": user, "content": content,
+                }));
+            }
+        }
+
+        let turn = self.turn(&session).await?;
+        let room = Room::load(&self.store, id)?;
+        turn.keys.hold();
+        let mut converter = Converter::new(&self.store, &session.user, now_ms())?;
+        converter.backup = turn.has_backup().await;
+        people.iter().for_each(|event| converter.member(event));
+        for event in &events {
+            let event_id = event["event_id"].as_str().unwrap_or_default();
+            let position = converter.position_of(event);
+            let is_missing = room.missing.iter().any(|missing| {
+                missing.after.is_none_or(|after| after < position) && position < missing.before
+            });
+            if is_missing && converter.place(&room, event_id)?.is_none() {
+                self.take_in_event(&mut converter, &turn, id, event, position)
+                    .await?;
+            }
+        }
+        let mut batch = converter.batch;
         batch.private.extend(turn.keys.take());
         sink.commit(batch).await?;
         turn.done();

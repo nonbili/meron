@@ -23,6 +23,20 @@ pub struct ConversationRow {
     pub joined: bool,
     pub capabilities: Capabilities,
     pub last_date: i64,
+    pub mentions_only: bool,
+    /// How many of the unread messages mention this account.
+    pub unread_mentions: i64,
+    /// The name of who invited this account, or what the service calls them,
+    /// while it hasn't answered.
+    pub invited_by: Option<String>,
+}
+
+/// A space or folder, with the conversations in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ContainerRow {
+    pub id: i64,
+    pub title: String,
+    pub conversations: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -77,7 +91,13 @@ pub struct MessagePlace {
 const CONVERSATION_COLUMNS: &str = "id, remote_id, kind,
     COALESCE(NULLIF(title, ''),
              (SELECT name FROM actors WHERE remote_id = conversations.remote_id), ''),
-    unread, muted_until, pinned, archived, joined, capabilities, last_date";
+    unread, muted_until, pinned, archived, joined, capabilities, last_date, mentions_only,
+    (SELECT count(*) FROM messages WHERE conversation_id = conversations.id AND mentions_me = 1
+       AND outgoing = 0 AND position > COALESCE(
+         (SELECT position FROM read_markers
+          WHERE conversation_id = conversations.id AND reader = ''), -9223372036854775808)),
+    CASE WHEN invited_by <> '' THEN COALESCE(
+      (SELECT NULLIF(name, '') FROM actors WHERE remote_id = invited_by), invited_by) END";
 
 fn conversation_row(row: &Row<'_>) -> rusqlite::Result<ConversationRow> {
     Ok(ConversationRow {
@@ -92,6 +112,9 @@ fn conversation_row(row: &Row<'_>) -> rusqlite::Result<ConversationRow> {
         joined: row.get(8)?,
         capabilities: serde_json::from_str(&row.get::<_, String>(9)?).unwrap_or_default(),
         last_date: row.get(10)?,
+        mentions_only: row.get(11)?,
+        unread_mentions: row.get(12)?,
+        invited_by: row.get(13)?,
     })
 }
 
@@ -191,21 +214,53 @@ impl ChatStore {
             .optional()?)
     }
 
-    /// How many chats have something unread, leaving out muted and archived
+    /// Every space and folder, by name.
+    pub fn containers(&self) -> Result<Vec<ContainerRow>> {
+        let conn = self.conn();
+        let mut rows = conn
+            .prepare_cached("SELECT id, title FROM containers ORDER BY title COLLATE NOCASE, id")?
+            .query_map([], |row| {
+                Ok(ContainerRow {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    conversations: Vec::new(),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for row in &mut rows {
+            row.conversations = conn
+                .prepare_cached(
+                    "SELECT conversation_id FROM container_members WHERE container_id = ?1
+                     ORDER BY sort",
+                )?
+                .query_map([row.id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(rows)
+    }
+
+    /// How many chats have something unread that the user would want to hear of,
+    /// or wait for an answer to an invitation, leaving out muted and archived
     /// ones.
     pub fn unread_chats(&self) -> Result<i64> {
         Ok(self
             .conn()
             .prepare_cached(
                 "SELECT count(*) FROM conversations
-                 WHERE unread > 0 AND archived = 0 AND muted_until <= ?1",
+                 WHERE archived = 0 AND (invited_by <> '' OR unread > 0 AND muted_until <= ?1
+                   AND (mentions_only = 0 OR EXISTS (
+                     SELECT 1 FROM messages WHERE conversation_id = conversations.id
+                       AND mentions_me = 1 AND outgoing = 0 AND position > COALESCE(
+                         (SELECT position FROM read_markers
+                          WHERE conversation_id = conversations.id AND reader = ''),
+                         -9223372036854775808))))",
             )?
             .query_row([crate::chat::runtime::now_ms()], |row| row.get(0))?)
     }
 
     /// Whether the user would want to hear of a message: it is unread, also
     /// counting what the service is yet to be told, in a chat that is neither
-    /// muted nor archived.
+    /// muted nor archived. Where only mentions count, it has to be one.
     pub fn is_news(&self, message: i64) -> Result<bool> {
         Ok(self
             .conn()
@@ -214,6 +269,7 @@ impl ChatStore {
                    SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
                    WHERE m.id = ?1 AND NOT m.outgoing
                      AND c.unread > 0 AND c.archived = 0 AND c.muted_until <= ?2
+                     AND (c.mentions_only = 0 OR m.mentions_me = 1)
                      AND m.position > max(
                        COALESCE((SELECT position FROM read_markers
                                  WHERE conversation_id = c.id AND reader = ''),
@@ -291,7 +347,19 @@ impl ChatStore {
         before: Option<TimelineCursor>,
         limit: u32,
     ) -> Result<Vec<MessageRow>> {
-        let mut rows = self.timeline_rows(conversation, before, limit)?;
+        self.timeline_of(conversation, "", before, limit)
+    }
+
+    /// The same for one thread, with the message it began with. Without a
+    /// `thread`, for all of them.
+    pub fn timeline_of(
+        &self,
+        conversation: i64,
+        thread: &str,
+        before: Option<TimelineCursor>,
+        limit: u32,
+    ) -> Result<Vec<MessageRow>> {
+        let mut rows = self.rows(conversation, thread, before, limit)?;
         let conn = self.conn();
         for row in &mut rows {
             add_details(&conn, row)?;
@@ -306,6 +374,27 @@ impl ChatStore {
         before: Option<TimelineCursor>,
         limit: u32,
     ) -> Result<Vec<MessageRow>> {
+        self.rows(conversation, "", before, limit)
+    }
+
+    /// How many answers a thread has, by its name.
+    pub fn thread_size(&self, conversation: i64, thread: &str) -> Result<i64> {
+        Ok(self
+            .conn()
+            .prepare_cached(
+                "SELECT count(*) FROM messages
+                 WHERE conversation_id = ?1 AND thread = ?2 AND thread <> ''",
+            )?
+            .query_row(params![conversation, thread], |row| row.get(0))?)
+    }
+
+    fn rows(
+        &self,
+        conversation: i64,
+        thread: &str,
+        before: Option<TimelineCursor>,
+        limit: u32,
+    ) -> Result<Vec<MessageRow>> {
         let conn = self.conn();
         // Messages waiting to be sent share the last position, so the first
         // page has no bound rather than a largest one.
@@ -314,10 +403,18 @@ impl ChatStore {
         } else {
             "AND ?3 IS NULL AND ?4 IS NULL"
         };
+        let within = if thread.is_empty() {
+            "AND ?5 = ''"
+        } else {
+            "AND m.id IN (SELECT id FROM messages
+                          WHERE conversation_id = ?1 AND thread = ?5 AND thread <> ''
+                          UNION ALL
+                          SELECT message_id FROM message_refs WHERE scope = '' AND ref = ?5)"
+        };
         let rows = conn
             .prepare_cached(&format!(
                 "SELECT {MESSAGE_COLUMNS} FROM messages m LEFT JOIN actors a ON a.id = m.sender_id
-                 WHERE m.conversation_id = ?1 {bound}
+                 WHERE m.conversation_id = ?1 {bound} {within}
                  ORDER BY m.position DESC, m.id DESC LIMIT ?2"
             ))?
             .query_map(
@@ -325,7 +422,8 @@ impl ChatStore {
                     conversation,
                     limit,
                     before.map(|cursor| cursor.position),
-                    before.map(|cursor| cursor.id)
+                    before.map(|cursor| cursor.id),
+                    thread
                 ],
                 message_row,
             )?

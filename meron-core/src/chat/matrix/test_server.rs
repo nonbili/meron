@@ -61,6 +61,8 @@ pub struct State {
     pub signed_out: bool,
     pub password_only: bool,
     pub unread: i64,
+    /// Rooms this account was invited to, with what it is told of them.
+    invites: BTreeMap<String, (u64, Vec<Value>)>,
 }
 
 #[derive(Clone)]
@@ -314,6 +316,52 @@ impl Server {
         self.state().rooms[room].last().unwrap().event.clone()
     }
 
+    /// Alice invites this account to a room that is there.
+    pub fn invite(&self, room: &str, direct: bool) {
+        let content = json!({ "membership": "invite", "is_direct": direct });
+        self.set(room, ALICE, "m.room.member", ME, content);
+        let mut state = self.state();
+        let told = state.rooms[room].iter().map(|event| {
+            let mut event = event.event.clone();
+            event.as_object_mut().unwrap().remove("event_id");
+            event
+        });
+        let told = told
+            .filter(|event| event["state_key"].is_string())
+            .collect();
+        let seq = state.seq;
+        state.invites.insert(room.into(), (seq, told));
+        drop(state);
+        self.happened();
+    }
+
+    /// A device of the account that has its keys, as another app would be.
+    pub fn say_to_device(&self, kind: &str, messages: &Value, from: &str) {
+        {
+            let mut state = self.state();
+            for (to, devices) in messages.as_object().unwrap() {
+                for (device, content) in devices.as_object().unwrap() {
+                    let known = state.devices.get(to).cloned().unwrap_or_default();
+                    for device in known.keys().filter(|id| device == "*" || device == *id) {
+                        state.seq += 1;
+                        let event = json!({ "type": kind, "sender": from, "content": content });
+                        let entry = (state.seq, format!("{to}/{device}"), event);
+                        state.to_device.push(entry);
+                    }
+                }
+            }
+        }
+        self.happened();
+    }
+
+    /// What came for a device since `after`, and up to where that goes.
+    pub fn for_device(&self, address: &str, after: u64) -> (u64, Vec<Value>) {
+        let state = self.state();
+        let events = state.to_device.iter();
+        let events = events.filter(|(seq, to, _)| *seq > after && to == address);
+        (state.seq, events.map(|(.., event)| event.clone()).collect())
+    }
+
     pub fn room_data(&self, room: &str, place: &'static str, kind: &str, content: Value) {
         {
             let mut state = self.state();
@@ -354,6 +402,15 @@ impl Server {
         let after = since.unwrap_or(0);
         let (mut any, mut joined, mut left) = (since.is_none(), Map::new(), Map::new());
         for (id, events) in state.rooms.iter().filter(|_| user == ME) {
+            // Of one it wasn't in before, everything is new.
+            let was_in = events
+                .iter()
+                .rev()
+                .find(|event| event.seq <= after && event.event["state_key"] == ME);
+            let was_in = was_in.is_some_and(|m| m.event["content"]["membership"] == "join");
+            let is_new = since.is_none() || !was_in;
+            let full_from = after;
+            let after = if is_new { 0 } else { after };
             let new: Vec<usize> = (0..events.len())
                 .filter(|i| events[*i].seq > after)
                 .collect();
@@ -363,7 +420,7 @@ impl Server {
             let limited = shown.len() < new.len();
             let data = |place: &str| -> Vec<Value> {
                 let data = state.room_data.iter();
-                data.filter(|(seq, room, at, _)| *seq > after && room == id && *at == place)
+                data.filter(|(seq, room, at, _)| *seq > full_from && room == id && *at == place)
                     .map(|(.., event)| event.clone())
                     .collect()
             };
@@ -371,20 +428,25 @@ impl Server {
             if new.is_empty() && ephemeral.is_empty() && account.is_empty() {
                 continue;
             }
+            let member = events
+                .iter()
+                .rev()
+                .find(|event| event.event["state_key"] == ME);
+            let member = member.map(|m| m.event["content"]["membership"].clone());
+            if member.is_none() || member == Some(json!("invite")) {
+                // Told of elsewhere, or not at all.
+                continue;
+            }
             any = true;
             let first = shown.first().copied().unwrap_or(events.len());
             let states = events[..first].iter().filter(|event| {
                 let kind = event.event["type"].as_str().unwrap();
                 event.event["state_key"].is_string()
-                    && (since.is_none() || limited && kind != "m.room.member")
+                    && (is_new || limited && kind != "m.room.member")
             });
             let states: Vec<_> = states.map(|event| event.event.clone()).collect();
             let timeline: Vec<_> = shown.iter().map(|i| serve(events, *i)).collect();
-            let member = events
-                .iter()
-                .rev()
-                .find(|event| event.event["state_key"] == ME);
-            let is_in = member.is_some_and(|m| m.event["content"]["membership"] == "join");
+            let is_in = member == Some(json!("join"));
             let room = json!({
                 "timeline": {
                     "events": timeline, "limited": limited, "prev_batch": format!("p{first}"),
@@ -398,6 +460,12 @@ impl Server {
             let kind = if is_in { &mut joined } else { &mut left };
             kind.insert(id.clone(), room);
         }
+        let invites = state.invites.iter();
+        let invited: Map<_, _> = invites
+            .filter(|(_, (seq, _))| *seq > after && user == ME)
+            .map(|(id, (_, told))| (id.clone(), json!({ "invite_state": { "events": told } })))
+            .collect();
+        any |= !invited.is_empty();
         let device = if user == ME { DEVICE } else { "PHONE" };
         let address = format!("{user}/{device}");
         let to_device = state.to_device.iter();
@@ -416,7 +484,7 @@ impl Server {
         let keys = state.one_time.get(&address).map_or(0, BTreeMap::len);
         let answer = json!({
             "next_batch": format!("s{}", state.seq),
-            "rooms": { "join": joined, "leave": left },
+            "rooms": { "join": joined, "leave": left, "invite": invited },
             "to_device": { "events": to_device },
             "device_lists": { "changed": changed },
             "account_data": { "events": data },
@@ -466,6 +534,59 @@ impl Server {
                 Some((_, content)) => ok(content.clone()),
                 None => error(404, "M_NOT_FOUND"),
             },
+            ("PUT", ["user", _, "account_data", kind]) => {
+                drop(state);
+                self.account_data(kind, body);
+                ok(json!({}))
+            }
+            ("POST", ["join", room]) => {
+                let known = if *room == "#lobby:example.org" {
+                    LOBBY
+                } else {
+                    *room
+                };
+                if !state.rooms.contains_key(known) {
+                    return error(404, "M_NOT_FOUND");
+                }
+                state.invites.remove(known);
+                drop(state);
+                let content = json!({ "membership": "join", "displayname": "Me" });
+                self.set(known, user, "m.room.member", user, content);
+                ok(json!({ "room_id": known }))
+            }
+            ("POST", ["rooms", id, "leave"]) => {
+                if state.invites.remove(*id).is_none() {
+                    return error(403, "M_FORBIDDEN");
+                }
+                drop(state);
+                let content = json!({ "membership": "leave" });
+                self.set(id, user, "m.room.member", user, content);
+                ok(json!({}))
+            }
+            ("GET", ["rooms", id, "state", kind, key @ ..]) => {
+                let key = key.first().copied().unwrap_or_default();
+                let mut events = state.rooms[*id].iter().rev();
+                let event = events
+                    .find(|event| event.event["type"] == *kind && event.event["state_key"] == key);
+                match event {
+                    Some(event) => ok(event.event["content"].clone()),
+                    None => error(404, "M_NOT_FOUND"),
+                }
+            }
+            ("GET", ["rooms", id, "event", event]) => {
+                let events = &state.rooms[*id];
+                let at = events.iter().position(|e| e.event["event_id"] == *event);
+                ok(serve(events, at.unwrap()))
+            }
+            ("GET", ["rooms", id, "relations", root, "m.thread"]) => {
+                let events = &state.rooms[*id];
+                let all = (0..events.len()).rev().map(|i| serve(events, i));
+                let of = all.filter(|event| {
+                    let relation = &event["content"]["m.relates_to"];
+                    relation["rel_type"] == "m.thread" && relation["event_id"] == *root
+                });
+                ok(json!({ "chunk": of.collect::<Vec<_>>() }))
+            }
             ("GET", ["rooms", id, "members"]) => {
                 let mut members = BTreeMap::new();
                 for event in &state.rooms[*id] {
@@ -571,6 +692,9 @@ impl Server {
                 ok(json!({ "one_time_keys": keys }))
             }
             ("POST", ["keys", "signatures", "upload"]) => {
+                state.seq += 1;
+                let change = (state.seq, user.to_string());
+                state.changed.push(change);
                 for (user, signed) in body.as_object().unwrap() {
                     for (id, signed) in signed.as_object().unwrap() {
                         let devices = state.devices.get_mut(user);
@@ -586,16 +710,8 @@ impl Server {
                 ok(json!({}))
             }
             ("PUT", ["sendToDevice", kind, _]) => {
-                for (to, devices) in body["messages"].as_object().unwrap() {
-                    for (device, content) in devices.as_object().unwrap() {
-                        state.seq += 1;
-                        let event = json!({ "type": kind, "sender": user, "content": content });
-                        let entry = (state.seq, format!("{to}/{device}"), event);
-                        state.to_device.push(entry);
-                    }
-                }
                 drop(state);
-                self.happened();
+                self.say_to_device(kind, &body["messages"], user);
                 ok(json!({}))
             }
             ("GET", ["room_keys", "version"]) => match &state.backup {
@@ -707,7 +823,8 @@ impl Network for Server {
             Body::Json(body) => serde_json::from_slice(body).unwrap(),
             _ => Value::Null,
         };
-        let parts = url.path().strip_prefix("/_matrix/client/v3/").unwrap();
+        let parts = url.path().strip_prefix("/_matrix/client/v").unwrap();
+        let parts = parts.trim_start_matches(['1', '3']).trim_start_matches('/');
         let parts: Vec<String> = parts
             .split('/')
             .map(|part| {

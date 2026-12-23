@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::crypto::gets_keys;
 use super::html;
+use super::join::Invitation;
 use super::room::*;
 use crate::chat::adapter::{ChangeBatch, RecoveryJob};
 use crate::chat::model::*;
@@ -66,6 +67,10 @@ pub(super) struct Converter<'a> {
     /// The messages of this batch, by id, with who sent them where.
     messages: HashMap<String, (String, i64)>,
     reactions: HashMap<String, (String, String, String)>,
+    /// Rooms as this batch leaves them, or as they are while it is made.
+    rooms: BTreeMap<String, Room>,
+    /// Whether spaces may have other rooms in them now.
+    pub regroup: bool,
 }
 
 impl<'a> Converter<'a> {
@@ -80,6 +85,8 @@ impl<'a> Converter<'a> {
             names: HashMap::new(),
             messages: HashMap::new(),
             reactions: HashMap::new(),
+            rooms: BTreeMap::new(),
+            regroup: false,
         })
     }
 
@@ -89,6 +96,77 @@ impl<'a> Converter<'a> {
 
     pub fn keep(&mut self, id: &str, room: &Room) -> Result<()> {
         self.batch.private.push(write(ROOM, id, Some(room))?);
+        self.note_room(id, room);
+        Ok(())
+    }
+
+    /// Have the room's events judged by how it is now.
+    pub fn note_room(&mut self, id: &str, room: &Room) {
+        self.rooms.insert(id.into(), room.clone());
+    }
+
+    /// Say anew which rooms are in which space, with those of spaces in it.
+    pub fn spaces(&mut self) -> Result<()> {
+        let mut all = BTreeMap::new();
+        for (id, room) in self.store.private_all(ROOM)? {
+            all.insert(id, serde_json::from_slice::<Room>(&room)?);
+        }
+        all.extend(self.rooms.clone());
+        for (id, room) in all.iter().filter(|(_, room)| room.space) {
+            if room.left {
+                self.push(Change::ContainerRemoved(id.clone()));
+                continue;
+            }
+            let (mut rooms, mut seen) = (Vec::new(), BTreeSet::from([id.clone()]));
+            inside(&all, id, &mut seen, &mut rooms);
+            let title = [&room.name, &room.alias, id];
+            let title = title.into_iter().find(|name| !name.is_empty());
+            self.push(Change::Container(Container {
+                remote_id: id.clone(),
+                kind: "space".into(),
+                title: title.cloned().unwrap_or_default(),
+                conversations: rooms,
+            }));
+        }
+        Ok(())
+    }
+
+    /// This account was invited to a room.
+    pub fn invited(&mut self, id: &str, events: &Value) -> Result<()> {
+        let (mut room, mut invitation) = (Room::default(), Invitation::default());
+        for event in events.as_array().into_iter().flatten() {
+            room.state(event);
+            self.member(event);
+            if event["type"] == "m.room.member" && event["state_key"] == self.me {
+                invitation.from = text(&event["sender"]).into();
+                invitation.direct = event["content"]["is_direct"] == true;
+            }
+        }
+        if invitation.from.is_empty() {
+            // Somebody did, or it wouldn't be here.
+            invitation.from = id.into();
+        } else {
+            room.heroes = vec![invitation.from.clone()];
+            room.members = 2;
+        }
+        self.batch
+            .private
+            .push(write(INVITES, id, Some(&invitation))?);
+        let patch = ConversationPatch {
+            kind: Some(room.kind(invitation.direct)),
+            title: Some(self.title(id, &room)?),
+            joined: Some(false),
+            invited_by: Some(invitation.from),
+            ..ConversationPatch::new(id)
+        };
+        self.push(Change::Conversation(patch));
+        Ok(())
+    }
+
+    /// There is no invitation to answer any more.
+    pub fn uninvited(&mut self, id: &str) -> Result<()> {
+        self.batch.private.push(write::<()>(INVITES, id, None)?);
+        self.push(Change::InvitationEnded(id.into()));
         Ok(())
     }
 
@@ -125,17 +203,15 @@ impl<'a> Converter<'a> {
                     }
                 }
                 "m.push_rules" => {
-                    let new = muted_rooms(content);
-                    let old = load::<BTreeSet<String>>(self.store, LISTS, MUTED)?;
-                    for room in new.symmetric_difference(&old.unwrap_or_default()) {
-                        self.batch
-                            .changes
-                            .push(Change::ConversationUpdated(ConversationPatch {
-                                muted_until: Some(if new.contains(room) { i64::MAX } else { 0 }),
-                                ..ConversationPatch::new(room)
-                            }));
+                    let (muted, mentions) = muted_rooms(content);
+                    for (list, new) in [(MUTED, muted), (MENTIONS, mentions)] {
+                        let old = load::<BTreeSet<String>>(self.store, LISTS, list)?;
+                        for room in new.symmetric_difference(&old.unwrap_or_default()) {
+                            let patch = announced(room, list, new.contains(room));
+                            self.batch.changes.push(Change::ConversationUpdated(patch));
+                        }
+                        self.batch.private.push(write(LISTS, list, Some(&new))?);
                     }
-                    self.batch.private.push(write(LISTS, MUTED, Some(&new))?);
                 }
                 _ => {}
             }
@@ -181,6 +257,7 @@ impl<'a> Converter<'a> {
     pub fn room(&mut self, id: &str, room: &Room) -> Result<()> {
         let patch = ConversationPatch {
             joined: Some(true),
+            invited_by: Some(String::new()),
             ..self.describe(id, room)?
         };
         self.push(Change::Conversation(patch));
@@ -238,6 +315,11 @@ impl<'a> Converter<'a> {
     fn time(&self, event: &Value) -> i64 {
         let time = event["origin_server_ts"].as_i64().unwrap_or(self.now);
         time.clamp(0, self.now + AHEAD)
+    }
+
+    /// Where an event would be if all clocks agreed.
+    pub fn position_of(&self, event: &Value) -> i64 {
+        self.time(event) * PER_MS
     }
 
     /// The place of a new event, after all others.
@@ -331,16 +413,37 @@ impl<'a> Converter<'a> {
             None => answered,
         };
         let outgoing = sender == self.me;
+        let mentions_me = !outgoing && self.mentioned(id, event, sender, &content);
         let txn = event["unsigned"]["transaction_id"].as_str();
         RemoteMessage {
             refs: vec![message_ref(event_id)],
             txn: txn.filter(|_| outgoing).map(str::to_string),
             sender: Some(sender.into()),
             outgoing,
+            mentions_me,
             thread: thread.clone(),
             reply_to: answered.map(message_ref),
             ..RemoteMessage::new(id, position, self.time(event), content)
         }
+    }
+
+    fn mentioned(&self, id: &str, event: &Value, sender: &str, content: &Content) -> bool {
+        let mentions = &event["content"]["m.mentions"];
+        if !mentions.is_object() {
+            // From before apps said so.
+            let me = |entity: &Entity| matches!(&entity.kind, EntityKind::Mention { actor } if actor == self.me);
+            return content.entities.iter().any(me) || content.text.contains(self.me);
+        }
+        let users = mentions["user_ids"].as_array();
+        users.is_some_and(|users| users.iter().any(|user| user == self.me))
+            || mentions["room"] == true
+                && match self.rooms.get(id) {
+                    Some(room) => room.may_mention_all(sender),
+                    None => {
+                        let room = Room::load(self.store, id);
+                        room.is_ok_and(|room| room.may_mention_all(sender))
+                    }
+                }
     }
 
     /// Take in an event that is open. `late` says that it is stored, but was
@@ -598,6 +701,46 @@ impl<'a> Converter<'a> {
             }
         }
         Ok((mine, typing))
+    }
+}
+
+/// Whether to announce what is written in a room, by the list it is on.
+pub(super) fn announced(room: &str, list: &str, listed: bool) -> ConversationPatch {
+    let patch = ConversationPatch::new(room);
+    match list {
+        MUTED => ConversationPatch {
+            muted_until: Some(if listed { i64::MAX } else { 0 }),
+            ..patch
+        },
+        _ => ConversationPatch {
+            mentions_only: Some(listed),
+            ..patch
+        },
+    }
+}
+
+/// The rooms in a space that this account is in, in order. Spaces can be in
+/// one another, even in a circle.
+fn inside(
+    all: &BTreeMap<String, Room>,
+    space: &str,
+    seen: &mut BTreeSet<String>,
+    rooms: &mut Vec<String>,
+) {
+    let Some(room) = all.get(space) else { return };
+    let mut children: Vec<_> = room.children.iter().collect();
+    children.sort_by_key(|(id, order)| (*order, *id));
+    for (id, _) in children {
+        if let Some(child) = all.get(id)
+            && !child.left
+            && seen.insert(id.clone())
+        {
+            if child.space {
+                inside(all, id, seen, rooms);
+            } else {
+                rooms.push(id.clone());
+            }
+        }
     }
 }
 

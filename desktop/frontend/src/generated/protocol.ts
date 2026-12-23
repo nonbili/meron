@@ -665,6 +665,17 @@ export type Chat = {
   title: string
   unread: number
   muted: boolean
+  /** Whether only mentions of this account are announced. */
+  mentions_only: boolean
+  /** How many of the unread messages mention this account. */
+  unread_mentions: number
+  /**
+   * Whether this account was invited and hasn't answered: see
+   * `chat.answerInvitation`.
+   */
+  invited: boolean
+  /** Who invited it. */
+  invited_by: string
   pinned: boolean
   archived: boolean
   /** When its newest message was sent, in milliseconds. */
@@ -678,11 +689,13 @@ export type Chat = {
   can_delete: boolean
   can_delete_others: boolean
   can_delete_for_me: boolean
+  /** Whether a message can begin a thread. */
+  can_start_threads: boolean
 }
 
 export type ChatAccount = {
   id: string
-  /** `telegram` or `signal`. */
+  /** `telegram`, `signal` or `matrix`. */
   service: string
   name: string
   /** Chats with something unread, leaving out muted and archived ones. */
@@ -693,6 +706,14 @@ export type ChatAccount = {
   signed_out: boolean
   /** Whether Meron can get attachments from this service. */
   can_download: boolean
+  /** Whether `chat.join` works for it. */
+  can_join: boolean
+  /**
+   * Whether others can know that this device is the account's: `verified`,
+   * `unverified`, `asked` while another device of the account asks to
+   * compare, or empty where there is no such thing. See `chat.verify`.
+   */
+  trust: string
   /** Where its picture is, as with `ChatMedia::file`, or empty. */
   avatar: string
 }
@@ -702,6 +723,13 @@ export type ChatAccounts = {
   /** Empty where chat isn't available. */
   services: string[]
   accounts: ChatAccount[]
+}
+
+/** `chat.answerInvitation`: join a chat this account was invited to, or don't. */
+export type ChatAnswerParams = {
+  account_id: string
+  chat_id: number
+  accept: boolean
 }
 
 /** `chat.delete`: delete a message, here or for everyone in the chat. */
@@ -728,18 +756,35 @@ export type ChatEditParams = {
   text: string
 }
 
+export type ChatEmoji = {
+  symbol: string
+  /** In English, the same in every app. */
+  name: string
+}
+
 /** `chat.fetch`: get messages that aren't stored from the service. */
 export type ChatFetchParams = {
   account_id: string
   chat_id: number
   /** The message they come right before, or 0 for the newest. */
   before?: number
+  /** A thread to get instead, as a message names it. */
+  thread?: string
 }
 
 /** A file that is here. */
 export type ChatFile = {
   /** See `ChatMedia::file`. */
   file: string
+}
+
+/** A space or folder of one account. */
+export type ChatFolder = {
+  account_id: string
+  id: number
+  title: string
+  /** The chats in it, some of which may not be in the list. */
+  chat_ids: number[]
 }
 
 /** A message found by its words. */
@@ -757,9 +802,22 @@ export type ChatHits = {
   hits: ChatHit[]
 }
 
+/** `chat.join`: join a chat by its address, or a link to it. */
+export type ChatJoinParams = {
+  account_id: string
+  address: string
+}
+
+/** The chat an action led to. */
+export type ChatJoined = {
+  /** 0 if there is nothing to show, as for a space. */
+  chat_id: number
+}
+
 export type ChatList = {
-  /** Pinned first, then by newest message. */
+  /** Invitations first, then pinned, then by newest message. */
   chats: Chat[]
+  folders: ChatFolder[]
 }
 
 /** `chat.list`: the chats of one account, or of all. */
@@ -815,6 +873,15 @@ export type ChatMessage = {
   reply_to: ChatQuote | null
   reactions: ChatReaction[]
   /**
+   * The thread it is in, or else the one it began or would begin: what to
+   * ask `chat.messages` for. Empty where there are none.
+   */
+  thread: string
+  /** Whether it is an answer in that thread. */
+  in_thread: boolean
+  /** How many answers the thread it began has. */
+  replies: number
+  /**
    * Whether the service has messages right before this one that aren't
    * here.
    */
@@ -836,6 +903,8 @@ export type ChatMessagesParams = {
   chat_id: number
   /** The last page's `next`, or empty for the newest messages. */
   before?: string
+  /** Only a thread, as a message names it, or empty for everything. */
+  thread?: string
   limit?: number
 }
 
@@ -924,6 +993,8 @@ export type ChatSendParams = {
   text: string
   /** The message it answers, or 0. */
   reply_to?: number
+  /** The thread it goes to, as a message names it, or empty. */
+  thread?: string
   /** What to send with it, each file in a message of its own. */
   files?: ChatSendFile[]
 }
@@ -975,6 +1046,31 @@ export type ChatTextRun = {
   styles: string[]
   /** Where a link goes. */
   url: string
+}
+
+/** `chat.verify`: have this device trusted, a step at a time. */
+export type ChatVerifyParams = {
+  account_id: string
+  /**
+   * `start` to compare emoji with another device of the account, or answer
+   * the one that asks; `poll`, `same`, `different` or `cancel` after that, or `cancel` alone to turn it down; or
+   * `key` with the account's recovery key.
+   */
+  input: string
+  value?: string
+}
+
+/** How far having this device trusted has come. */
+export type ChatVerifyStep = {
+  /**
+   * `idle`, `waiting` for the other device, `compare`, `confirming` while
+   * the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+   */
+  kind: string
+  /** Why it was cancelled. */
+  detail: string
+  /** What the other device should show as well. */
+  emoji: ChatEmoji[]
 }
 
 /** An account's conversation background. */

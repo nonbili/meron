@@ -3,7 +3,7 @@ import { observable } from '@legendapp/state'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
-import { chatCommand, chatKey } from '../../states/chats'
+import { chatCommand, chatKey, draftKey } from '../../states/chats'
 import { addAttachments, attached$, attachToChat, detachFromChat } from '../../states/chatFiles'
 import { showToast } from '../../states/ui'
 import { errorMessage } from '../../lib/errors'
@@ -34,17 +34,20 @@ const NONE: ComposerAttachment[] = []
 /** Mounted anew for each chat. */
 export function ChatComposer({
   chat,
+  thread,
   composing,
   onDone,
   onSent,
 }: {
   chat: Chat
+  /** The thread it writes to, or empty. */
+  thread: string
   composing: Composing
   onDone: (done: NonNullable<Composing>) => void
   onSent: () => void
 }) {
   const label = useChatLabels()
-  const key = chatKey(chat)
+  const key = draftKey(chatKey(chat), thread)
   const input = useRef<HTMLTextAreaElement>(null)
   const mounted = useRef(false)
   const draft = useValue(() => drafts$.text[key].get() ?? '')
@@ -97,6 +100,7 @@ export function ChatComposer({
           chat_id: chat.id,
           text,
           reply_to: composing?.message.id ?? 0,
+          ...(thread && { thread }),
           files: files.map(({ key, filename, mime, width = 0, height = 0 }) => ({
             key,
             name: filename,

@@ -1,5 +1,10 @@
 use matrix_sdk_crypto::secret_storage::SecretStorageKey;
-use matrix_sdk_crypto::{OlmMachine, UserIdentity};
+use matrix_sdk_crypto::store::types::BackupDecryptionKey;
+use matrix_sdk_crypto::types::requests::OutgoingVerificationRequest;
+use matrix_sdk_crypto::{
+    OlmMachine, Sas, SasState, UserIdentity, Verification, VerificationRequest,
+    VerificationRequestState,
+};
 use ruma::events::secret::request::SecretName;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -7,7 +12,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::MatrixAdapter;
+use super::crypto::Crypto;
 use super::http::{Client, Internet, path};
+use super::keys::Keys;
 use super::room::{OURS, REACTION, WAITING, muted_rooms};
 use super::test_server::*;
 use crate::chat::adapter::*;
@@ -133,8 +140,10 @@ async fn rooms_are_described() {
         "m.tag",
         json!({ "tags": { "m.favourite": {} } }),
     );
-    let rule = json!({ "rule_id": LOBBY, "actions": [], "enabled": true });
-    server.account_data("m.push_rules", json!({ "global": { "room": [rule] } }));
+    let rule = json!({ "rule_id": LOBBY, "actions": [], "enabled": true, "conditions": [
+        { "kind": "event_match", "key": "room_id", "pattern": LOBBY },
+    ]});
+    server.account_data("m.push_rules", json!({ "global": { "override": [rule] } }));
     let mut fixture = fixture;
     fixture.start().await;
 
@@ -879,12 +888,623 @@ fn muted_rooms_are_those_with_a_rule_of_their_own() {
             { "rule_id": "!e:x", "enabled": false, "actions": [] },
         ],
     }});
-    let muted: Vec<_> = muted_rooms(&rules).into_iter().collect();
-    assert_eq!(muted, ["!a:x", "!c:x"]);
+    let (muted, mentions) = muted_rooms(&rules);
+    assert_eq!(muted.into_iter().collect::<Vec<_>>(), ["!a:x"]);
+    assert_eq!(mentions.into_iter().collect::<Vec<_>>(), ["!c:x"]);
+}
+
+const CLUB: &str = "!club:example.org";
+
+/// A room this account isn't in.
+fn club(server: &Server, kind: Value) {
+    let mut create = json!({ "room_version": "11" });
+    if !kind.is_null() {
+        create["type"] = kind;
+    }
+    server.set(CLUB, ALICE, "m.room.create", "", create);
+    let content = json!({ "membership": "join", "displayname": "Alice" });
+    server.set(CLUB, ALICE, "m.room.member", ALICE, content);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invitations_are_answered() {
+    let mut fixture = fixture(false).await;
+    club(&fixture.server, Value::Null);
+    let act = async |fixture: &Fixture, action| fixture.runtime.as_ref().unwrap().act(action).await;
+    let conversation = || CLUB.to_string();
+    fixture.server.invite(CLUB, true);
+    eventually("it is here", || fixture.chat(CLUB).is_some()).await;
+    let chat = fixture.chat(CLUB).unwrap();
+    assert_eq!(
+        (&*chat.title, chat.kind),
+        ("Alice", ConversationKind::Direct)
+    );
+    assert_eq!(chat.invited_by.as_deref(), Some("Alice"));
+    assert!(!chat.joined);
+    assert_eq!(fixture.store.unread_chats().unwrap(), 1);
+
+    let decline = Action::Decline {
+        conversation: conversation(),
+    };
+    assert_eq!(act(&fixture, decline).await.unwrap(), None);
+    assert!(fixture.chat(CLUB).is_none());
+
+    // Invited again, and it goes on to be told apart from groups.
+    fixture.server.invite(CLUB, true);
+    eventually("it is here", || fixture.chat(CLUB).is_some()).await;
+    let id = fixture.chat(CLUB).unwrap().id;
+    let accept = Action::Accept {
+        conversation: conversation(),
+    };
+    assert_eq!(
+        act(&fixture, accept.clone()).await.unwrap().as_deref(),
+        Some(CLUB)
+    );
+    fixture.server.alice_says(CLUB, words("welcome"));
+    fixture.shows(CLUB, &["welcome"]).await;
+    let chat = fixture.chat(CLUB).unwrap();
+    assert!(chat.joined && chat.invited_by.is_none() && chat.id == id);
+    let direct = || fixture.chat(CLUB).unwrap().kind == ConversationKind::Direct;
+    eventually("it is direct", direct).await;
+    assert_eq!(
+        fixture.server.state().account_data["m.direct"].1,
+        json!({ ALICE: [CLUB] })
+    );
+    // There is none any more.
+    assert!(act(&fixture, accept).await.is_err());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_invitation_can_be_taken_back() {
+    let mut fixture = fixture(false).await;
+    club(&fixture.server, Value::Null);
+    fixture.server.invite(CLUB, false);
+    eventually("it is here", || fixture.chat(CLUB).is_some()).await;
+    let gone = json!({ "membership": "leave" });
+    fixture.server.set(CLUB, ALICE, "m.room.member", ME, gone);
+    eventually("it is gone", || fixture.chat(CLUB).is_none()).await;
+    assert!(
+        fixture
+            .store
+            .private_all(super::room::INVITES)
+            .unwrap()
+            .is_empty()
+    );
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rooms_are_joined_by_address() {
+    let mut fixture = fixture(false).await;
+    club(&fixture.server, Value::Null);
+    let name = json!({ "name": "The club" });
+    fixture.server.set(CLUB, ALICE, "m.room.name", "", name);
+    let join = async |address: &str| {
+        let address = address.into();
+        let runtime = fixture.runtime.as_ref().unwrap();
+        runtime.act(Action::Join { address }).await
+    };
+    assert!(join("nonsense").await.is_err());
+    assert!(join("#nowhere:example.org").await.is_err());
+    // One it is in already.
+    let lobby = fixture.chat(LOBBY).unwrap();
+    assert_eq!(
+        join("#lobby:example.org").await.unwrap().as_deref(),
+        Some(LOBBY)
+    );
+    assert_eq!(fixture.chat(LOBBY).unwrap().id, lobby.id);
+    let link = "https://matrix.to/#/!club:example.org?via=example.net";
+    assert_eq!(join(link).await.unwrap().as_deref(), Some(CLUB));
+    // At once, so that it can be shown.
+    assert!(fixture.chat(CLUB).is_some());
+    eventually("it has its name", || {
+        fixture.chat(CLUB).unwrap().title == "The club"
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn spaces_group_rooms() {
+    let mut fixture = signed_in(false);
+    let server = fixture.server.clone();
+    club(&server, json!("m.space"));
+    server.set(CLUB, ALICE, "m.room.name", "", json!({ "name": "Club" }));
+    let inner = "!inner:example.org";
+    server.set(
+        inner,
+        ALICE,
+        "m.room.create",
+        "",
+        json!({ "type": "m.space" }),
+    );
+    server.set(
+        inner,
+        ME,
+        "m.room.member",
+        ME,
+        json!({ "membership": "join" }),
+    );
+    let via = json!({ "via": ["example.org"] });
+    let first = json!({ "via": ["example.org"], "order": "a" });
+    for (space, child, content) in [
+        (CLUB, LOBBY, &via),
+        (CLUB, inner, &first),
+        (CLUB, "!elsewhere:example.org", &via),
+        (inner, ROOM, &via),
+        (inner, CLUB, &via),
+    ] {
+        server.set(space, ALICE, "m.space.child", child, content.clone());
+    }
+    fixture.start().await;
+    let grouped = |store: &ChatStore| {
+        let rows = store.containers().unwrap().into_iter();
+        let rows = rows.map(|row| (row.title, row.conversations));
+        rows.collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let (room, lobby) = (
+        fixture.chat(ROOM).unwrap().id,
+        fixture.chat(LOBBY).unwrap().id,
+    );
+    assert_eq!(grouped(&fixture.store)[inner], [room]);
+    assert!(!grouped(&fixture.store).contains_key("Club"));
+
+    // Invited to a space, which looks like any other until it is joined.
+    server.invite(CLUB, false);
+    eventually("it is here", || fixture.chat(CLUB).is_some()).await;
+    let conversation = CLUB.into();
+    let accept = fixture
+        .runtime
+        .as_ref()
+        .unwrap()
+        .act(Action::Accept { conversation });
+    assert_eq!(accept.await.unwrap(), None);
+    eventually("it is a space", || {
+        grouped(&fixture.store).get("Club") == Some(&vec![room, lobby])
+            && fixture.chat(CLUB).is_none()
+    })
+    .await;
+
+    server.set(CLUB, ALICE, "m.space.child", LOBBY, json!({}));
+    eventually("it is out", || grouped(&fixture.store)["Club"] == [room]).await;
+    server.set(
+        ROOM,
+        ALICE,
+        "m.room.member",
+        ME,
+        json!({ "membership": "leave" }),
+    );
+    eventually("nothing is in it", || {
+        grouped(&fixture.store)["Club"].is_empty()
+    })
+    .await;
+    server.set(
+        CLUB,
+        ALICE,
+        "m.room.member",
+        ME,
+        json!({ "membership": "leave" }),
+    );
+    eventually("it is gone", || {
+        !grouped(&fixture.store).contains_key("Club")
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_mentions_count_where_that_is_set() {
+    let mut fixture = signed_in(false);
+    let rule = json!({ "rule_id": LOBBY, "actions": [], "enabled": true });
+    let first = fixture.say(LOBBY, words("first"));
+    fixture.server.reads(LOBBY, ME, &first.id);
+    fixture
+        .server
+        .account_data("m.push_rules", json!({ "global": { "room": [rule] } }));
+    fixture.start().await;
+    let chat = || fixture.chat(LOBBY).unwrap();
+    assert!(chat().mentions_only && chat().muted_until == 0);
+    let news = |at: usize| {
+        fixture
+            .store
+            .is_news(fixture.messages(LOBBY)[at].id)
+            .unwrap()
+    };
+
+    let saying = |text: &str, mentions: Value| {
+        let mut content = words(text);
+        content["m.mentions"] = mentions;
+        content
+    };
+    fixture.say(LOBBY, saying("to all", json!({})));
+    fixture.say(LOBBY, saying("to you", json!({ "user_ids": [ME] })));
+    let everyone = saying("everyone", json!({ "room": true }));
+    fixture.say(LOBBY, everyone.clone());
+    fixture.say(LOBBY, words("@me:example.org: from an older app"));
+    eventually("they are here", || chat().unread == 4).await;
+    // Alice may not address everyone.
+    assert_eq!(chat().unread_mentions, 2);
+    assert_eq!([1, 2, 3, 4].map(news), [false, true, false, true]);
+    assert_eq!(fixture.store.unread_chats().unwrap(), 1);
+
+    let powers = json!({ "users": { ALICE: 50 } });
+    fixture
+        .server
+        .set(LOBBY, ALICE, "m.room.power_levels", "", powers);
+    fixture.say(LOBBY, everyone);
+    eventually("now she may", || chat().unread_mentions == 3).await;
+    fixture.enqueue(Command::MarkRead {
+        conversation: LOBBY.into(),
+        position: fixture.messages(LOBBY)[4].position,
+    });
+    eventually("they are read", || chat().unread_mentions == 1).await;
+
+    fixture
+        .server
+        .account_data("m.push_rules", json!({ "global": {} }));
+    eventually("all count again", || !chat().mentions_only).await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn threads_are_shown_whole() {
+    let mut fixture = signed_in(false);
+    let root = fixture.say(LOBBY, words("root"));
+    let answer = |text: &str| {
+        let mut content = words(text);
+        content["m.relates_to"] = json!({ "rel_type": "m.thread", "event_id": root.id });
+        content
+    };
+    fixture.say(LOBBY, answer("one"));
+    for i in 0..40 {
+        fixture.say(LOBBY, words(&format!("other {i}")));
+    }
+    let gone = "@gone:example.org";
+    let left = json!({ "membership": "leave", "displayname": "Gone" });
+    fixture.server.set(LOBBY, gone, "m.room.member", gone, left);
+    fixture
+        .server
+        .post(LOBBY, gone, "m.room.message", answer("two"));
+    fixture.start().await;
+    let chat = fixture.chat(LOBBY).unwrap();
+    assert!(chat.capabilities.start_threads);
+    let page = |thread: &str| {
+        crate::chat::view::page(&fixture.store, "a", chat.id, thread, "", 100, now_ms()).unwrap()
+    };
+    let texts = || -> Vec<String> {
+        let messages = page(&root.id).messages.into_iter().rev();
+        messages
+            .map(|message| message.runs[0].text.clone())
+            .collect()
+    };
+    assert_eq!(texts(), ["two"]);
+    let gaps = fixture.store.gaps(chat.id).unwrap();
+    let runtime = fixture.runtime.as_ref().unwrap();
+    for _ in 0..2 {
+        runtime.load_thread(LOBBY, &root.id).await.unwrap();
+        assert_eq!(texts(), ["root", "one", "two"]);
+    }
+    // The rest is still known to be missing, and comes in its place.
+    assert_eq!(fixture.store.gaps(chat.id).unwrap(), gaps);
+    assert_eq!(fixture.chat(LOBBY).unwrap().unread, chat.unread);
+    runtime
+        .load_history(LOBBY, Some(gaps[0].1), 50)
+        .await
+        .unwrap();
+    assert_eq!(stored(&fixture.store), fixture.server.contents());
+    let all = page("").messages;
+    let first = all.last().unwrap();
+    assert_eq!(
+        (&first.thread, first.in_thread, first.replies),
+        (&root.id, false, 2)
+    );
+    assert!(all[0].in_thread && all[0].thread == root.id);
+
+    fixture.enqueue(Command::Send {
+        conversation: LOBBY.into(),
+        content: Content::text("three"),
+        reply_to: None,
+        thread: Some(root.id.clone()),
+    });
+    assert_eq!(texts(), ["root", "one", "two", "three"]);
+    fixture.sent().await;
+    let sent = fixture.server.last_event(LOBBY)["content"]["m.relates_to"].clone();
+    assert_eq!(
+        (&sent["rel_type"], &sent["event_id"]),
+        (&json!("m.thread"), &json!(root.id))
+    );
+    fixture.stop().await;
+}
+
+/// The account's other device, which has all its keys.
+struct Phone {
+    server: Arc<Server>,
+    crypto: Crypto,
+    seen: u64,
+    _account: Account,
+}
+
+impl Phone {
+    async fn new(server: &Arc<Server>) -> Self {
+        let account = Account::new();
+        let keys = Arc::new(Keys::new(account.open()));
+        let me = <&ruma::UserId>::try_from(ME).unwrap();
+        let builder = matrix_sdk_crypto::OlmMachineBuilder::new(me, "PHONE".into());
+        let machine = builder
+            .with_crypto_store(keys.clone())
+            .build()
+            .await
+            .unwrap();
+        let crypto = Crypto { keys, machine };
+        let client = server.client(ME);
+        crypto.settle(&client).await.unwrap();
+        let made = crypto.machine.bootstrap_cross_signing(false).await.unwrap();
+        let signing = made.upload_signing_keys_req;
+        let public = [
+            ("master_keys", json!(signing.master_key)),
+            ("self_signing_keys", json!(signing.self_signing_key)),
+            ("user_signing_keys", json!(signing.user_signing_key)),
+        ];
+        for (kind, public) in public {
+            let mut state = server.state();
+            let keys = state.signing.entry(kind.into()).or_default();
+            keys.insert(ME.into(), public);
+        }
+        client.ask(made.upload_signatures_req).await.unwrap();
+        let key = BackupDecryptionKey::from_base64(&server.backup_secret()).unwrap();
+        let backup = crypto.machine.backup_machine();
+        let version = Some("1".to_string());
+        backup
+            .save_decryption_key(Some(key), version)
+            .await
+            .unwrap();
+        let mut phone = Self {
+            server: server.clone(),
+            crypto,
+            seen: 0,
+            _account: account,
+        };
+        phone.sync().await;
+        phone
+    }
+
+    async fn sync(&mut self) {
+        let (seq, events) = self.server.for_device(&format!("{ME}/PHONE"), self.seen);
+        self.seen = seq;
+        let answer = json!({
+            "next_batch": "x",
+            "to_device": { "events": events },
+            "device_lists": { "changed": [ME] },
+            "device_one_time_keys_count": { "signed_curve25519": 50 },
+            "device_unused_fallback_key_types": ["signed_curve25519"],
+        });
+        self.crypto.receive(&answer).await.unwrap();
+        self.crypto.settle(&self.server.client(ME)).await.unwrap();
+    }
+
+    async fn send(&self, message: Option<OutgoingVerificationRequest>) {
+        if let Some(OutgoingVerificationRequest::ToDevice(request)) = message {
+            let client = self.server.client(ME);
+            self.crypto.to_device(&client, &request).await.unwrap();
+        }
+    }
+
+    fn request(&self) -> Option<VerificationRequest> {
+        let me = <&ruma::UserId>::try_from(ME).unwrap();
+        let mut all = self.crypto.machine.get_verification_requests(me);
+        all.retain(|request| !request.is_cancelled() && !request.is_done());
+        all.pop()
+    }
+
+    /// Do what the user of another app would, up to seeing the emoji.
+    async fn emoji(&mut self) -> Option<(Sas, Vec<String>)> {
+        self.sync().await;
+        let request = self.request()?;
+        if let VerificationRequestState::Requested { .. } = request.state() {
+            self.send(request.accept()).await;
+        }
+        let VerificationRequestState::Transitioned {
+            verification: Verification::SasV1(sas),
+            ..
+        } = request.state()
+        else {
+            return None;
+        };
+        if let SasState::Started { .. } = sas.state() {
+            self.send(sas.accept()).await;
+        }
+        let emoji = sas.emoji()?;
+        let emoji = emoji.iter().map(|emoji| emoji.symbol.to_string());
+        Some((*sas, emoji.collect()))
+    }
+}
+
+/// Until both show emoji.
+async fn both_compare(
+    runtime: &AccountRuntime,
+    phone: &mut Phone,
+) -> (Sas, Vec<String>, Vec<String>) {
+    let mut theirs = None;
+    for _ in 0..200 {
+        theirs = match theirs {
+            None => phone.emoji().await,
+            theirs => theirs,
+        };
+        let step = runtime.verify(VerifyInput::Poll).await.unwrap();
+        if let (VerifyStep::Compare(ours), Some((sas, theirs))) = (&step, &theirs) {
+            let ours = ours.iter().map(|(symbol, _)| symbol.clone()).collect();
+            return (sas.clone(), theirs.clone(), ours);
+        }
+        assert!(
+            matches!(step, VerifyStep::Waiting | VerifyStep::Compare(_)),
+            "{step:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("they never got to compare");
+}
+
+/// Whoever begins, the device ends up trusted and with the key to the backup.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn comparing_emoji_has_the_device_trusted() {
+    for phone_asks in [false, true] {
+        let server = Server::new(true);
+        server.say(ROOM, "from before");
+        let mut phone = Phone::new(&server).await;
+        let account = Account::new();
+        let store = account.open();
+        let adapter = server.matrix_adapter(&store);
+        let answer = async |input| adapter.authenticate(input).await.unwrap();
+        answer(AuthInput::Start).await;
+        answer(AuthInput::Server("example.org".into())).await;
+        let pasted = AuthInput::Callback("http://127.0.0.1:9/?loginToken=token".into());
+        assert!(matches!(answer(pasted).await, AuthStep::Done { .. }));
+        let adapter = Arc::new(adapter);
+        let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+        let runtime = runtime.await.unwrap();
+        eventually("it isn't trusted", || adapter.trust() == Trust::Unverified).await;
+        eventually("its messages are closed", || {
+            store.private_all(WAITING).unwrap().len() == 1
+        })
+        .await;
+        assert_eq!(
+            runtime.verify(VerifyInput::Poll).await.unwrap(),
+            VerifyStep::Idle
+        );
+
+        // It hears of the new device before that says anything.
+        phone.sync().await;
+        if phone_asks {
+            let me = <&ruma::UserId>::try_from(ME).unwrap();
+            let identity = phone.crypto.machine.get_identity(me, None).await.unwrap();
+            let Some(UserIdentity::Own(identity)) = identity else {
+                panic!("no identity");
+            };
+            let (_, message) = identity.request_verification().await.unwrap();
+            phone.send(Some(message)).await;
+            eventually("it is asked", || adapter.trust() == Trust::Asked).await;
+        } else {
+            // One that is given up leaves nothing behind.
+            let step = runtime.verify(VerifyInput::Start).await.unwrap();
+            assert_eq!(step, VerifyStep::Waiting);
+            let step = runtime.verify(VerifyInput::Cancel).await.unwrap();
+            assert!(matches!(step, VerifyStep::Cancelled(_)));
+        }
+        let step = runtime.verify(VerifyInput::Start).await.unwrap();
+        assert_eq!(step, VerifyStep::Waiting);
+        let (sas, theirs, ours) = both_compare(&runtime, &mut phone).await;
+        assert_eq!((theirs, ours.len()), (ours.clone(), 7));
+        let step = runtime.verify(VerifyInput::Same).await.unwrap();
+        assert_eq!(step, VerifyStep::Confirming);
+        assert_ne!(adapter.trust(), Trust::Verified);
+        let (messages, signatures) = sas.confirm().await.unwrap();
+        for message in messages {
+            phone.send(Some(message)).await;
+        }
+        assert!(signatures.is_none());
+        let mut done = false;
+        for _ in 0..200 {
+            phone.sync().await;
+            done |= runtime.verify(VerifyInput::Poll).await.unwrap() == VerifyStep::Done;
+            if done && adapter.trust() == Trust::Verified {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(done);
+        assert_eq!(adapter.trust(), Trust::Verified);
+        // The phone sends the key to the backup when asked for it.
+        for _ in 0..200 {
+            phone.sync().await;
+            if store.private_all(WAITING).unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        same_as_service(&store, &server).await;
+        runtime.stop().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn different_emoji_end_the_comparison() {
+    let mut fixture = signed_in(true);
+    let mut phone = Phone::new(&fixture.server).await;
+    fixture.start().await;
+    let runtime = fixture.runtime.as_ref().unwrap();
+    runtime.verify(VerifyInput::Start).await.unwrap();
+    let (sas, ..) = both_compare(runtime, &mut phone).await;
+    let step = runtime.verify(VerifyInput::Different).await.unwrap();
+    assert!(matches!(step, VerifyStep::Cancelled(_)));
+    phone.sync().await;
+    assert!(sas.is_cancelled());
+    let step = runtime.verify(VerifyInput::Poll).await.unwrap();
+    assert_eq!(step, VerifyStep::Idle);
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_to_compare_can_be_turned_down() {
+    let fixture = signed_in(true);
+    let mut phone = Phone::new(&fixture.server).await;
+    let adapter = Arc::new(fixture.server.matrix_adapter(&fixture.store));
+    let runtime = AccountRuntime::start(fixture.store.clone(), adapter.clone());
+    let runtime = runtime.await.unwrap();
+    // Told of the identity first, as it is of the phone.
+    eventually("it isn't trusted", || adapter.trust() == Trust::Unverified).await;
+    phone.sync().await;
+    let me = <&ruma::UserId>::try_from(ME).unwrap();
+    let identity = phone.crypto.machine.get_identity(me, None).await.unwrap();
+    let Some(UserIdentity::Own(identity)) = identity else {
+        panic!("no identity");
+    };
+    let (request, message) = identity.request_verification().await.unwrap();
+    phone.send(Some(message)).await;
+    let trust = || adapter.trust();
+    eventually("it is asked", || trust() == Trust::Asked).await;
+    let step = runtime.verify(VerifyInput::Cancel).await.unwrap();
+    assert_eq!(step, VerifyStep::Idle);
+    assert_ne!(trust(), Trust::Asked);
+    phone.sync().await;
+    assert!(request.is_cancelled());
+    runtime.stop().await.unwrap();
+}
+
+/// It was left out when signing in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_recovery_key_can_be_given_later() {
+    let server = Server::new(true);
+    server.say(ROOM, "from before");
+    let account = Account::new();
+    let store = account.open();
+    let adapter = Arc::new(server.matrix_adapter(&store));
+    let typed = with_vault(&server, &SecretStorageKey::new()).await;
+    let answer = async |input| adapter.authenticate(input).await.unwrap();
+    answer(AuthInput::Start).await;
+    answer(AuthInput::Server("example.org".into())).await;
+    let pasted = AuthInput::Callback("http://127.0.0.1:9/?loginToken=token".into());
+    answer(pasted).await;
+    answer(AuthInput::Code(String::new())).await;
+    let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+    let runtime = runtime.await.unwrap();
+    eventually("it isn't trusted", || adapter.trust() == Trust::Unverified).await;
+    eventually("its messages are closed", || {
+        store.private_all(WAITING).unwrap().len() == 1
+    })
+    .await;
+    let wrong = runtime.verify(VerifyInput::Key("no".into())).await.unwrap();
+    assert_eq!(wrong, VerifyStep::WrongKey);
+    let right = runtime.verify(VerifyInput::Key(typed)).await.unwrap();
+    assert_eq!(right, VerifyStep::Done);
+    eventually("it is trusted", || adapter.trust() == Trust::Verified).await;
+    same_as_service(&store, &server).await;
+    runtime.stop().await.unwrap();
 }
 
 /// Two accounts, `alice` and `bob` with the password `secret`, on a homeserver
 /// of its own, such as Synapse in a container:
+/// (the test after this one needs a `carol` whose keys nobody has set up):
 /// `MERON_MATRIX_SERVER=http://127.0.0.1:8008 cargo test real_server -- --ignored`
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a homeserver"]
@@ -925,8 +1545,44 @@ async fn two_accounts_talk_over_a_real_server() {
     });
     let made = clients[0].post(&path(&["createRoom"]), &request).await;
     let room = made.unwrap()["room_id"].as_str().unwrap().to_string();
-    let join = path(&["rooms", &room, "join"]);
-    clients[1].post(&join, &json!({})).await.unwrap();
+    let invited = |id: &str| {
+        let all = stores[1].conversations(false).unwrap();
+        all.iter()
+            .any(|chat| chat.remote_id == id && chat.invited_by.is_some())
+    };
+    eventually("he is invited", || invited(&room)).await;
+    let conversation = room.clone();
+    let accepted = runtimes[1].act(Action::Accept { conversation }).await;
+    assert_eq!(accepted.unwrap().as_ref(), Some(&room));
+
+    // A space with that room in it, and a room to turn down.
+    let request = json!({
+        "preset": "public_chat", "name": "Space", "creation_content": { "type": "m.space" },
+        "initial_state": [{
+            "type": "m.space.child", "state_key": room, "content": { "via": ["localhost"] },
+        }],
+    });
+    let made = clients[0].post(&path(&["createRoom"]), &request).await;
+    let space = made.unwrap()["room_id"].as_str().unwrap().to_string();
+    let joined = runtimes[1].act(Action::Join { address: space }).await;
+    assert_eq!(joined.unwrap(), None);
+    eventually("the room is in the space", || {
+        let spaces = stores[1].containers().unwrap();
+        spaces
+            .iter()
+            .any(|space| space.title == "Space" && space.conversations.len() == 1)
+    })
+    .await;
+    let request = json!({ "preset": "private_chat", "name": "No", "invite": [bob] });
+    let made = clients[0].post(&path(&["createRoom"]), &request).await;
+    let unwanted = made.unwrap()["room_id"].as_str().unwrap().to_string();
+    eventually("he is invited", || invited(&unwanted)).await;
+    let conversation = unwanted.clone();
+    runtimes[1]
+        .act(Action::Decline { conversation })
+        .await
+        .unwrap();
+    assert!(!invited(&unwanted));
     let texts = |who: usize| -> Vec<(String, MessageState)> {
         let all = stores[who].conversations(false).unwrap();
         let Some(chat) = all.into_iter().find(|chat| chat.remote_id == room) else {
@@ -1052,9 +1708,40 @@ async fn two_accounts_talk_over_a_real_server() {
     );
     shows(&["hi yourself", "a file"]).await;
 
+    // In a thread, which he has none of but its last message.
+    let root = row(0, 0).refs[0].id.clone();
+    for text in ["in a thread", "still there"] {
+        enqueue(
+            0,
+            Command::Send {
+                conversation: room.clone(),
+                content: Content::text(text),
+                reply_to: None,
+                thread: Some(root.clone()),
+            },
+        );
+    }
+    shows(&["hi yourself", "a file", "in a thread", "still there"]).await;
+    assert_eq!(row(1, 3).thread, root);
+
     // Missed while away, more than a sync brings.
     runtimes.pop().unwrap().stop().await.unwrap();
-    let mut expected = vec!["hi yourself".to_string(), "a file".to_string()];
+    let before = ["hi yourself", "a file", "in a thread", "still there"];
+    let mut expected: Vec<String> = before.iter().map(|text| text.to_string()).collect();
+    // The server may still answer the request that was cut off, and keep that for
+    // the next one.
+    send(&stores[0], &room, "missed first");
+    expected.push("missed first".into());
+    enqueue(
+        0,
+        Command::Send {
+            conversation: room.clone(),
+            content: Content::text("missed there"),
+            reply_to: None,
+            thread: Some(root.clone()),
+        },
+    );
+    expected.push("missed there".into());
     for i in 0..35 {
         expected.push(format!("missed {i}"));
         send(&stores[0], &room, &format!("missed {i}"));
@@ -1075,6 +1762,10 @@ async fn two_accounts_talk_over_a_real_server() {
         gaps.iter().any(|(after, _)| *after > i64::MIN)
     })
     .await;
+    let thread = || stores[1].timeline_of(chat, &root, None, 50).unwrap().len();
+    assert_eq!(thread(), 3);
+    runtime.load_thread(&room, &root).await.unwrap();
+    assert_eq!(thread(), 4);
     while let Some((_, before)) = stores[1].gaps(chat).unwrap().pop() {
         runtime.load_history(&room, Some(before), 20).await.unwrap();
     }
@@ -1092,5 +1783,88 @@ async fn two_accounts_talk_over_a_real_server() {
             .get(&path(&["sync"]))
             .await;
         assert!(adapter.is_signed_out(&err.unwrap_err()));
+    }
+}
+
+/// Another device of an account compares emoji with this one, both Meron's.
+/// The account needs an identity, which it is given here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a homeserver"]
+async fn two_devices_compare_on_a_real_server() {
+    let base = std::env::var("MERON_MATRIX_SERVER").unwrap();
+    let accounts = [Account::new(), Account::new()];
+    let stores = [accounts[0].open(), accounts[1].open()];
+    let mut adapters: Vec<Arc<MatrixAdapter>> = Vec::new();
+    for store in &stores {
+        let adapter = Arc::new(MatrixAdapter::new(store.clone()));
+        let answer = async |input| adapter.authenticate(input).await.unwrap();
+        answer(AuthInput::Start).await;
+        answer(AuthInput::Server(base.clone())).await;
+        answer(AuthInput::Username("carol".into())).await;
+        answer(AuthInput::Password("secret".into())).await;
+        adapters.push(adapter);
+    }
+    let (session, client) = adapters[0].shared.client().unwrap();
+    let turn = adapters[0].shared.turn(&session).await.unwrap();
+    turn.settle(&client).await.unwrap();
+    let made = turn.machine.bootstrap_cross_signing(true).await.unwrap();
+    let to = path(&["keys", "device_signing", "upload"]);
+    let keys = made.upload_signing_keys_req;
+    let keys = json!({
+        "master_key": keys.master_key, "self_signing_key": keys.self_signing_key,
+        "user_signing_key": keys.user_signing_key,
+        "auth": {
+            "type": "m.login.password", "password": "secret",
+            "identifier": { "type": "m.id.user", "user": "carol" },
+        },
+    });
+    client.post(&to, &keys).await.unwrap();
+    client.ask(made.upload_signatures_req).await.unwrap();
+    turn.done();
+    let mut runtimes = Vec::new();
+    for (store, adapter) in stores.iter().zip(&adapters) {
+        let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+        runtimes.push(runtime.await.unwrap());
+    }
+    eventually("only the first is trusted", || {
+        adapters[0].trust() == Trust::Verified && adapters[1].trust() == Trust::Unverified
+    })
+    .await;
+    runtimes[1].verify(VerifyInput::Start).await.unwrap();
+    eventually("the first is asked", || adapters[0].trust() == Trust::Asked).await;
+    runtimes[0].verify(VerifyInput::Start).await.unwrap();
+    let mut agreed = [false; 2];
+    let mut done = [false; 2];
+    let mut shown: [Option<VerifyStep>; 2] = [None, None];
+    for _ in 0..200 {
+        for who in 0..2 {
+            let step = runtimes[who].verify(VerifyInput::Poll).await.unwrap();
+            assert!(!matches!(step, VerifyStep::Cancelled(_)), "{step:?}");
+            done[who] |= step == VerifyStep::Done;
+            if matches!(step, VerifyStep::Compare(_)) {
+                shown[who] = Some(step);
+            }
+        }
+        if let [Some(one), Some(other)] = &shown {
+            assert_eq!(one, other);
+            for who in 0..2 {
+                if !std::mem::replace(&mut agreed[who], true) {
+                    let step = runtimes[who].verify(VerifyInput::Same).await.unwrap();
+                    done[who] |= step == VerifyStep::Done;
+                }
+            }
+        }
+        if done == [true; 2] && adapters[1].trust() == Trust::Verified {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(done, [true; 2]);
+    assert_eq!(adapters[1].trust(), Trust::Verified);
+    for runtime in runtimes {
+        runtime.stop().await.unwrap();
+    }
+    for adapter in adapters {
+        adapter.sign_out().await.unwrap();
     }
 }

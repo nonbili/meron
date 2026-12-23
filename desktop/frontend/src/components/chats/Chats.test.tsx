@@ -23,6 +23,7 @@ import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
 import { ChatAccountsPanel } from './ChatAccountsPanel'
 import { drafts$ } from './ChatComposer'
+import { ChatDialogs } from './ChatDialogs'
 import { ChatPane } from './ChatPane'
 import { ChatsList } from './ChatsList'
 
@@ -34,6 +35,8 @@ const account = {
   problem: '',
   signed_out: false,
   can_download: true,
+  can_join: false,
+  trust: '',
   avatar: '',
 }
 
@@ -44,6 +47,10 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   title,
   unread: 0,
   muted: false,
+  mentions_only: false,
+  unread_mentions: 0,
+  invited: false,
+  invited_by: '',
   pinned: false,
   archived: false,
   last_date: 1_700_000_000_000,
@@ -56,6 +63,7 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   can_delete: true,
   can_delete_others: false,
   can_delete_for_me: true,
+  can_start_threads: false,
   ...more,
 })
 
@@ -75,6 +83,9 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   unsupported: '',
   reply_to: null,
   reactions: [],
+  thread: '',
+  in_thread: false,
+  replies: 0,
   missing_before: false,
   ...more,
 })
@@ -140,6 +151,10 @@ afterEach(() => {
     services: [],
     accounts: [],
     list: null,
+    folders: [],
+    folder: '',
+    verifying: '',
+    joining: false,
     archived: false,
     loadError: '',
     selected: '',
@@ -1014,4 +1029,175 @@ it('offers no files where they may not be sent', async () => {
   answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { can_send_files: false })] })
   const view = await openBob()
   expect(view.queryByRole('button', { name: 'Attach files' })).toBeNull()
+})
+
+it('asks what to do about an invitation', async () => {
+  const invited = chat(3, 'Club', { kind: 'group', invited: true, invited_by: 'Carol', last_date: 0 })
+  let list = [invited, chat(1, 'Bob')]
+  answers['chat.list'] = () => ({ chats: list, folders: [] })
+  answers['chat.messages'] = () => page([])
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: /Club.*Invited by Carol/ }))
+  expect(await view.findByText('Carol invited you to this chat.')).toBeTruthy()
+  expect(view.queryByRole('textbox', { name: 'Message' })).toBeNull()
+  list = [{ ...invited, invited: false }, chat(1, 'Bob')]
+  fireEvent.click(view.getByRole('button', { name: 'Join' }))
+  expect(await view.findByRole('textbox', { name: 'Message' })).toBeTruthy()
+  expect(called('chat.answerInvitation')).toEqual([{ account_id: 'a1', chat_id: 3, accept: true }])
+
+  list = [invited, chat(1, 'Bob')]
+  events['chat.changed']?.({ account_id: 'a1', chat_ids: [3] })
+  fireEvent.click(await view.findByRole('button', { name: 'Decline' }))
+  list = [chat(1, 'Bob')]
+  await waitFor(() => expect(chats$.selected.peek()).toBe(''))
+  expect(view.queryByText('Club')).toBeNull()
+})
+
+it('joins a chat by its address', async () => {
+  answers['chat.accounts'] = () => ({ services: ['matrix'], accounts: [{ ...account, can_join: true }] })
+  answers['chat.join'] = ({ address }) => {
+    if (address === 'nonsense') throw new Error('No such room')
+    return { chat_id: 2 }
+  }
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatDialogs />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: 'Join a chat' }))
+  const field = view.getByLabelText('Address or link')
+  fireEvent.change(field, { target: { value: 'nonsense' } })
+  fireEvent.click(view.getByRole('button', { name: 'Join' }))
+  expect((await view.findByRole('alert')).textContent).toContain('No such room')
+  fireEvent.change(field, { target: { value: '#garden:example.org' } })
+  fireEvent.click(view.getByRole('button', { name: 'Join' }))
+  await waitFor(() => expect(chats$.selected.peek()).toBe('a1:2'))
+  expect(view.queryByRole('dialog')).toBeNull()
+})
+
+it('narrows the list to a space', async () => {
+  const chats = [chat(1, 'Bob'), chat(2, 'Garden', { kind: 'group' })]
+  const folder = (id: number, title: string, chat_ids: number[]) => ({ account_id: 'a1', id, title, chat_ids })
+  let folders = [folder(1, 'Allotments', [2, 9]), folder(2, 'Elsewhere', [9])]
+  answers['chat.list'] = () => ({ chats, folders })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  fireEvent.click(await view.findByRole('button', { name: 'Allotments' }))
+  expect(view.queryByText('Bob')).toBeNull()
+  expect(view.getByText('Garden')).toBeTruthy()
+  // Nothing of it is here.
+  expect(view.queryByText('Elsewhere')).toBeNull()
+  folders = []
+  events['chat.changed']?.({ account_id: 'a1', chat_ids: [2] })
+  expect(await view.findByText('Bob')).toBeTruthy()
+})
+
+it('shows a thread alone, and goes back', async () => {
+  const garden = chat(1, 'Bob', { unread: 1, can_start_threads: true })
+  answers['chat.list'] = () => ({ chats: [garden] })
+  const root = message(10, 'Who waters?', { thread: '$r', replies: 1 })
+  const reply = message(11, 'See you there', { thread: '$r', in_thread: true })
+  answers['chat.messages'] = ({ thread }) => page(thread ? [reply, root] : [message(12, 'Rain'), reply, root])
+  const view = await openBob()
+  await waitFor(() => expect(called('chat.markRead')).toHaveLength(1))
+  const box = () => view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  fireEvent.change(box(), { target: { value: 'for all' } })
+  expect(view.getByRole('button', { name: 'In a thread' })).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: '1 reply' }))
+  await waitFor(() => expect(view.queryByText('Rain')).toBeNull())
+  await waitFor(() => expect(called('chat.fetch').at(-1)).toEqual({ account_id: 'a1', chat_id: 1, thread: '$r' }))
+  expect(view.queryByRole('button', { name: '1 reply' })).toBeNull()
+  expect(box().value).toBe('')
+  fireEvent.change(box(), { target: { value: 'I do' } })
+  fireEvent.keyDown(box(), { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')[0]).toMatchObject({ text: 'I do', thread: '$r' }))
+  // It isn't all there is to read.
+  expect(called('chat.markRead')).toHaveLength(1)
+  const pane = view.getByRole('region', { name: 'Bob' })
+  fireEvent.click(within(pane).getByRole('button', { name: 'Back' }))
+  expect(await view.findByText('Rain')).toBeTruthy()
+  expect(box().value).toBe('for all')
+  menuOf(view.getByText('Rain'))
+  expect(view.queryByText('Reply in thread')).toBeNull()
+})
+
+it('tells mentions apart where only they count', async () => {
+  const quiet = { kind: 'group', mentions_only: true, unread: 2 } as const
+  answers['chat.list'] = () => ({
+    chats: [chat(1, 'Quiet', quiet), chat(2, 'Called', { ...quiet, unread_mentions: 1 })],
+  })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  const badge = async (name: RegExp) => within(await view.findByRole('button', { name })).getByLabelText('2 unread')
+  expect((await badge(/Quiet/)).className).toContain('bg-secondary')
+  expect((await badge(/Called/)).className).toContain('bg-accent-badge')
+  expect(view.getAllByLabelText('Mentions you')).toHaveLength(1)
+  expect(view.getAllByLabelText('Notifies about mentions only')).toHaveLength(2)
+})
+
+it('compares emoji to have the device trusted', async () => {
+  answers['chat.accounts'] = () => ({
+    services: ['matrix'],
+    accounts: [{ ...account, service: 'matrix', trust: 'unverified' }],
+  })
+  const emoji = [{ symbol: '🐶', name: 'Dog' }]
+  const steps: Record<string, unknown> = {
+    start: { kind: 'waiting', detail: '', emoji: [] },
+    poll: { kind: 'compare', detail: '', emoji },
+    same: { kind: 'confirming', detail: '', emoji: [] },
+    key: { kind: 'wrong_key', detail: '', emoji: [] },
+    cancel: { kind: 'cancelled', detail: '', emoji: [] },
+  }
+  answers['chat.verify'] = ({ input }) => steps[input]
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatAccountsPanel />
+      <ChatDialogs />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: 'Verify this device' }))
+  fireEvent.change(view.getByLabelText('Recovery key'), { target: { value: 'wrong' } })
+  fireEvent.click(view.getByRole('button', { name: 'Use recovery key' }))
+  expect(await view.findByRole('alert')).toBeTruthy()
+  fireEvent.click(view.getByRole('button', { name: 'Compare emoji' }))
+  expect(await view.findByText('Dog', {}, { timeout: 3000 })).toBeTruthy()
+  steps.poll = { kind: 'done', detail: '', emoji: [] }
+  fireEvent.click(view.getByRole('button', { name: 'They match' }))
+  await view.findByText('Now confirm on the other device.')
+  expect(await view.findByText(/This device is verified/, {}, { timeout: 3000 })).toBeTruthy()
+  fireEvent.click(within(view.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[1])
+  expect(view.queryByRole('dialog')).toBeNull()
+  // It ended by itself.
+  expect(called('chat.verify').some(({ input }) => input === 'cancel')).toBe(false)
+
+  fireEvent.click(view.getByRole('button', { name: 'Verify this device' }))
+  fireEvent.click(view.getByRole('button', { name: 'Compare emoji' }))
+  await view.findByText(/Waiting for the other device/)
+  fireEvent.click(view.getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(called('chat.verify').at(-1)).toMatchObject({ input: 'cancel' }))
+})
+
+it('turns down a device that asks to compare', async () => {
+  answers['chat.accounts'] = () => ({ services: ['matrix'], accounts: [{ ...account, trust: 'asked' }] })
+  answers['chat.verify'] = () => ({ kind: 'idle', detail: '', emoji: [] })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatDialogs />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: 'Compare emoji' }))
+  fireEvent.click(view.getByRole('button', { name: 'Decline' }))
+  await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+  expect(called('chat.verify')).toEqual([{ account_id: 'a1', input: 'cancel', value: '' }])
 })

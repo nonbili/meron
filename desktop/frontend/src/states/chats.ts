@@ -3,8 +3,10 @@ import type {
   Chat,
   ChatAccount,
   ChatAccounts,
+  ChatFolder,
   ChatHit,
   ChatHits,
+  ChatJoined,
   ChatList,
   ChatMessage,
   ChatPage,
@@ -16,7 +18,7 @@ import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { forgetAttachments } from './chatFiles'
 import { confirmAction, showToast, ui$ } from './ui'
 
-/** Chats on other services (Telegram, Signal). Mail shown as a conversation is
+/** Chats on other services (Telegram, Signal, Matrix). Mail shown as a conversation is
  *  `components/chat` and `states/mail`. */
 export const chats$ = observable({
   /** The services this build can add an account on. */
@@ -26,6 +28,10 @@ export const chats$ = observable({
   account: '',
   /** Every account's chats, or null until loaded. */
   list: null as Chat[] | null,
+  /** Spaces, and the like. */
+  folders: [] as ChatFolder[],
+  /** The one whose chats are listed, by its `chatKey`, or empty. */
+  folder: '',
   archived: false,
   loadError: '',
   /** The open chat, as `chatKey` names it. */
@@ -37,6 +43,10 @@ export const chats$ = observable({
   returning: false,
   /** Counts the times something changed in any chat. */
   changes: 0,
+  /** The account whose device is being verified, or empty. */
+  verifying: '',
+  /** Whether the dialog to join a chat is open. */
+  joining: false,
   /** The accounts being signed out of. */
   leaving: {} as Record<string, boolean>,
   /** Who is typing in each chat. */
@@ -46,6 +56,10 @@ export const chats$ = observable({
 /** The messages of the open chat. */
 export const timeline$ = observable({
   key: '',
+  /** The thread that is shown alone, as its messages name it, or empty. */
+  thread: '',
+  /** The message it was opened from. */
+  threadFrom: 0,
   /** What the list says of it too, unless it is in the other one, archived or
    *  not. */
   chat: null as Chat | null,
@@ -66,6 +80,9 @@ export const timeline$ = observable({
 type ChatRef = { account_id: string; id: number }
 
 export const chatKey = (chat: ChatRef) => `${chat.account_id}:${chat.id}`
+
+/** What is being written goes by this: a thread has its own. */
+export const draftKey = (key: string, thread: string) => (thread ? `${key}#${thread}` : key)
 
 /** The commands' parameters for the chat a key names. */
 function chatOf(key: string) {
@@ -114,8 +131,8 @@ export const loadChats = oneAtATime(async () => {
   const archived = chats$.archived.peek()
   const wanted = () => chats$.archived.peek() === archived
   try {
-    const { chats } = await invoke<ChatList>('chat.list', { archived })
-    if (wanted()) chats$.assign({ list: chats, loadError: '' })
+    const { chats, folders } = await invoke<ChatList>('chat.list', { archived })
+    if (wanted()) chats$.assign({ list: chats, folders: folders ?? [], loadError: '' })
   } catch (error) {
     if (wanted()) chats$.loadError.set(errorMessage(error, ''))
   }
@@ -126,12 +143,13 @@ export function showArchivedChats(archived: boolean) {
   void loadChats()
 }
 
-const readPage = (key: string, before: string, limit: number) =>
-  invoke<ChatPage>('chat.messages', { ...chatOf(key), before, limit })
+const readPage = (key: string, thread: string, before: string, limit: number) =>
+  invoke<ChatPage>('chat.messages', { ...chatOf(key), before, limit, ...(thread && { thread }) })
 
 /** One opening of a chat. */
 type Session = {
   key: string
+  thread: string
   /** How many of the newest messages to show, if there are that many. */
   depth: number
   /** Whether the chat is seen at its end, rather than scrolled back. */
@@ -165,7 +183,7 @@ function reloadTimeline(depth = PAGE): Promise<void> {
 
 async function readTimeline(current: Session) {
   if (session !== current) return
-  const { key, depth, floor } = current
+  const { key, thread, depth, floor } = current
   // Someone reading further back must not lose their place to newer messages.
   const oldest = current.atEnd || depth > floor.depth ? undefined : floor.oldest
   const reached = ({ id, date }: ChatMessage) => !oldest || id === oldest.id || date < oldest.date
@@ -174,7 +192,7 @@ async function readTimeline(current: Session) {
   let next = ''
   do {
     const left = depth - messages.length
-    const page = await readPage(key, next, left > 0 ? Math.min(left, MAX_PAGE) : PAGE)
+    const page = await readPage(key, thread, next, left > 0 ? Math.min(left, MAX_PAGE) : PAGE)
     if (session !== current) return
     first ??= page
     messages.push(...page.messages)
@@ -218,14 +236,20 @@ async function whileLoading(work: (key: string) => Promise<void>) {
   }
 }
 
-/** Open a chat, at its newest message or at `target`. */
-export async function openChat(chat: ChatRef, target = 0) {
+/** Show only the thread that a message is in, or begins. */
+export const openThread = (chat: ChatRef, message: ChatMessage) => openChat(chat, 0, message)
+
+/** Open a chat, at its newest message or at `target`, or only the thread of
+ *  `within`. */
+export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) {
+  const thread = within?.thread ?? ''
   const key = chatKey(chat)
   chats$.selected.set(key)
   // Going to another message of the same chat leaves what is being written.
   const known = timeline$.key.peek() === key ? timeline$.chat.peek() : null
   session = {
     key,
+    thread,
     depth: PAGE,
     atEnd: true,
     floor: { depth: 0, oldest: undefined },
@@ -234,6 +258,8 @@ export async function openChat(chat: ChatRef, target = 0) {
   }
   timeline$.set({
     key,
+    thread,
+    threadFrom: within?.id ?? 0,
     chat: known,
     messages: [],
     next: '',
@@ -247,6 +273,13 @@ export async function openChat(chat: ChatRef, target = 0) {
   await whileLoading(async () => {
     await reloadTimeline()
     const open = () => session === opened
+    if (thread) {
+      // What is here is shown meanwhile. Some of it may be missing without a
+      // sign of it.
+      await invoke('chat.fetch', { ...chatOf(key), thread })
+      if (open()) await reloadTimeline()
+      return
+    }
     if (target) {
       const isTarget = (message: ChatMessage) => message.id === target
       let at = timeline$.messages.peek().findIndex(isTarget)
@@ -255,7 +288,7 @@ export async function openChat(chat: ChatRef, target = 0) {
         let seen = timeline$.messages.peek().length
         let next = timeline$.next.peek()
         for (let pages = 0; at < 0 && next && pages < TARGET_PAGES; pages++) {
-          const page = await readPage(key, next, MAX_PAGE)
+          const page = await readPage(key, '', next, MAX_PAGE)
           if (!open()) return
           const index = page.messages.findIndex(isTarget)
           if (index >= 0) at = seen + index
@@ -287,6 +320,8 @@ export function closeChat() {
   session = null
   timeline$.assign({
     key: '',
+    thread: '',
+    threadFrom: 0,
     chat: null,
     messages: [],
     next: '',
@@ -316,7 +351,8 @@ export function loadMissing(before: number) {
 /** Tell the service that the open chat is read up to its newest message. */
 export function markOpenChatRead() {
   const chat = timeline$.chat.peek()
-  if (!chat?.unread) return
+  // A thread isn't all there is to read.
+  if (!chat?.unread || timeline$.thread.peek()) return
   // One still being sent has no place in the chat yet.
   const newest = timeline$.messages.peek().find(({ state }) => state === 'ok' || state === 'undecryptable')
   if (newest) void invoke('chat.markRead', { account_id: chat.account_id, message_id: newest.id }).catch(console.error)
@@ -341,6 +377,25 @@ export async function searchChats(query: string, account_id: string): Promise<Ch
   return (await invoke<ChatHits>('chat.search', { query, account_id })).hits
 }
 
+/** Join a chat by its address or a link to it, and open it. False for a space,
+ *  which isn't one. */
+export async function joinChat(account_id: string, address: string): Promise<boolean> {
+  const { chat_id } = await invoke<ChatJoined>('chat.join', { account_id, address })
+  await loadChats()
+  if (chat_id) void openChat({ account_id, id: chat_id })
+  return !!chat_id
+}
+
+/** Join a chat this account was invited to, or turn it down. */
+export async function answerInvitation(chat: Chat, accept: boolean) {
+  const params = { account_id: chat.account_id, chat_id: chat.id, accept }
+  if (!(await chatCommand('chat.answerInvitation', params))) return
+  await loadChats()
+  // A space is no chat once joined.
+  const gone = !accept || !chats$.list.peek()?.some((other) => chatKey(other) === chatKey(chat))
+  if (gone && chats$.selected.peek() === chatKey(chat)) closeChat()
+}
+
 /** Open the add-account dialog at a chat service, `returning` to sign in again
  *  to an account there. */
 export function addChatAccount(service: string, returning = false) {
@@ -352,7 +407,7 @@ export function addChatAccount(service: string, returning = false) {
  *  as the rail's calendar item does the calendar. */
 export function openChats(accountId = '') {
   if (accountId !== chats$.account.peek()) {
-    chats$.account.set(accountId)
+    chats$.assign({ account: accountId, folder: '' })
     if (chats$.archived.peek()) showArchivedChats(false)
   }
   const selected = chats$.selected.peek()

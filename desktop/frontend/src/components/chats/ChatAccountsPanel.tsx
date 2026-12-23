@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { Eye, LogOut, Plus } from 'lucide-react'
+import { Eye, LogOut, Plus, ShieldCheck } from 'lucide-react'
 import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
 import { addChatAccount, chats$, confirmSignOutOfChat } from '../../states/chats'
@@ -35,6 +35,16 @@ export function ChatAccountsPanel() {
                     <ServiceIcon service={account.service} size={13} />
                     {serviceName(account.service)}
                   </p>
+                  {account.trust === 'verified' && (
+                    <p className="flex items-center gap-1 text-xs text-secondary">
+                      <ShieldCheck size={12} aria-hidden="true" />
+                      {label('verified')}
+                    </p>
+                  )}
+                  {account.trust === 'unverified' && <p className="text-xs text-secondary">{label('unverified')}</p>}
+                  {account.trust === 'asked' && (
+                    <p className="text-xs text-secondary">{label('verifyAsked', { name: account.name })}</p>
+                  )}
                   {account.problem && (
                     <p className="text-xs break-words text-rose-500">
                       {account.signed_out ? label('signedOut') : account.problem}
@@ -44,6 +54,11 @@ export function ChatAccountsPanel() {
                 {account.signed_out && services.includes(account.service) && (
                   <Button size="sm" variant="secondary" onClick={() => addChatAccount(account.service, true)}>
                     {label('signInAgain')}
+                  </Button>
+                )}
+                {(account.trust === 'unverified' || account.trust === 'asked') && !account.signed_out && (
+                  <Button size="sm" variant="secondary" onClick={() => chats$.verifying.set(account.id)}>
+                    {label('verify')}
                   </Button>
                 )}
                 <Button

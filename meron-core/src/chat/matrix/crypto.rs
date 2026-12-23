@@ -9,7 +9,7 @@ use matrix_sdk_crypto::secret_storage::{AesHmacSha2EncryptedData, SecretStorageK
 use matrix_sdk_crypto::store::types::{BackupDecryptionKey, RoomKeyInfo};
 use matrix_sdk_crypto::types::RoomKeyBackupInfo;
 use matrix_sdk_crypto::types::events::room::encrypted::EncryptedEvent;
-use matrix_sdk_crypto::types::requests::AnyOutgoingRequest;
+use matrix_sdk_crypto::types::requests::{AnyOutgoingRequest, ToDeviceRequest};
 use matrix_sdk_crypto::{
     CollectStrategy, CrossSigningKeyExport, DecryptionSettings, EncryptionSettings,
     EncryptionSyncChanges, MegolmError, OlmMachine, OlmMachineBuilder, TrustRequirement,
@@ -86,6 +86,14 @@ pub(super) enum Opened {
 
 fn from_json<T: DeserializeOwned>(value: &Value) -> Result<T> {
     Ok(serde_json::from_value(value.clone())?)
+}
+
+fn to_device(request: &ToDeviceRequest) -> send_event_to_device::v3::Request {
+    send_event_to_device::v3::Request::new_raw(
+        request.event_type.clone(),
+        request.txn_id.clone(),
+        request.messages.clone(),
+    )
 }
 
 fn borrowed(user: &OwnedUserId) -> &UserId {
@@ -184,13 +192,9 @@ impl Crypto {
                         ask!(request)
                     }
                     AnyOutgoingRequest::ToDeviceRequest(request) => {
-                        ask!(send_event_to_device::v3::Request::new_raw(
-                            request.event_type.clone(),
-                            request.txn_id.clone(),
-                            request.messages.clone(),
-                        ))
+                        ask!(to_device(request))
                     }
-                    // For comparing emoji in a room, which Meron never begins.
+                    // For comparing emoji with other people, which Meron doesn't.
                     AnyOutgoingRequest::RoomMessage(_) => {}
                 }
             }
@@ -235,13 +239,7 @@ impl Crypto {
             Err(_) => EncryptionSettings::default(),
         };
         for request in self.machine.share_room_key(&id, each(), settings).await? {
-            let answer = client
-                .ask(send_event_to_device::v3::Request::new_raw(
-                    request.event_type.clone(),
-                    request.txn_id.clone(),
-                    request.messages.clone(),
-                ))
-                .await?;
+            let answer = client.ask(to_device(&request)).await?;
             self.machine
                 .mark_request_as_sent(&request.txn_id, &answer)
                 .await?;
@@ -252,6 +250,21 @@ impl Crypto {
             .encrypt_room_event_raw(&id, kind, &content)
             .await?;
         Ok(serde_json::from_str(closed.content.json().get())?)
+    }
+
+    /// Get somebody's keys as they are now.
+    async fn look_at(&self, client: &Client, user: &UserId) -> Result<()> {
+        let (id, query) = self.machine.query_keys_for_users([user]);
+        let mut request = get_keys::v3::Request::new();
+        request.device_keys = query.device_keys;
+        let answer = client.ask(request).await?;
+        self.machine.mark_request_as_sent(&id, &answer).await?;
+        Ok(())
+    }
+
+    /// Send something to other devices that the library doesn't wait for.
+    pub async fn to_device(&self, client: &Client, request: &ToDeviceRequest) -> Result<()> {
+        client.ask(to_device(request)).await.map(drop)
     }
 
     pub async fn has_backup(&self) -> bool {
@@ -429,16 +442,13 @@ impl Shared {
         let me = UserId::parse(&session.user)?;
         // The public halves, to compare with, and this device among the
         // account's.
-        let (id, query) = turn.machine.query_keys_for_users([&*me]);
-        let mut request = get_keys::v3::Request::new();
-        request.device_keys = query.device_keys;
-        let answer = client.ask(request).await?;
-        turn.machine.mark_request_as_sent(&id, &answer).await?;
+        turn.look_at(client, &me).await?;
         let status = turn.machine.import_cross_signing_keys(export).await?;
         if status.has_self_signing {
             let device = turn.machine.get_device(&me, turn.machine.device_id(), None);
             let device = device.await?.context("the server doesn't know Meron yet")?;
             client.ask(device.verify().await?).await?;
+            turn.look_at(client, &me).await?;
         }
         if let Some(backup) = backup {
             // Without it only older messages stay closed.
@@ -451,15 +461,18 @@ impl Shared {
     }
 }
 
-async fn use_backup(turn: &Turn, client: &Client, secret: &str) -> Result<()> {
+/// Says whether the key opens the backup there is.
+pub(super) async fn use_backup(turn: &Turn, client: &Client, secret: &str) -> Result<bool> {
     let Some(info) = found(client.get(&path(&["room_keys", "version"])).await)? else {
-        return Ok(());
+        return Ok(false);
     };
     let version = info["version"].as_str().context("it has no version")?;
-    let key = BackupDecryptionKey::from_base64(secret)?;
+    let Ok(key) = BackupDecryptionKey::from_base64(secret) else {
+        return Ok(false);
+    };
     let info: RoomKeyBackupInfo = from_json(&info)?;
     if !key.backup_key_matches(&info) {
-        anyhow::bail!("the key is for another one");
+        return Ok(false);
     }
     let public = key.megolm_v1_public_key();
     public.set_version(version.into());
@@ -468,7 +481,7 @@ async fn use_backup(turn: &Turn, client: &Client, secret: &str) -> Result<()> {
         .save_decryption_key(Some(key), Some(version.into()))
         .await?;
     backup.enable_backup_v1(public).await?;
-    Ok(())
+    Ok(true)
 }
 
 /// Whether a member, going by what their membership says, is to have the keys

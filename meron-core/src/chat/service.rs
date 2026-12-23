@@ -9,7 +9,9 @@ use std::time::Duration;
 use tokio::sync::{RwLock, broadcast, watch};
 
 use super::accounts::Accounts;
-use super::adapter::{AuthInput, AuthStep, ChatAdapter, Ephemeral, Picture};
+use super::adapter::{
+    Action, AuthInput, AuthStep, ChatAdapter, Ephemeral, Picture, Trust, VerifyInput, VerifyStep,
+};
 use super::model::ConversationKind;
 use super::runtime::{AccountRuntime, expire, now_ms};
 use super::store::{ChatEvent, ChatStore, MessageRow, source_id};
@@ -204,6 +206,8 @@ pub struct AccountInfo {
     /// again.
     pub signed_out: bool,
     pub can_download: bool,
+    pub can_join: bool,
+    pub trust: Trust,
     /// Where windows find its picture, or empty.
     pub avatar: String,
 }
@@ -487,6 +491,8 @@ impl Chats {
         for (id, account) in accounts {
             let adapter = account.adapter.as_ref();
             let can_download = adapter.is_some_and(|adapter| adapter.can_download());
+            let can_join = adapter.is_some_and(|adapter| adapter.can_join());
+            let trust = adapter.map_or(Trust::None, |adapter| adapter.trust());
             let (problem, signed_out) = match &*account.runtime.read().await {
                 Some(runtime) => (runtime.problem(), runtime.is_signed_out()),
                 None => (account.problem.clone(), false),
@@ -506,6 +512,8 @@ impl Chats {
                 problem,
                 signed_out,
                 can_download,
+                can_join,
+                trust,
                 avatar,
             });
         }
@@ -542,15 +550,49 @@ impl Chats {
         before: Option<i64>,
         limit: u32,
     ) -> Result<()> {
+        self.while_running(account, async |runtime| {
+            runtime.load_history(conversation, before, limit).await
+        })
+        .await
+    }
+
+    /// Fetch a thread, by its name.
+    pub async fn load_thread(&self, account: &str, conversation: &str, thread: &str) -> Result<()> {
+        self.while_running(account, async |runtime| {
+            runtime.load_thread(conversation, thread).await
+        })
+        .await
+    }
+
+    /// Returns the chat it is about, if there is one to show.
+    pub async fn act(&self, account: &str, action: Action) -> Result<Option<i64>> {
+        let act = async |runtime: &AccountRuntime| runtime.act(action).await;
+        match self.while_running(account, act).await? {
+            Some(conversation) => self.store(account)?.conversation_id(&conversation),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn verify(&self, account: &str, input: VerifyInput) -> Result<VerifyStep> {
+        self.while_running(account, async |runtime| runtime.verify(input).await)
+            .await
+    }
+
+    /// Do something with a connected account, until it is removed.
+    async fn while_running<T>(
+        &self,
+        account: &str,
+        work: impl AsyncFnOnce(&AccountRuntime) -> Result<T>,
+    ) -> Result<T> {
         let account = self.account(account)?;
         let mut closing = account.closing.subscribe();
-        let fetch = async {
+        let work = async {
             let runtime = account.runtime.read().await;
             let runtime = runtime.as_ref().context("the account isn't connected")?;
-            runtime.load_history(conversation, before, limit).await
+            work(runtime).await
         };
         tokio::select! {
-            fetched = fetch => fetched,
+            done = work => done,
             _ = closing.wait_for(|closing| *closing) => bail!("the chat account is gone"),
         }
     }

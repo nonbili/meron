@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
-use super::adapter::{ChatAdapter, Delivery, Outcome, Prepared, Sink};
+use super::adapter::{
+    Action, ChatAdapter, Delivery, Outcome, Prepared, Sink, VerifyInput, VerifyStep,
+};
 use super::store::{ChatEvent, ChatStore, OutboxEntry};
 use crate::log::Level;
 
@@ -89,6 +91,20 @@ impl AccountRuntime {
         self.adapter
             .load_history(conversation, before, limit, self.sink.clone())
             .await
+    }
+
+    pub async fn load_thread(&self, conversation: &str, thread: &str) -> Result<()> {
+        self.adapter
+            .load_thread(conversation, thread, self.sink.clone())
+            .await
+    }
+
+    pub async fn act(&self, action: Action) -> Result<Option<String>> {
+        self.adapter.act(action, self.sink.clone()).await
+    }
+
+    pub async fn verify(&self, input: VerifyInput) -> Result<VerifyStep> {
+        self.adapter.verify(input, self.sink.clone()).await
     }
 
     /// Stop, and wait until nothing of this run can write to the store.
