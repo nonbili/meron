@@ -1,0 +1,973 @@
+use grammers_tl_types as tl;
+use grammers_tl_types::{Deserializable, Identifiable, Serializable};
+use std::sync::Arc;
+use std::time::Duration;
+use tl::functions as f;
+
+use super::convert::{Converter, entities};
+use super::history::DIALOGS_JOB;
+use super::session::{Peers, StoreSession, set_self_id};
+use super::test_server::*;
+use super::{ApiCredentials, TelegramAdapter};
+use crate::chat::adapter::*;
+use crate::chat::conformance::*;
+use crate::chat::model::*;
+use crate::chat::runtime::{AccountRuntime, now_ms};
+use crate::chat::store::ChatStore;
+
+const QUEUE: usize = 1000;
+
+fn sink(store: &Arc<ChatStore>) -> Sink {
+    Sink {
+        store: store.clone(),
+        generation: store.begin_run().unwrap(),
+    }
+}
+
+/// Run syncing alone, until it has nothing left to do.
+async fn sync(adapter: &TelegramAdapter, sink: &Sink) {
+    let checkpoint = sink.store.checkpoint().unwrap();
+    let run = adapter.run(checkpoint, sink.clone());
+    if let Ok(stopped) = tokio::time::timeout(Duration::from_millis(300), run).await {
+        panic!("syncing stopped: {:?}", stopped.err());
+    }
+}
+
+fn gaps(store: &ChatStore, conversation: &str) -> Vec<(i64, i64)> {
+    let conversations = store.conversations(false).unwrap();
+    let found = conversations
+        .iter()
+        .find(|c| c.remote_id == conversation)
+        .unwrap();
+    store.gaps(found.id).unwrap()
+}
+
+fn dialogs_job() -> RecoveryJob {
+    RecoveryJob {
+        key: DIALOGS_JOB.into(),
+        payload: Vec::new(),
+    }
+}
+
+/// An account that has seen one message in `room`.
+async fn synced(server: &Arc<Server>, room: &str) -> (Account, Arc<ChatStore>) {
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    server.say(room, "first");
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    sync(&adapter, &sink).await;
+    assert_eq!(stored(&store), server.contents());
+    // It could have been the first of many.
+    assert_eq!(gaps(&store, room), [(i64::MIN, 1)]);
+    adapter.load_history(room, Some(1), 10, sink).await.unwrap();
+    assert_eq!(gaps(&store, room), []);
+    (account, store)
+}
+
+/// The next message can arrive before the chat list is read again, and must
+/// not make it look as if nothing was missed.
+#[tokio::test]
+async fn a_hole_is_still_known_after_newer_messages_arrive() {
+    for room in ["u5", "g100", "c100"] {
+        let server = Server::new("u");
+        let (_account, store) = synced(&server, room).await;
+        for i in 0..10 {
+            server.say(room, &format!("missed {i}"));
+        }
+        server.forget_updates();
+        let sink = sink(&store);
+        let adapter = server.connect(&store, QUEUE);
+        let later = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            server.say(room, "after");
+        };
+        tokio::join!(sync(&adapter, &sink), later);
+        let newest = stored(&store)[room].last().unwrap().clone();
+        assert_eq!(newest, (12, "after".to_string()), "{room}");
+        assert_eq!(gaps(&store, room)[0].0, 1, "{room}");
+        if room != "c100" {
+            // A channel's answer comes with its newest messages instead.
+            adapter.recover(dialogs_job(), sink.clone()).await.unwrap();
+            assert_eq!(gaps(&store, room), [(1, 12)], "{room}");
+        }
+        assert_eq!(store.next_job(i64::MAX).unwrap(), None);
+    }
+}
+
+/// The outbox doesn't wait for syncing to catch up, and what it sent is newer
+/// than what is still missing.
+#[tokio::test]
+async fn a_hole_is_still_known_after_sending() {
+    for room in ["u5", "g100", "c100"] {
+        let server = Server::new("u");
+        let (_account, store) = synced(&server, room).await;
+        for i in 0..10 {
+            server.say(room, &format!("missed {i}"));
+        }
+        server.forget_updates();
+        let adapter = server.connect(&store, QUEUE);
+        send(&store, room, "from here");
+        let entry = store.next_send(now_ms()).unwrap().unwrap();
+        let prepared = adapter.prepare(&entry.txn, entry.command).unwrap();
+        store.mark_sending(entry.id, &prepared).unwrap();
+        let outcome = adapter.execute(&prepared).await.unwrap();
+        store.finish_send(entry.id, &outcome, now_ms()).unwrap();
+        server.forget_updates();
+        let sink = sink(&store);
+        sync(&adapter, &sink).await;
+        if room != "c100" {
+            adapter.recover(dialogs_job(), sink.clone()).await.unwrap();
+        }
+        let gaps = gaps(&store, room);
+        assert_eq!((gaps.len(), gaps[0].0), (1, 1), "{room}");
+        adapter
+            .load_history(room, Some(gaps[0].1), 20, sink)
+            .await
+            .unwrap();
+        assert_eq!(stored(&store), server.contents(), "{room}");
+    }
+}
+
+/// Asking with it again would stop all syncing, each time.
+#[tokio::test]
+async fn a_channel_with_a_bad_position_is_looked_up() {
+    let server = Server::new("c");
+    let (_account, store) = synced(&server, "c100").await;
+    server.say("c100", "missed");
+    server.say("c101", "hello");
+    let bad = rpc_error(400, "PERSISTENT_TIMESTAMP_INVALID");
+    server.answer::<f::updates::GetChannelDifference>(Err(bad));
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    sync(&adapter, &sink).await;
+    adapter.recover(dialogs_job(), sink).await.unwrap();
+    assert_eq!(stored(&store), server.contents());
+}
+
+#[tokio::test]
+async fn one_reaction_is_changed_among_several() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let adapter = server.connect(&store, QUEUE);
+    let target = RemoteRef::new("", "1");
+    let totals = ["👍", "❤️", "🎉"].map(|key| ReactionTotal {
+        key: key.into(),
+        count: 1,
+        mine: key != "🎉",
+    });
+    let batch = ChangeBatch::new(vec![Change::ReactionTotals {
+        target: target.clone(),
+        totals: totals.into(),
+        mine_known: true,
+    }]);
+    sink(&store).commit(batch).await.unwrap();
+    let react = async |key: &str, added| {
+        let command = Command::React {
+            conversation: "u5".into(),
+            target: target.clone(),
+            key: key.into(),
+            added,
+        };
+        let txn = "00000000000000ff0000000000000000";
+        let prepared = adapter.prepare(txn, command).unwrap();
+        adapter.execute(&prepared).await.unwrap()
+    };
+    let sent = || {
+        let request = server
+            .requests::<f::messages::SendReaction>()
+            .pop()
+            .unwrap();
+        let reactions = request.reaction.unwrap().into_iter();
+        reactions
+            .map(|reaction| match reaction {
+                tl::enums::Reaction::Emoji(emoji) => emoji.emoticon,
+                other => panic!("{other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    // The answer has what is left, which the next one goes on from.
+    let left = tl::types::UpdateMessageReactions {
+        peer: peer("u5"),
+        msg_id: 1,
+        top_msg_id: None,
+        saved_peer_id: None,
+        reactions: tl::types::MessageReactions {
+            min: false,
+            can_see_list: false,
+            reactions_as_tags: false,
+            results: vec![
+                tl::types::ReactionCount {
+                    chosen_order: Some(0),
+                    reaction: super::convert::reaction("❤️"),
+                    count: 1,
+                }
+                .into(),
+            ],
+            recent_reactions: None,
+            top_reactors: None,
+        }
+        .into(),
+    };
+    let left = tl::enums::Updates::from(tl::types::UpdateShort {
+        update: left.into(),
+        date: 1,
+    });
+    server.answer::<f::messages::SendReaction>(Ok(left.to_bytes()));
+    let answer = react("👍", false).await;
+    assert_eq!(sent(), ["❤️"]);
+    let command = Command::React {
+        conversation: "u5".into(),
+        target: target.clone(),
+        key: "👍".into(),
+        added: false,
+    };
+    store.enqueue(command, 0).unwrap();
+    let entry = store.next_send(0).unwrap().unwrap();
+    store.finish_send(entry.id, &answer, 0).unwrap();
+    react("🎉", true).await;
+    assert_eq!(sent(), ["❤️", "🎉"]);
+    // Without a subscription there is one, and a new one replaces it.
+    server.answer::<f::messages::SendReaction>(Err(rpc_error(400, "REACTIONS_TOO_MANY")));
+    react("🎉", true).await;
+    assert_eq!(sent(), ["🎉"]);
+}
+
+#[tokio::test]
+async fn a_sent_message_disappears_when_its_chat_says_so() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let adapter = server.connect(&store, QUEUE);
+    let sent = tl::types::UpdateShortSentMessage {
+        out: true,
+        id: 2,
+        pts: 3,
+        pts_count: 1,
+        date: 100,
+        media: None,
+        entities: None,
+        ttl_period: Some(60),
+    };
+    server.answer::<f::messages::SendMessage>(Ok(tl::enums::Updates::from(sent).to_bytes()));
+    let command = Command::Send {
+        conversation: "u5".into(),
+        content: Content::text("hi"),
+        reply_to: None,
+        thread: None,
+    };
+    let txn = "00000000000000ff0000000000000000";
+    let prepared = adapter.prepare(txn, command).unwrap();
+    let Outcome::Confirmed(receipt) = adapter.execute(&prepared).await.unwrap() else {
+        panic!("not sent");
+    };
+    assert_eq!(receipt.expires_at, Some(160_000));
+}
+
+/// Neither for the others, nor for good.
+#[tokio::test]
+async fn a_channel_told_to_wait_holds_up_nothing_else() {
+    let server = Server::new("c");
+    let (_account, store) = synced(&server, "c100").await;
+    server.say("c100", "in a while");
+    server.say("c101", "at once");
+    server.say("u5", "at once too");
+    server.answer::<f::updates::GetChannelDifference>(Err(rpc_error(420, "FLOOD_WAIT_1")));
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    sync(&adapter, &sink).await;
+    let waiting = stored(&store);
+    assert_eq!(waiting["c100"].len(), 1);
+    assert_eq!((waiting["c101"].len(), waiting["u5"].len()), (1, 1));
+
+    // The wait outlives the run, and doesn't begin again with it.
+    let asked = server.requests::<f::updates::GetChannelDifference>().len();
+    let run = adapter.run(store.checkpoint().unwrap(), sink.clone());
+    let _ = tokio::time::timeout(Duration::from_millis(200), run).await;
+    let since: Vec<_> = server
+        .requests::<f::updates::GetChannelDifference>()
+        .split_off(asked)
+        .into_iter()
+        .map(|request| match request.channel {
+            tl::enums::InputChannel::Channel(channel) => channel.channel_id,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert!(!since.contains(&100), "{since:?}");
+
+    server.say("c100", "more");
+    let run = adapter.run(store.checkpoint().unwrap(), sink);
+    let _ = tokio::time::timeout(Duration::from_millis(1500), run).await;
+    assert_eq!(stored(&store), server.contents());
+}
+
+/// Messages can also arrive before the account's first chat list.
+#[tokio::test]
+async fn history_before_the_first_live_message_is_known_to_be_missing() {
+    let server = Server::new("u");
+    server.say("u5", "before signing in");
+    let account = Account::new();
+    let store = account.open();
+    set_self_id(&store, ME).unwrap();
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    let later = async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        server.say("u5", "live");
+    };
+    tokio::join!(sync(&adapter, &sink), later);
+    assert_eq!(gaps(&store, "u5"), [(i64::MIN, 2)]);
+    adapter.recover(dialogs_job(), sink).await.unwrap();
+    assert_eq!(gaps(&store, "u5"), [(i64::MIN, 2)]);
+}
+
+#[tokio::test]
+async fn a_job_recorded_again_while_it_runs_is_not_finished() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let sink = sink(&store);
+    let batch = ChangeBatch {
+        jobs: vec![dialogs_job()],
+        ..ChangeBatch::default()
+    };
+    sink.commit(batch).await.unwrap();
+    let adapter = Arc::new(server.connect(&store, QUEUE));
+    let missing = adapter.clone();
+    server.state().meanwhile = Some((
+        f::messages::GetDialogs::CONSTRUCTOR_ID,
+        Box::new(move || *missing.missed.try_lock().unwrap() += 1),
+    ));
+    adapter.recover(dialogs_job(), sink.clone()).await.unwrap();
+    assert_eq!(store.next_job(i64::MAX).unwrap(), Some(dialogs_job()));
+    adapter.recover(dialogs_job(), sink).await.unwrap();
+    assert_eq!(store.next_job(i64::MAX).unwrap(), None);
+}
+
+/// The adapter outlives a failed run, and so does what it learned meanwhile.
+#[tokio::test]
+async fn an_access_hash_is_stored_even_if_that_fails_at_first() {
+    use std::sync::atomic::Ordering;
+    let server = Server::new("u");
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    let me = Peers::load(&store).unwrap();
+    assert_eq!(me.hash("u1"), None);
+    server.say("u5", "hi");
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    store.fail_after.store(2, Ordering::SeqCst);
+    let checkpoint = store.checkpoint().unwrap();
+    adapter.run(checkpoint, sink.clone()).await.unwrap_err();
+    store.fail_after.store(i64::MAX, Ordering::SeqCst);
+    sync(&adapter, &sink).await;
+    assert_eq!(Peers::load(&store).unwrap().hash("u1"), Some(1000));
+}
+
+#[tokio::test]
+async fn a_full_queue_starts_over_and_loses_nothing() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let sink = sink(&store);
+    let adapter = Arc::new(server.connect(&store, 4));
+    // Arrive while the difference is on its way, more than fit.
+    let sender = server.clone();
+    server.state().meanwhile = Some((
+        f::updates::GetDifference::CONSTRUCTOR_ID,
+        Box::new(move || {
+            for i in 0..10 {
+                sender.say("u5", &format!("fast {i}"));
+            }
+        }),
+    ));
+    let checkpoint = store.checkpoint().unwrap();
+    let stopped = adapter.run(checkpoint, sink.clone()).await;
+    assert!(stopped.unwrap_err().to_string().contains("starting over"));
+    sync(&adapter, &sink).await;
+    assert_eq!(stored(&store), server.contents());
+}
+
+/// `updateChannelTooLong` names the channel's newest position. Going on from
+/// there would skip everything before it.
+#[tokio::test]
+async fn a_channel_that_moved_ahead_is_caught_up_from_where_it_was() {
+    let server = Server::new("c");
+    let (_account, store) = synced(&server, "c100").await;
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    let too_long = |channel_id, pts| {
+        let update = tl::types::UpdateChannelTooLong {
+            channel_id,
+            pts: Some(pts),
+        };
+        tl::enums::Updates::from(tl::types::UpdateShort {
+            update: update.into(),
+            date: 1,
+        })
+    };
+    let ahead = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        server.state().quiet = true;
+        for i in 0..5 {
+            server.say("c100", &format!("unannounced {i}"));
+        }
+        server.state().quiet = false;
+        server.state().deliver(too_long(100, 7));
+    };
+    tokio::join!(sync(&adapter, &sink), ahead);
+    assert_eq!(stored(&store), server.contents());
+    assert_eq!(store.next_job(i64::MAX).unwrap(), None);
+
+    // One Meron has no position for is looked up in the chat list.
+    let unknown = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        server.state().deliver(too_long(555, 9));
+    };
+    tokio::join!(sync(&adapter, &sink), unknown);
+    assert_eq!(store.next_job(i64::MAX).unwrap(), Some(dialogs_job()));
+}
+
+#[tokio::test]
+async fn a_channel_that_is_gone_does_not_stop_the_others() {
+    let server = Server::new("c");
+    let (_account, store) = synced(&server, "c100").await;
+    server.say("c101", "hello");
+    server.answer::<f::updates::GetChannelDifference>(Err(rpc_error(400, "CHANNEL_PRIVATE")));
+    let sink = sink(&store);
+    sync(&server.connect(&store, QUEUE), &sink).await;
+    assert_eq!(stored(&store), server.contents());
+}
+
+/// Short updates come without the people in them.
+#[tokio::test]
+async fn somebody_new_is_looked_up() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let store = account.open();
+    set_self_id(&store, ME).unwrap();
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    let write = async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        server.state().quiet = true;
+        server.say("u5", "it's me");
+        server.state().quiet = false;
+        let text = "it's me".to_string().to_bytes();
+        let numbers = [2i32, 1, 1].map(|n| n.to_bytes()).concat();
+        let short = [
+            0u32.to_bytes(),
+            1i32.to_bytes(),
+            GRACE.to_bytes(),
+            text,
+            numbers,
+        ];
+        let short = tl::types::UpdateShortMessage::from_bytes(&short.concat()).unwrap();
+        server.state().deliver(short.into());
+    };
+    tokio::join!(sync(&adapter, &sink), write);
+    let conversations = store.conversations(false).unwrap();
+    assert_eq!(conversations[0].title, "Grace");
+    assert_eq!(stored(&store), server.contents());
+}
+
+/// The answer to a send is lost with the process, and the message then comes
+/// back without saying which send it was. The same words from another device
+/// must not be taken for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_send_whose_answer_was_lost_finds_its_message() {
+    for room in ["u5", "g100", "c100"] {
+        for arrived in [true, false] {
+            let server = Server::new("u");
+            let account = Account::new();
+            let local = {
+                let store = account.open();
+                server.sign_in(&store);
+                server.say(room, "hi");
+                server.say_as_me(room, "ok");
+                sync(&server.connect(&store, QUEUE), &sink(&store)).await;
+                let local = send(&store, room, "ok");
+                let entry = store.next_send(now_ms()).unwrap().unwrap();
+                let adapter = server.connect(&store, QUEUE);
+                let prepared = adapter.prepare(&entry.txn, entry.command).unwrap();
+                store.mark_sending(entry.id, &prepared).unwrap();
+                if arrived {
+                    server.fail_next_send(SendFault::LostAnswer);
+                    adapter.execute(&prepared).await.unwrap_err();
+                }
+                local
+            };
+            let store = account.open();
+            let runtime = AccountRuntime::start(store.clone(), server.adapter(&store))
+                .await
+                .unwrap();
+            same_as_service(&store, &server).await;
+            let texts: Vec<_> = stored(&store)[room].clone();
+            assert_eq!(
+                texts,
+                [(1, "hi".into()), (2, "ok".into()), (3, "ok".into())]
+            );
+            let id = store.conversations(false).unwrap()[0].id;
+            let newest = store.timeline(id, None, 1).unwrap().remove(0);
+            assert_eq!((newest.id, newest.position), (local, 3));
+            runtime.stop().await.unwrap();
+        }
+    }
+}
+
+/// The message is found behind however many came since, and if it is gone the
+/// user gets to decide.
+#[tokio::test]
+async fn a_send_that_arrived_long_ago_is_settled() {
+    for deleted in [false, true] {
+        let server = Server::new("u");
+        let (_account, store) = synced(&server, "u5").await;
+        let adapter = server.connect(&store, QUEUE);
+        let command = Command::Send {
+            conversation: "u5".into(),
+            content: Content::text("ok "),
+            reply_to: None,
+            thread: None,
+        };
+        let txn = "00000000000000ff0000000000000000";
+        let prepared = adapter.prepare(txn, command).unwrap();
+        server.fail_next_send(SendFault::LostAnswer);
+        adapter.execute(&prepared).await.unwrap_err();
+        for i in 0..150 {
+            server.say("u5", &format!("since {i}"));
+        }
+        if deleted {
+            server.delete(&RemoteRef::new("", "2"));
+        }
+        let outcome = adapter.execute(&prepared).await.unwrap();
+        if deleted {
+            assert!(matches!(outcome, Outcome::Rejected(_)), "{outcome:?}");
+        } else {
+            let Outcome::Confirmed(receipt) = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert_eq!(receipt.position, Some(2));
+        }
+    }
+}
+
+#[tokio::test]
+async fn being_told_to_wait_is_not_a_failure() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let adapter = server.connect(&store, QUEUE);
+    let prepare = |command| {
+        let txn = "00000000000000ff0000000000000000";
+        adapter.prepare(txn, command).unwrap()
+    };
+    let command = Command::Send {
+        conversation: "u5".into(),
+        content: Content::text("hi"),
+        reply_to: Some(RemoteRef::new("", "1")),
+        thread: None,
+    };
+    server.answer::<f::messages::SendMessage>(Err(rpc_error(420, "FLOOD_WAIT_31")));
+    let outcome = adapter.execute(&prepare(command)).await.unwrap();
+    assert_eq!(outcome, Outcome::RetryAfter(31_000));
+    let sent = server.requests::<f::messages::SendMessage>().remove(0);
+    assert_eq!(sent.random_id, 255);
+    assert!(!sent.clear_draft);
+    let Some(tl::enums::InputReplyTo::Message(reply)) = sent.reply_to else {
+        panic!("not a reply");
+    };
+    assert_eq!(reply.reply_to_msg_id, 1);
+
+    let edit = Command::Edit {
+        conversation: "u5".into(),
+        target: RemoteRef::new("", "1"),
+        content: Content::text("hi"),
+    };
+    server.answer::<f::messages::EditMessage>(Err(rpc_error(400, "MESSAGE_NOT_MODIFIED")));
+    let outcome = adapter.execute(&prepare(edit)).await.unwrap();
+    assert_eq!(outcome, Outcome::Confirmed(Receipt::default()));
+
+    // Signed out from another device: it must not wait forever.
+    let read = Command::MarkRead {
+        conversation: "u5".into(),
+        position: 1,
+    };
+    server.answer::<f::messages::ReadHistory>(Err(rpc_error(401, "SESSION_REVOKED")));
+    let outcome = adapter.execute(&prepare(read)).await.unwrap();
+    assert_eq!(outcome, Outcome::Rejected("SESSION_REVOKED".into()));
+
+    // Which is not the same as being offline.
+    let signed_out = |err: grammers_mtsender::InvocationError| adapter.is_signed_out(&err.into());
+    assert!(signed_out(rpc_error(401, "SESSION_REVOKED")));
+    assert!(!signed_out(rpc_error(500, "INTERNAL")));
+    assert!(!signed_out(grammers_mtsender::InvocationError::Dropped(
+        "offline"
+    )));
+
+    let unknown = Command::MarkRead {
+        conversation: "u99".into(),
+        position: 1,
+    };
+    let outcome = adapter.execute(&prepare(unknown)).await.unwrap();
+    assert_eq!(outcome, Outcome::Rejected("PEER_ID_INVALID".into()));
+}
+
+fn authorization() -> tl::enums::auth::Authorization {
+    tl::types::auth::Authorization {
+        setup_password_required: false,
+        otherwise_relogin_days: None,
+        tmp_sessions: None,
+        future_auth_token: None,
+        user: user(ME, "Ada").into(),
+    }
+    .into()
+}
+
+fn done() -> AuthStep {
+    AuthStep::Done {
+        remote_id: "u1".into(),
+        name: "Ada".into(),
+    }
+}
+
+const SAFE_PRIME: &str = "\
+     c71caeb9c6b1c9048e6c522f70f13f73980d40238e3e21c14934d037563d930f48198a0aa7c14058\
+     229493d22530f4dbfa336f6e0ac925139543aed44cce7c3720fd51f69458705ac68cd4fe6b6b13ab\
+     dc9746512969328454f18faf8c595f642477fe96bb2a941d5bcd1d4ac8cc49880708fa9b378e3c4f\
+     3a9060bee67cf9a4a4a695811051907e162753b56b0f6b410dba74d8a84b2a14b3144e0ef1284754\
+     fd17ed950d5965b4b9dd46582db1178d169c6bc465b0d6ff9ca3928fef5b9ae4e418fc15e83ebea0\
+     f87fa9ff5eed70050ded2849f47bf959d956850ce929851f0d8115f635b105ee2e4e15d04b2454bf\
+     6f4fadf034b10403119cd8e3b92fcc5b";
+
+fn password() -> Vec<u8> {
+    use tl::types as t;
+    let algorithm = t::PasswordKdfAlgoSha256Sha256Pbkdf2Hmacsha512iter100000Sha256ModPow {
+        salt1: vec![1; 40],
+        salt2: vec![2; 16],
+        g: 3,
+        p: (0..256)
+            .map(|i| u8::from_str_radix(&SAFE_PRIME[2 * i..2 * i + 2], 16).unwrap())
+            .collect(),
+    };
+    tl::enums::account::Password::from(t::account::Password {
+        has_recovery: false,
+        has_secure_values: false,
+        has_password: true,
+        current_algo: Some(algorithm.into()),
+        srp_b: Some(vec![5; 256]),
+        srp_id: Some(77),
+        hint: Some("a tree".into()),
+        email_unconfirmed_pattern: None,
+        new_algo: tl::enums::PasswordKdfAlgo::Unknown,
+        new_secure_algo: tl::enums::SecurePasswordKdfAlgo::Unknown,
+        secure_random: Vec::new(),
+        pending_reset_date: None,
+        login_email_pattern: None,
+    })
+    .to_bytes()
+}
+
+#[tokio::test]
+async fn signing_in_with_a_code_and_a_password() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let store = account.open();
+    let adapter = server.connect(&store, QUEUE);
+    let step = adapter.authenticate(AuthInput::Start).await.unwrap();
+    assert_eq!(step, AuthStep::Phone);
+    assert!(
+        adapter
+            .authenticate(AuthInput::Code("1".into()))
+            .await
+            .is_err()
+    );
+
+    server.answer::<f::auth::SendCode>(Err(rpc_error(303, "PHONE_MIGRATE_4")));
+    let code = tl::types::auth::SentCode {
+        r#type: tl::types::auth::SentCodeTypeApp { length: 5 }.into(),
+        phone_code_hash: "code hash".into(),
+        next_type: None,
+        timeout: None,
+    };
+    server.answer::<f::auth::SendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
+    let phone = AuthInput::Phone("+1 555 0100".into());
+    let step = adapter.authenticate(phone).await.unwrap();
+    let asks = AuthStep::Code { hint: "app".into() };
+    assert_eq!(step, asks);
+    assert_eq!(server.state().moved_to, Some(4));
+
+    server.answer::<f::auth::SignIn>(Err(rpc_error(400, "PHONE_CODE_INVALID")));
+    let wrong = AuthInput::Code("11111".into());
+    assert_eq!(adapter.authenticate(wrong).await.unwrap(), asks);
+    let request = server.requests::<f::auth::SignIn>().remove(0);
+    assert_eq!(request.phone_code_hash, "code hash");
+
+    server.answer::<f::auth::SignIn>(Err(rpc_error(401, "SESSION_PASSWORD_NEEDED")));
+    server.answer::<f::account::GetPassword>(Ok(password()));
+    let right = AuthInput::Code("22222".into());
+    let step = adapter.authenticate(right).await.unwrap();
+    let asks = AuthStep::Password {
+        hint: "a tree".into(),
+    };
+    assert_eq!(step, asks);
+
+    server.answer::<f::account::GetPassword>(Ok(password()));
+    server.answer::<f::auth::CheckPassword>(Err(rpc_error(400, "PASSWORD_HASH_INVALID")));
+    let wrong = AuthInput::Password("oak".into());
+    assert_eq!(adapter.authenticate(wrong).await.unwrap(), asks);
+    assert_eq!(super::session::self_id(&store).unwrap(), None);
+
+    server.answer::<f::account::GetPassword>(Ok(password()));
+    server.answer::<f::auth::CheckPassword>(Ok(authorization().to_bytes()));
+    let right = AuthInput::Password("elm".into());
+    assert_eq!(adapter.authenticate(right).await.unwrap(), done());
+    assert_eq!(super::session::self_id(&store).unwrap(), Some(ME));
+    for request in server.requests::<f::auth::CheckPassword>() {
+        let tl::enums::InputCheckPasswordSrp::Srp(answer) = request.password else {
+            panic!("no answer to the challenge");
+        };
+        assert_eq!(
+            (answer.srp_id, answer.a.len(), answer.m1.len()),
+            (77, 256, 32)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_code_sent_by_email_is_checked_as_one() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let adapter = server.connect(&account.open(), QUEUE);
+    let by_email = tl::types::auth::SentCodeTypeEmailCode {
+        apple_signin_allowed: false,
+        google_signin_allowed: false,
+        email_pattern: "a***@example.org".into(),
+        length: 6,
+        reset_available_period: None,
+        reset_pending_date: None,
+    };
+    let code = tl::types::auth::SentCode {
+        r#type: by_email.into(),
+        phone_code_hash: "code hash".into(),
+        next_type: None,
+        timeout: None,
+    };
+    server.answer::<f::auth::SendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
+    let phone = AuthInput::Phone("+1 555 0100".into());
+    let asks = adapter.authenticate(phone).await.unwrap();
+    assert_eq!(
+        asks,
+        AuthStep::Code {
+            hint: "email".into()
+        }
+    );
+    server.answer::<f::auth::SignIn>(Ok(authorization().to_bytes()));
+    let answer = AuthInput::Code("222222".into());
+    assert_eq!(adapter.authenticate(answer).await.unwrap(), done());
+    let request = server.requests::<f::auth::SignIn>().remove(0);
+    assert_eq!(request.phone_code, None);
+    let sent = tl::types::EmailVerificationCode {
+        code: "222222".into(),
+    };
+    assert_eq!(request.email_verification, Some(sent.into()));
+}
+
+/// Taking it for "not signed in" would get the account removed.
+#[tokio::test]
+async fn a_damaged_login_is_an_error() {
+    let account = Account::new();
+    let store = account.open();
+    let adapter = Server::new("u").connect(&store, QUEUE);
+    assert!(!adapter.is_signed_in().unwrap());
+    set_self_id(&store, ME).unwrap();
+    assert!(adapter.is_signed_in().unwrap());
+    let mut write = crate::chat::store::PrivateWrite {
+        space: super::session::AUTH.into(),
+        key: super::session::SELF.into(),
+        value: Some(b"?".to_vec()),
+    };
+    store.write_private(std::slice::from_ref(&write)).unwrap();
+    assert!(adapter.is_signed_in().is_err());
+    write.value = None;
+    store.write_private(&[write]).unwrap();
+    assert!(!adapter.is_signed_in().unwrap());
+}
+
+#[tokio::test]
+async fn signing_in_with_a_qr_code() {
+    use tl::enums::auth::LoginToken;
+    use tl::types::auth as t;
+    let server = Server::new("u");
+    let account = Account::new();
+    let store = account.open();
+    let adapter = server.connect(&store, QUEUE);
+    let token = LoginToken::from(t::LoginToken {
+        expires: 30,
+        token: vec![255, 254],
+    });
+    server.answer::<f::auth::ExportLoginToken>(Ok(token.to_bytes()));
+    let step = adapter.authenticate(AuthInput::Qr).await.unwrap();
+    let shown = AuthStep::Qr {
+        payload: "tg://login?token=__4".into(),
+        expires_at: 30_000,
+    };
+    assert_eq!(step, shown);
+
+    let elsewhere = LoginToken::from(t::LoginTokenMigrateTo {
+        dc_id: 5,
+        token: vec![9],
+    });
+    let scanned = LoginToken::from(t::LoginTokenSuccess {
+        authorization: authorization(),
+    });
+    server.answer::<f::auth::ExportLoginToken>(Ok(elsewhere.to_bytes()));
+    server.answer::<f::auth::ImportLoginToken>(Ok(scanned.to_bytes()));
+    let step = adapter.authenticate(AuthInput::Poll).await.unwrap();
+    assert_eq!(step, done());
+    assert_eq!(server.state().moved_to, Some(5));
+}
+
+#[tokio::test]
+async fn login_keys_and_the_home_server_survive_a_restart() {
+    use grammers_session::Session;
+    let account = Account::new();
+    {
+        let session = StoreSession::load(account.open(), false).unwrap();
+        let mut server = session.dc_option(4).unwrap().unwrap();
+        assert_eq!(server.auth_key, None);
+        server.auth_key = Some([7; 256]);
+        session.set_dc_option(&server).await.unwrap();
+        session.set_home_dc_id(4).await.unwrap();
+    }
+    let session = StoreSession::load(account.open(), false).unwrap();
+    assert_eq!(session.home_dc_id().unwrap(), 4);
+    let server = session.dc_option(4).unwrap().unwrap();
+    assert_eq!(server.auth_key, Some([7; 256]));
+}
+
+/// Without contacting anybody: connecting waits for the first request.
+#[tokio::test]
+async fn an_adapter_starts_without_a_connection() {
+    let account = Account::new();
+    let credentials = ApiCredentials {
+        id: 1,
+        hash: String::new(),
+        test_servers: true,
+    };
+    let adapter = TelegramAdapter::new(account.open(), credentials).unwrap();
+    let step = adapter.authenticate(AuthInput::Start).await.unwrap();
+    assert_eq!(step, AuthStep::Phone);
+    assert!(adapter.run(None, sink(&account.open())).await.is_err());
+}
+
+fn converted(message: tl::types::Message) -> (RemoteMessage, Vec<Change>) {
+    let account = Account::new();
+    let peers = Peers::load(&account.open()).unwrap();
+    let mut converter = Converter::new(ME, &peers);
+    converter.message(message.into(), false);
+    let mut changes = converter.batch.changes;
+    let Change::Message(message) = changes.remove(0) else {
+        panic!("no message");
+    };
+    (message, changes)
+}
+
+#[test]
+fn formatting_goes_there_and_back() {
+    let mut message = message("c100", 7, GRACE, 100, "👋 hello Alan");
+    let bold = tl::types::MessageEntityBold {
+        offset: 3,
+        length: 5,
+    };
+    let mention = tl::types::MessageEntityMentionName {
+        offset: 9,
+        length: 4,
+        user_id: 6,
+    };
+    message.entities = Some(vec![bold.clone().into(), mention.into()]);
+    let (converted, _) = converted(message);
+    let marked: Vec<_> = converted
+        .content
+        .entities
+        .iter()
+        .map(|entity| &converted.content.text[entity.start..entity.end])
+        .collect();
+    assert_eq!(marked, ["hello", "Alan"]);
+    assert_eq!(converted.sender.as_deref(), Some("u5"));
+
+    let account = Account::new();
+    let peers = Peers::load(&account.open()).unwrap();
+    // Nobody can be mentioned without an access hash.
+    assert_eq!(entities(&converted.content, &peers), [bold.into()]);
+    peers.learn("u6", 6000);
+    assert_eq!(entities(&converted.content, &peers).len(), 2);
+}
+
+#[test]
+fn what_a_message_carries_is_kept() {
+    let mut edited = message("u5", 7, GRACE, 100, "hi");
+    edited.edit_date = Some(200);
+    edited.edit_hide = true;
+    edited.ttl_period = Some(60);
+    let count = tl::types::ReactionCount {
+        chosen_order: Some(0),
+        reaction: tl::types::ReactionEmoji {
+            emoticon: "👍".into(),
+        }
+        .into(),
+        count: 3,
+    };
+    edited.reactions = Some(
+        tl::types::MessageReactions {
+            min: false,
+            can_see_list: false,
+            reactions_as_tags: false,
+            results: vec![count.into()],
+            recent_reactions: None,
+            top_reactors: None,
+        }
+        .into(),
+    );
+    let (message_, changes) = converted(edited);
+    // Telegram revises messages on its own, such as for a link preview.
+    assert_eq!((message_.revision, message_.edited), (200, false));
+    assert_eq!(message_.expires_at, Some(160_000));
+    assert_eq!(message_.refs, [RemoteRef::new("", "7")]);
+    let Change::ReactionTotals { totals, .. } = &changes[0] else {
+        panic!("no reactions");
+    };
+    assert_eq!((totals[0].count, totals[0].mine), (3, true));
+
+    let mut dice = message("c100", 8, GRACE, 100, "");
+    dice.media = Some(
+        tl::types::MessageMediaDice {
+            value: 3,
+            emoticon: "🎲".into(),
+            game_outcome: None,
+        }
+        .into(),
+    );
+    let (dice, _) = converted(dice);
+    assert_eq!(dice.content.unsupported.as_deref(), Some("dice"));
+    assert_eq!(dice.content.text, "🎲");
+    assert_eq!(dice.refs, [RemoteRef::new("c100", "8")]);
+}
+
+/// A channel's messages are one copy: deleting one "for me" would take it from
+/// everyone.
+#[tokio::test]
+async fn deleting_for_one_is_refused_where_it_would_be_for_all() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let adapter = server.connect(&store, QUEUE);
+    let prepare = |conversation: &str, for_everyone| {
+        let command = Command::Delete {
+            conversation: conversation.into(),
+            targets: vec![RemoteRef::new("", "1")],
+            for_everyone,
+        };
+        adapter.prepare("00000000000000ff0000000000000000", command)
+    };
+    assert!(prepare("c7", false).is_err());
+    assert!(prepare("c7", true).is_ok());
+    assert!(prepare("u5", false).is_ok());
+    assert!(prepare("g5", false).is_ok());
+}

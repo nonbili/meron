@@ -12,6 +12,7 @@ use super::fake::{FakeAdapter, FakeServer};
 use super::model::*;
 use super::runtime::{AccountRuntime, now_ms};
 use super::store::{ChatStore, OutboxState};
+use super::telegram::test_server::Server as TelegramServer;
 use crate::test_support::TempDir;
 
 pub(super) const KEY: &str = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
@@ -373,6 +374,9 @@ conformance!(fake_reconcilable, {
     *server.delivery.lock().unwrap() = Delivery::Reconcilable;
     server
 });
+conformance!(telegram_private, TelegramServer::new("u"));
+conformance!(telegram_group, TelegramServer::new("g"));
+conformance!(telegram_channel, TelegramServer::new("c"));
 conformance!(fake_answering_late, {
     let server = FakeServer::new();
     server.answer_late.store(true, Ordering::SeqCst);

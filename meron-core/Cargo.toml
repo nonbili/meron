@@ -76,6 +76,13 @@ pgp = { version = "=0.21.0", default-features = false }
 rand = "0.8"
 smallvec = "1"
 zeroize = "1"
+# Telegram (chat/telegram). Pinned exactly: receiving updates builds on how these
+# work inside. Not grammers-client, and not grammers-session's own storage, whose
+# libsql brings a second SQLite.
+grammers-crypto = "=0.12.0"
+grammers-mtsender = { version = "=0.12.0", default-features = false }
+grammers-session = { version = "=0.12.0", default-features = false }
+grammers-tl-types = { version = "=0.12.0", features = ["tl-mtproto"] }
 regex = "1"
 unicode-normalization = "0.1"
 schemars = { version = "1", optional = true }
