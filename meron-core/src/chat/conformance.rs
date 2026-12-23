@@ -360,6 +360,19 @@ macro_rules! conformance {
                 a_refused_send_waits_for_the_user);
         }
     };
+    // For services that keep no history: what they can't replay is gone.
+    ($module:ident, $service:expr, no_history) => {
+        mod $module {
+            #[allow(unused_imports)]
+            use super::*;
+
+            conformance!(@tests $service,
+                survives_failing_at_every_step,
+                follows_live_changes,
+                sends_exactly_once,
+                a_refused_send_waits_for_the_user);
+        }
+    };
     (@tests $service:expr, $($name:ident),+) => {$(
         #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
         async fn $name() {
@@ -377,6 +390,16 @@ conformance!(fake_reconcilable, {
 conformance!(telegram_private, TelegramServer::new("u"));
 conformance!(telegram_group, TelegramServer::new("g"));
 conformance!(telegram_channel, TelegramServer::new("c"));
+conformance!(
+    signal_direct,
+    super::super::signal::test_server::Server::new(false),
+    no_history
+);
+conformance!(
+    signal_group,
+    super::super::signal::test_server::Server::new(true),
+    no_history
+);
 conformance!(fake_answering_late, {
     let server = FakeServer::new();
     server.answer_late.store(true, Ordering::SeqCst);

@@ -83,6 +83,15 @@ grammers-crypto = "=0.12.0"
 grammers-mtsender = { version = "=0.12.0", default-features = false }
 grammers-session = { version = "=0.12.0", default-features = false }
 grammers-tl-types = { version = "=0.12.0", features = ["tl-mtproto"] }
+# Signal: the parts presage is made of, without presage, which acknowledges
+# messages it failed to store. Not on crates.io. No default features: `cdsi`
+# brings BoringSSL, which clashes with SQLCipher's OpenSSL. Building it needs
+# `protoc` on the PATH.
+libsignal-service = { git = "https://github.com/whisperfish/libsignal-service-rs", rev = "e4b545d588102fb21782c88cfef8e2e9f29d45d4", default-features = false, features = ["phonenumber"] }
+# The version libsignal-service has, to tell why a connection was refused.
+reqwest-websocket = { version = "0.6", default-features = false }
+# The version libsignal's interfaces take.
+rand_09 = { package = "rand", version = "0.9" }
 regex = "1"
 unicode-normalization = "0.1"
 schemars = { version = "1", optional = true }
@@ -106,6 +115,10 @@ ndk-context = "0.1.1"
 [patch.crates-io]
 async-imap = { git = "https://github.com/nonbili/async-imap.git", rev = "d04be74" }
 imap-proto = { git = "https://github.com/nonbili/imap-proto.git", rev = "149810c" }
+
+# Unoptimized, Signal's post-quantum keys need more stack than a thread has.
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3
 
 # Xcode 27's strip corrupts macOS proc-macro dylibs, and release strips
 # debuginfo by default, so rustc then fails with "can't find crate for

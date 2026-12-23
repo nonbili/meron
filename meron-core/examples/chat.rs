@@ -5,6 +5,8 @@
 //! # Telegram, on its test servers
 //! export MERON_TELEGRAM_API_ID=... MERON_TELEGRAM_API_HASH=...
 //! export MERON_TELEGRAM_TEST_SERVERS=1
+//! # Signal, on its staging servers, which need the staging app to link to
+//! export MERON_SIGNAL_STAGING=1
 //! cargo run --example chat -- /tmp/meron-chat
 //! ```
 //!
@@ -23,7 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncBufReadExt, BufReader, Lines, Stdin};
 
 const HELP: &str = "\
-add SERVICE        sign in to another account, such as telegram
+add SERVICE        sign in to another account: telegram or signal
 accounts           list accounts; `use N` switches
 chats              list conversations; `open N` shows one
 more               fetch older messages in the open one
