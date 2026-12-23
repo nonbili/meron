@@ -74,7 +74,6 @@ pub struct ChatStore {
     pub(crate) sends_changed: Arc<Notify>,
     /// Held by an adapter while it changes private state it has read, so that
     /// a run on its way out can't undo what the next one writes.
-    #[allow(dead_code)]
     pub(crate) private_turn: Arc<tokio::sync::Mutex<()>>,
     /// Fails a commit after this many steps, to test that nothing of it stays.
     #[cfg(test)]

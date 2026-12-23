@@ -6,6 +6,7 @@
 - [Rust](https://www.rust-lang.org) (with `cargo`)
 - [Bun](https://bun.sh) 1.4.4+ for desktop frontend formatting and its pre-commit hook
 - The [Wails v3 CLI](https://wails.io): `go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0`
+- `protoc`, the [Protocol Buffers](https://protobuf.dev/installation/) compiler, on your `PATH`
 - SQLite, and on Linux: GTK 4 + WebKitGTK 6.0
 
 Desktop builds use `desktop/Taskfile.yml` and `scripts/build-desktop.ts`.

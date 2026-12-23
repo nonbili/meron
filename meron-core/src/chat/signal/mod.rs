@@ -1,0 +1,213 @@
+//! Signal, over libsignal-service.
+//!
+//! Meron links to an account as another device, the way Signal's own desktop
+//! app does. Signal keeps no history: what other devices have from before
+//! stays there, and a message is gone from the server once Meron says it has
+//! it.
+//!
+//! - `network`: the servers.
+//! - `keys`: keys and sessions, in the account's private state.
+//! - `account`: the rest of that state.
+//! - `receive`, `convert`: from an encrypted envelope to a stored batch.
+//! - `send`: carrying out commands.
+//! - `library`: contacts, groups, names and repairs.
+//! - `sign_in`: linking.
+//!
+//! No Signal type leaves this module.
+
+mod account;
+mod convert;
+mod keys;
+mod library;
+mod network;
+mod receive;
+mod send;
+mod sign_in;
+#[cfg(test)]
+pub(super) mod test_server;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{Context, Result, bail};
+use async_trait::async_trait;
+use libsignal_service::configuration::SignalServers;
+use std::future::Future;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use super::adapter::*;
+use super::model::Command;
+use super::store::ChatStore;
+use account::Account;
+use network::{Link, Network, Servers, Unlinked};
+
+pub const SERVICE: &str = "signal";
+
+/// Sending waits for a server that may have gone quiet; meanwhile nothing can
+/// be received.
+const SEND_TIMEOUT: Duration = Duration::from_secs(60);
+/// The same for work that asks for more.
+const RECOVER_TIMEOUT: Duration = Duration::from_secs(120);
+
+pub struct SignalAdapter {
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    store: Arc<ChatStore>,
+    network: Arc<dyn Network>,
+    /// While a run is connected.
+    link: Mutex<Option<Arc<dyn Link>>>,
+    /// Whether the account no longer has this device.
+    unlinked: AtomicBool,
+    linking: tokio::sync::Mutex<Option<sign_in::Linking>>,
+    /// When the last message was sent: no two may be at the same time.
+    last_sent: Mutex<u64>,
+}
+
+impl Shared {
+    fn new(store: Arc<ChatStore>, network: Arc<dyn Network>) -> Arc<Self> {
+        Arc::new(Self {
+            store,
+            network,
+            link: Mutex::default(),
+            unlinked: AtomicBool::default(),
+            linking: tokio::sync::Mutex::default(),
+            last_sent: Mutex::default(),
+        })
+    }
+
+    fn account(&self) -> Result<Account> {
+        Account::load(&self.store)?.context("the account isn't signed in to Signal")
+    }
+
+    fn is_signed_in(&self) -> Result<bool> {
+        Ok(Account::load(&self.store)?.is_some())
+    }
+}
+
+impl SignalAdapter {
+    /// `staging` picks Signal's separate network for testing, which has
+    /// accounts of its own. An account stays on the network it signed in on.
+    pub fn new(store: Arc<ChatStore>, staging: bool) -> Self {
+        let servers = if staging {
+            SignalServers::Staging
+        } else {
+            SignalServers::Production
+        };
+        Self::with_network(store, Arc::new(Servers { servers }))
+    }
+
+    fn with_network(store: Arc<ChatStore>, network: Arc<dyn Network>) -> Self {
+        Self {
+            shared: Shared::new(store, network),
+        }
+    }
+
+    pub fn is_signed_in(&self) -> Result<bool> {
+        self.shared.is_signed_in()
+    }
+}
+
+/// Run something that can't move between threads, which is most of what
+/// libsignal does, on a thread of its own. It stops when this is dropped.
+async fn on_thread<T: Send + 'static, F: Future<Output = Result<T>>>(
+    work: impl FnOnce() -> F + Send + 'static,
+) -> Result<T> {
+    let runtime = tokio::runtime::Handle::current();
+    let (alive, gone) = tokio::sync::oneshot::channel::<()>();
+    let task = tokio::task::spawn_blocking(move || {
+        runtime.block_on(async move {
+            tokio::select! {
+                biased;
+                _ = gone => bail!("stopped"),
+                result = work() => result,
+            }
+        })
+    });
+    let result = task.await?;
+    drop(alive);
+    result
+}
+
+#[async_trait]
+impl ChatAdapter for SignalAdapter {
+    fn service(&self) -> &'static str {
+        SERVICE
+    }
+
+    fn identity(&self) -> Result<Option<String>> {
+        Ok(Account::load(&self.shared.store)?.map(|account| account.me()))
+    }
+
+    fn is_signed_out(&self, err: &anyhow::Error) -> bool {
+        err.is::<Unlinked>()
+    }
+
+    fn sync_mode(&self) -> SyncMode {
+        SyncMode::Queue
+    }
+
+    async fn authenticate(&self, input: AuthInput) -> Result<AuthStep> {
+        self.shared.sign_in(input).await
+    }
+
+    async fn run(&self, _checkpoint: Option<Vec<u8>>, sink: Sink) -> Result<()> {
+        let shared = self.shared.clone();
+        on_thread(move || async move { shared.receive(sink).await }).await
+    }
+
+    async fn recover(&self, job: RecoveryJob, sink: Sink) -> Result<()> {
+        let shared = self.shared.clone();
+        on_thread(move || async move {
+            tokio::time::timeout(RECOVER_TIMEOUT, shared.recover(job, sink))
+                .await
+                .context("Signal took too long to answer")?
+        })
+        .await
+    }
+
+    /// Signal has none to give.
+    async fn load_history(
+        &self,
+        _conversation: &str,
+        _before: Option<i64>,
+        _limit: u32,
+        _sink: Sink,
+    ) -> Result<()> {
+        Ok(())
+    }
+
+    fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {
+        self.shared.prepare(txn, command)
+    }
+
+    async fn execute(&self, prepared: &Prepared) -> Result<Outcome> {
+        let shared = self.shared.clone();
+        let prepared = prepared.clone();
+        on_thread(move || async move {
+            tokio::time::timeout(SEND_TIMEOUT, shared.execute(prepared))
+                .await
+                .context("Signal took too long to answer")?
+        })
+        .await
+    }
+
+    async fn sign_out(&self) -> Result<()> {
+        let shared = self.shared.clone();
+        on_thread(move || async move {
+            let link = match shared.link() {
+                Ok(link) => link,
+                Err(_) => match shared.network.connect(&shared.account()?).await {
+                    Ok(connection) => connection.link,
+                    // There is nothing left to end.
+                    Err(err) if err.is::<Unlinked>() => return Ok(()),
+                    Err(err) => return Err(err),
+                },
+            };
+            link.unlink().await
+        })
+        .await
+    }
+}

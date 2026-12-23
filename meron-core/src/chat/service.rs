@@ -40,6 +40,7 @@ impl Services for BuiltIn {
         if ApiCredentials::from_env().is_some() {
             names.push(telegram::SERVICE);
         }
+        names.push(super::signal::SERVICE);
         names
     }
 
@@ -53,6 +54,12 @@ impl Services for BuiltIn {
                 let credentials = ApiCredentials::from_env()
                     .context("this build of Meron has no Telegram API ID")?;
                 let adapter = TelegramAdapter::new(store.clone(), credentials)?;
+                let signed_in = adapter.is_signed_in()?;
+                Ok((Arc::new(adapter), signed_in))
+            }
+            super::signal::SERVICE => {
+                let staging = std::env::var("MERON_SIGNAL_STAGING").is_ok_and(|on| on == "1");
+                let adapter = super::signal::SignalAdapter::new(store.clone(), staging);
                 let signed_in = adapter.is_signed_in()?;
                 Ok((Arc::new(adapter), signed_in))
             }
@@ -366,12 +373,7 @@ impl Chats {
         };
         if self.sign_ins().remove(id).is_none() {
             // Given up while the service was letting us in. Whoever did waits
-            // for the slot, to remove the account.
-            if let Some(sign_in) = slot
-                && let Err(err) = sign_in.adapter.sign_out().await
-            {
-                crate::mlog!(Level::Warn, "chat", "ending an unwanted session: {err:#}");
-            }
+            // for the slot, to end the session and remove the account.
             bail!(GIVEN_UP);
         }
         let sign_in = slot.take().context(GIVEN_UP)?;
@@ -419,9 +421,14 @@ impl Chats {
         let Some(attempt) = self.sign_ins().remove(id) else {
             return Ok(());
         };
-        let sign_in = attempt.lock().await.take();
-        if sign_in.is_none() {
+        let Some(sign_in) = attempt.lock().await.take() else {
             return Ok(());
+        };
+        // The service may have let it in by now.
+        if !matches!(sign_in.adapter.identity(), Ok(None))
+            && let Err(err) = sign_in.adapter.sign_out().await
+        {
+            crate::mlog!(Level::Warn, "chat", "ending an unwanted session: {err:#}");
         }
         drop(sign_in);
         self.accounts.remove(id)

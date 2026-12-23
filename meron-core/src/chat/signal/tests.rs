@@ -1,0 +1,1192 @@
+use libsignal_service::content::{
+    ContentBody, DataMessage, DataMessageFlags, DecryptionErrorMessage, EditMessage,
+    GroupContextV2, Reaction, ReceiptMessage, SyncMessage, TypingMessage, sync_message,
+};
+use libsignal_service::proto::content::Content as Proto;
+use libsignal_service::proto::data_message::{AdminDelete, Delete, PollCreate};
+use libsignal_service::proto::{
+    AccountRecord, ContactRecord, GroupV2Record, StorageRecord, account_record, storage_record,
+    sync_message as sync,
+};
+use libsignal_service::proto::{BodyRange, body_range, receipt_message, typing_message};
+use libsignal_service::protocol::{
+    DeviceId, Direction, IdentityKeyPair, IdentityKeyStore, ProtocolAddress,
+};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use super::convert::{message_ref, next_position, to_signal};
+use super::keys::{Identity, Keys, Own};
+use super::test_server::*;
+use crate::chat::adapter::*;
+use crate::chat::conformance::{Account, TestService, eventually, same_as_service, send, stored};
+use crate::chat::model::*;
+use crate::chat::runtime::{AccountRuntime, now_ms};
+use crate::chat::store::{ChatEvent, ChatStore, ConversationRow, MessageRow, OutboxState};
+
+struct Fixture {
+    server: Arc<Server>,
+    store: Arc<ChatStore>,
+    runtime: Option<AccountRuntime>,
+    account: Account,
+}
+
+async fn fixture() -> Fixture {
+    fixture_on(Server::new(false)).await
+}
+
+async fn fixture_on(server: Arc<Server>) -> Fixture {
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    let mut fixture = Fixture {
+        server,
+        store,
+        runtime: None,
+        account,
+    };
+    fixture.start().await;
+    fixture
+}
+
+impl Fixture {
+    async fn start(&mut self) {
+        let adapter = Arc::new(self.server.signal_adapter(&self.store));
+        self.runtime = Some(
+            AccountRuntime::start(self.store.clone(), adapter)
+                .await
+                .unwrap(),
+        );
+    }
+
+    async fn stop(&mut self) {
+        self.runtime.take().unwrap().stop().await.unwrap();
+    }
+
+    /// Wait until everything sent to Meron has been received.
+    async fn settled(&self) {
+        eventually("everything is received", || self.server.waiting() == 0).await;
+    }
+
+    async fn sent(&self) {
+        eventually("everything is sent", || {
+            self.store.outbox().unwrap().is_empty()
+        })
+        .await;
+    }
+
+    fn chat(&self, conversation: &str) -> Option<ConversationRow> {
+        let mut all = self.store.conversations(false).unwrap();
+        all.extend(self.store.conversations(true).unwrap());
+        all.into_iter().find(|row| row.remote_id == conversation)
+    }
+
+    fn messages(&self, conversation: &str) -> Vec<MessageRow> {
+        let Some(chat) = self.chat(conversation) else {
+            return Vec::new();
+        };
+        let mut messages = self.store.timeline(chat.id, None, 100).unwrap();
+        messages.reverse();
+        messages
+    }
+
+    fn texts(&self, conversation: &str) -> Vec<String> {
+        let messages = self.messages(conversation).into_iter();
+        messages.map(|message| message.content.text).collect()
+    }
+
+    fn enqueue(&self, command: Command) {
+        self.store.enqueue(command, now_ms()).unwrap();
+    }
+
+    fn say(&self, from: &str, text: &str) -> u64 {
+        self.server.deliver(from, self.server.text(false, text))
+    }
+
+    /// Something this account's phone tells its other devices.
+    fn phone_tells(&self, content: sync_message::Content) {
+        self.server.deliver(
+            ME,
+            SyncMessage {
+                content: Some(content),
+                ..SyncMessage::default()
+            },
+        );
+    }
+}
+
+fn reaction(author: &str, sent: u64, emoji: &str, remove: bool) -> DataMessage {
+    DataMessage {
+        reaction: Some(Reaction {
+            emoji: Some(emoji.into()),
+            remove: Some(remove),
+            target_author_aci: Some(author.into()),
+            target_sent_timestamp: Some(sent),
+            ..Reaction::default()
+        }),
+        ..DataMessage::default()
+    }
+}
+
+fn keys_of(row: &MessageRow) -> Vec<&str> {
+    row.reactions.iter().map(|total| &*total.key).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_whose_receipt_got_lost_is_stored_once() {
+    let mut f = fixture().await;
+    f.server.state().lose_acks = 2;
+    f.say(ALICE, "one");
+    f.say(ALICE, "two");
+    eventually("both are stored", || f.texts(ALICE).len() == 2).await;
+    assert_eq!(f.server.waiting(), 2);
+    f.stop().await;
+    f.start().await;
+    f.settled().await;
+    f.say(ALICE, "three");
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["one", "two", "three"]);
+    assert_eq!(f.chat(ALICE).unwrap().unread, 3);
+}
+
+/// The keys to the next message live in the store alone: a run that fails to
+/// store one must not have used them up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_could_not_be_stored_can_still_be_read_later() {
+    let mut f = fixture().await;
+    f.say(ALICE, "one");
+    f.settled().await;
+    f.store.fail_after.store(0, Ordering::SeqCst);
+    f.say(ALICE, "two");
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(f.server.waiting(), 1);
+    f.stop().await;
+    f.store.fail_after.store(i64::MAX, Ordering::SeqCst);
+    f.start().await;
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["one", "two"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_phone_does_shows_here() {
+    let f = fixture().await;
+    let first = f.say(ALICE, "one");
+    f.say(ALICE, "two");
+    f.settled().await;
+    let sent = |text: &str, at: u64| {
+        sync_message::Content::Sent(sync::Sent {
+            destination_service_id: Some(ALICE.into()),
+            timestamp: Some(at),
+            message: Some(f.server.text(false, text)),
+            ..sync::Sent::default()
+        })
+    };
+    let at = now_ms() as u64;
+    f.phone_tells(sent("from my phone", at));
+    f.settled().await;
+    let last = f.messages(ALICE).pop().unwrap();
+    assert!(last.outgoing);
+    assert_eq!(last.content.text, "from my phone");
+    assert_eq!(f.chat(ALICE).unwrap().unread, 2);
+
+    f.server.deliver(
+        ME,
+        SyncMessage {
+            read: vec![sync::Read {
+                sender_aci: Some(ALICE.into()),
+                timestamp: Some(first),
+                ..sync::Read::default()
+            }],
+            ..SyncMessage::default()
+        },
+    );
+    f.settled().await;
+    assert_eq!(f.chat(ALICE).unwrap().unread, 1);
+
+    f.phone_tells(sync_message::Content::Sent(sync::Sent {
+        destination_service_id: Some(ALICE.into()),
+        timestamp: Some(at + 1),
+        edit_message: Some(EditMessage {
+            target_sent_timestamp: Some(at),
+            data_message: Some(f.server.text(false, "from my phone, edited")),
+        }),
+        ..sync::Sent::default()
+    }));
+    f.settled().await;
+    let last = f.messages(ALICE).pop().unwrap();
+    assert!(last.edited);
+    assert_eq!(last.content.text, "from my phone, edited");
+
+    let address = |author: &str, sent: u64| libsignal_service::proto::AddressableMessage {
+        author: Some(
+            libsignal_service::proto::addressable_message::Author::AuthorServiceId(author.into()),
+        ),
+        sent_timestamp: Some(sent),
+    };
+    let alice = || {
+        Some(libsignal_service::proto::ConversationIdentifier {
+            identifier: Some(
+                libsignal_service::proto::conversation_identifier::Identifier::ThreadServiceId(
+                    ALICE.into(),
+                ),
+            ),
+        })
+    };
+    f.phone_tells(sync_message::Content::DeleteForMe(sync::DeleteForMe {
+        message_deletes: vec![sync::delete_for_me::MessageDeletes {
+            conversation: alice(),
+            messages: vec![address(ALICE, first)],
+        }],
+        ..sync::DeleteForMe::default()
+    }));
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["two", "from my phone, edited"]);
+
+    // Deleting the conversation there leaves what it hadn't seen.
+    f.say(ALICE, "since then");
+    f.phone_tells(sync_message::Content::DeleteForMe(sync::DeleteForMe {
+        conversation_deletes: vec![sync::delete_for_me::ConversationDelete {
+            conversation: alice(),
+            most_recent_messages: vec![address(ME, at)],
+            ..sync::delete_for_me::ConversationDelete::default()
+        }],
+        ..sync::DeleteForMe::default()
+    }));
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["since then"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reaction_replaces_the_one_before_and_starts_no_conversation() {
+    let f = fixture().await;
+    let sent = f.say(ALICE, "one");
+    f.settled().await;
+    f.server.deliver(ALICE, reaction(ALICE, sent, "👍", false));
+    f.server.deliver(ALICE, reaction(ALICE, sent, "❤️", false));
+    f.settled().await;
+    assert_eq!(keys_of(&f.messages(ALICE)[0]), ["❤️"]);
+    f.server.deliver(ALICE, reaction(ALICE, sent, "❤️", true));
+    // Somebody who isn't in the conversation has no say in it.
+    f.server.deliver(EVE, reaction(ALICE, sent, "😈", false));
+    f.settled().await;
+    assert!(keys_of(&f.messages(ALICE)[0]).is_empty());
+    assert!(f.chat(EVE).is_none());
+
+    f.enqueue(Command::React {
+        conversation: ALICE.into(),
+        target: message_ref(ALICE, sent),
+        key: "🎉".into(),
+        added: true,
+    });
+    f.sent().await;
+    let row = &f.messages(ALICE)[0];
+    assert_eq!(keys_of(row), ["🎉"]);
+    let (_, message) = f.server.sent_to(ALICE).pop().unwrap();
+    let theirs = message.reaction.unwrap();
+    assert_eq!(theirs.target_author_aci(), ALICE);
+    assert_eq!(theirs.target_sent_timestamp(), sent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edited_message_goes_by_both_times() {
+    let f = fixture().await;
+    TestService::say(&f.server, ALICE, "hi");
+    f.settled().await;
+    send(&f.store, ALICE, "helo");
+    f.sent().await;
+    let (first, _) = f.server.sent_to(ALICE)[0];
+    f.enqueue(Command::Edit {
+        conversation: ALICE.into(),
+        target: message_ref(ME, first),
+        content: Content::text("hello"),
+    });
+    f.sent().await;
+    same_as_service(&f.store, &f.server).await;
+    let edited = {
+        let state = f.server.state();
+        let edit = state
+            .sent
+            .iter()
+            .find(|sent| sent.to == ALICE && matches!(sent.content, Proto::EditMessage(_)));
+        edit.unwrap().sent
+    };
+    assert_ne!(edited, first);
+    f.server.deliver(ALICE, reaction(ME, edited, "👍", false));
+    f.settled().await;
+    let last = f.messages(ALICE).pop().unwrap();
+    assert!(last.edited);
+    assert_eq!(keys_of(&last), ["👍"]);
+
+    f.enqueue(Command::Delete {
+        conversation: ALICE.into(),
+        targets: vec![message_ref(ME, first)],
+        for_everyone: true,
+    });
+    f.sent().await;
+    same_as_service(&f.store, &f.server).await;
+    assert_eq!(f.texts(ALICE), ["hi"]);
+}
+
+/// A message that doesn't state the timer turns it off for everybody.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disappearing_messages_stay_that_way_and_count_from_reading() {
+    let f = fixture().await;
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            flags: Some(DataMessageFlags::ExpirationTimerUpdate as u32),
+            expire_timer: Some(3600),
+            expire_timer_version: Some(4),
+            ..DataMessage::default()
+        },
+    );
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            expire_timer: Some(3600),
+            expire_timer_version: Some(4),
+            ..f.server.text(false, "gone in an hour")
+        },
+    );
+    // Written before she knew.
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            expire_timer_version: Some(3),
+            ..f.server.text(false, "stays")
+        },
+    );
+    f.settled().await;
+    let notice = f.messages(ALICE)[0].content.notice.clone().unwrap();
+    assert_eq!((&*notice.kind, &*notice.detail), ("timer", "3600"));
+    send(&f.store, ALICE, "mine too");
+    f.sent().await;
+    let (_, message) = f.server.sent_to(ALICE).pop().unwrap();
+    assert_eq!(message.expire_timer, Some(3600));
+    assert_eq!(message.expire_timer_version, Some(4));
+
+    // Unread, hers has all the time in the world.
+    let hours = |count: i64| now_ms() + count * 3_600_000;
+    f.store.remove_expired(hours(2)).unwrap();
+    assert_eq!(f.texts(ALICE), ["", "gone in an hour", "stays"]);
+    f.enqueue(Command::MarkRead {
+        conversation: ALICE.into(),
+        position: i64::MAX - 1,
+    });
+    f.sent().await;
+    f.store.remove_expired(hours(0)).unwrap();
+    assert_eq!(f.texts(ALICE).len(), 3);
+    f.store.remove_expired(hours(2)).unwrap();
+    assert_eq!(f.texts(ALICE), ["", "stays"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_is_heard_from_blocked_people() {
+    let f = fixture().await;
+    f.phone_tells(sync_message::Content::Blocked(sync::Blocked {
+        acis: vec![EVE.into()],
+        ..sync::Blocked::default()
+    }));
+    f.say(EVE, "buy this");
+    f.settled().await;
+    assert!(f.chat(EVE).is_none());
+    f.phone_tells(sync_message::Content::Blocked(sync::Blocked::default()));
+    f.say(EVE, "sorry");
+    f.settled().await;
+    assert_eq!(f.texts(EVE), ["sorry"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_cannot_be_read_is_shown_and_the_session_repaired() {
+    let f = fixture().await;
+    f.say(ALICE, "one");
+    f.settled().await;
+    // Alice hears back, so what follows is in an established session.
+    send(&f.store, ALICE, "two");
+    f.sent().await;
+    f.server
+        .deliver_spoiled(ALICE, f.server.text(false, "garbled"));
+    f.settled().await;
+    let last = f.messages(ALICE).pop().unwrap();
+    assert_eq!(last.state, MessageState::Undecryptable);
+    eventually("Alice is told to start over", || {
+        let state = f.server.state();
+        let mut sent = state.sent.iter();
+        sent.any(|sent| sent.to == ALICE && matches!(sent.content, Proto::NullMessage(_)))
+    })
+    .await;
+    f.say(ALICE, "clear again");
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["one", "two", "", "clear again"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_they_could_not_read_is_sent_to_them_again() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    send(&f.store, ALICE, "hello");
+    f.sent().await;
+    let (sent, _) = f.server.sent_to(ALICE)[0];
+    let error = |timestamp| {
+        ContentBody::DecryptionErrorMessage(DecryptionErrorMessage {
+            ratchet_key: None,
+            timestamp: Some(timestamp),
+            device_id: Some(2),
+        })
+    };
+    f.server.deliver(ALICE, error(i64::MIN as u64));
+    // Eve was never sent it, and has no business asking.
+    f.server.deliver(EVE, error(sent));
+    f.server.deliver(ALICE, error(sent));
+    eventually("it is sent again", || f.server.sent_to(ALICE).len() == 2).await;
+    let again = f.server.sent_to(ALICE)[1].clone();
+    assert_eq!((again.0, again.1.body()), (sent, "hello"));
+    f.settled().await;
+    eventually("no work is left", || {
+        f.store.next_job(i64::MAX).unwrap().is_none()
+    })
+    .await;
+    assert!(f.server.sent_to(EVE).is_empty());
+    assert_eq!(f.texts(ALICE), ["hi", "hello"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_keys_are_accepted_and_pointed_out() {
+    let f = fixture().await;
+    f.say(ALICE, "one");
+    f.settled().await;
+    f.server.new_phone(ALICE);
+    f.say(ALICE, "from my new phone");
+    f.settled().await;
+    let messages = f.messages(ALICE);
+    assert_eq!(messages.len(), 3);
+    let kinds: Vec<_> = messages
+        .iter()
+        .filter_map(|message| message.content.notice.as_ref())
+        .map(|notice| &*notice.kind)
+        .collect();
+    assert_eq!(kinds, ["identity_changed"]);
+    assert!(messages[1].content.notice.is_some());
+    assert_eq!(f.chat(ALICE).unwrap().unread, 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn groups_listen_to_their_members_and_admins() {
+    let f = fixture_on(Server::new(true)).await;
+    let group = the_group();
+    let first = f.server.deliver(BOB, f.server.text(true, "hi all"));
+    eventually("the group is known", || {
+        f.chat(&group).is_some_and(|chat| chat.title == "Book club")
+    })
+    .await;
+    f.server.deliver(EVE, f.server.text(true, "let me in"));
+    let delete = |sent| DataMessage {
+        admin_delete: Some(AdminDelete {
+            target_author_aci_binary: Some(id(BOB).service_id_binary()),
+            target_sent_timestamp: Some(sent),
+        }),
+        ..f.server.text(true, "")
+    };
+    f.server.deliver(BOB, delete(first));
+    f.settled().await;
+    assert_eq!(f.texts(&group), ["hi all"]);
+    f.server.deliver(ALICE, delete(first));
+    f.settled().await;
+    assert!(f.texts(&group).is_empty());
+
+    // Only admins may write now, and then this account isn't even in it.
+    let change = |change: &dyn Fn(&mut super::account::Group)| {
+        let mut state = f.server.state();
+        state.group.revision += 1;
+        change(&mut state.group);
+    };
+    change(&|group| group.announcements = true);
+    f.server.deliver(ALICE, f.server.text(true, "quiet"));
+    eventually("nothing can be sent", || {
+        !f.chat(&group).unwrap().capabilities.send
+    })
+    .await;
+    change(&|group| group.members.retain(|member| member != ME));
+    f.server.deliver(ALICE, f.server.text(true, "bye"));
+    eventually("the account has left", || !f.chat(&group).unwrap().joined).await;
+    send(&f.store, &group, "wait");
+    eventually("the send is refused", || {
+        f.store.outbox().unwrap().first().map(|entry| entry.state) == Some(OutboxState::Failed)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_group_message_goes_again_only_to_those_it_did_not_reach() {
+    let f = fixture_on(Server::new(true)).await;
+    let group = the_group();
+    f.server.deliver(ALICE, f.server.text(true, "hi all"));
+    eventually("the group is known", || {
+        f.chat(&group).is_some_and(|chat| chat.capabilities.send)
+    })
+    .await;
+    f.server.state().unreachable.insert(BOB.into());
+    send(&f.store, &group, "hello");
+    eventually("Alice has it", || f.server.sent_to(ALICE).len() == 1).await;
+    assert!(!f.store.outbox().unwrap().is_empty());
+    f.server.state().unreachable.clear();
+    f.sent().await;
+    let (alice, bob) = (f.server.sent_to(ALICE), f.server.sent_to(BOB));
+    assert_eq!((alice.len(), bob.len()), (1, 1));
+    assert_eq!(alice[0].0, bob[0].0);
+
+    // One member's trouble doesn't hold up everybody for good.
+    f.server.state().unreachable.insert(BOB.into());
+    send(&f.store, &group, "never mind Bob");
+    f.sent().await;
+    assert_eq!(f.server.sent_to(ALICE).len(), 2);
+    assert_eq!(f.texts(&group), ["hi all", "hello", "never mind Bob"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn strangers_are_not_told_what_was_read() {
+    let f = fixture().await;
+    let sent = f.say(ALICE, "hi");
+    f.settled().await;
+    let read = || Command::MarkRead {
+        conversation: ALICE.into(),
+        position: f.messages(ALICE).pop().unwrap().position,
+    };
+    let receipts = |to: &str| {
+        let state = f.server.state();
+        let sent = state.sent.iter().filter(|sent| sent.to == to);
+        sent.filter_map(|sent| match &sent.content {
+            Proto::ReceiptMessage(receipt) => Some(receipt.timestamp.clone()),
+            Proto::SyncMessage(sync) => {
+                Some(sync.read.iter().map(|read| read.timestamp()).collect())
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+    f.enqueue(read());
+    f.sent().await;
+    assert_eq!(f.chat(ALICE).unwrap().unread, 0);
+    assert_eq!(receipts(ME), [[sent]]);
+    assert!(receipts(ALICE).is_empty());
+
+    send(&f.store, ALICE, "hello");
+    let sent = f.say(ALICE, "how are you?");
+    f.settled().await;
+    f.sent().await;
+    f.enqueue(read());
+    f.sent().await;
+    eventually("Alice learns it", || receipts(ALICE) == [[sent]]).await;
+
+    // And not when the phone is set not to tell anybody.
+    f.phone_tells(sync_message::Content::Configuration(sync::Configuration {
+        read_receipts: Some(false),
+        ..sync::Configuration::default()
+    }));
+    f.say(ALICE, "hello?");
+    f.settled().await;
+    f.enqueue(read());
+    f.sent().await;
+    assert_eq!(receipts(ALICE).len(), 1);
+    assert_eq!(receipts(ME).len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn others_reading_and_typing_shows() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    send(&f.store, ALICE, "hello");
+    f.sent().await;
+    let (sent, _) = f.server.sent_to(ALICE)[0];
+    let mut events = f.store.subscribe();
+    let read = |sent| ReceiptMessage {
+        r#type: Some(receipt_message::Type::Read as i32),
+        timestamp: vec![sent],
+    };
+    f.server.deliver(EVE, read(sent));
+    f.server.deliver(ALICE, read(sent));
+    f.server.deliver(
+        ALICE,
+        TypingMessage {
+            action: Some(typing_message::Action::Started as i32),
+            ..TypingMessage::default()
+        },
+    );
+    f.settled().await;
+    let mut typing = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let ChatEvent::Ephemeral(Ephemeral::Typing { actor, .. }) = event {
+            typing.push(actor);
+        }
+    }
+    assert_eq!(typing, [ALICE]);
+    let position = f.messages(ALICE).pop().unwrap().position;
+    let chat = f.chat(ALICE).unwrap().id;
+    assert_eq!(f.store.read_marker(chat, ALICE).unwrap(), Some(position));
+    assert_eq!(f.store.read_marker(chat, EVE).unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn contacts_and_groups_come_from_signals_own_list() {
+    let server = Server::new(true);
+    let record = |record| StorageRecord {
+        record: Some(record),
+    };
+    let pinned = account_record::PinnedConversation {
+        identifier: Some(account_record::pinned_conversation::Identifier::Contact(
+            account_record::pinned_conversation::Contact {
+                service_id: ALICE.into(),
+                ..Default::default()
+            },
+        )),
+    };
+    {
+        let mut state = server.state();
+        state.records = Some(vec![
+            record(storage_record::Record::Contact(ContactRecord {
+                aci: ALICE.into(),
+                given_name: "Alice".into(),
+                family_name: "Example".into(),
+                whitelisted: true,
+                ..ContactRecord::default()
+            })),
+            record(storage_record::Record::Contact(ContactRecord {
+                aci: BOB.into(),
+                profile_key: vec![9; 32],
+                whitelisted: true,
+                archived: true,
+                ..ContactRecord::default()
+            })),
+            record(storage_record::Record::Contact(ContactRecord {
+                aci: EVE.into(),
+                given_name: "Eve".into(),
+                blocked: true,
+                ..ContactRecord::default()
+            })),
+            record(storage_record::Record::GroupV2(GroupV2Record {
+                master_key: vec![7; 32],
+                muted_until_timestamp: u64::MAX,
+                ..GroupV2Record::default()
+            })),
+            record(storage_record::Record::Account(AccountRecord {
+                given_name: "Me".into(),
+                read_receipts: true,
+                profile_key: vec![8; 32],
+                pinned_conversations: vec![pinned],
+                ..AccountRecord::default()
+            })),
+        ]);
+        state.names.insert(BOB.into(), "Bob".into());
+    }
+    let f = fixture_on(server).await;
+    eventually("everybody has a name", || {
+        let title = |id: &str| f.chat(id).map(|chat| chat.title).unwrap_or_default();
+        title(ALICE) == "Alice Example" && title(BOB) == "Bob" && title(&the_group()) == "Book club"
+    })
+    .await;
+    assert!(f.chat(ALICE).unwrap().pinned);
+    assert!(f.chat(BOB).unwrap().archived);
+    assert_eq!(f.chat(&the_group()).unwrap().muted_until, i64::MAX);
+    assert_eq!(f.chat(ME).unwrap().title, "Me");
+    assert!(f.chat(EVE).is_none());
+    f.say(EVE, "psst");
+    f.settled().await;
+    assert!(f.chat(EVE).is_none());
+    assert!(f.server.state().key_refreshes > 0);
+    send(&f.store, ALICE, "hi");
+    f.sent().await;
+    let (_, message) = f.server.sent_to(ALICE).pop().unwrap();
+    assert_eq!(message.profile_key, Some(vec![8; 32]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn formatting_and_mentions_go_both_ways() {
+    let f = fixture().await;
+    let range = |start, length, value| BodyRange {
+        start: Some(start),
+        length: Some(length),
+        associated_value: Some(value),
+    };
+    let bold = body_range::AssociatedValue::Style(body_range::Style::Bold as i32);
+    let mention = body_range::AssociatedValue::MentionAci(ALICE.into());
+    f.server.state().names.insert(ALICE.into(), "Alice".into());
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            profile_key: Some(vec![9; 32]),
+            ..f.server.text(false, "hi")
+        },
+    );
+    f.settled().await;
+    eventually("she has a name", || {
+        f.chat(ALICE).is_some_and(|chat| chat.title == "Alice")
+    })
+    .await;
+    f.server.deliver(
+        BOB,
+        DataMessage {
+            body_ranges: vec![range(3, 1, mention), range(5, 4, bold)],
+            ..f.server.text(false, "😀 \u{FFFC} bold")
+        },
+    );
+    f.settled().await;
+    let content = f.messages(BOB)[0].content.clone();
+    assert_eq!(content.text, "😀 @Alice bold");
+    let covered: Vec<_> = content
+        .entities
+        .iter()
+        .map(|entity| &content.text[entity.start..entity.end])
+        .collect();
+    assert_eq!(covered, ["@Alice", "bold"]);
+    let (text, ranges) = to_signal(&content);
+    assert_eq!(text, "😀 \u{FFFC} bold");
+    let places: Vec<_> = ranges.iter().map(|r| (r.start(), r.length())).collect();
+    assert_eq!(places, [(3, 1), (5, 4)]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reply_quotes_what_it_answers() {
+    let f = fixture().await;
+    let sent = f.say(ALICE, "tea or coffee?");
+    f.settled().await;
+    f.enqueue(Command::Send {
+        conversation: ALICE.into(),
+        content: Content::text("tea"),
+        reply_to: Some(message_ref(ALICE, sent)),
+        thread: None,
+    });
+    f.sent().await;
+    let (at, message) = f.server.sent_to(ALICE).pop().unwrap();
+    let quote = message.quote.clone().unwrap();
+    assert_eq!((quote.id(), quote.text()), (sent, "tea or coffee?"));
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            quote: Some(libsignal_service::proto::data_message::Quote {
+                id: Some(at),
+                author_aci_binary: Some(id(ME).service_id_binary()),
+                ..Default::default()
+            }),
+            ..f.server.text(false, "me too")
+        },
+    );
+    f.settled().await;
+    let last = f.messages(ALICE).pop().unwrap();
+    assert_eq!(last.reply_to, Some(message_ref(ME, at)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_meron_cannot_show_is_named() {
+    let f = fixture().await;
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            is_view_once: Some(true),
+            ..f.server.text(false, "once")
+        },
+    );
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            poll_create: Some(PollCreate {
+                question: Some("Lunch?".into()),
+                ..PollCreate::default()
+            }),
+            ..DataMessage::default()
+        },
+    );
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            required_protocol_version: Some(99),
+            ..DataMessage::default()
+        },
+    );
+    f.settled().await;
+    let messages = f.messages(ALICE);
+    let kinds: Vec<_> = messages
+        .iter()
+        .map(|message| message.content.unsupported.as_deref().unwrap())
+        .collect();
+    assert_eq!(kinds, ["view_once", "poll", "newer_version"]);
+    assert_eq!(f.texts(ALICE), ["", "Lunch?", ""]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_to_the_phone_number_arrives_too() {
+    let f = fixture().await;
+    let body = f.server.text(false, "found you by number");
+    f.server
+        .deliver_to(ALICE, Identity::Pni, body.into(), None, false);
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["found you by number"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_senders_clock_cannot_put_a_message_in_the_future() {
+    let f = fixture().await;
+    let body = f.server.text(false, "from the future");
+    let ahead = now_ms() as u64 + 10_000_000;
+    f.server
+        .deliver_to(ALICE, Identity::Aci, body.into(), Some(ahead), false);
+    f.say(ALICE, "after");
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["from the future", "after"]);
+    assert!(f.chat(ALICE).unwrap().last_date <= now_ms());
+    // It still goes by the time its sender gave it.
+    f.server.deliver(
+        ALICE,
+        DataMessage {
+            delete: Some(Delete {
+                target_sent_timestamp: Some(ahead),
+            }),
+            ..DataMessage::default()
+        },
+    );
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["after"]);
+}
+
+#[test]
+fn no_two_messages_are_sent_at_the_same_time() {
+    let account = Account::new();
+    let adapter = Server::new(false).signal_adapter(&account.open());
+    let mut last = 0;
+    for count in [1, 1, 3, 1, 2, 1] {
+        let first = adapter.shared.timestamps(count);
+        assert!(first > last);
+        last = first + count - 1;
+    }
+    assert!(last.abs_diff(now_ms() as u64) < 5_000);
+}
+
+#[test]
+fn what_signal_would_refuse_is_refused_here() {
+    let account = Account::new();
+    let store = account.open();
+    let server = Server::new(false);
+    server.sign_in(&store);
+    let adapter = server.signal_adapter(&store);
+    let content = |text: &str| Command::Send {
+        conversation: ALICE.into(),
+        content: Content::text(text),
+        reply_to: None,
+        thread: None,
+    };
+    assert!(adapter.prepare("t", content(" ")).is_err());
+    assert!(adapter.prepare("t", content(&"字".repeat(700))).is_err());
+    assert!(adapter.prepare("t", content(&"a".repeat(2048))).is_ok());
+    let delete = |for_everyone| Command::Delete {
+        conversation: ALICE.into(),
+        targets: vec![message_ref(ALICE, 1)],
+        for_everyone,
+    };
+    assert!(adapter.prepare("t", delete(true)).is_err());
+    assert!(adapter.prepare("t", delete(false)).is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linking_shows_a_code_until_the_phone_scans_one() {
+    let account = Account::new();
+    let store = account.open();
+    let server = Server::new(false);
+    let adapter = server.signal_adapter(&store);
+    let code = |step: AuthStep| match step {
+        AuthStep::Qr { payload, .. } => payload,
+        other => panic!("{other:?}"),
+    };
+    let first = code(adapter.authenticate(AuthInput::Start).await.unwrap());
+    assert_eq!(
+        code(adapter.authenticate(AuthInput::Poll).await.unwrap()),
+        first
+    );
+    // Nobody came in time.
+    server.state().scanned.send_replace(Some(false));
+    let mut second = first.clone();
+    for _ in 0..100 {
+        if second != first {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        second = code(adapter.authenticate(AuthInput::Poll).await.unwrap());
+    }
+    assert_ne!(second, first);
+    assert!(!adapter.is_signed_in().unwrap());
+    assert!(store.private_all("aci.kyber_pre_key").unwrap().is_empty());
+
+    server.state().scanned.send_replace(Some(true));
+    let mut done = None;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        if let AuthStep::Done { remote_id, .. } =
+            adapter.authenticate(AuthInput::Poll).await.unwrap()
+        {
+            done = Some(remote_id);
+            break;
+        }
+    }
+    assert_eq!(done.as_deref(), Some(ME));
+    assert!(adapter.is_signed_in().unwrap());
+    assert!(adapter.authenticate(AuthInput::Start).await.is_err());
+
+    // And with that, it works.
+    let mut f = Fixture {
+        server,
+        store,
+        runtime: None,
+        account,
+    };
+    f.start().await;
+    f.say(ALICE, "welcome");
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["welcome"]);
+    f.stop().await;
+    drop(f.store);
+    assert_eq!(stored(&f.account.open())[ALICE].len(), 1);
+}
+
+/// Removed on the phone: nothing sent waits forever, and the account can go.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unlinked_device_says_so_instead_of_waiting() {
+    let mut f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    f.stop().await;
+    let adapter = f.server.signal_adapter(&f.store);
+    assert_eq!(adapter.identity().unwrap().as_deref(), Some(ME));
+    f.server.state().unlinked = true;
+    f.start().await;
+    eventually("the account says it is unlinked", || {
+        f.runtime.as_ref().unwrap().is_signed_out()
+    })
+    .await;
+    send(&f.store, ALICE, "hello?");
+    eventually("the message is refused", || {
+        f.store.outbox().unwrap().first().map(|entry| entry.state) == Some(OutboxState::Failed)
+    })
+    .await;
+    f.stop().await;
+    adapter.sign_out().await.unwrap();
+    assert_eq!(f.server.state().unlinks, 0);
+}
+
+fn group_message(key: &[u8], revision: u32, text: &str) -> DataMessage {
+    DataMessage {
+        body: Some(text.into()),
+        group_v2: Some(GroupContextV2 {
+            master_key: Some(key.to_vec()),
+            revision: Some(revision),
+            group_change: None,
+        }),
+        ..DataMessage::default()
+    }
+}
+
+/// It would come again and again, and nothing after it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_for_an_impossible_group_does_not_stop_the_rest() {
+    let f = fixture().await;
+    f.server.deliver(EVE, group_message(&[1, 2, 3], 1, "boo"));
+    f.phone_tells(sync_message::Content::Sent(sync::Sent {
+        timestamp: Some(5),
+        message: Some(group_message(&[1, 2, 3], 1, "boo")),
+        ..sync::Sent::default()
+    }));
+    f.say(ALICE, "hi");
+    f.settled().await;
+    assert_eq!(f.texts(ALICE), ["hi"]);
+}
+
+/// Neither by claiming that the group has changed nor by leaving it out.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_talks_their_way_into_a_group() {
+    let f = fixture_on(Server::new(true)).await;
+    let group = the_group();
+    let key = f.server.state().group.master_key.clone();
+    f.server
+        .deliver(EVE, group_message(&key, u32::MAX, "let me in"));
+    f.server.deliver(ALICE, group_message(&key, 1, "hi all"));
+    let bobs = f.server.deliver(BOB, group_message(&key, 1, "hello"));
+    f.settled().await;
+    assert_eq!(f.texts(&group), ["hi all", "hello"]);
+
+    // Bob still may say goodbye only as long as he is in it.
+    {
+        let mut state = f.server.state();
+        state.group.revision = 2;
+        state.group.members.retain(|member| member != BOB);
+        state.group.announcements = true;
+        state.group.members.push(EVE.into());
+    }
+    let mut delete = DataMessage {
+        delete: Some(Delete {
+            target_sent_timestamp: Some(bobs),
+        }),
+        ..group_message(&key, 2, "")
+    };
+    f.server.deliver(BOB, delete.clone());
+    delete.group_v2 = None;
+    f.server.deliver(BOB, delete);
+    // Eve is a member now, and only admins may write.
+    f.server.deliver(EVE, group_message(&key, 2, "buy this"));
+    f.server.deliver(ALICE, group_message(&key, 2, "quiet"));
+    f.settled().await;
+    assert_eq!(f.texts(&group), ["hi all", "hello", "quiet"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_groups_timer_comes_with_the_group() {
+    let f = fixture_on(Server::new(true)).await;
+    let group = the_group();
+    let key = f.server.state().group.master_key.clone();
+    f.server.state().group.timer = 60;
+    // A change to the group is an empty message that states no timer.
+    f.server.deliver(ALICE, group_message(&key, 1, ""));
+    f.server.deliver(ALICE, group_message(&key, 1, "hi all"));
+    f.settled().await;
+    send(&f.store, &group, "hello");
+    f.sent().await;
+    let (_, message) = f.server.sent_to(ALICE).pop().unwrap();
+    assert_eq!(message.expire_timer, Some(60));
+    f.store.remove_expired(now_ms() + 100_000).unwrap();
+    assert_eq!(f.texts(&group), ["hi all"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn blocked_people_get_nothing_again() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    send(&f.store, ALICE, "hello");
+    f.sent().await;
+    let (sent, _) = f.server.sent_to(ALICE)[0];
+    f.phone_tells(sync_message::Content::Blocked(sync::Blocked {
+        acis: vec![ALICE.into()],
+        ..sync::Blocked::default()
+    }));
+    let error = DecryptionErrorMessage {
+        ratchet_key: None,
+        timestamp: Some(sent),
+        device_id: Some(2),
+    };
+    f.server
+        .deliver(ALICE, ContentBody::DecryptionErrorMessage(error));
+    // Nor does a new phone bring them back up.
+    f.server.new_phone(ALICE);
+    f.say(ALICE, "it's me");
+    f.settled().await;
+    eventually("no work is left", || {
+        f.store.next_job(i64::MAX).unwrap().is_none()
+    })
+    .await;
+    assert_eq!(f.server.sent_to(ALICE).len(), 1);
+    assert_eq!(f.texts(ALICE), ["hi", "hello"]);
+}
+
+/// Else a phone could still scan the code, for an account that is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn linking_ends_with_the_adapter() {
+    let account = Account::new();
+    let store = account.open();
+    let server = Server::new(false);
+    let adapter = server.signal_adapter(&store);
+    adapter.authenticate(AuthInput::Start).await.unwrap();
+    assert_eq!(server.state().scanned.receiver_count(), 1);
+    drop(adapter);
+    eventually("nobody waits for the phone", || {
+        server.state().scanned.receiver_count() == 0
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn this_accounts_own_key_cannot_be_replaced() {
+    let account = Account::new();
+    let store = account.open();
+    let mut rng = rand_09::rng();
+    let (ours, other) = (
+        IdentityKeyPair::generate(&mut rng),
+        IdentityKeyPair::generate(&mut rng),
+    );
+    let own = Own {
+        pair: ours,
+        registration_id: 1,
+        me: (ME.into(), *ours.identity_key()),
+    };
+    let mut keys = Keys::direct(store.clone(), Identity::Aci, Some(own));
+    let address = |name: &str| ProtocolAddress::new(name.into(), DeviceId::try_from(9u8).unwrap());
+    for (name, key, trusted) in [
+        (ME, &ours, true),
+        (ME, &other, false),
+        (ALICE, &other, true),
+    ] {
+        for direction in [Direction::Sending, Direction::Receiving] {
+            let result = keys
+                .is_trusted_identity(&address(name), key.identity_key(), direction)
+                .await;
+            assert_eq!(result.unwrap(), trusted, "{name}");
+        }
+    }
+
+    // Somebody else's new key is remembered until it was pointed out.
+    for pair in [&ours, &other] {
+        keys.save_identity(&address(ALICE), pair.identity_key())
+            .await
+            .unwrap();
+    }
+    let keys = Keys::direct(store.clone(), Identity::Aci, None);
+    let (changed, told) = keys.changed().unwrap();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].0, ALICE);
+    store.write_private(&told).unwrap();
+    assert!(keys.changed().unwrap().0.is_empty());
+}
+
+/// This device's clock may be ahead of the server's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_comes_after_what_it_answers() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    let (newest, name) = (f.messages(ALICE)[0].position, message_ref(ALICE, 1));
+    let next = |received| next_position(&f.store, &name, ALICE, received).unwrap();
+    assert_eq!(next(newest - 1000), newest + 1);
+    assert_eq!(next(newest + 1000), newest + 1000);
+    let known = f.messages(ALICE)[0].refs[0].clone();
+    assert_eq!(
+        next_position(&f.store, &known, ALICE, newest + 1000).unwrap(),
+        newest
+    );
+    // Also when that was read and is gone.
+    f.enqueue(Command::MarkRead {
+        conversation: ALICE.into(),
+        position: newest,
+    });
+    f.sent().await;
+    f.enqueue(Command::Delete {
+        conversation: ALICE.into(),
+        targets: vec![known],
+        for_everyone: false,
+    });
+    f.sent().await;
+    assert!(f.messages(ALICE).is_empty());
+    assert_eq!(next(newest - 1000), newest + 1);
+}
+
+#[test]
+fn mentions_in_the_same_place_do_no_harm() {
+    let mention = |start, end| Entity {
+        start,
+        end,
+        kind: EntityKind::Mention {
+            actor: ALICE.into(),
+        },
+    };
+    let content = Content {
+        entities: vec![mention(0, 4), mention(2, 7)],
+        ..Content::text("abcdefg")
+    };
+    assert_eq!(to_signal(&content).0, "ab\u{FFFC}");
+}

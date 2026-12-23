@@ -296,6 +296,16 @@ async fn giving_up_while_being_let_in_ends_the_session() {
     assert!(!f.dir.join("chat").join(&id).exists());
 }
 
+/// On a phone, say, just before the window was closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn giving_up_after_being_let_in_unnoticed_ends_the_session() {
+    let f = Fixture::new().await;
+    let (id, _) = f.chats.begin_sign_in("fake").await.unwrap();
+    f.chats.cancel_sign_in(&id).await.unwrap();
+    assert_eq!(f.server.signed_out.load(Ordering::SeqCst), 1);
+    assert!(!f.dir.join("chat").join(&id).exists());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn signing_out_does_not_wait_for_history() {
     let f = Fixture::new().await;

@@ -14,6 +14,7 @@ mkShell {
     bun
     coreutils
     go
+    protobuf
     rustup
     sqlite
   ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
@@ -31,7 +32,7 @@ mkShell {
     ''}
     # Where `go install` puts the Wails CLI, so `bun run dev` finds it.
     export PATH="$(go env GOPATH)/bin:$PATH"
-    echo "Meron dev shell: bun, Go, Rust, and sqlite are available."
+    echo "Meron dev shell: bun, Go, Rust, protoc, and sqlite are available."
     echo "Install the Wails CLI with: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0"
   '';
 }

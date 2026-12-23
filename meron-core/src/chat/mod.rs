@@ -14,6 +14,7 @@
 //! - [`service`]: all accounts, running, and signing in and out.
 //! - [`view`]: what the frontends get to see.
 //! - [`telegram`]: the first service.
+//! - `signal`: the second, in builds with the `signal` feature.
 //!
 //! A service's guarantees differ, and the types say so rather than pretend:
 //! a message may have no id on the service, history may have gaps, and a send
@@ -25,6 +26,7 @@ pub mod model;
 pub mod runtime;
 pub mod search;
 pub mod service;
+pub mod signal;
 pub mod store;
 pub mod telegram;
 pub mod text;
