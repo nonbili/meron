@@ -1,8 +1,8 @@
 import { useValue } from '@legendapp/state/react'
-import { AlertCircle, Archive, ArrowLeft, BellOff, MessageCircle, Pin, Search, X } from 'lucide-react'
+import { AlertCircle, Archive, ArrowLeft, AtSign, BellOff, MessageCircle, Pin, Plus, Search, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEventHandler } from 'react'
-import type { Chat, ChatHit } from '../../generated/protocol'
+import type { Chat, ChatFolder, ChatHit } from '../../generated/protocol'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
@@ -11,6 +11,7 @@ import { clsx } from '../../lib/utils'
 import { chatKey, chats$, listedAccount, openChat, searchChats, showArchivedChats } from '../../states/chats'
 import { ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
+import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { EmptyState } from '../empty-state/EmptyState'
 import { TextInput } from '../field/Field'
@@ -22,6 +23,7 @@ const SEARCH_AGAIN_MS = 1_000
 /** A chat's newest message in a line. */
 function previewText(label: ChatLabels, chat: Chat): string {
   const last = chat.last_message
+  if (chat.invited) return label('invitedBy', { name: chat.invited_by })
   if (!last) return ''
   const words = last.text || kindText(label, last.kind)
   const who = last.outgoing ? label('you') : chat.kind === 'group' ? last.sender_name : ''
@@ -54,9 +56,15 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
           <span className={clsx('min-w-0 truncate text-[0.8125rem]', chat.unread ? 'font-semibold' : 'font-medium')}>
             {title}
           </span>
-          {chat.muted && <BellOff size={11} aria-label={label('muted')} className="shrink-0 text-secondary" />}
+          {chat.muted ? (
+            <BellOff size={11} aria-label={label('muted')} className="shrink-0 text-secondary" />
+          ) : (
+            chat.mentions_only && (
+              <AtSign size={11} aria-label={label('mentionsOnly')} className="shrink-0 text-secondary" />
+            )
+          )}
           <span className="ml-auto shrink-0 text-[0.6875rem] text-secondary">
-            {formatThreadDate(chat.last_date / 1000)}
+            {chat.last_date > 0 && formatThreadDate(chat.last_date / 1000)}
           </span>
         </span>
         <span className="mt-0.5 flex items-center gap-1.5">
@@ -68,12 +76,15 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
           >
             {failed ? label('failed') : typing === undefined ? previewText(label, chat) : label('someoneTyping')}
           </span>
+          {chat.unread_mentions > 0 && (
+            <AtSign size={13} aria-label={label('mentioned')} className="shrink-0 text-accent" />
+          )}
           {chat.unread > 0 ? (
             <span
               aria-label={label('unread', { count: chat.unread })}
               className={clsx(
                 'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.625rem] font-semibold leading-none text-white',
-                chat.muted ? 'bg-secondary/60' : 'bg-accent-badge',
+                chat.muted || (chat.mentions_only && !chat.unread_mentions) ? 'bg-secondary/60' : 'bg-accent-badge',
               )}
             >
               {chat.unread > 999 ? '999+' : chat.unread}
@@ -142,7 +153,16 @@ export function ChatsList({
   const narrow = useNarrowWindow()
   const account = useValue(listedAccount)
   const everything = useValue(chats$.list)
-  const list = account && everything ? everything.filter((chat) => chat.account_id === account.id) : everything
+  const all = account && everything ? everything.filter((chat) => chat.account_id === account.id) : everything
+  const inFolder = (folder: ChatFolder, account_id: string, id: number) =>
+    folder.account_id === account_id && folder.chat_ids.includes(id)
+  // Those with something to show.
+  const folders = useValue(chats$.folders).filter((folder) =>
+    all?.some((chat) => inFolder(folder, chat.account_id, chat.id)),
+  )
+  const picked = useValue(chats$.folder)
+  const folder = folders.find((folder) => chatKey(folder) === picked)
+  const list = folder && all ? all.filter((chat) => inFolder(folder, chat.account_id, chat.id)) : all
   const archived = useValue(chats$.archived)
   const loadError = useValue(chats$.loadError)
   const selected = useValue(chats$.selected)
@@ -151,9 +171,12 @@ export function ChatsList({
   const query = typed.trim()
   const found = useHits(query, account?.id ?? '')
   // An account signed out of takes its messages along.
-  const hits = found.hits.filter((hit) =>
-    account ? hit.account_id === account.id : accounts.some(({ id }) => id === hit.account_id),
+  const hits = found.hits.filter(
+    (hit) =>
+      (account ? hit.account_id === account.id : accounts.some(({ id }) => id === hit.account_id)) &&
+      (!folder || inFolder(folder, hit.account_id, hit.chat_id)),
   )
+  const here = account ? [account] : accounts
   const shown = query
     ? (list ?? []).filter((chat) => chat.title.toLowerCase().includes(query.toLowerCase()))
     : (list ?? [])
@@ -188,6 +211,9 @@ export function ChatsList({
         <h2 className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">
           {archived ? label('archived') : account?.name || label('title')}
         </h2>
+        {!archived && here.some((one) => one.can_join) && (
+          <IconButton label={label('joinChat')} icon={Plus} size="sm" onClick={() => chats$.joining.set(true)} />
+        )}
         {!archived && (
           <IconButton label={label('archived')} icon={Archive} size="sm" onClick={() => showArchivedChats(true)} />
         )}
@@ -209,7 +235,35 @@ export function ChatsList({
           className="w-full pl-7.5!"
         />
       </div>
-      {(account ? [account] : accounts)
+      {folders.length > 0 && (
+        <div role="group" aria-label={label('folders')} className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2">
+          {[undefined, ...folders].map((one) => (
+            <button
+              key={one ? chatKey(one) : ''}
+              type="button"
+              aria-pressed={one === folder}
+              onClick={() => chats$.folder.set(one ? chatKey(one) : '')}
+              className={clsx(
+                'max-w-40 shrink-0 cursor-pointer truncate rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+                one === folder ? 'bg-accent/15 text-accent' : 'bg-hover text-secondary hover:text-primary',
+              )}
+            >
+              {one ? one.title : label('allChats')}
+            </button>
+          ))}
+        </div>
+      )}
+      {here
+        .filter((one) => one.trust === 'asked')
+        .map((one) => (
+          <div key={one.id} role="status" className="flex items-center gap-2 px-4 pt-1 pb-2 text-xs">
+            <span className="min-w-0 flex-1">{label('verifyAsked', { name: one.name })}</span>
+            <Button size="sm" variant="secondary" onClick={() => chats$.verifying.set(one.id)}>
+              {label('compare')}
+            </Button>
+          </div>
+        ))}
+      {here
         .filter((one) => one.problem)
         .map((one) => (
           <p key={one.id} role="status" className="px-4 pt-1 pb-2 text-xs text-rose-500">

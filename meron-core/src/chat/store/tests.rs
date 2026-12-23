@@ -1167,3 +1167,77 @@ fn a_message_from_before_a_send_still_counts() {
     f.commit(vec![Change::Message(message(2, "are you there?"))]);
     assert_eq!(unread(), before + 1);
 }
+
+#[test]
+fn an_invitation_goes_once_it_is_answered() {
+    let fixture = fixture();
+    let invited = |by: &str| {
+        Change::Conversation(ConversationPatch {
+            invited_by: Some(by.into()),
+            joined: Some(by.is_empty()),
+            ..ConversationPatch::new("room")
+        })
+    };
+    let ended = || Change::InvitationEnded("room".into());
+    fixture.commit(vec![invited("grace")]);
+    // Nobody has said what they are called.
+    assert_eq!(fixture.room().invited_by.as_deref(), Some("grace"));
+    assert_eq!(fixture.store.unread_chats().unwrap(), 1);
+    fixture.commit(vec![ended()]);
+    assert!(fixture.store.conversations(false).unwrap().is_empty());
+    fixture.commit(vec![ended()]);
+
+    fixture.commit(vec![
+        invited("grace"),
+        invited(""),
+        Change::Message(message(1, "hi")),
+    ]);
+    assert_eq!(fixture.room().invited_by, None);
+    // Invited back to one that was left.
+    fixture.commit(vec![invited("grace")]);
+    fixture.commit(vec![ended()]);
+    assert_eq!(fixture.texts(), ["hi"]);
+    assert_eq!(fixture.room().invited_by, None);
+}
+
+#[test]
+fn a_thread_is_a_part_of_its_conversation() {
+    let fixture = fixture();
+    let within = |id: i64, text: &str| {
+        Change::Message(RemoteMessage {
+            thread: Some("1".into()),
+            ..message(id, text)
+        })
+    };
+    let conversation = Change::Conversation(ConversationPatch::new("room"));
+    fixture.commit(vec![
+        conversation,
+        Change::Message(message(1, "root")),
+        Change::Message(message(2, "other")),
+        within(3, "one"),
+        within(4, "two"),
+    ]);
+    let room = fixture.room().id;
+    let texts = |thread: &str, before, limit| -> Vec<String> {
+        let rows = fixture.store.timeline_of(room, thread, before, limit);
+        rows.unwrap()
+            .into_iter()
+            .map(|row| row.content.text)
+            .collect()
+    };
+    assert_eq!(texts("1", None, 10), ["two", "one", "root"]);
+    assert_eq!(texts("", None, 10), ["two", "one", "other", "root"]);
+    let newest = fixture
+        .store
+        .timeline_of(room, "1", None, 1)
+        .unwrap()
+        .remove(0);
+    let before = TimelineCursor {
+        position: newest.position,
+        id: newest.id,
+    };
+    assert_eq!(texts("1", Some(before), 10), ["one", "root"]);
+    assert_eq!(fixture.store.thread_size(room, "1").unwrap(), 2);
+    // Most messages are in none.
+    assert_eq!(fixture.store.thread_size(room, "").unwrap(), 0);
+}

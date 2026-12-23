@@ -14,6 +14,8 @@
 //! - `send`: carrying out commands.
 //! - `files`: attachments.
 //! - `sign_in`: signing in.
+//! - `verify`: having this device trusted.
+//! - `join`: getting into rooms.
 //!
 //! No Matrix type leaves this module.
 
@@ -22,6 +24,7 @@ mod crypto;
 mod files;
 mod html;
 mod http;
+mod join;
 mod keys;
 mod room;
 mod send;
@@ -31,12 +34,13 @@ mod sync;
 pub(super) mod test_server;
 #[cfg(test)]
 mod tests;
+mod verify;
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use super::adapter::*;
@@ -44,6 +48,7 @@ use super::model::{Command, Media, RemoteRef};
 use super::store::ChatStore;
 use crypto::Crypto;
 use http::{Client, Internet, Network, refused};
+use matrix_sdk_crypto::VerificationRequest;
 
 pub const SERVICE: &str = "matrix";
 
@@ -73,6 +78,9 @@ struct Shared {
     /// Loaded when first needed, and again after a failure.
     crypto: Arc<tokio::sync::Mutex<Option<Crypto>>>,
     signing_in: tokio::sync::Mutex<sign_in::Progress>,
+    /// The comparison with another device that is going on.
+    verifying: Mutex<Option<VerificationRequest>>,
+    trust: Mutex<Trust>,
 }
 
 impl Shared {
@@ -83,6 +91,14 @@ impl Shared {
     fn session(&self) -> Result<Session> {
         self.find_session()?
             .context("the account isn't signed in to Matrix")
+    }
+
+    fn verifying(&self) -> MutexGuard<'_, Option<VerificationRequest>> {
+        self.verifying.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    fn trusted(&self) -> MutexGuard<'_, Trust> {
+        self.trust.lock().unwrap_or_else(|err| err.into_inner())
     }
 
     fn client(&self) -> Result<(Session, Client)> {
@@ -108,6 +124,8 @@ impl MatrixAdapter {
                 network,
                 crypto: Arc::default(),
                 signing_in: Default::default(),
+                verifying: Mutex::default(),
+                trust: Mutex::default(),
             }),
         }
     }
@@ -163,6 +181,28 @@ impl ChatAdapter for MatrixAdapter {
         self.shared
             .load_messages(conversation, before, limit, sink)
             .await
+    }
+
+    async fn load_thread(&self, conversation: &str, thread: &str, sink: Sink) -> Result<()> {
+        self.shared
+            .load_thread_messages(conversation, thread, sink)
+            .await
+    }
+
+    fn can_join(&self) -> bool {
+        true
+    }
+
+    async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
+        self.shared.do_action(action, sink).await
+    }
+
+    fn trust(&self) -> Trust {
+        *self.shared.trusted()
+    }
+
+    async fn verify(&self, input: VerifyInput, sink: Sink) -> Result<VerifyStep> {
+        self.shared.verify_step(input, sink).await
     }
 
     fn can_download(&self) -> bool {

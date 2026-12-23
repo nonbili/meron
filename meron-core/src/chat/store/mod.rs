@@ -16,7 +16,9 @@ mod tests;
 
 pub use files::{file_name, source_id};
 pub use outbox::{OutboxEntry, OutboxState};
-pub use read::{ConversationRow, MessagePlace, MessageRow, SearchRow, TimelineCursor};
+pub use read::{
+    ContainerRow, ConversationRow, MessagePlace, MessageRow, SearchRow, TimelineCursor,
+};
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};

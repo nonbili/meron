@@ -23,7 +23,7 @@ pub struct ChatAccounts {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatAccount {
     pub id: String,
-    /// `telegram` or `signal`.
+    /// `telegram`, `signal` or `matrix`.
     pub service: String,
     pub name: String,
     /// Chats with something unread, leaving out muted and archived ones.
@@ -34,6 +34,12 @@ pub struct ChatAccount {
     pub signed_out: bool,
     /// Whether Meron can get attachments from this service.
     pub can_download: bool,
+    /// Whether `chat.join` works for it.
+    pub can_join: bool,
+    /// Whether others can know that this device is the account's: `verified`,
+    /// `unverified`, `asked` while another device of the account asks to
+    /// compare, or empty where there is no such thing. See `chat.verify`.
+    pub trust: String,
     /// Where its picture is, as with [`ChatMedia::file`], or empty.
     pub avatar: String,
 }
@@ -52,11 +58,52 @@ pub struct ChatSignInStep {
     pub detail: String,
 }
 
+/// How far having this device trusted has come.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatVerifyStep {
+    /// `idle`, `waiting` for the other device, `compare`, `confirming` while
+    /// the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+    pub kind: String,
+    /// Why it was cancelled.
+    pub detail: String,
+    /// What the other device should show as well.
+    pub emoji: Vec<ChatEmoji>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatEmoji {
+    pub symbol: String,
+    /// In English, the same in every app.
+    pub name: String,
+}
+
+/// The chat an action led to.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatJoined {
+    /// 0 if there is nothing to show, as for a space.
+    pub chat_id: i64,
+}
+
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatList {
-    /// Pinned first, then by newest message.
+    /// Invitations first, then pinned, then by newest message.
     pub chats: Vec<Chat>,
+    pub folders: Vec<ChatFolder>,
+}
+
+/// A space or folder of one account.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatFolder {
+    pub account_id: String,
+    pub id: i64,
+    pub title: String,
+    /// The chats in it, some of which may not be in the list.
+    pub chat_ids: Vec<i64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,6 +116,15 @@ pub struct Chat {
     pub title: String,
     pub unread: i64,
     pub muted: bool,
+    /// Whether only mentions of this account are announced.
+    pub mentions_only: bool,
+    /// How many of the unread messages mention this account.
+    pub unread_mentions: i64,
+    /// Whether this account was invited and hasn't answered: see
+    /// `chat.answerInvitation`.
+    pub invited: bool,
+    /// Who invited it.
+    pub invited_by: String,
     pub pinned: bool,
     pub archived: bool,
     /// When its newest message was sent, in milliseconds.
@@ -82,6 +138,8 @@ pub struct Chat {
     pub can_delete: bool,
     pub can_delete_others: bool,
     pub can_delete_for_me: bool,
+    /// Whether a message can begin a thread.
+    pub can_start_threads: bool,
 }
 
 /// A chat's newest message, in a line.
@@ -136,6 +194,13 @@ pub struct ChatMessage {
     pub unsupported: String,
     pub reply_to: Option<ChatQuote>,
     pub reactions: Vec<ChatReaction>,
+    /// The thread it is in, or else the one it began or would begin: what to
+    /// ask `chat.messages` for. Empty where there are none.
+    pub thread: String,
+    /// Whether it is an answer in that thread.
+    pub in_thread: bool,
+    /// How many answers the thread it began has.
+    pub replies: i64,
     /// Whether the service has messages right before this one that aren't
     /// here.
     pub missing_before: bool,
@@ -242,6 +307,10 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
         title: row.title,
         unread: row.unread,
         muted: row.muted_until > now,
+        mentions_only: row.mentions_only,
+        unread_mentions: row.unread_mentions,
+        invited: row.invited_by.is_some(),
+        invited_by: row.invited_by.unwrap_or_default(),
         pinned: row.pinned,
         archived: row.archived,
         last_date: row.last_date,
@@ -254,6 +323,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
         can_delete: can.delete_own,
         can_delete_others: can.delete_others,
         can_delete_for_me: can.delete_for_me,
+        can_start_threads: can.start_threads,
     })
 }
 
@@ -295,11 +365,12 @@ fn read_cursor(cursor: &str) -> Option<TimelineCursor> {
     })
 }
 
-/// Up to `limit` messages older than `cursor`.
+/// Up to `limit` messages older than `cursor`, of one thread or of all.
 pub fn page(
     store: &ChatStore,
     account: &str,
     id: i64,
+    thread: &str,
     cursor: &str,
     limit: u32,
     now: i64,
@@ -308,9 +379,14 @@ pub fn page(
     let info = row.map(|row| chat(store, account, row, now)).transpose()?;
     let before = read_cursor(cursor);
     // One more than asked for, to know what comes before the last.
-    let mut rows = store.timeline(id, before, limit + 1)?;
+    let mut rows = store.timeline_of(id, thread, before, limit + 1)?;
     let older = (rows.len() > limit as usize).then(|| rows.pop()).flatten();
-    let gaps = store.gaps(id)?;
+    // What is missing of the chat needn't be missing of the thread.
+    let gaps = match thread.is_empty() {
+        true => store.gaps(id)?,
+        false => Vec::new(),
+    };
+    let threads = info.as_ref().is_some_and(|chat| chat.can_start_threads);
     let missing = |after: i64, before: i64| {
         gaps.iter()
             .any(|(from, to)| after.max(*from) < before.min(*to))
@@ -333,7 +409,20 @@ pub fn page(
         // One not sent yet follows whatever comes.
         let missing_before = row.position < i64::MAX && missing(after, row.position);
         let seen = row.outgoing && seen_until.is_some_and(|until| row.position <= until);
-        messages.push(message(store, account, row, seen, missing_before)?);
+        let (chat, own) = (row.conversation_id, row.refs.first().cloned());
+        let in_thread = threads && !row.thread.is_empty();
+        let thread = match (threads, own) {
+            _ if in_thread => row.thread.clone(),
+            (true, Some(own)) => own.id,
+            _ => String::new(),
+        };
+        let mut message = message(store, account, row, seen, missing_before)?;
+        if !in_thread && !thread.is_empty() {
+            message.replies = store.thread_size(chat, &thread)?;
+        }
+        message.in_thread = in_thread;
+        message.thread = thread;
+        messages.push(message);
     }
     Ok(ChatPage {
         chat: info,
@@ -451,6 +540,9 @@ fn message(
                 mine: total.mine,
             })
             .collect(),
+        thread: String::new(),
+        in_thread: false,
+        replies: 0,
         missing_before,
     })
 }

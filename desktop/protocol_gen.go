@@ -568,12 +568,21 @@ type Chat struct {
 	AccountID string `json:"account_id"`
 	ID        int64  `json:"id"`
 	// `direct`, `group` or `channel`.
-	Kind     string `json:"kind"`
-	Title    string `json:"title"`
-	Unread   int64  `json:"unread"`
-	Muted    bool   `json:"muted"`
-	Pinned   bool   `json:"pinned"`
-	Archived bool   `json:"archived"`
+	Kind   string `json:"kind"`
+	Title  string `json:"title"`
+	Unread int64  `json:"unread"`
+	Muted  bool   `json:"muted"`
+	// Whether only mentions of this account are announced.
+	MentionsOnly bool `json:"mentions_only"`
+	// How many of the unread messages mention this account.
+	UnreadMentions int64 `json:"unread_mentions"`
+	// Whether this account was invited and hasn't answered: see
+	// `chat.answerInvitation`.
+	Invited bool `json:"invited"`
+	// Who invited it.
+	InvitedBy string `json:"invited_by"`
+	Pinned    bool   `json:"pinned"`
+	Archived  bool   `json:"archived"`
 	// When its newest message was sent, in milliseconds.
 	LastDate        int64        `json:"last_date"`
 	LastMessage     *ChatPreview `json:"last_message"`
@@ -585,11 +594,13 @@ type Chat struct {
 	CanDelete       bool         `json:"can_delete"`
 	CanDeleteOthers bool         `json:"can_delete_others"`
 	CanDeleteForMe  bool         `json:"can_delete_for_me"`
+	// Whether a message can begin a thread.
+	CanStartThreads bool `json:"can_start_threads"`
 }
 
 type ChatAccount struct {
 	ID string `json:"id"`
-	// `telegram` or `signal`.
+	// `telegram`, `signal` or `matrix`.
 	Service string `json:"service"`
 	Name    string `json:"name"`
 	// Chats with something unread, leaving out muted and archived ones.
@@ -600,6 +611,12 @@ type ChatAccount struct {
 	SignedOut bool `json:"signed_out"`
 	// Whether Meron can get attachments from this service.
 	CanDownload bool `json:"can_download"`
+	// Whether `chat.join` works for it.
+	CanJoin bool `json:"can_join"`
+	// Whether others can know that this device is the account's: `verified`,
+	// `unverified`, `asked` while another device of the account asks to
+	// compare, or empty where there is no such thing. See `chat.verify`.
+	Trust string `json:"trust"`
 	// Where its picture is, as with `ChatMedia::file`, or empty.
 	Avatar string `json:"avatar"`
 }
@@ -609,6 +626,13 @@ type ChatAccounts struct {
 	// Empty where chat isn't available.
 	Services []string      `json:"services"`
 	Accounts []ChatAccount `json:"accounts"`
+}
+
+// `chat.answerInvitation`: join a chat this account was invited to, or don't.
+type ChatAnswerParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	Accept    bool   `json:"accept"`
 }
 
 // `chat.delete`: delete a message, here or for everyone in the chat.
@@ -635,18 +659,35 @@ type ChatEditParams struct {
 	Text      string `json:"text"`
 }
 
+type ChatEmoji struct {
+	Symbol string `json:"symbol"`
+	// In English, the same in every app.
+	Name string `json:"name"`
+}
+
 // `chat.fetch`: get messages that aren't stored from the service.
 type ChatFetchParams struct {
 	AccountID string `json:"account_id"`
 	ChatID    int64  `json:"chat_id"`
 	// The message they come right before, or 0 for the newest.
 	Before *int64 `json:"before,omitempty"`
+	// A thread to get instead, as a message names it.
+	Thread *string `json:"thread,omitempty"`
 }
 
 // A file that is here.
 type ChatFile struct {
 	// See `ChatMedia::file`.
 	File string `json:"file"`
+}
+
+// A space or folder of one account.
+type ChatFolder struct {
+	AccountID string `json:"account_id"`
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	// The chats in it, some of which may not be in the list.
+	ChatIds []int64 `json:"chat_ids"`
 }
 
 // A message found by its words.
@@ -664,9 +705,22 @@ type ChatHits struct {
 	Hits []ChatHit `json:"hits"`
 }
 
+// `chat.join`: join a chat by its address, or a link to it.
+type ChatJoinParams struct {
+	AccountID string `json:"account_id"`
+	Address   string `json:"address"`
+}
+
+// The chat an action led to.
+type ChatJoined struct {
+	// 0 if there is nothing to show, as for a space.
+	ChatID int64 `json:"chat_id"`
+}
+
 type ChatList struct {
-	// Pinned first, then by newest message.
-	Chats []Chat `json:"chats"`
+	// Invitations first, then pinned, then by newest message.
+	Chats   []Chat       `json:"chats"`
+	Folders []ChatFolder `json:"folders"`
 }
 
 // `chat.list`: the chats of one account, or of all.
@@ -717,6 +771,13 @@ type ChatMessage struct {
 	Unsupported string         `json:"unsupported"`
 	ReplyTo     *ChatQuote     `json:"reply_to"`
 	Reactions   []ChatReaction `json:"reactions"`
+	// The thread it is in, or else the one it began or would begin: what to
+	// ask `chat.messages` for. Empty where there are none.
+	Thread string `json:"thread"`
+	// Whether it is an answer in that thread.
+	InThread bool `json:"in_thread"`
+	// How many answers the thread it began has.
+	Replies int64 `json:"replies"`
 	// Whether the service has messages right before this one that aren't
 	// here.
 	MissingBefore bool `json:"missing_before"`
@@ -735,6 +796,8 @@ type ChatMessagesParams struct {
 	ChatID    int64  `json:"chat_id"`
 	// The last page's `next`, or empty for the newest messages.
 	Before *string `json:"before,omitempty"`
+	// Only a thread, as a message names it, or empty for everything.
+	Thread *string `json:"thread,omitempty"`
 	Limit  *uint32 `json:"limit,omitempty"`
 }
 
@@ -819,6 +882,8 @@ type ChatSendParams struct {
 	Text      string `json:"text"`
 	// The message it answers, or 0.
 	ReplyTo *int64 `json:"reply_to,omitempty"`
+	// The thread it goes to, as a message names it, or empty.
+	Thread *string `json:"thread,omitempty"`
 	// What to send with it, each file in a message of its own.
 	Files []ChatSendFile `json:"files,omitempty"`
 }
@@ -862,6 +927,27 @@ type ChatTextRun struct {
 	Styles []string `json:"styles"`
 	// Where a link goes.
 	URL string `json:"url"`
+}
+
+// `chat.verify`: have this device trusted, a step at a time.
+type ChatVerifyParams struct {
+	AccountID string `json:"account_id"`
+	// `start` to compare emoji with another device of the account, or answer
+	// the one that asks; `poll`, `same`, `different` or `cancel` after that, or `cancel` alone to turn it down; or
+	// `key` with the account's recovery key.
+	Input string  `json:"input"`
+	Value *string `json:"value,omitempty"`
+}
+
+// How far having this device trusted has come.
+type ChatVerifyStep struct {
+	// `idle`, `waiting` for the other device, `compare`, `confirming` while
+	// the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+	Kind string `json:"kind"`
+	// Why it was cancelled.
+	Detail string `json:"detail"`
+	// What the other device should show as well.
+	Emoji []ChatEmoji `json:"emoji"`
 }
 
 // An account's conversation background.

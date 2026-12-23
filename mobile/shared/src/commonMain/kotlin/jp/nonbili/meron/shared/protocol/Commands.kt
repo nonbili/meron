@@ -161,6 +161,12 @@ object CoreCommands {
         CoreCommand("chat.messages", remote = false, ChatMessagesParams.serializer(), ChatPage.serializer())
     val chatFetch =
         CoreCommand("chat.fetch", remote = false, ChatFetchParams.serializer(), JsonElement.serializer())
+    val chatJoin =
+        CoreCommand("chat.join", remote = false, ChatJoinParams.serializer(), ChatJoined.serializer())
+    val chatAnswerInvitation =
+        CoreCommand("chat.answerInvitation", remote = false, ChatAnswerParams.serializer(), JsonElement.serializer())
+    val chatVerify =
+        CoreCommand("chat.verify", remote = false, ChatVerifyParams.serializer(), ChatVerifyStep.serializer())
     val chatSearch =
         CoreCommand("chat.search", remote = false, ChatSearchParams.serializer(), ChatHits.serializer())
     val chatDownload =
@@ -327,6 +333,9 @@ object CoreCommands {
             chatList,
             chatMessages,
             chatFetch,
+            chatJoin,
+            chatAnswerInvitation,
+            chatVerify,
             chatSearch,
             chatDownload,
             chatSend,

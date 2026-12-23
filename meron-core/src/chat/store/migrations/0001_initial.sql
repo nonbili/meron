@@ -38,6 +38,10 @@ CREATE TABLE conversations (
   pinned       INTEGER NOT NULL DEFAULT 0,
   archived     INTEGER NOT NULL DEFAULT 0,
   joined       INTEGER NOT NULL DEFAULT 1,
+  -- Who invited this account while it isn't in it; '' = nobody.
+  invited_by   TEXT NOT NULL DEFAULT '',
+  -- Whether only messages that mention this account are to be announced.
+  mentions_only INTEGER NOT NULL DEFAULT 0,
   capabilities TEXT NOT NULL DEFAULT '{}',
   last_date    INTEGER NOT NULL DEFAULT 0       -- newest message, for the chat list
 );
@@ -75,6 +79,7 @@ CREATE TABLE messages (
   conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   sender_id       INTEGER REFERENCES actors(id),
   outgoing        INTEGER NOT NULL DEFAULT 0,
+  mentions_me     INTEGER NOT NULL DEFAULT 0,
   position        INTEGER NOT NULL,      -- the adapter's order within the conversation
   synced          INTEGER NOT NULL DEFAULT 1,
   date            INTEGER NOT NULL,      -- ms: sent when the service says, else received
@@ -90,6 +95,9 @@ CREATE TABLE messages (
   expires_after   INTEGER                -- ms from when this account reads it
 );
 CREATE INDEX messages_timeline_idx ON messages(conversation_id, position, id);
+CREATE INDEX messages_mentions_idx ON messages(conversation_id, position) WHERE mentions_me = 1;
+CREATE INDEX messages_thread_idx ON messages(conversation_id, thread, position, id)
+  WHERE thread <> '';
 CREATE INDEX messages_date_idx ON messages(date, id);
 CREATE INDEX messages_expiry_idx ON messages(expires_at) WHERE expires_at IS NOT NULL;
 

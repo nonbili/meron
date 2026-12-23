@@ -176,6 +176,23 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
                     .execute([&patch.remote_id, &serde_json::to_string(capabilities)?])?;
             }
         }
+        Change::InvitationEnded(remote_id) => {
+            let id: Option<i64> = tx
+                .query_row(
+                    "UPDATE conversations SET invited_by = '' WHERE remote_id = ?1 RETURNING id",
+                    [remote_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(id) = id {
+                tx.execute(
+                    "DELETE FROM conversations WHERE id = ?1
+                       AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ?1)",
+                    [id],
+                )?;
+                touched.insert(id);
+            }
+        }
         Change::Actor(patch) => {
             let id = actor_id(tx, &patch.remote_id)?;
             tx.prepare_cached(
@@ -199,10 +216,7 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
                 params![container.remote_id, container.kind, container.title],
                 |row| row.get(0),
             )?;
-            tx.execute(
-                "DELETE FROM container_members WHERE container_id = ?1",
-                [id],
-            )?;
+            empty_container(tx, id, touched)?;
             for (sort, remote_id) in container.conversations.iter().enumerate() {
                 let conversation = conversation_id(tx, remote_id)?;
                 tx.execute(
@@ -210,9 +224,20 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
                      VALUES (?1, ?2, ?3)",
                     params![id, conversation, sort as i64],
                 )?;
+                touched.insert(conversation);
             }
         }
         Change::ContainerRemoved(remote_id) => {
+            let id = tx
+                .query_row(
+                    "SELECT id FROM containers WHERE remote_id = ?1",
+                    [remote_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(id) = id {
+                empty_container(tx, id, touched)?;
+            }
             tx.execute("DELETE FROM containers WHERE remote_id = ?1", [remote_id])?;
         }
         Change::Message(message) => store_message(tx, message, true, touched)?,
@@ -431,7 +456,8 @@ fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<i64> {
            kind = COALESCE(?2, kind), title = COALESCE(?3, title), unread = COALESCE(?4, unread),
            muted_until = COALESCE(?5, muted_until), pinned = COALESCE(?6, pinned),
            archived = COALESCE(?7, archived), joined = COALESCE(?8, joined),
-           capabilities = COALESCE(?9, capabilities)
+           capabilities = COALESCE(?9, capabilities),
+           mentions_only = COALESCE(?10, mentions_only), invited_by = COALESCE(?11, invited_by)
          WHERE id = ?1",
     )?
     .execute(params![
@@ -444,6 +470,8 @@ fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<i64> {
         patch.archived,
         patch.joined,
         capabilities,
+        patch.mentions_only,
+        patch.invited_by,
     ])?;
     Ok(id)
 }
@@ -614,7 +642,8 @@ fn store_message(
                 date = ?6, thread = ?7, reply_scope = ?8, reply_ref = ?9, revision = ?10,
                 edited = max(edited, ?11), state = ?12, text = ?13, content = ?14,
                 expires_at = COALESCE(?15, expires_at),
-                expires_after = CASE WHEN ?15 IS NULL AND expires_at IS NULL THEN ?16 END
+                expires_after = CASE WHEN ?15 IS NULL AND expires_at IS NULL THEN ?16 END,
+                mentions_me = ?17
          WHERE id = ?1",
     )?
     .execute(row.params(id))?;
@@ -645,8 +674,8 @@ fn insert_message(tx: &Connection, message: &RemoteMessage, touched: &mut Touche
     tx.prepare_cached(
         "INSERT INTO messages (id, conversation_id, sender_id, outgoing, position, date, thread,
                                reply_scope, reply_ref, revision, edited, state, text, content,
-                               expires_at, expires_after)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                               expires_at, expires_after, mentions_me)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
     )?
     .execute(row.params(id))?;
     add_refs(tx, id, &message.refs)?;
@@ -714,7 +743,7 @@ impl<'a> MessageColumns<'a> {
         })
     }
 
-    fn params(&self, id: i64) -> [Box<dyn rusqlite::ToSql + '_>; 16] {
+    fn params(&self, id: i64) -> [Box<dyn rusqlite::ToSql + '_>; 17] {
         let message = self.message;
         let reply = message.reply_to.as_ref();
         [
@@ -734,6 +763,7 @@ impl<'a> MessageColumns<'a> {
             Box::new(self.content.as_str()),
             Box::new(message.expires_at),
             Box::new(message.expires_after),
+            Box::new(message.mentions_me),
         ]
     }
 }
@@ -781,10 +811,10 @@ fn merge_known(
             "UPDATE messages SET
                (conversation_id, sender_id, outgoing, position, date, thread, reply_scope,
                 reply_ref, revision, edited, state, text, content, expires_at, expires_after,
-                synced) =
+                synced, mentions_me) =
                (SELECT conversation_id, sender_id, outgoing, position, date, thread, reply_scope,
                        reply_ref, revision, edited, state, text, content, expires_at, expires_after,
-                       synced
+                       synced, mentions_me
                 FROM messages WHERE id = ?2)
              WHERE id = ?1",
             [keep, extra],
@@ -973,4 +1003,15 @@ mod tests {
         assert_eq!(merge_gaps(vec![(START, NEWEST), (0, 5)]), [(START, NEWEST)]);
         assert_eq!(merge_gaps(vec![(NEWEST, START)]), []);
     }
+}
+
+/// Take every conversation out of a container.
+fn empty_container(tx: &Connection, id: i64, touched: &mut Touched) -> Result<()> {
+    let mut members = tx.prepare_cached(
+        "DELETE FROM container_members WHERE container_id = ?1 RETURNING conversation_id",
+    )?;
+    for conversation in members.query_map([id], |row| row.get(0))? {
+        touched.insert(conversation?);
+    }
+    Ok(())
 }

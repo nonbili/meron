@@ -1586,6 +1586,9 @@ pub struct ChatMessagesParams {
     /// The last page's `next`, or empty for the newest messages.
     #[serde(default)]
     pub before: String,
+    /// Only a thread, as a message names it, or empty for everything.
+    #[serde(default)]
+    pub thread: String,
     #[serde(default = "chat_page")]
     pub limit: u32,
 }
@@ -1603,10 +1606,55 @@ pub struct ChatFetchParams {
     /// The message they come right before, or 0 for the newest.
     #[serde(default)]
     pub before: i64,
+    /// A thread to get instead, as a message names it.
+    #[serde(default)]
+    pub thread: String,
 }
 
 impl Params for ChatFetchParams {
-    const STRICT: &'static [&'static str] = &["before"];
+    const STRICT: &'static [&'static str] = &["before", "thread"];
+}
+
+/// `chat.join`: join a chat by its address, or a link to it.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatJoinParams {
+    pub account_id: String,
+    pub address: String,
+}
+
+impl Params for ChatJoinParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.answerInvitation`: join a chat this account was invited to, or don't.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatAnswerParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    pub accept: bool,
+}
+
+impl Params for ChatAnswerParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.verify`: have this device trusted, a step at a time.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatVerifyParams {
+    pub account_id: String,
+    /// `start` to compare emoji with another device of the account, or answer
+    /// the one that asks; `poll`, `same`, `different` or `cancel` after that, or `cancel` alone to turn it down; or
+    /// `key` with the account's recovery key.
+    pub input: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+impl Params for ChatVerifyParams {
+    const STRICT: &'static [&'static str] = &["value"];
 }
 
 /// `chat.search`: messages with these words, in the chats of one account, or
@@ -1629,13 +1677,16 @@ pub struct ChatSendParams {
     /// The message it answers, or 0.
     #[serde(default)]
     pub reply_to: i64,
+    /// The thread it goes to, as a message names it, or empty.
+    #[serde(default)]
+    pub thread: String,
     /// What to send with it, each file in a message of its own.
     #[serde(default)]
     pub files: Vec<ChatSendFile>,
 }
 
 impl Params for ChatSendParams {
-    const STRICT: &'static [&'static str] = &["reply_to", "files"];
+    const STRICT: &'static [&'static str] = &["reply_to", "thread", "files"];
 }
 
 /// A file on this machine, which is copied.

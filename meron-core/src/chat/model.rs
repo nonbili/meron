@@ -67,6 +67,8 @@ pub struct Capabilities {
     pub delete_for_me: bool,
     pub react: bool,
     pub threads: bool,
+    /// Whether any message can begin a thread, which is named after it.
+    pub start_threads: bool,
     /// Whether others learn what this account has read.
     pub read_receipts: bool,
 }
@@ -83,10 +85,15 @@ pub struct ConversationPatch {
     pub title: Option<String>,
     pub unread: Option<i64>,
     pub muted_until: Option<i64>,
+    /// Whether to announce only messages that mention this account.
+    pub mentions_only: Option<bool>,
     pub pinned: Option<bool>,
     pub archived: Option<bool>,
     /// False once the account has left or was removed.
     pub joined: Option<bool>,
+    /// The actor who invited this account, which hasn't answered yet. Empty
+    /// once it has.
+    pub invited_by: Option<String>,
     pub capabilities: Option<Capabilities>,
 }
 
@@ -279,6 +286,9 @@ pub struct RemoteMessage {
     /// unread even if something newer is already here, such as a message this
     /// account sent meanwhile. Without this, only the newest message is.
     pub live: bool,
+    /// Whether it is addressed to this account among others.
+    #[serde(default)]
+    pub mentions_me: bool,
     /// Order within the conversation: any numbers that grow with it.
     pub position: i64,
     /// When it was sent, or received when the service doesn't say.
@@ -310,6 +320,7 @@ impl RemoteMessage {
             sender: None,
             outgoing: false,
             live: false,
+            mentions_me: false,
             position,
             date,
             thread: None,
@@ -340,6 +351,9 @@ pub enum Change {
     /// A change to a conversation, to drop when it isn't stored. Services
     /// mention conversations the account isn't part of.
     ConversationUpdated(ConversationPatch),
+    /// An invitation was turned down or taken back. The conversation goes,
+    /// unless it has messages from before.
+    InvitationEnded(String),
     Actor(ActorPatch),
     Container(Container),
     ContainerRemoved(String),

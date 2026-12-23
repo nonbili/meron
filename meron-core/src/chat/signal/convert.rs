@@ -73,6 +73,7 @@ pub(super) fn capabilities() -> Capabilities {
         delete_for_me: true,
         react: true,
         threads: false,
+        start_threads: false,
         read_receipts: true,
     }
 }

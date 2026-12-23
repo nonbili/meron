@@ -6,14 +6,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::{
-    ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams, ChatListParams,
-    ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
-    ChatSignInParams, ChatSignOutParams, NoParams, parse,
+    ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
+    ChatJoinParams, ChatListParams, ChatMessageParams, ChatMessagesParams, ChatReactParams,
+    ChatSearchParams, ChatSendParams, ChatSignInParams, ChatSignOutParams, ChatVerifyParams,
+    NoParams, parse,
 };
+use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::service::Chats;
 use crate::chat::text::keep_entities;
 use crate::chat::view::{
-    self, ChatAccount, ChatAccounts, ChatFile, ChatHit, ChatHits, ChatList, ChatSignInStep,
+    self, ChatAccount, ChatAccounts, ChatEmoji, ChatFile, ChatFolder, ChatHit, ChatHits,
+    ChatJoined, ChatList, ChatSignInStep, ChatVerifyStep,
 };
 use crate::chat::{AuthInput, AuthStep, ChatStore, Command, Content, Media, MessageRow, RemoteRef};
 use crate::engine::Engine;
@@ -55,11 +58,40 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             let account = p.account_id.clone();
             let page = on(chats, &p.account_id, move |store| {
                 let limit = p.limit.clamp(1, MAX_PAGE);
-                view::page(store, &account, p.chat_id, &p.before, limit, now_ms())
+                view::page(
+                    store,
+                    &account,
+                    p.chat_id,
+                    &p.thread,
+                    &p.before,
+                    limit,
+                    now_ms(),
+                )
             });
             return Ok(serde_json::to_value(page.await?)?);
         }
         "chat.fetch" => fetch(chats, parse(command, params)?).await?,
+        "chat.join" => {
+            let p: ChatJoinParams = parse(command, params)?;
+            let address = p.address;
+            let chat = chats.act(&p.account_id, Action::Join { address }).await?;
+            let chat_id = chat.unwrap_or(0);
+            return Ok(serde_json::to_value(ChatJoined { chat_id })?);
+        }
+        "chat.answerInvitation" => {
+            let p: ChatAnswerParams = parse(command, params)?;
+            let find = move |store: &ChatStore| conversation(store, p.chat_id);
+            let conversation = on(chats, &p.account_id, find).await?;
+            let action = match p.accept {
+                true => Action::Accept { conversation },
+                false => Action::Decline { conversation },
+            };
+            chats.act(&p.account_id, action).await?;
+        }
+        "chat.verify" => {
+            let step = verify(chats, parse(command, params)?).await?;
+            return Ok(serde_json::to_value(step)?);
+        }
         "chat.search" => {
             let p: ChatSearchParams = parse(command, params)?;
             return Ok(serde_json::to_value(search(chats, p).await?)?);
@@ -199,7 +231,7 @@ fn send(store: &ChatStore, p: ChatSendParams) -> Result<i64> {
         conversation: conversation.clone(),
         content,
         reply_to: reply_to.take(),
-        thread: None,
+        thread: Some(p.thread.clone()).filter(|thread| !thread.is_empty()),
     });
     let ids = store.enqueue_all(commands.collect(), now_ms())?;
     Ok(ids.into_iter().flatten().next().unwrap_or(0))
@@ -263,8 +295,39 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 problem: info.problem,
                 signed_out: info.signed_out,
                 can_download: info.can_download,
+                can_join: info.can_join,
+                trust: info.trust.as_str().into(),
                 avatar: info.avatar,
             })
+            .collect(),
+    })
+}
+
+async fn verify(chats: &Chats, p: ChatVerifyParams) -> Result<ChatVerifyStep> {
+    let input = match p.input.as_str() {
+        "start" => VerifyInput::Start,
+        "poll" => VerifyInput::Poll,
+        "same" => VerifyInput::Same,
+        "different" => VerifyInput::Different,
+        "cancel" => VerifyInput::Cancel,
+        "key" => VerifyInput::Key(p.value),
+        _ => bail!("verifying has no such step"),
+    };
+    let (kind, detail, emoji) = match chats.verify(&p.account_id, input).await? {
+        VerifyStep::Idle => ("idle", String::new(), Vec::new()),
+        VerifyStep::Waiting => ("waiting", String::new(), Vec::new()),
+        VerifyStep::Compare(emoji) => ("compare", String::new(), emoji),
+        VerifyStep::Confirming => ("confirming", String::new(), Vec::new()),
+        VerifyStep::Done => ("done", String::new(), Vec::new()),
+        VerifyStep::Cancelled(reason) => ("cancelled", reason, Vec::new()),
+        VerifyStep::WrongKey => ("wrong_key", String::new(), Vec::new()),
+    };
+    let emoji = emoji.into_iter();
+    Ok(ChatVerifyStep {
+        kind: kind.into(),
+        detail,
+        emoji: emoji
+            .map(|(symbol, name)| ChatEmoji { symbol, name })
             .collect(),
     })
 }
@@ -319,19 +382,28 @@ fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
 async fn list(chats: &Chats, p: ChatListParams) -> Result<ChatList> {
     let account = (!p.account_id.is_empty()).then_some(p.account_id.as_str());
     let stores = chats.stores(account)?;
-    let mut all = tokio::task::spawn_blocking(move || {
+    let (mut all, folders) = tokio::task::spawn_blocking(move || {
         let now = now_ms();
-        let mut all = Vec::new();
+        let (mut all, mut folders) = (Vec::new(), Vec::new());
         for (account, store) in stores {
+            folders.extend(store.containers()?.into_iter().map(|row| ChatFolder {
+                account_id: account.clone(),
+                id: row.id,
+                title: row.title,
+                chat_ids: row.conversations,
+            }));
             for row in store.conversations(p.archived)? {
                 all.push(view::chat(&store, &account, row, now)?);
             }
         }
-        anyhow::Ok(all)
+        anyhow::Ok((all, folders))
     })
     .await??;
-    all.sort_by_key(|chat| std::cmp::Reverse((chat.pinned, chat.last_date)));
-    Ok(ChatList { chats: all })
+    all.sort_by_key(|chat| std::cmp::Reverse((chat.invited, chat.pinned, chat.last_date)));
+    Ok(ChatList {
+        chats: all,
+        folders,
+    })
 }
 
 /// Get messages that aren't here from the service: those before a message, or
@@ -345,6 +417,9 @@ async fn fetch(chats: &Chats, p: ChatFetchParams) -> Result<()> {
         Ok((conversation(store, p.chat_id)?, before))
     })
     .await?;
+    if !p.thread.is_empty() {
+        return chats.load_thread(&p.account_id, &chat, &p.thread).await;
+    }
     chats
         .load_history(&p.account_id, &chat, before, FETCH)
         .await

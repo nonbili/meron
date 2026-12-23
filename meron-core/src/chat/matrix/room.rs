@@ -5,7 +5,7 @@ use anyhow::Result;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::chat::model::{Capabilities, ConversationKind};
 use crate::chat::store::{ChatStore, PrivateWrite};
@@ -27,6 +27,10 @@ pub(super) const UPLOADED: &str = "uploaded";
 pub(super) const LISTS: &str = "lists";
 pub(super) const DIRECT: &str = "direct";
 pub(super) const MUTED: &str = "muted";
+/// Those where only mentions are announced.
+pub(super) const MENTIONS: &str = "mentions";
+/// Invitations that wait for an answer, by room.
+pub(super) const INVITES: &str = "invite";
 
 /// How many events that aren't messages to remember the places of. What
 /// somebody read last may be one.
@@ -79,6 +83,10 @@ pub(super) struct Room {
     pub members: i64,
     /// Holds other rooms, and no messages.
     pub space: bool,
+    /// Which, by id, and what to sort them by.
+    pub children: BTreeMap<String, String>,
+    /// Whether this account is in it no longer.
+    pub left: bool,
     /// How to encrypt, if it is encrypted. That can't be turned off again.
     pub encryption: Option<Value>,
     pub visibility: String,
@@ -102,6 +110,19 @@ impl Room {
     pub fn state(&mut self, event: &Value) {
         let content = &event["content"];
         let text = |key: &str| content[key].as_str().unwrap_or_default().to_string();
+        if event["type"] == "m.space.child"
+            && let Some(child) = event["state_key"].as_str()
+        {
+            // Without servers that know it, it was taken out.
+            if content["via"].as_array().is_some_and(|via| !via.is_empty()) {
+                // Those without an order come last.
+                let order = content["order"].as_str().unwrap_or("\u{7f}");
+                self.children.insert(child.into(), order.into());
+            } else {
+                self.children.remove(child);
+            }
+            return;
+        }
         // An empty key is that of all but members and children.
         if event["state_key"].as_str() != Some("") {
             return;
@@ -150,6 +171,12 @@ impl Room {
         own.or(number(&powers["users_default"])).unwrap_or(0)
     }
 
+    /// Whether somebody may address everyone at once.
+    pub fn may_mention_all(&self, user: &str) -> bool {
+        let powers = self.powers.as_ref().unwrap_or(&Value::Null);
+        self.power(user) >= number(&powers["notifications"]["room"]).unwrap_or(50)
+    }
+
     fn needed(&self, event: &str) -> i64 {
         let powers = self.powers.as_ref().unwrap_or(&Value::Null);
         let own = number(&powers["events"][event]);
@@ -173,7 +200,8 @@ impl Room {
             delete_others: redact && self.power(me) >= number(&powers["redact"]).unwrap_or(50),
             delete_for_me: false,
             react: may("m.reaction"),
-            threads: false,
+            threads: may(kind),
+            start_threads: may(kind),
             read_receipts: true,
         }
     }
@@ -229,9 +257,9 @@ pub(super) fn direct_rooms(content: &Value) -> Vec<(String, String)> {
     rooms
 }
 
-/// The rooms whose messages aren't to be announced, or only some of them, from
-/// the account's `m.push_rules`.
-pub(super) fn muted_rooms(content: &Value) -> BTreeSet<String> {
+/// The rooms whose messages aren't to be announced, and those where only
+/// mentions are, from the account's `m.push_rules`.
+pub(super) fn muted_rooms(content: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
     let silent = |rule: &Value| {
         let actions = rule["actions"].as_array();
         rule["enabled"] != Value::Bool(false)
@@ -254,8 +282,11 @@ pub(super) fn muted_rooms(content: &Value) -> BTreeSet<String> {
             muted.insert(room.to_string());
         }
     }
+    // The rules about mentions come before these.
+    let mut mentions = BTreeSet::new();
     for rule in rules("room").iter().filter(|rule| silent(rule)) {
-        muted.extend(rule["rule_id"].as_str().map(str::to_string));
+        let room = rule["rule_id"].as_str().map(str::to_string);
+        mentions.extend(room.filter(|room| !muted.contains(room)));
     }
-    muted
+    (muted, mentions)
 }

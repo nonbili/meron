@@ -29,12 +29,15 @@ import type {
   CalendarUpdateParams,
   CertificateProbe,
   ChatAccounts,
+  ChatAnswerParams,
   ChatDeleteParams,
   ChatDownloadParams,
   ChatEditParams,
   ChatFetchParams,
   ChatFile,
   ChatHits,
+  ChatJoinParams,
+  ChatJoined,
   ChatList,
   ChatListParams,
   ChatMessageParams,
@@ -46,6 +49,8 @@ import type {
   ChatSignInParams,
   ChatSignInStep,
   ChatSignOutParams,
+  ChatVerifyParams,
+  ChatVerifyStep,
   ContactList,
   ContactsNoteGetParams,
   ContactsNoteSetParams,
@@ -194,6 +199,9 @@ export const coreCommands = [
   'chat.list',
   'chat.messages',
   'chat.fetch',
+  'chat.join',
+  'chat.answerInvitation',
+  'chat.verify',
   'chat.search',
   'chat.download',
   'chat.send',
@@ -397,6 +405,9 @@ export type CoreCommandParams = {
   'chat.list': ChatListParams
   'chat.messages': ChatMessagesParams
   'chat.fetch': ChatFetchParams
+  'chat.join': ChatJoinParams
+  'chat.answerInvitation': ChatAnswerParams
+  'chat.verify': ChatVerifyParams
   'chat.search': ChatSearchParams
   'chat.download': ChatDownloadParams
   'chat.send': ChatSendParams
@@ -471,6 +482,8 @@ export type CoreCommandResults = {
   'chat.signIn': ChatSignInStep
   'chat.list': ChatList
   'chat.messages': ChatPage
+  'chat.join': ChatJoined
+  'chat.verify': ChatVerifyStep
   'chat.search': ChatHits
   'chat.download': ChatFile
   'tasks.lists': TaskLists

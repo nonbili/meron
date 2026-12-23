@@ -119,6 +119,7 @@ impl<'a> Converter<'a> {
                 delete_for_me: true,
                 react: !user.deleted,
                 threads: false,
+                start_threads: false,
                 read_receipts: true,
             };
             self.push(Change::ConversationUpdated(ConversationPatch {
@@ -501,6 +502,7 @@ impl Allowed<'_> {
             delete_for_me: !self.shared,
             react: allowed(|rights| rights.send_reactions),
             threads: self.forum,
+            start_threads: false,
             read_receipts: !self.broadcast,
         }
     }

@@ -16,7 +16,10 @@ use crate::avatar::SenderImage;
 #[cfg(feature = "schema")]
 use crate::calendar::events::{CalendarItems, EventInput};
 #[cfg(feature = "schema")]
-use crate::chat::view::{ChatAccounts, ChatFile, ChatHits, ChatList, ChatPage, ChatSignInStep};
+use crate::chat::view::{
+    ChatAccounts, ChatFile, ChatHits, ChatJoined, ChatList, ChatPage, ChatSignInStep,
+    ChatVerifyStep,
+};
 #[cfg(feature = "schema")]
 use crate::engine::scheduled::{ScheduledContent, ScheduledList};
 #[cfg(feature = "schema")]
@@ -176,6 +179,9 @@ manifest! {
     "chat.list" => Refused, ChatListParams -> ChatList;
     "chat.messages" => Refused, ChatMessagesParams -> ChatPage;
     "chat.fetch" => Refused, ChatFetchParams -> _;
+    "chat.join" => Refused, ChatJoinParams -> ChatJoined;
+    "chat.answerInvitation" => Refused, ChatAnswerParams -> _;
+    "chat.verify" => Refused, ChatVerifyParams -> ChatVerifyStep;
     "chat.search" => Refused, ChatSearchParams -> ChatHits;
     "chat.download" => Refused, ChatDownloadParams -> ChatFile;
     "chat.send" => Refused, ChatSendParams -> _;

@@ -168,6 +168,75 @@ pub enum Picture {
     },
 }
 
+/// Whether the account's other devices, and those it writes to, can know that
+/// this session is really the account's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Trust {
+    /// The service or the account has no such thing.
+    #[default]
+    None,
+    Unverified,
+    /// Another device of the account asks to compare.
+    Asked,
+    Verified,
+}
+
+impl Trust {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "",
+            Self::Unverified => "unverified",
+            Self::Asked => "asked",
+            Self::Verified => "verified",
+        }
+    }
+}
+
+/// What the user does to have this session trusted.
+#[derive(Clone, PartialEq, Eq)]
+pub enum VerifyInput {
+    /// Compare with another device: the one that asks, if one does.
+    Start,
+    Poll,
+    /// Both show the same.
+    Same,
+    Different,
+    Cancel,
+    /// Use the account's recovery key instead.
+    Key(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifyStep {
+    /// Nothing is going on.
+    Idle,
+    /// The other device has yet to answer.
+    Waiting,
+    /// Whether the other device shows these: a picture each, and its name.
+    Compare(Vec<(String, String)>),
+    /// The user has yet to say so on the other device.
+    Confirming,
+    Done,
+    Cancelled(String),
+    WrongKey,
+}
+
+/// What the user does about a conversation as a whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// By an address or a link.
+    Join {
+        address: String,
+    },
+    /// An invitation, by its conversation.
+    Accept {
+        conversation: String,
+    },
+    Decline {
+        conversation: String,
+    },
+}
+
 /// What the sign-in screen shows next.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthStep {
@@ -275,6 +344,31 @@ pub trait ChatAdapter: Send + Sync + 'static {
         limit: u32,
         sink: Sink,
     ) -> Result<()>;
+
+    /// Fetch a thread, by its name, as far as it isn't here.
+    async fn load_thread(&self, _conversation: &str, _thread: &str, _sink: Sink) -> Result<()> {
+        Ok(())
+    }
+
+    /// Whether the account can join conversations by their address.
+    fn can_join(&self) -> bool {
+        false
+    }
+
+    /// Do it now, or fail. Returns the conversation it is about, if there is
+    /// one to show.
+    async fn act(&self, _action: Action, _sink: Sink) -> Result<Option<String>> {
+        bail!("Meron can't do this here yet");
+    }
+
+    /// Windows look again on [`super::store::ChatEvent::Status`].
+    fn trust(&self) -> Trust {
+        Trust::None
+    }
+
+    async fn verify(&self, _input: VerifyInput, _sink: Sink) -> Result<VerifyStep> {
+        bail!("there is nothing to verify here");
+    }
 
     /// Whether it can fetch attachments: see [`ChatAdapter::download`].
     fn can_download(&self) -> bool {

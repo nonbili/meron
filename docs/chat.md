@@ -13,16 +13,19 @@ gains something.
 | Sign in by QR code | ✅ | ✅ (as a linked device) | ❌ |
 | Sign in by phone number | ✅ code, plus two-step password | ❌ | ❌ |
 | Sign in by password or web page | — | — | ✅ whichever the server offers |
-| Encryption, recovery key | — | ✅ always encrypted | ✅ optional at sign-in |
+| Encryption | — | ✅ always | ✅ in rooms that have it on |
+| Verify this device | — | — | ✅ by emoji or recovery key, at sign-in or later; no QR code |
 | Create a new account | ❌ | ❌ | ❌ |
 | **Chats** | | | |
-| Direct chats and groups | ✅ | ✅ | 🟡 encrypted or not; can't accept invites or join rooms |
+| Direct chats and groups | ✅ | ✅ | ✅ encrypted or not |
+| Accept or decline invitations, join by address | — | — | ✅ also by `matrix.to` and `matrix:` link |
 | Channels | ✅ | — | — |
 | Forum topics | 🟡 messages show in one timeline; can't pick a topic | — | — |
-| Threads, spaces | — | — | 🟡 threads show in the one timeline; spaces aren't shown |
+| Threads | — | — | ✅ in the timeline, and on their own |
+| Spaces | — | — | ✅ to narrow the list; only chats you are in |
 | Secret chats | ❌ | — | — (encrypted rooms are ordinary chats) |
 | Stories, calls | ❌ | ❌ | ❌ |
-| Pinned, archived, muted | 🟡 shown, can't be changed | 🟡 shown, can't be changed | 🟡 pinned and muted shown, can't be changed |
+| Pinned, archived, muted | 🟡 shown, can't be changed | 🟡 shown, can't be changed | 🟡 pinned, muted and mentions-only shown, can't be changed |
 | Older history | ✅ fetched on demand | ❌ only from linking onwards | ✅ fetched on demand; encrypted messages need their key |
 | **Messages** | | | |
 | Send, reply, edit own | ✅ | ✅ (up to 2,048 bytes of text) | ✅ |
@@ -55,10 +58,11 @@ gains something.
   builds don't offer Telegram.
 - Signal texts over 2,048 bytes can't be sent. The full text of a longer one
   that comes in is a `message.txt` attachment.
-- Matrix rooms have to be joined in another app first. Joining, leaving and
-  other changes to a room aren't shown in its timeline.
-- Matrix devices can't be verified by emoji or QR code, only by entering the
-  recovery key when signing in. An account without one isn't given one, and
-  adding it later takes signing in again. Without it, encrypted messages from
-  before signing in stay closed.
-- Matrix rooms set to notify of mentions only count as muted.
+- Joining, leaving and other changes to a Matrix room aren't shown in its
+  timeline. Rooms can't be created or left from Meron, and a space doesn't list
+  the rooms in it that you haven't joined.
+- Matrix devices are verified against the account's own other devices. Other
+  people can't be verified, nor devices by QR code, which takes a camera.
+- A Matrix account without a recovery key and keys to verify with isn't given
+  them. Without the recovery key or another verified device, encrypted messages
+  from before signing in stay closed.

@@ -49,6 +49,7 @@ import { SettingsDialog } from './components/dialog/SettingsDialog'
 import { AddFeedDialog } from './components/dialog/AddFeedDialog'
 import { FeedEditDialog } from './components/dialog/FeedEditDialog'
 import { TagDialog } from './components/dialog/TagDialog'
+import { ChatDialogs } from './components/chats/ChatDialogs'
 import { ContactsView } from './components/contacts/ContactsView'
 import { ScheduledList, ScheduledReader } from './components/scheduled/ScheduledView'
 import { ChatsList } from './components/chats/ChatsList'
@@ -229,6 +230,7 @@ export default function App() {
         <VerifyKeyDialog />
         <KeyLookupDialog />
         {tagThreadId && <TagDialog threadId={tagThreadId} />}
+        <ChatDialogs />
 
         <AppToast />
         <EmlExportProgress />

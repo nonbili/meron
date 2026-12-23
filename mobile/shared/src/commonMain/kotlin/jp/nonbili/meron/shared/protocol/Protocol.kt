@@ -814,6 +814,20 @@ data class Chat(
     val title: String = "",
     val unread: Long = 0L,
     val muted: Boolean = false,
+    /** Whether only mentions of this account are announced. */
+    @SerialName("mentions_only")
+    val mentionsOnly: Boolean = false,
+    /** How many of the unread messages mention this account. */
+    @SerialName("unread_mentions")
+    val unreadMentions: Long = 0L,
+    /**
+     * Whether this account was invited and hasn't answered: see
+     * `chat.answerInvitation`.
+     */
+    val invited: Boolean = false,
+    /** Who invited it. */
+    @SerialName("invited_by")
+    val invitedBy: String = "",
     val pinned: Boolean = false,
     val archived: Boolean = false,
     /** When its newest message was sent, in milliseconds. */
@@ -837,12 +851,15 @@ data class Chat(
     val canDeleteOthers: Boolean = false,
     @SerialName("can_delete_for_me")
     val canDeleteForMe: Boolean = false,
+    /** Whether a message can begin a thread. */
+    @SerialName("can_start_threads")
+    val canStartThreads: Boolean = false,
 )
 
 @Serializable
 data class ChatAccount(
     val id: String = "",
-    /** `telegram` or `signal`. */
+    /** `telegram`, `signal` or `matrix`. */
     val service: String = "",
     val name: String = "",
     /** Chats with something unread, leaving out muted and archived ones. */
@@ -855,6 +872,15 @@ data class ChatAccount(
     /** Whether Meron can get attachments from this service. */
     @SerialName("can_download")
     val canDownload: Boolean = false,
+    /** Whether `chat.join` works for it. */
+    @SerialName("can_join")
+    val canJoin: Boolean = false,
+    /**
+     * Whether others can know that this device is the account's: `verified`,
+     * `unverified`, `asked` while another device of the account asks to
+     * compare, or empty where there is no such thing. See `chat.verify`.
+     */
+    val trust: String = "",
     /** Where its picture is, as with `ChatMedia::file`, or empty. */
     val avatar: String = "",
 )
@@ -865,6 +891,16 @@ data class ChatAccounts(
     /** Empty where chat isn't available. */
     val services: List<String> = emptyList(),
     val accounts: List<ChatAccount> = emptyList(),
+)
+
+/** `chat.answerInvitation`: join a chat this account was invited to, or don't. */
+@Serializable
+data class ChatAnswerParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val accept: Boolean,
 )
 
 /** `chat.delete`: delete a message, here or for everyone in the chat. */
@@ -901,6 +937,13 @@ data class ChatEditParams(
     val text: String,
 )
 
+@Serializable
+data class ChatEmoji(
+    val symbol: String = "",
+    /** In English, the same in every app. */
+    val name: String = "",
+)
+
 /** `chat.fetch`: get messages that aren't stored from the service. */
 @Serializable
 data class ChatFetchParams(
@@ -910,6 +953,8 @@ data class ChatFetchParams(
     val chatId: Long,
     /** The message they come right before, or 0 for the newest. */
     val before: Long = 0L,
+    /** A thread to get instead, as a message names it. */
+    val thread: String = "",
 )
 
 /** A file that is here. */
@@ -917,6 +962,18 @@ data class ChatFetchParams(
 data class ChatFile(
     /** See `ChatMedia::file`. */
     val file: String = "",
+)
+
+/** A space or folder of one account. */
+@Serializable
+data class ChatFolder(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val id: Long = 0L,
+    val title: String = "",
+    /** The chats in it, some of which may not be in the list. */
+    @SerialName("chat_ids")
+    val chatIds: List<Long> = emptyList(),
 )
 
 /** A message found by its words. */
@@ -941,10 +998,27 @@ data class ChatHits(
     val hits: List<ChatHit> = emptyList(),
 )
 
+/** `chat.join`: join a chat by its address, or a link to it. */
+@Serializable
+data class ChatJoinParams(
+    @SerialName("account_id")
+    val accountId: String,
+    val address: String,
+)
+
+/** The chat an action led to. */
+@Serializable
+data class ChatJoined(
+    /** 0 if there is nothing to show, as for a space. */
+    @SerialName("chat_id")
+    val chatId: Long = 0L,
+)
+
 @Serializable
 data class ChatList(
-    /** Pinned first, then by newest message. */
+    /** Invitations first, then pinned, then by newest message. */
     val chats: List<Chat> = emptyList(),
+    val folders: List<ChatFolder> = emptyList(),
 )
 
 /** `chat.list`: the chats of one account, or of all. */
@@ -1008,6 +1082,16 @@ data class ChatMessage(
     val replyTo: ChatQuote? = null,
     val reactions: List<ChatReaction> = emptyList(),
     /**
+     * The thread it is in, or else the one it began or would begin: what to
+     * ask `chat.messages` for. Empty where there are none.
+     */
+    val thread: String = "",
+    /** Whether it is an answer in that thread. */
+    @SerialName("in_thread")
+    val inThread: Boolean = false,
+    /** How many answers the thread it began has. */
+    val replies: Long = 0L,
+    /**
      * Whether the service has messages right before this one that aren't
      * here.
      */
@@ -1036,6 +1120,8 @@ data class ChatMessagesParams(
     val chatId: Long,
     /** The last page's `next`, or empty for the newest messages. */
     val before: String = "",
+    /** Only a thread, as a message names it, or empty for everything. */
+    val thread: String = "",
     val limit: Long = 50L,
 )
 
@@ -1144,6 +1230,8 @@ data class ChatSendParams(
     /** The message it answers, or 0. */
     @SerialName("reply_to")
     val replyTo: Long = 0L,
+    /** The thread it goes to, as a message names it, or empty. */
+    val thread: String = "",
     /** What to send with it, each file in a message of its own. */
     val files: List<ChatSendFile> = emptyList(),
 )
@@ -1200,6 +1288,34 @@ data class ChatTextRun(
     val styles: List<String> = emptyList(),
     /** Where a link goes. */
     val url: String = "",
+)
+
+/** `chat.verify`: have this device trusted, a step at a time. */
+@Serializable
+data class ChatVerifyParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /**
+     * `start` to compare emoji with another device of the account, or answer
+     * the one that asks; `poll`, `same`, `different` or `cancel` after that, or `cancel` alone to turn it down; or
+     * `key` with the account's recovery key.
+     */
+    val input: String,
+    val value: String = "",
+)
+
+/** How far having this device trusted has come. */
+@Serializable
+data class ChatVerifyStep(
+    /**
+     * `idle`, `waiting` for the other device, `compare`, `confirming` while
+     * the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+     */
+    val kind: String = "",
+    /** Why it was cancelled. */
+    val detail: String = "",
+    /** What the other device should show as well. */
+    val emoji: List<ChatEmoji> = emptyList(),
 )
 
 /** An account's conversation background. */

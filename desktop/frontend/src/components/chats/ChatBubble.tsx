@@ -1,4 +1,15 @@
-import { AlertCircle, Check, CheckCheck, Clock, Copy, Download, Pencil, Reply, Trash2 } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  CheckCheck,
+  Clock,
+  Copy,
+  Download,
+  MessagesSquare,
+  Pencil,
+  Reply,
+  Trash2,
+} from 'lucide-react'
 import { useState } from 'react'
 import type { Chat, ChatMessage, ChatQuote } from '../../generated/protocol'
 import { useTranslation } from '../../lib/i18n'
@@ -46,6 +57,7 @@ export function ChatBubble({
   onReply,
   onEdit,
   onQuote,
+  onThread,
 }: {
   chat: Chat
   service: string
@@ -56,6 +68,8 @@ export function ChatBubble({
   onReply: () => void
   onEdit: () => void
   onQuote: (quote: ChatQuote) => void
+  /** Shows only its thread, unless that is what is shown. */
+  onThread?: () => void
 }) {
   const { t } = useTranslation()
   const label = useChatLabels()
@@ -175,6 +189,20 @@ export function ChatBubble({
           <StateMark message={message} />
         </div>
       </article>
+      {onThread && (message.in_thread || message.replies > 0) && (
+        <button
+          type="button"
+          onClick={onThread}
+          className="mx-3 mt-0.5 flex cursor-pointer items-center gap-1 text-xs font-medium text-accent hover:underline"
+        >
+          <MessagesSquare size={12} aria-hidden="true" />
+          {message.in_thread
+            ? label('inThread')
+            : message.replies === 1
+              ? label('oneReply')
+              : label('replies', { count: message.replies })}
+        </button>
+      )}
       {message.reactions.length > 0 && (
         <div className="mt-1 flex flex-wrap gap-1">
           {message.reactions.map((reaction) => (
@@ -247,6 +275,7 @@ export function ChatBubble({
             </div>
           )}
           {chat.can_send && chat.can_reply && sent && item(Reply, label('reply'), onReply)}
+          {onThread && chat.can_send && sent && item(MessagesSquare, label('replyInThread'), onThread)}
           {text && item(Copy, label('copy'), () => void copyText(text))}
           {message.media.map(
             (media, index) =>
