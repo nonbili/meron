@@ -23,12 +23,34 @@ async fn try_start(engine: &Engine, out: &Writer) -> anyhow::Result<()> {
     // One task, so that events keep their order.
     let (news, mut incoming) = tokio::sync::mpsc::unbounded_channel();
     let writer = out.clone();
+    let db = engine.db.clone();
     tokio::spawn(async move {
         while let Some(news) = incoming.recv().await {
             let (name, detail) = match news {
                 News::Changed { account, chats } => (
                     "chat.changed",
                     json!({ "account_id": account, "chat_ids": chats }),
+                ),
+                News::Arrived {
+                    account,
+                    chat,
+                    title,
+                    count,
+                    message,
+                    sender,
+                    text,
+                    kind,
+                } => (
+                    "chat.arrived",
+                    json!({
+                        "account_id": account, "chat_id": chat, "title": title, "count": count,
+                        "message_id": message, "sender": sender, "text": text, "kind": kind,
+                        "quiet": meron_core::quiet_hours::active(&db.lock().unwrap()),
+                    }),
+                ),
+                News::Settled { account, chat } => (
+                    "chat.settled",
+                    json!({ "account_id": account, "chat_id": chat }),
                 ),
                 News::Typing {
                     account,

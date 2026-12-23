@@ -56,6 +56,8 @@ const SESSION: &str = "session";
 pub enum ChatEvent {
     /// These conversations changed, or their messages did.
     Changed(Vec<i64>),
+    /// These messages just came in, unread.
+    Arrived(Vec<i64>),
     /// The account began or stopped having a problem.
     Status,
     /// The service refused a change to a message, for this reason.

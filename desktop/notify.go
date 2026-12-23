@@ -23,6 +23,8 @@ type nativeLabels struct {
 	trayCompose, trayShow, trayHide, trayHideTooltip, trayQuit string
 	newMessage, newMessageCount, noSubject, unknownSender      string
 	copyCode                                                   string
+	// By kind of attachment: what a chat message without words is.
+	chatKinds map[string]string
 }
 
 var (
@@ -49,6 +51,14 @@ func (a *App) setNativeLabels(payload map[string]any) (any, error) {
 	set := func(field *string, key string) {
 		if value, ok := payload[key].(string); ok && value != "" {
 			*field = value
+		}
+	}
+	if kinds, ok := payload["chatKinds"].(map[string]any); ok {
+		currentLabels.chatKinds = map[string]string{}
+		for kind, label := range kinds {
+			if label, ok := label.(string); ok {
+				currentLabels.chatKinds[kind] = label
+			}
 		}
 	}
 	set(&currentLabels.language, "language")
@@ -236,6 +246,8 @@ func (a *App) handleSidecarEvent(name string, detail any) {
 				a.logf("sync.status error: %s", msg)
 			}
 		}
+	case "chat.arrived", "chat.settled":
+		a.handleChatEvent(name, detail)
 	case "sync.applied":
 		a.requestNotificationReconcile()
 	}

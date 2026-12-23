@@ -6,10 +6,10 @@
 
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
-use std::collections::BTreeSet;
 
 use super::apply::{
-    apply, carried_out, confirm, content_json, delete_message, is_known, next_id, raise_last_date,
+    Touched, apply, carried_out, confirm, content_json, delete_message, is_known, next_id,
+    raise_last_date,
 };
 use super::{ChatEvent, ChatStore};
 use crate::chat::adapter::{Delivery, Outcome, Prepared, Receipt};
@@ -224,7 +224,7 @@ impl ChatStore {
 
     /// Record how a try ended.
     pub(crate) fn finish_send(&self, id: i64, outcome: &Outcome, now: i64) -> Result<()> {
-        let mut touched = BTreeSet::new();
+        let mut touched = Touched::default();
         let mut refused = None;
         {
             let mut conn = self.conn();
@@ -294,9 +294,7 @@ impl ChatStore {
             self.step()?;
             tx.commit()?;
         }
-        if !touched.is_empty() {
-            self.notify(ChatEvent::Changed(touched.into_iter().collect()));
-        }
+        self.tell(touched);
         if let Some(refused) = refused {
             self.notify(refused);
         }
@@ -306,7 +304,7 @@ impl ChatStore {
     /// The user wants a failed or uncertain message sent again. It goes out
     /// under a new identity: the service would drop a repeat of the old one.
     pub fn resend(&self, message: i64) -> Result<()> {
-        let mut touched = BTreeSet::new();
+        let mut touched = Touched::default();
         {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -323,13 +321,13 @@ impl ChatStore {
             tx.commit()?;
         }
         self.sends_changed.notify_one();
-        self.notify(ChatEvent::Changed(touched.into_iter().collect()));
+        self.tell(touched);
         Ok(())
     }
 
     /// Give up on a message that hasn't been sent, or may not have been.
     pub fn discard(&self, message: i64) -> Result<()> {
-        let mut touched = BTreeSet::new();
+        let mut touched = Touched::default();
         {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -344,7 +342,7 @@ impl ChatStore {
             delete_message(&tx, message, &mut touched)?;
             tx.commit()?;
         }
-        self.notify(ChatEvent::Changed(touched.into_iter().collect()));
+        self.tell(touched);
         Ok(())
     }
 
@@ -360,7 +358,7 @@ fn mark_message(
     tx: &Connection,
     message: Option<i64>,
     state: MessageState,
-    touched: &mut BTreeSet<i64>,
+    touched: &mut Touched,
 ) -> Result<()> {
     let Some(message) = message else {
         return Ok(());
@@ -372,7 +370,7 @@ fn mark_message(
             |row| row.get(0),
         )
         .optional()?;
-    touched.extend(conversation);
+    touched.conversations.extend(conversation);
     Ok(())
 }
 

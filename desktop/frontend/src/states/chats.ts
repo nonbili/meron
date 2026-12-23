@@ -339,6 +339,17 @@ export function openChats() {
   ui$.chatsOpen.set(true)
 }
 
+const CHAT_THREAD = 'meron-chat#'
+
+/** Open the chat whose notification was clicked. False for one of mail. */
+export function openNotifiedChat(threadId: string): boolean {
+  if (!threadId.startsWith(CHAT_THREAD)) return false
+  const [account_id, id] = threadId.slice(CHAT_THREAD.length).split('#')
+  openChats()
+  void openChat({ account_id, id: Number(id) })
+  return true
+}
+
 export async function signOutOfChat(accountId: string, anyway: boolean) {
   await invoke('chat.signOut', { account_id: accountId, anyway })
   if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()
