@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "永久删除确认",
   "mcp.deletePermission": "永久删除 — 选定邮件或清空回收站",
   "mcp.description": "允许本地 AI 客户端搜索并读取选定账户。客户端可能会把取得的邮件内容发送给其 AI 服务商。Meron 需保持运行。",
+  "mcp.serverDescription": "允许任何设备上的 AI 客户端通过此服务器搜索并读取选定账户。客户端可能会把取得的邮件内容发送给其 AI 服务商。",
+  "mcp.credentialExpired": "此凭据已失效。更换凭据即可恢复访问。",
   "mcp.dismiss": "隐藏密钥",
   "mcp.drafts": "允许在选定邮件账户中新建并修改草稿",
   "mcp.editClient": "编辑客户端访问权限",

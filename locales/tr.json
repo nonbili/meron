@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Kalıcı silme onayı",
   "mcp.deletePermission": "Kalıcı olarak silme — seçili iletiler veya çöp kutusunu boşaltma",
   "mcp.description": "Yerel yapay zekâ istemcilerinin seçili hesaplarda arama yapmasına ve okumasına izin verin. İstemciler aldıkları iletileri kendi yapay zekâ sağlayıcılarıyla paylaşabilir. Meron açık kalmalıdır.",
+  "mcp.serverDescription": "Herhangi bir cihazdaki yapay zekâ istemcilerinin bu sunucu üzerinden seçili hesaplarda arama yapmasına ve okumasına izin verin. İstemciler aldıkları iletileri kendi yapay zekâ sağlayıcılarıyla paylaşabilir.",
+  "mcp.credentialExpired": "Kimlik bilgisi artık çalışmıyor. Erişimi geri yüklemek için değiştirin.",
   "mcp.dismiss": "Gizli anahtarı gizle",
   "mcp.drafts": "Seçili posta hesaplarında yeni taslak oluşturulmasına ve güncellenmesine izin ver",
   "mcp.editClient": "İstemci erişimini düzenle",

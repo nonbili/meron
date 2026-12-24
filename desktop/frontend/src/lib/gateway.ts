@@ -66,8 +66,8 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
   'threadWindow.sessions': () => [],
   'composer.getDraft': () => null,
   'composer.setMainDrafts': () => ({ ok: true }),
-  // Features the gateway doesn't offer, answered as off: device sync,
-  // OpenPGP and AI-tool approvals.
+  // Features the gateway doesn't offer, answered as off: device sync and
+  // OpenPGP.
   'sync.status': () => ({
     enabled: false,
     folder_path: null,
@@ -78,7 +78,6 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
     group_id: null,
   }),
   'pgp.keys.forRecipients': () => ({ enabled: false, own_key_unusable: false, missing: [] }),
-  'mcp.pending': () => [],
 }
 
 function downloadFromGateway(url: string, name: string) {

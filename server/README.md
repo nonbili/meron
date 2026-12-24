@@ -10,6 +10,7 @@ keeps for them.
 - [Mailboxes](#mailboxes)
 - [Settings](#settings)
 - [How it works](#how-it-works)
+- [AI assistants](#ai-assistants)
 - [The API for apps](#the-api-for-apps)
 - [Not yet](#not-yet)
 
@@ -170,16 +171,17 @@ echo 'their password' | MERON_SERVER_DATA=/tmp/meron-server go run . adduser ada
 ```
 
 - `adduser <name>`: creates a user of the gateway's own (`local`).
-- `passwd <name>`: gives them a new password. Every device and browser of
-  theirs is signed out, and what was sealed under the old password or kept
+- `passwd <name>`: gives them a new password. Every device, browser and AI
+  assistant of theirs is signed out, and what was sealed under the old password or kept
   for those devices goes (the vault, the copy for background work, push
   registrations), so the mailboxes they added ask to be reconnected.
 - `deluser <name or id>`: removes a user, of the gateway's own or one who
   signs in with a mailbox (by its address), and everything the gateway keeps
   for them. A name that leads to two users (a user name and a mailbox's
   address alike, or a user name that is another's id) is refused: give
-  `id:<id>`. Cut short, run it again with the id. Their files in `sessions/`
-  and `devices/`, sealed under tokens only their browsers and devices hold,
+  `id:<id>`. Cut short, run it again with the id. Their files in `sessions/`,
+  `devices/` and `mcp/`, sealed under tokens only their browsers, devices and
+  assistants hold,
   can't be told from others': each is deleted as it is next presented, or
   once it expires.
 - `users`: lists each user's sign-in name, id, mailbox count and start date.
@@ -278,6 +280,7 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_WORKER_SANDBOX` | `on` (default), `required` or `off`: see [The worker sandbox](#the-worker-sandbox). |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
 | `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices and send mail they scheduled; `off` offers neither, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew, and mail still waiting goes once its user signs in. Push needs `MERON_SERVER_MAX_WATCHERS` above 0. |
+| `MERON_SERVER_MCP` | `on` (default) lets users give [AI assistants](#ai-assistants) access to their mail; `off` offers none, and answers nobody at `/mcp`. Access given before works again once it is back on. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. |
 
 ## How it works
@@ -335,7 +338,8 @@ secret only the user holds:
 | --- | --- | --- |
 | `users/<id>/user.json` | The user's record: their id, the mail accounts their store holds, and for `local` users a salted PBKDF2 hash of the password, and their time zone, as their apps last said | The master key |
 | `signins/<key>` | Leads from a sign-in to a user, named by a keyed hash of the address or user name (which ignores case) | The master key |
-| `sessions/`, `devices/` | Each browser's and device's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie or the device holds |
+| `sessions/`, `devices/`, `mcp/` | Each browser's, device's and AI assistant's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie, the device or the assistant holds |
+| `users/<id>/mcp.json` | The AI assistants the user gave access, and what each may do; no credential | The master key |
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |
 | `users/<id>/background.json` | A copy of the mailboxes' secrets, for push and [mail to send later](#send-later) while no session is around: written as a device registers or a message is scheduled, and as the user signs in or changes mailboxes; destroyed once their last device is gone and no mail waits | The master key alone |
 | `users/<id>/outbox.json` | When the user's next message to send later is due; the messages are in their store | The master key |
@@ -382,6 +386,34 @@ when memory runs out. A worker that grows by accident, on a message it can't
 cope with, ends at `MERON_SERVER_WORKER_MEMORY`. One taken over can take more
 than that, up to the service's own limits (`MemoryMax`, `mem_limit`): files it
 has deleted but holds open aren't counted.
+
+## AI assistants
+
+Users give AI assistants, and other MCP clients, access to their mail in
+Settings → Advanced → MCP access, on the web page or in the desktop app with
+the server's profile open. Each gets a credential of its own, and the
+accounts and permissions the user chose: reading, and if turned on organizing,
+drafts, sending and permanent deletion.
+
+- The endpoint is `/mcp`: MCP's Streamable HTTP, stateless, answered in JSON,
+  with the credential as `Authorization: Bearer <credential>`. There is no
+  OAuth sign-in, so a client must let its user set that header. Requests from
+  web pages (with an `Origin`) are refused.
+- The tools and their behavior are the desktop app's, as [docs/mcp.md](../docs/mcp.md)
+  describes them, but `open_message` and those that manage accounts, settings
+  and mail rules: these aren't offered.
+- A message to send, or messages to delete for good, wait five minutes for the
+  user's approval in an open web page or desktop app, unless they let the
+  assistant act without asking. An assistant can't approve: its credential
+  is good at `/mcp` only. Restarting the gateway forgets what waits, and
+  the outcomes it keeps for an hour.
+- A credential works whether or not the user is signed in anywhere. It ends
+  once revoked or replaced, after 60 days unused, a year after it was made,
+  or with the password its user had then; Settings says which no longer
+  work.
+- The gateway keeps no credential, and can sign in to mail for an assistant
+  only while handling its request or one it had approved: what it signs in
+  with is sealed under the credential ([What the gateway keeps](#what-the-gateway-keeps)).
 
 ## The API for apps
 

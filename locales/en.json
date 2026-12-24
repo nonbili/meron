@@ -1096,6 +1096,8 @@
   "mcp.deleteConfirmation": "Permanent deletion confirmation",
   "mcp.deletePermission": "Permanently delete — selected messages or empty trash",
   "mcp.description": "Let local AI clients search and read selected accounts. Clients may share retrieved messages with their AI provider. Meron must remain running.",
+  "mcp.serverDescription": "Let AI clients on any device search and read selected accounts through this server. Clients may share retrieved messages with their AI provider.",
+  "mcp.credentialExpired": "The credential no longer works. Replace it to restore access.",
   "mcp.dismiss": "Hide secret",
   "mcp.drafts": "Allow creating new drafts and updating them in the selected mail accounts",
   "mcp.editClient": "Edit client access",

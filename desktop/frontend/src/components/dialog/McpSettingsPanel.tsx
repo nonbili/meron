@@ -25,8 +25,12 @@ type Client = {
   delete: boolean
   send_without_confirmation: boolean
   delete_without_confirmation: boolean
+  /** On a Meron server: its credential stopped working, unused or its password changed. */
+  expired?: boolean
 }
 type Status = {
+  /** A Meron server's: always on there, for the mail alone. */
+  server?: boolean
   enabled: boolean
   running: boolean
   port: number
@@ -274,31 +278,35 @@ export function McpSettingsPanel() {
             </>
           )}
         </SettingsGroup>
-        <SettingsGroup title={t('mcp.configurationPermissions')}>
-          <ToggleRow
-            title={t('mcp.manageAccounts')}
-            hint={t('mcp.manageAccountsPermission')}
-            checked={editor.manage_accounts}
-            onChange={() => setEditor({ ...editor, manage_accounts: !editor.manage_accounts })}
-          />
-          <ToggleRow
-            title={t('mcp.manageSettings')}
-            hint={t('mcp.manageSettingsPermission')}
-            checked={editor.manage_settings}
-            onChange={() => setEditor({ ...editor, manage_settings: !editor.manage_settings })}
-          />
-        </SettingsGroup>
-        <SettingsGroup title={t('rules.title')}>
-          <ToggleRow
-            title={t('mcp.manageRules')}
-            hint={editor.manage_rules ? undefined : t('mcp.manageRulesPermission')}
-            checked={editor.manage_rules}
-            onChange={() => setEditor({ ...editor, manage_rules: !editor.manage_rules })}
-          />
-          {editor.manage_rules && (
-            <p className="px-3.5 py-2 text-xs text-secondary">{t('mcp.manageRulesPermission')}</p>
-          )}
-        </SettingsGroup>
+        {!status.server && (
+          <>
+            <SettingsGroup title={t('mcp.configurationPermissions')}>
+              <ToggleRow
+                title={t('mcp.manageAccounts')}
+                hint={t('mcp.manageAccountsPermission')}
+                checked={editor.manage_accounts}
+                onChange={() => setEditor({ ...editor, manage_accounts: !editor.manage_accounts })}
+              />
+              <ToggleRow
+                title={t('mcp.manageSettings')}
+                hint={t('mcp.manageSettingsPermission')}
+                checked={editor.manage_settings}
+                onChange={() => setEditor({ ...editor, manage_settings: !editor.manage_settings })}
+              />
+            </SettingsGroup>
+            <SettingsGroup title={t('rules.title')}>
+              <ToggleRow
+                title={t('mcp.manageRules')}
+                hint={editor.manage_rules ? undefined : t('mcp.manageRulesPermission')}
+                checked={editor.manage_rules}
+                onChange={() => setEditor({ ...editor, manage_rules: !editor.manage_rules })}
+              />
+              {editor.manage_rules && (
+                <p className="px-3.5 py-2 text-xs text-secondary">{t('mcp.manageRulesPermission')}</p>
+              )}
+            </SettingsGroup>
+          </>
+        )}
         <SettingsGroup title={t('mcp.permissions')}>
           <fieldset
             disabled={!editor.all_accounts && !editor.accounts.length}
@@ -387,28 +395,34 @@ export function McpSettingsPanel() {
     <div className="flex flex-col gap-4">
       {banners}
 
-      <SettingsGroup title={t('mcp.localServer')}>
-        <ToggleRow
-          title={t('mcp.enable')}
-          hint={t('mcp.description')}
-          checked={status.enabled}
-          onChange={() =>
-            void run(async () => {
-              setStatus(await invoke<Status>('mcp.enable', { enabled: !status.enabled }))
-            })
-          }
-        />
-        <NumberRow
-          title={t('accounts.fields.port')}
-          hint={t('mcp.portHint')}
-          value={portDraft ?? String(status.port)}
-          min={1024}
-          max={65535}
-          step={1}
-          suffix=""
-          onChange={setPortDraft}
-          onBlur={() => commitPort(status)}
-        />
+      <SettingsGroup title={status.server ? t('mcp.title') : t('mcp.localServer')}>
+        {status.server ? (
+          <p className="px-3.5 py-2.5 text-xs text-secondary">{t('mcp.serverDescription')}</p>
+        ) : (
+          <>
+            <ToggleRow
+              title={t('mcp.enable')}
+              hint={t('mcp.description')}
+              checked={status.enabled}
+              onChange={() =>
+                void run(async () => {
+                  setStatus(await invoke<Status>('mcp.enable', { enabled: !status.enabled }))
+                })
+              }
+            />
+            <NumberRow
+              title={t('accounts.fields.port')}
+              hint={t('mcp.portHint')}
+              value={portDraft ?? String(status.port)}
+              min={1024}
+              max={65535}
+              step={1}
+              suffix=""
+              onChange={setPortDraft}
+              onBlur={() => commitPort(status)}
+            />
+          </>
+        )}
         {status.running && (
           <SettingRow
             title={t('mcp.endpoint')}
@@ -457,6 +471,7 @@ export function McpSettingsPanel() {
               <p className="mt-0.5 truncate text-[0.6875rem] text-secondary">
                 {client.all_accounts ? t('mcp.allAccounts') : client.accounts.map(emailOf).join(', ')}
               </p>
+              {client.expired && <p className="mt-0.5 text-[0.6875rem] text-rose-500">{t('mcp.credentialExpired')}</p>}
               <div className="mt-1.5 flex flex-wrap gap-1">
                 {(client.all_accounts || client.accounts.length > 0) && (
                   <Chip label={t('mcp.read')} unconfirmedLabel={t('mcp.withoutAsking')} />

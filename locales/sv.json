@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Bekräftelse vid permanent radering",
   "mcp.deletePermission": "Radera permanent — valda meddelanden eller töm papperskorgen",
   "mcp.description": "Låt lokala AI-klienter söka i och läsa valda konton. Klienter kan dela hämtade meddelanden med sin AI-leverantör. Meron måste vara igång.",
+  "mcp.serverDescription": "Låt AI-klienter på vilken enhet som helst söka i och läsa valda konton via den här servern. Klienter kan dela hämtade meddelanden med sin AI-leverantör.",
+  "mcp.credentialExpired": "Uppgifterna fungerar inte längre. Ersätt dem för att återställa åtkomsten.",
   "mcp.dismiss": "Dölj hemligheten",
   "mcp.drafts": "Tillåt att nya utkast skapas och uppdateras i valda e-postkonton",
   "mcp.editClient": "Redigera klientens åtkomst",

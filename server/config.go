@@ -133,6 +133,9 @@ type Config struct {
 	// key opens (background.go). On unless MERON_SERVER_BACKGROUND=off,
 	// which destroys every copy as the gateway starts.
 	Background bool
+	// NoMCP keeps users from giving AI assistants and other MCP clients
+	// access to their mail (mcp.go).
+	NoMCP bool
 	// PushContact is how a push service may reach the administrator (a
 	// mailto: or https: URL), given in each push request. Optional.
 	PushContact string
@@ -180,6 +183,13 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	case "off":
 	default:
 		return cfg, fmt.Errorf("MERON_SERVER_BACKGROUND: %q, want on or off", getenv("MERON_SERVER_BACKGROUND"))
+	}
+	switch getenv("MERON_SERVER_MCP") {
+	case "", "on":
+	case "off":
+		cfg.NoMCP = true
+	default:
+		return cfg, fmt.Errorf("MERON_SERVER_MCP: %q, want on or off", getenv("MERON_SERVER_MCP"))
 	}
 	if cfg.PushContact != "" && !strings.HasPrefix(cfg.PushContact, "mailto:") && !strings.HasPrefix(cfg.PushContact, "https://") {
 		return cfg, fmt.Errorf("MERON_SERVER_PUSH_CONTACT: %q, want a mailto: or https: URL", cfg.PushContact)

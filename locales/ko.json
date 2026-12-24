@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "완전 삭제 확인",
   "mcp.deletePermission": "완전 삭제 — 선택한 메시지 또는 휴지통 비우기",
   "mcp.description": "로컬 AI 클라이언트가 선택한 계정을 검색하고 읽도록 허용합니다. 클라이언트는 가져온 메시지를 자체 AI 제공업체에 전달할 수 있습니다. Meron을 계속 실행해 두어야 합니다.",
+  "mcp.serverDescription": "모든 기기의 AI 클라이언트가 이 서버를 통해 선택한 계정을 검색하고 읽도록 허용합니다. 클라이언트는 가져온 메시지를 자체 AI 제공업체에 전달할 수 있습니다.",
+  "mcp.credentialExpired": "자격 증명이 더 이상 작동하지 않습니다. 액세스를 복원하려면 재발급하세요.",
   "mcp.dismiss": "비밀 값 숨기기",
   "mcp.drafts": "선택한 메일 계정에서 새 초안 작성과 수정 허용",
   "mcp.editClient": "클라이언트 접근 편집",

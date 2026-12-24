@@ -74,6 +74,7 @@ func newGateway(t *testing.T, core string, options ...func(*Config)) *gateway {
 		}
 		return nil
 	}
+	srv.enableMCP(keys)
 	server := httptest.NewServer(srv.routes())
 	t.Cleanup(func() {
 		server.Close()

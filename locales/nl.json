@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Bevestiging definitief verwijderen",
   "mcp.deletePermission": "Definitief verwijderen — geselecteerde berichten of prullenbak leegmaken",
   "mcp.description": "Geef lokale AI-clients toestemming om geselecteerde accounts te doorzoeken en te lezen. Clients kunnen opgehaalde berichten delen met hun AI-provider. Meron moet actief blijven.",
+  "mcp.serverDescription": "Geef AI-clients op elk apparaat toestemming om geselecteerde accounts via deze server te doorzoeken en te lezen. Clients kunnen opgehaalde berichten delen met hun AI-provider.",
+  "mcp.credentialExpired": "Het inloggegeven werkt niet meer. Vervang het om de toegang te herstellen.",
   "mcp.dismiss": "Geheim verbergen",
   "mcp.drafts": "Aanmaken van nieuwe concepten en bijwerken ervan in de geselecteerde mailaccounts toestaan",
   "mcp.editClient": "Clienttoegang bewerken",

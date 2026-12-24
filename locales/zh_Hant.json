@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "永久刪除確認",
   "mcp.deletePermission": "永久刪除 — 選定郵件或清空垃圾桶",
   "mcp.description": "允許本機 AI 用戶端搜尋並讀取選定帳戶。用戶端可能會將取得的郵件內容傳給其 AI 服務供應商。Meron 需保持執行。",
+  "mcp.serverDescription": "允許任何裝置上的 AI 用戶端透過此伺服器搜尋並讀取選定帳戶。用戶端可能會將取得的郵件內容傳給其 AI 服務供應商。",
+  "mcp.credentialExpired": "此憑證已失效。更換憑證即可恢復存取。",
   "mcp.dismiss": "隱藏密鑰",
   "mcp.drafts": "允許在選定郵件帳戶中建立並修改草稿",
   "mcp.editClient": "編輯用戶端存取權",

@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Neatgriezeniskas dzēšanas apstiprinājums",
   "mcp.deletePermission": "Dzēst neatgriezeniski — atlasītās vēstules vai iztukšot miskasti",
   "mcp.description": "Ļaujiet vietējiem MI klientiem meklēt un lasīt atlasītos kontus. Klienti iegūtās vēstules var nodot savam MI pakalpojumu sniedzējam. Meron ir jāpaliek atvērtam.",
+  "mcp.serverDescription": "Ļaujiet MI klientiem jebkurā ierīcē meklēt un lasīt atlasītos kontus, izmantojot šo serveri. Klienti iegūtās vēstules var nodot savam MI pakalpojumu sniedzējam.",
+  "mcp.credentialExpired": "Akreditācijas dati vairs nedarbojas. Nomainiet tos, lai atjaunotu piekļuvi.",
   "mcp.dismiss": "Paslēpt noslēpumu",
   "mcp.drafts": "Atļaut veidot jaunus melnrakstus un tos atjaunināt atlasītajos pasta kontos",
   "mcp.editClient": "Rediģēt klienta piekļuvi",

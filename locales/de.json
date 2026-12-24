@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Bestätigung beim endgültigen Löschen",
   "mcp.deletePermission": "Endgültig löschen — ausgewählte Nachrichten oder Papierkorb leeren",
   "mcp.description": "Lokalen KI-Clients erlauben, ausgewählte Konten zu durchsuchen und zu lesen. Clients geben abgerufene Nachrichten möglicherweise an ihren KI-Anbieter weiter. Meron muss dabei geöffnet bleiben.",
+  "mcp.serverDescription": "KI-Clients auf beliebigen Geräten erlauben, ausgewählte Konten über diesen Server zu durchsuchen und zu lesen. Clients geben abgerufene Nachrichten möglicherweise an ihren KI-Anbieter weiter.",
+  "mcp.credentialExpired": "Die Zugangsdaten funktionieren nicht mehr. Ersetze sie, um den Zugriff wiederherzustellen.",
   "mcp.dismiss": "Geheimnis ausblenden",
   "mcp.drafts": "Erstellen und Aktualisieren von Entwürfen in den ausgewählten E-Mail-Konten erlauben",
   "mcp.editClient": "Client-Zugriff bearbeiten",

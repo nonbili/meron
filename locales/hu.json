@@ -1096,6 +1096,8 @@
   "mcp.deleteConfirmation": "Végleges törlés megerősítése",
   "mcp.deletePermission": "Végleges törlés – kijelölt üzenetek vagy a kuka ürítése",
   "mcp.description": "Lehetővé teszi a helyi MI-kliensek számára a kiválasztott fiókok keresését és olvasását. A kliensek megoszthatják a lekért üzeneteket az MI-szolgáltatójukkal. A Meronnak futnia kell.",
+  "mcp.serverDescription": "Lehetővé teszi bármely eszköz MI-kliensei számára a kiválasztott fiókok keresését és olvasását ezen a kiszolgálón keresztül. A kliensek megoszthatják a lekért üzeneteket az MI-szolgáltatójukkal.",
+  "mcp.credentialExpired": "A hitelesítő adat már nem működik. A hozzáférés visszaállításához cserélje le.",
   "mcp.dismiss": "Titok elrejtése",
   "mcp.drafts": "Új piszkozatok létrehozásának és frissítésének engedélyezése a kiválasztott levelezési fiókokban",
   "mcp.editClient": "Kliens hozzáférésének szerkesztése",

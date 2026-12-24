@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Konfirmasi penghapusan permanen",
   "mcp.deletePermission": "Hapus permanen — pesan yang dipilih atau kosongkan sampah",
   "mcp.description": "Izinkan klien AI lokal mencari dan membaca akun yang dipilih. Klien dapat membagikan pesan yang diambil dengan penyedia AI mereka. Meron harus tetap berjalan.",
+  "mcp.serverDescription": "Izinkan klien AI di perangkat mana pun mencari dan membaca akun yang dipilih melalui server ini. Klien dapat membagikan pesan yang diambil dengan penyedia AI mereka.",
+  "mcp.credentialExpired": "Kredensial tidak berfungsi lagi. Ganti untuk memulihkan akses.",
   "mcp.dismiss": "Sembunyikan rahasia",
   "mcp.drafts": "Izinkan pembuatan draf baru dan pembaruannya di akun email yang dipilih",
   "mcp.editClient": "Edit akses klien",

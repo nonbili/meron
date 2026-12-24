@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Jäädava kustutamise kinnitus",
   "mcp.deletePermission": "Kustuta jäädavalt — valitud kirjad või tühjenda prügikast",
   "mcp.description": "Luba kohalikel tehisintellekti klientidel valitud kontosid otsida ja lugeda. Kliendid võivad saadud sõnumid oma tehisintellekti teenusepakkujaga jagada. Meron peab avatuna töötama.",
+  "mcp.serverDescription": "Luba mis tahes seadme tehisintellekti klientidel valitud kontosid selle serveri kaudu otsida ja lugeda. Kliendid võivad saadud sõnumid oma tehisintellekti teenusepakkujaga jagada.",
+  "mcp.credentialExpired": "Mandaat enam ei tööta. Juurdepääsu taastamiseks asenda see.",
   "mcp.dismiss": "Peida saladus",
   "mcp.drafts": "Luba valitud e-posti kontodel uusi mustandeid luua ja neid muuta",
   "mcp.editClient": "Muuda kliendi juurdepääsu",

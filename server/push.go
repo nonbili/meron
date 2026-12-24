@@ -375,6 +375,25 @@ func (s *Sessions) fileID(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// removeStored signs out the session named id (fileID).
+func (s *Sessions) removeStored(id string) {
+	s.mu.Lock()
+	var live string
+	for token := range s.byID {
+		if s.fileID(token) == id {
+			live = token
+		}
+	}
+	s.mu.Unlock()
+	if live != "" {
+		s.remove(live)
+	} else if s.store != nil && id != "" && filepath.Base(id) == id {
+		if err := os.Remove(filepath.Join(s.store.dir, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("sessions: delete: %v", err)
+		}
+	}
+}
+
 // stored reports whether the session named id (fileID) is still signed in.
 func (s *Sessions) stored(id string) bool {
 	if s.store == nil {

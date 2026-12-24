@@ -74,11 +74,15 @@ export function McpApprovalDialog() {
     // asks it nothing. Polling remains only where events are unavailable.
     const eventsOn = (window as any).runtime?.EventsOn
     const unsubscribe = typeof eventsOn === 'function' ? eventsOn('mcp.approvals', () => void refresh()) : undefined
+    // A Meron server's events go unheard while its stream is down.
+    const offOpened =
+      typeof eventsOn === 'function' ? eventsOn('gateway.streamOpened', () => void refresh()) : undefined
     const timer = unsubscribe ? undefined : setInterval(() => void refresh(), 1500)
     return () => {
       active = false
       if (timer !== undefined) clearInterval(timer)
       if (typeof unsubscribe === 'function') unsubscribe()
+      if (typeof offOpened === 'function') offOpened()
     }
   }, [])
 

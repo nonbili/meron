@@ -77,6 +77,13 @@ func main() {
 	gateway := newServer(cfg, sessions, users, pool, events)
 	gateway.devices = devices
 	gateway.watchers.accounts = users.accountsOf
+	gateway.enableMCP(keys)
+	sweepMCP := func() {
+		if gateway.mcp != nil {
+			gateway.mcp.sessions.sweep()
+		}
+	}
+	sweepMCP()
 	if err := gateway.enableBackground(keys); err != nil {
 		log.Fatal(err)
 	}
@@ -104,9 +111,10 @@ func main() {
 			case <-ticker.C:
 				sessions.sweep()
 				devices.sweep()
+				sweepMCP()
 				gateway.prunePushes()
 				sweepCache(cfg.Cache, func(user string) bool {
-					return sessions.active(user) || devices.active(user) || pool.running(user)
+					return sessions.active(user) || devices.active(user) || gateway.mcp != nil && gateway.mcp.sessions.active(user) || pool.running(user)
 				})
 			}
 		}

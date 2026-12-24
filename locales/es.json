@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Confirmación de eliminación permanente",
   "mcp.deletePermission": "Eliminar permanentemente — mensajes seleccionados o vaciar la papelera",
   "mcp.description": "Permite que los clientes de IA locales busquen y lean las cuentas seleccionadas. Los clientes pueden compartir los mensajes obtenidos con su proveedor de IA. Meron debe permanecer abierto.",
+  "mcp.serverDescription": "Permite que los clientes de IA de cualquier dispositivo busquen y lean las cuentas seleccionadas a través de este servidor. Los clientes pueden compartir los mensajes obtenidos con su proveedor de IA.",
+  "mcp.credentialExpired": "La credencial ya no funciona. Sustitúyela para restablecer el acceso.",
   "mcp.dismiss": "Ocultar el secreto",
   "mcp.drafts": "Permitir crear borradores nuevos y actualizarlos en las cuentas de correo seleccionadas",
   "mcp.editClient": "Editar el acceso del cliente",

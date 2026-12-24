@@ -23,7 +23,14 @@ import {
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { ui$, type SetupMode } from '../../states/ui'
-import { accounts$, accountsLocked, addLocalAccount, isLocalAccountId, mailboxesAddable } from '../../states/accounts'
+import {
+  accounts$,
+  accountsLocked,
+  addLocalAccount,
+  isLocalAccountId,
+  mailboxesAddable,
+  offersMcp,
+} from '../../states/accounts'
 import { settings$, type KanbanBoard } from '../../states/settings'
 import { createKanbanBoard } from '../../states/kanban'
 import type { Account } from '../../types'
@@ -74,6 +81,7 @@ export function SettingsDialog() {
   const accounts = useValue(accounts$)
   const locked = useValue(accountsLocked)
   const addable = useValue(mailboxesAddable)
+  const mcp = useValue(offersMcp)
   const boards = useValue(settings$.kanbanBoards)
   const chatLabel = useChatLabels()
   // Nothing to set where the build has no chat services.
@@ -91,7 +99,10 @@ export function SettingsDialog() {
   const activeKey: string =
     selectedAccount ||
     selectedBoard ||
-    (PAGE_IDS.has(selected) && !(locked && selected === 'sync') && (hasChats || selected !== 'chats'))
+    (PAGE_IDS.has(selected) &&
+      !(locked && selected === 'sync') &&
+      (hasChats || selected !== 'chats') &&
+      (mcp || selected !== 'mcp'))
       ? selected
       : 'general'
 
@@ -178,10 +189,12 @@ export function SettingsDialog() {
                 <span>{t('profiles.title')}</span>
               </NavItem>
             )}
-            <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
-              <Server size={15} className="shrink-0" />
-              <span>{t('mcp.title')}</span>
-            </NavItem>
+            {mcp && (
+              <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
+                <Server size={15} className="shrink-0" />
+                <span>{t('mcp.title')}</span>
+              </NavItem>
+            )}
           </AdvancedGroup>
           <BoardGroup boards={boards} activeKey={activeKey} onSelect={selectAccount} />
           <AccountGroup
@@ -219,7 +232,7 @@ export function SettingsDialog() {
             <BoardPanel board={selectedBoard} />
           ) : activeKey === 'profiles' ? (
             <ProfilesSettingsPanel />
-          ) : selected === 'mcp' ? (
+          ) : activeKey === 'mcp' ? (
             <McpSettingsPanel />
           ) : activeKey === 'chats' ? (
             <ChatAccountsPanel />

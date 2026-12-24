@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Potwierdzenie trwałego usunięcia",
   "mcp.deletePermission": "Trwałe usuwanie — wybrane wiadomości lub opróżnienie kosza",
   "mcp.description": "Pozwól lokalnym klientom AI przeszukiwać i czytać wybrane konta. Klienci mogą przekazywać pobrane wiadomości swojemu dostawcy AI. Meron musi pozostać uruchomiony.",
+  "mcp.serverDescription": "Pozwól klientom AI na dowolnym urządzeniu przeszukiwać i czytać wybrane konta przez ten serwer. Klienci mogą przekazywać pobrane wiadomości swojemu dostawcy AI.",
+  "mcp.credentialExpired": "Poświadczenie już nie działa. Zmień je, aby przywrócić dostęp.",
   "mcp.dismiss": "Ukryj sekret",
   "mcp.drafts": "Zezwól na tworzenie nowych wersji roboczych i ich aktualizowanie na wybranych kontach pocztowych",
   "mcp.editClient": "Edytuj dostęp klienta",

@@ -1104,6 +1104,8 @@
   "mcp.deleteConfirmation": "Confirmation de suppression définitive",
   "mcp.deletePermission": "Supprimer définitivement — messages sélectionnés ou vidage de la corbeille",
   "mcp.description": "Permettre aux clients IA locaux de rechercher et de lire les comptes sélectionnés. Les clients peuvent transmettre les messages récupérés à leur fournisseur d'IA. Meron doit rester ouvert.",
+  "mcp.serverDescription": "Permettre aux clients IA de n'importe quel appareil de rechercher et de lire les comptes sélectionnés via ce serveur. Les clients peuvent transmettre les messages récupérés à leur fournisseur d'IA.",
+  "mcp.credentialExpired": "L'identifiant ne fonctionne plus. Remplacez-le pour rétablir l'accès.",
   "mcp.dismiss": "Masquer le secret",
   "mcp.drafts": "Autoriser la création et la modification de brouillons dans les comptes de messagerie sélectionnés",
   "mcp.editClient": "Modifier l'accès du client",

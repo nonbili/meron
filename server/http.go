@@ -104,6 +104,8 @@ var gatewayAnswers = map[string]func(cfg Config) any{
 			"mailbox_hosts":            cfg.MailboxHosts,
 			// Mail to send later goes while its user is away (outbox.go).
 			"send_later": cfg.Background,
+			// AI assistants are given access here (mcp.go).
+			"mcp": !cfg.NoMCP,
 		}
 	},
 }
@@ -152,6 +154,8 @@ type Server struct {
 	syncs  coalesce
 	pollMu sync.Mutex
 	polled map[string]time.Time
+	// mcp has users' MCP clients; nil while they may have none.
+	mcp *MCP
 	// reminders has whose tasks and events are reminded of, and when.
 	reminders *Reminders
 	// neverEnded is the end of the sessions background work runs as.
@@ -255,6 +259,9 @@ func (s *Server) passwordRefused(session *Session) {
 	if s.devices != nil {
 		s.devices.endSession(session)
 	}
+	if s.mcp != nil {
+		s.mcp.sessions.endSession(session)
+	}
 	if device, ok := s.pushDevice(session); ok && s.pushes != nil {
 		_ = s.unregisterPush(session.User, device, "")
 	}
@@ -272,6 +279,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/sign-out", s.deviceSignOut)
 	mux.HandleFunc("POST /api/call", s.call)
 	mux.HandleFunc("GET /api/events", s.eventStream)
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		mux.HandleFunc(method+" /mcp", s.mcpEndpoint)
+	}
 	mux.HandleFunc("GET /media/", s.media)
 	mux.HandleFunc("POST /composer/upload", s.composerUpload)
 	mux.HandleFunc("GET /", s.app)
@@ -640,6 +650,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	if userCommands[request.Method] {
 		s.userCommand(w, session, request.Params)
+		return
+	}
+	if mcpCommands[request.Method] && s.mcp != nil {
+		s.mcpCommand(w, r, session, request.Method, request.Params)
 		return
 	}
 	// The user's cache: where their mail's files and uploads are.

@@ -357,4 +357,6 @@ export type SystemCheck = {
   mailbox_hosts?: 'configured' | 'any'
   /** On a Meron server, whether it sends mail later. */
   send_later?: boolean
+  /** On a Meron server, whether AI assistants are given access there. */
+  mcp?: boolean
 }

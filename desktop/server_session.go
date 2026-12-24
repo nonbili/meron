@@ -429,8 +429,8 @@ func isLocalOnServer(command string) bool {
 }
 
 // offOnServer answer what a server doesn't offer, as the web page on it has
-// them (lib/gateway.ts): no device sync, OpenPGP or MCP, no local store to
-// migrate, and no send later on a server from before it had that. A board's folder needs no watch here: the server
+// them (lib/gateway.ts): no device sync or OpenPGP, no local store to
+// migrate, and no send later or MCP on a server from before it had them. A board's folder needs no watch here: the server
 // keeps its mailboxes synced.
 var offOnServer = map[string]any{
 	"watch.start": map[string]any{"ok": true},
@@ -559,6 +559,7 @@ func (a *App) systemCheckOnServer(ctx context.Context, s *serverSession) (any, e
 	}
 	merged["mailboxes_addable"] = takes("account.addPassword")
 	merged["send_later"] = takes("scheduled.create")
+	merged["mcp"] = takes("mcp.status")
 	merged["gmail_oauth_configured"] = takes("oauth.gmailBegin")
 	merged["outlook_oauth_configured"] = takes("oauth.outlookBegin")
 	// Where mailboxes are on the server's own mail servers only, it adds
