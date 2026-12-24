@@ -564,6 +564,7 @@ internal class MeronMobileState(
     /** The user just refused access to them, which only the system settings may undo. */
     var deviceContactsRefused by mutableStateOf(false)
     var liveMailPushEnabled by mutableStateOf(loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false))
+    var chatPushAsked by mutableStateOf(loadAppBoolean(prefs, CHAT_PUSH_ASKED_PREF, false))
     var backgroundSyncEnabled by mutableStateOf(loadAppBoolean(prefs, BACKGROUND_SYNC_ENABLED_PREF, true))
     var notificationActions by mutableStateOf(loadNotificationActions(prefs))
     var pollIntervalMinutes by mutableStateOf(

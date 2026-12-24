@@ -292,9 +292,7 @@ internal fun SettingsRouteContent(
             liveMailPushEnabled = liveMailPushEnabled,
             onToggleLiveMailPush = {
                 val next = !liveMailPushEnabled
-                liveMailPushEnabled = next
-                saveAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, next)
-                mobileHost.syncLiveMailPush(next)
+                setLivePush(next)
                 status = trs(if (next) "mobile.status.liveMailPushEnabled" else "mobile.ios.liveMailPushDisabled")
             },
             notificationActions = notificationActions,

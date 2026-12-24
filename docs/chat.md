@@ -96,8 +96,9 @@ where the words stay.
 - A smart folder that keeps a search lists only mail. Phones keep the chats that
   a board or smart folder has on desktop, but don't show them there.
 - On Android, chats stay connected only while the app is open or live push is
-  on. Otherwise a background sync, some 15 minutes apart at best, finds what is
-  new, and messages up to a day old are still announced then.
+  on, which the Chats page offers once. Otherwise a background sync, some 15
+  minutes apart at best, finds what is new, and messages up to a day old are
+  still announced then.
 - Meron's Telegram API ID is in `meron-core/src/chat/telegram/mod.rs`. A fork
   needs one of its own. `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`,
   when both are set, replace it.

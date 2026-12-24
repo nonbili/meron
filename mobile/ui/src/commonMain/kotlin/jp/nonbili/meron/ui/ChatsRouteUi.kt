@@ -137,6 +137,7 @@ internal fun ChatsRouteContent(
         }
     }
     ChatDialogs(state, dialog) { dialog = it }
+    if (dialog == null && state.offersLivePush) LivePushDialog(state)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
