@@ -227,6 +227,16 @@ impl ChatStore {
             .transpose()
     }
 
+    /// Whether anything is on its way out, or waits only for its turn. What
+    /// failed waits for the user.
+    pub(crate) fn has_sends(&self) -> Result<bool> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM outbox WHERE state IN ('queued', 'sending'))",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Entries whose try was cut short by a crash or a lost connection.
     pub(crate) fn interrupted_sends(&self) -> Result<Vec<OutboxEntry>> {
         let conn = self.conn();

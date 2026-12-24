@@ -17,6 +17,7 @@ pub mod commands;
 pub mod eml;
 pub mod engine;
 pub mod ffi;
+mod ffi_chat;
 mod google_grant;
 pub mod google_tasks;
 pub mod imap;

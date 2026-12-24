@@ -918,6 +918,27 @@ fn a_refused_edit_is_told_with_its_text() {
     assert_eq!(told, Some(refused));
 }
 
+/// Windows take a change as a sign that what was being typed has arrived.
+#[test]
+fn a_conversation_told_again_is_no_change() {
+    let f = fixture();
+    let titled = |title: &str| {
+        vec![Change::Conversation(ConversationPatch {
+            title: Some(title.into()),
+            ..ConversationPatch::new("room")
+        })]
+    };
+    f.commit(titled("Hike"));
+    let mut events = f.store.subscribe();
+    f.commit(titled("Hike"));
+    assert!(events.try_recv().is_err());
+    f.commit(titled("Long hike"));
+    assert_eq!(
+        events.try_recv().ok(),
+        Some(ChatEvent::Changed(vec![f.room().id]))
+    );
+}
+
 /// A chat list read a moment ago, stored after what came since.
 #[test]
 fn an_older_unread_count_does_not_hide_what_came_since() {

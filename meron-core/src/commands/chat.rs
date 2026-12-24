@@ -263,8 +263,6 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
     Ok(json!({ "ok": true }))
 }
 
-/// Queue a message, and one for each file. The words go with the first file, if
-/// they fit there. Returns the id of the first message.
 /// What a message becomes when changed into `text`.
 fn edited(old: &Content, text: &str, marked: bool, named: &[ChatMention], blocks: bool) -> Content {
     let typed = marked.then(|| markup::write(old, blocks)).flatten();
@@ -302,6 +300,8 @@ fn mentions(text: &str, named: &[ChatMention]) -> Vec<Entity> {
     markup::mentions(text, &people.collect::<Vec<_>>())
 }
 
+/// Queue a message, and one for each file. The words go with the first file, if
+/// they fit there. Returns the id of the first message.
 fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
     if p.text.trim().is_empty() && p.files.is_empty() {
         bail!("There is nothing to send");

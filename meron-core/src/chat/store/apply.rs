@@ -203,14 +203,14 @@ pub(super) fn private(tx: &Connection, writes: &[PrivateWrite]) -> Result<()> {
 pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> Result<()> {
     match change {
         Change::Conversation(patch) => {
-            touched.insert(conversation(tx, patch)?);
+            touched.conversations.extend(conversation(tx, patch)?);
         }
         Change::ConversationUpdated(patch) => {
             let known: bool = tx
                 .prepare_cached("SELECT EXISTS (SELECT 1 FROM conversations WHERE remote_id = ?1)")?
                 .query_row([&patch.remote_id], |row| row.get(0))?;
             if known {
-                touched.insert(conversation(tx, patch)?);
+                touched.conversations.extend(conversation(tx, patch)?);
             } else if let Some(capabilities) = &patch.capabilities {
                 tx.prepare_cached("UPDATE actors SET capabilities = ?2 WHERE remote_id = ?1")?
                     .execute([&patch.remote_id, &serde_json::to_string(capabilities)?])?;
@@ -508,43 +508,50 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
     Ok(())
 }
 
-fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<i64> {
-    let id = conversation_id(tx, &patch.remote_id)?;
+/// Returns the conversation if that changed anything.
+fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<Option<i64>> {
+    let (id, new) = conversation_row(tx, &patch.remote_id)?;
     let capabilities = patch
         .capabilities
         .as_ref()
         .map(serde_json::to_string)
         .transpose()?;
-    tx.prepare_cached(
-        "UPDATE conversations SET
-           kind = COALESCE(?2, kind), title = COALESCE(?3, title), unread = COALESCE(?4, unread),
-           muted_until = COALESCE(?5, muted_until), pinned = COALESCE(?6, pinned),
-           archived = COALESCE(?7, archived), joined = COALESCE(?8, joined),
-           capabilities = COALESCE(?9, capabilities),
-           mentions_only = COALESCE(?10, mentions_only), invited_by = COALESCE(?11, invited_by),
-           requested = COALESCE(?12, requested),
-           hidden = CASE WHEN ?8 = 1 OR ?11 <> '' THEN 0 ELSE hidden END
-         WHERE id = ?1",
-    )?
-    .execute(params![
-        id,
-        patch.kind.map(ConversationKind::as_str),
-        patch.title,
-        patch.unread,
-        patch.muted_until,
-        patch.pinned,
-        patch.archived,
-        patch.joined,
-        capabilities,
-        patch.mentions_only,
-        patch.invited_by,
-        patch.requested,
-    ])?;
-    Ok(id)
+    let columns = "(kind, title, unread, muted_until, pinned, archived, joined, capabilities,
+        mentions_only, invited_by, requested, hidden)";
+    let values = "(COALESCE(?2, kind), COALESCE(?3, title), COALESCE(?4, unread),
+        COALESCE(?5, muted_until), COALESCE(?6, pinned), COALESCE(?7, archived),
+        COALESCE(?8, joined), COALESCE(?9, capabilities), COALESCE(?10, mentions_only),
+        COALESCE(?11, invited_by), COALESCE(?12, requested),
+        CASE WHEN ?8 = 1 OR ?11 <> '' THEN 0 ELSE hidden END)";
+    let changed = tx
+        .prepare_cached(&format!(
+            "UPDATE conversations SET {columns} = {values}
+             WHERE id = ?1 AND {columns} IS NOT {values}"
+        ))?
+        .execute(params![
+            id,
+            patch.kind.map(ConversationKind::as_str),
+            patch.title,
+            patch.unread,
+            patch.muted_until,
+            patch.pinned,
+            patch.archived,
+            patch.joined,
+            capabilities,
+            patch.mentions_only,
+            patch.invited_by,
+            patch.requested,
+        ])?;
+    Ok((new || changed > 0).then_some(id))
 }
 
 /// The conversation's row, created empty when a message gets here before it.
 fn conversation_id(tx: &Connection, remote_id: &str) -> Result<i64> {
+    Ok(conversation_row(tx, remote_id)?.0)
+}
+
+/// The same, and whether it is a new one.
+fn conversation_row(tx: &Connection, remote_id: &str) -> Result<(i64, bool)> {
     let (id, new) = get_or_insert(tx, "conversations", remote_id)?;
     if new {
         // One with a person: what is known about writing to them.
@@ -555,7 +562,7 @@ fn conversation_id(tx: &Connection, remote_id: &str) -> Result<i64> {
         )?
         .execute(params![id, remote_id])?;
     }
-    Ok(id)
+    Ok((id, new))
 }
 
 fn actor_id(tx: &Connection, remote_id: &str) -> Result<i64> {

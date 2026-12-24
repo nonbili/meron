@@ -1341,3 +1341,63 @@ async fn a_message_shows_what_its_link_leads_to() {
     assert_eq!(asked(&f, &url), 1);
     assert_eq!(asked(&f, "https://example.org/empty"), 1);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accounts_asleep_are_disconnected_and_go_on_once_awake() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.push(Change::Conversation(ConversationPatch {
+        capabilities: Some(Capabilities {
+            send: true,
+            ..Capabilities::default()
+        }),
+        ..ConversationPatch::new("room")
+    }));
+    f.server.say_now("room", "hello");
+    eventually("hello is announced", || arrivals(&f).len() == 1).await;
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    let hello = f.messages(&chat).await.remove(0);
+
+    let adapter = Arc::downgrade(f.chats.account(&account).unwrap().adapter.as_ref().unwrap());
+    f.chats.set_asleep(true).await;
+    assert!(adapter.upgrade().is_none());
+    let info = f.ask("chat.accounts", json!({})).await["accounts"][0].clone();
+    assert_eq!(info["paused"], false);
+    assert_eq!(info["problem"], "");
+
+    // What the user does is kept for later.
+    f.server.say_now("room", "are you there?");
+    let of = json!({ "account_id": account, "chat_id": chat["id"], "text": "yes" });
+    f.ask("chat.send", of).await;
+    f.ask(
+        "chat.markRead",
+        json!({ "account_id": account, "message_id": hello["id"] }),
+    )
+    .await;
+    f.chats.sends_done(Duration::from_millis(300)).await;
+    assert_eq!(f.messages(&chat).await.len(), 2);
+    // Though it slept meanwhile, it is known that hello was announced.
+    let left = News::Settled {
+        account: account.clone(),
+        chat: chat["id"].as_i64().unwrap(),
+        left: Vec::new(),
+    };
+    eventually("hello is settled", || {
+        f.news.lock().unwrap().contains(&left)
+    })
+    .await;
+
+    f.chats.set_asleep(false).await;
+    f.chats.sends_done(Duration::from_secs(5)).await;
+    assert!(
+        f.server.contents()["room"]
+            .iter()
+            .any(|(_, text)| text == "yes")
+    );
+    eventually("the other is announced", || {
+        arrivals(&f)
+            .iter()
+            .any(|(_, text)| text == "are you there?")
+    })
+    .await;
+}

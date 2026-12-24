@@ -3,9 +3,10 @@
 
 use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{RwLock, broadcast, watch};
@@ -124,6 +125,8 @@ pub enum News {
         text: String,
         /// What it is when it has no words, as in a chat's preview.
         kind: String,
+        /// Whether it can be answered as it is: not one that waits to be let in.
+        can_send: bool,
     },
     /// Messages that were announced in a chat are read or gone, and these are
     /// left. For chat 0, that goes for the whole account.
@@ -149,10 +152,83 @@ pub enum News {
 
 pub type Listener = Arc<dyn Fn(News) + Send + Sync>;
 
+impl News {
+    /// As windows get it: a name, and the details. `is_quiet` says whether it is
+    /// a time without notifications.
+    pub fn event(self, is_quiet: impl FnOnce() -> bool) -> (&'static str, Value) {
+        match self {
+            Self::Changed { account, chats } => (
+                "chat.changed",
+                json!({ "account_id": account, "chat_ids": chats }),
+            ),
+            Self::Arrived {
+                account,
+                chat,
+                title,
+                count,
+                message,
+                sender,
+                text,
+                kind,
+                can_send,
+            } => (
+                "chat.arrived",
+                json!({
+                    "account_id": account, "chat_id": chat, "title": title, "count": count,
+                    "message_id": message, "sender": sender, "text": text, "kind": kind,
+                    "quiet": is_quiet(), "can_send": can_send,
+                }),
+            ),
+            Self::Settled {
+                account,
+                chat,
+                left,
+            } => (
+                "chat.settled",
+                json!({ "account_id": account, "chat_id": chat, "left": left }),
+            ),
+            Self::Typing {
+                account,
+                chat,
+                name,
+            } => (
+                "chat.typing",
+                json!({ "account_id": account, "chat_id": chat, "name": name }),
+            ),
+            Self::Refused {
+                account,
+                chat,
+                text,
+                reason,
+            } => (
+                "chat.refused",
+                json!({
+                    "account_id": account, "chat_id": chat, "text": text, "reason": reason,
+                }),
+            ),
+        }
+    }
+}
+
+/// What passes on the changes in an account's store. It goes on while the
+/// account sleeps, as it knows which messages were announced.
+struct Listening {
+    task: tokio::task::AbortHandle,
+    /// Whether to leave out its notifications.
+    muted: watch::Sender<bool>,
+}
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
 struct Account {
     service: String,
     store: Arc<ChatStore>,
-    /// `None` when it is paused, or couldn't be started, for `problem`.
+    /// `None` when it is paused or asleep, or couldn't be started, for
+    /// `problem`.
     runtime: RwLock<Option<AccountRuntime>>,
     adapter: Option<Arc<dyn ChatAdapter>>,
     /// Whether it is to have neither of those. Some adapters stay connected for
@@ -161,11 +237,9 @@ struct Account {
     /// Whose account it is, while there is no adapter to say so.
     identity: Option<String>,
     problem: String,
-    /// Whether to leave out its notifications.
-    muted: watch::Sender<bool>,
     /// How many are signing it out.
     leaving: AtomicUsize,
-    listening: tokio::task::AbortHandle,
+    listening: Arc<Listening>,
     /// Keeps the account's own picture up to date, and fetches others.
     picture: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Done here when there is no runtime to do it.
@@ -176,7 +250,6 @@ struct Account {
 
 impl Drop for Account {
     fn drop(&mut self) {
-        self.listening.abort();
         let picture = self.picture.get_mut();
         if let Some(picture) = picture.unwrap_or_else(|err| err.into_inner()) {
             picture.abort();
@@ -264,6 +337,8 @@ pub struct Chats {
     /// How many files may be fetched at once.
     downloads: tokio::sync::Semaphore,
     members: Mutex<members::Known>,
+    /// Whether nothing is to stay connected, as in an app nobody looks at.
+    asleep: AtomicBool,
 }
 
 /// After this long it is no longer true.
@@ -286,6 +361,17 @@ impl Chats {
         services: Box<dyn Services>,
         listener: Listener,
     ) -> Result<Arc<Self>> {
+        Self::start_as(accounts, services, listener, false).await
+    }
+
+    /// [`Chats::start`], but if `asleep` without connecting: see
+    /// [`Chats::set_asleep`].
+    pub async fn start_as(
+        accounts: Accounts,
+        services: Box<dyn Services>,
+        listener: Listener,
+        asleep: bool,
+    ) -> Result<Arc<Self>> {
         let chats = Arc::new(Self {
             accounts,
             services,
@@ -295,6 +381,7 @@ impl Chats {
             members: Mutex::default(),
             adding: Default::default(),
             downloads: tokio::sync::Semaphore::new(DOWNLOADS),
+            asleep: AtomicBool::new(asleep),
         });
         let ids = chats.accounts.list()?;
         // Before the accounts they are for are started.
@@ -442,27 +529,30 @@ impl Chats {
         store.remove_expired(now_ms())?;
         store.sweep_files()?;
         match self.services.adapter(&service, &store) {
-            Ok((adapter, true)) => self.run(id, service, store, Ok(adapter)).await,
+            Ok((adapter, true)) => self.run(id, service, store, Ok(adapter), None).await,
             // Signing in was cut short, so there is nothing in it yet.
             Ok((adapter, false)) => {
                 drop((adapter, store));
                 self.accounts.remove(id)
             }
-            Err(err) => self.run(id, service, store, Err(err)).await,
+            Err(err) => self.run(id, service, store, Err(err), None).await,
         }
     }
 
+    /// With `heard`, whatever listened to the account before goes on doing so.
     async fn run(
         &self,
         id: &str,
         service: String,
         store: Arc<ChatStore>,
         adapter: Result<Arc<dyn ChatAdapter>>,
+        heard: Option<Arc<Listening>>,
     ) -> Result<()> {
         let paused = is_set(&store, PAUSED)?;
+        let asleep = self.asleep.load(Ordering::SeqCst);
         let muted = watch::Sender::new(is_set(&store, MUTED)?);
         // Before it runs, to miss nothing.
-        let listening = {
+        let listen = {
             let (id, listener) = (id.to_string(), self.listener.clone());
             let changes = listen(
                 id.clone(),
@@ -487,7 +577,7 @@ impl Chats {
         }
         let mut identity = None;
         let (adapter, runtime, problem) = match adapter {
-            Ok(adapter) if paused => {
+            Ok(adapter) if paused || asleep => {
                 identity = adapter.identity()?;
                 (None, None, String::new())
             }
@@ -498,7 +588,10 @@ impl Chats {
             Err(err) => (None, None, format!("{err:#}")),
         };
         // Only now that nothing can fail: they would go on without an account.
-        let listening = tokio::spawn(listening).abort_handle();
+        let listening = heard.unwrap_or_else(|| {
+            let task = tokio::spawn(listen).abort_handle();
+            Arc::new(Listening { task, muted })
+        });
         let picture = adapter.clone().map(|adapter| {
             let (id, listener) = (id.to_string(), self.listener.clone());
             let store = store.clone();
@@ -521,7 +614,6 @@ impl Chats {
             paused,
             identity,
             problem,
-            muted,
             leaving: AtomicUsize::new(0),
             listening,
             picture: Mutex::new(picture),
@@ -895,8 +987,12 @@ impl Chats {
         let Some((known, account)) = self.find(&sign_in.service, remote_id) else {
             sign_in.store.set_meta(NAME, name)?;
             sign_in.store.set_meta(ADDING, "")?;
-            self.run(id, sign_in.service, sign_in.store, Ok(sign_in.adapter))
-                .await?;
+            let SignIn {
+                service,
+                store,
+                adapter,
+            } = sign_in;
+            self.run(id, service, store, Ok(adapter), None).await?;
             return Ok((id.into(), step));
         };
         let runtime = account.runtime.read().await;
@@ -937,6 +1033,7 @@ impl Chats {
         let account = self.account(id)?;
         set(&account.store, MUTED, muted)?;
         account
+            .listening
             .muted
             .send_if_modified(|now| std::mem::replace(now, muted) != muted);
         self.changed(id);
@@ -954,12 +1051,73 @@ impl Chats {
         if account.leaving.load(Ordering::SeqCst) > 0 {
             bail!("The account is being signed out");
         }
+        // From here on, that is how the next start finds it.
+        set(&account.store, PAUSED, paused)?;
+        account.listening.task.abort();
+        self.restart(id, account, None).await?;
+        if paused {
+            // Whoever knew which messages were announced is gone.
+            self.settled(id);
+        }
+        Ok(())
+    }
+
+    /// Let go of every connection, or take them up again, for an app that isn't
+    /// on screen. Unlike pausing, it is not for the user to know: what they ask
+    /// for meanwhile is kept, and done later.
+    pub async fn set_asleep(&self, asleep: bool) {
+        let _adding = self.adding.lock().await;
+        if self.asleep.swap(asleep, Ordering::SeqCst) == asleep {
+            return;
+        }
+        let accounts: Vec<_> = {
+            let running = self.running();
+            running
+                .iter()
+                .map(|(id, account)| (id.clone(), account.clone()))
+                .collect()
+        };
+        let restarts = accounts.into_iter().map(|(id, account)| async move {
+            // One being signed out needs its connection to say so.
+            if account.paused || account.leaving.load(Ordering::SeqCst) > 0 {
+                return;
+            }
+            let heard = Some(account.listening.clone());
+            if let Err(err) = self.restart(&id, account, heard).await {
+                crate::mlog!(Level::Warn, "chat", "account {id}: {err:#}");
+            }
+        });
+        futures::future::join_all(restarts).await;
+    }
+
+    /// Wait until everything the user sent has gone out, or for `limit`.
+    pub async fn sends_done(&self, limit: Duration) {
+        let waiting = async || {
+            let stores = self.stores(None).unwrap_or_default();
+            let waiting = tokio::task::spawn_blocking(move || {
+                let mut stores = stores.iter();
+                stores.any(|(_, store)| store.has_sends().unwrap_or(false))
+            });
+            waiting.await.unwrap_or(false)
+        };
+        let done = async {
+            while waiting().await {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        };
+        let _ = tokio::time::timeout(limit, done).await;
+    }
+
+    /// Take the account down and set it up as it is to be now.
+    async fn restart(
+        &self,
+        id: &str,
+        account: Arc<Account>,
+        heard: Option<Arc<Listening>>,
+    ) -> Result<()> {
         let store = account.store.clone();
         let service = account.service.clone();
-        // From here on, that is how the next start finds it.
-        set(&store, PAUSED, paused)?;
         account.closing.send_replace(true);
-        account.listening.abort();
         account.stop_picture().await;
         let runtime = account.runtime.write().await.take();
         let stopped = async {
@@ -975,13 +1133,8 @@ impl Chats {
         }
         drop(account);
         let adapter = self.services.adapter(&service, &store);
-        self.run(id, service, store, adapter.map(|(adapter, _)| adapter))
-            .await?;
-        if paused {
-            // Whoever knew which messages were announced is gone.
-            self.settled(id);
-        }
-        Ok(())
+        let adapter = adapter.map(|(adapter, _)| adapter);
+        self.run(id, service, store, adapter, heard).await
     }
 
     /// No notification of an account is worth showing any more.
@@ -1025,7 +1178,7 @@ impl Chats {
         };
         if let Err(err) = hand_over.await {
             let problem = Err(anyhow::anyhow!("{err:#}"));
-            self.run(known, service, store, problem).await?;
+            self.run(known, service, store, problem, None).await?;
             return Err(err);
         }
         drop((account, adapter, new));
@@ -1033,8 +1186,8 @@ impl Chats {
             crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
         }
         let adapter = self.services.adapter(&service, &store);
-        self.run(known, service, store, adapter.map(|(adapter, _)| adapter))
-            .await
+        let adapter = adapter.map(|(adapter, _)| adapter);
+        self.run(known, service, store, adapter, None).await
     }
 
     /// Give up on adding an account, leaving nothing of it.
@@ -1068,8 +1221,8 @@ impl Chats {
         };
         let told = match &account.adapter {
             Some(adapter) => adapter.sign_out().await,
-            // It connects for this only.
-            None if account.paused && account.problem.is_empty() => {
+            // Paused or asleep, it connects for this only.
+            None if account.problem.is_empty() => {
                 match self.services.adapter(&account.service, &account.store) {
                     Ok((adapter, _)) => adapter.sign_out().await,
                     Err(err) => Err(err),
@@ -1352,6 +1505,7 @@ fn arrival(store: &ChatStore, account: &str, chat: i64, messages: &[i64]) -> Res
             ConversationKind::Group => sender_name,
             _ => String::new(),
         },
+        can_send: row.capabilities.send && row.joined && !row.requested,
         title: row.title,
         text,
         kind,

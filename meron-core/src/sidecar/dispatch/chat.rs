@@ -1,7 +1,6 @@
 //! Runs the chat accounts, and tells the frontend what happens in them. Their
 //! commands are the shared ones (`meron_core::commands`).
 
-use serde_json::json;
 use std::sync::Arc;
 
 use meron_core::chat::accounts::Accounts;
@@ -21,61 +20,13 @@ async fn try_start(engine: &Engine, out: &Writer) -> anyhow::Result<()> {
     // Waits for the keychain.
     let accounts = tokio::task::spawn_blocking(Accounts::open_profile).await??;
     // One task, so that events keep their order.
-    let (news, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+    let (news, mut incoming) = tokio::sync::mpsc::unbounded_channel::<News>();
     let writer = out.clone();
     let db = engine.db.clone();
     tokio::spawn(async move {
         while let Some(news) = incoming.recv().await {
-            let (name, detail) = match news {
-                News::Changed { account, chats } => (
-                    "chat.changed",
-                    json!({ "account_id": account, "chat_ids": chats }),
-                ),
-                News::Arrived {
-                    account,
-                    chat,
-                    title,
-                    count,
-                    message,
-                    sender,
-                    text,
-                    kind,
-                } => (
-                    "chat.arrived",
-                    json!({
-                        "account_id": account, "chat_id": chat, "title": title, "count": count,
-                        "message_id": message, "sender": sender, "text": text, "kind": kind,
-                        "quiet": meron_core::quiet_hours::active(&db.lock().unwrap()),
-                    }),
-                ),
-                News::Settled {
-                    account,
-                    chat,
-                    left,
-                } => (
-                    "chat.settled",
-                    json!({ "account_id": account, "chat_id": chat, "left": left }),
-                ),
-                News::Typing {
-                    account,
-                    chat,
-                    name,
-                } => (
-                    "chat.typing",
-                    json!({ "account_id": account, "chat_id": chat, "name": name }),
-                ),
-                News::Refused {
-                    account,
-                    chat,
-                    text,
-                    reason,
-                } => (
-                    "chat.refused",
-                    json!({
-                        "account_id": account, "chat_id": chat, "text": text, "reason": reason,
-                    }),
-                ),
-            };
+            let is_quiet = || meron_core::quiet_hours::active(&db.lock().unwrap());
+            let (name, detail) = news.event(is_quiet);
             crate::emit(&writer, name, detail).await;
         }
     });
