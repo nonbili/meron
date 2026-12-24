@@ -197,10 +197,14 @@ fn send(store: &ChatStore, p: ChatSendParams) -> Result<i64> {
         bail!("There is nothing to send");
     }
     let conversation = conversation(store, p.chat_id)?;
-    let mut reply_to = match p.reply_to {
-        0 => None,
-        id => Some(target(&message(store, id)?)?),
-    };
+    let mut thread = Some(p.thread).filter(|thread| !thread.is_empty());
+    let mut reply_to = None;
+    if p.reply_to != 0 {
+        let answered = message(store, p.reply_to)?;
+        reply_to = Some(target(&answered)?);
+        // Only the first says what it answers, but all belong there.
+        thread = thread.or(Some(answered.thread).filter(|thread| !thread.is_empty()));
+    }
     // All of them before any is on its way.
     let mut files = Vec::new();
     for file in &p.files {
@@ -231,7 +235,7 @@ fn send(store: &ChatStore, p: ChatSendParams) -> Result<i64> {
         conversation: conversation.clone(),
         content,
         reply_to: reply_to.take(),
-        thread: Some(p.thread.clone()).filter(|thread| !thread.is_empty()),
+        thread: thread.clone(),
     });
     let ids = store.enqueue_all(commands.collect(), now_ms())?;
     Ok(ids.into_iter().flatten().next().unwrap_or(0))
@@ -297,6 +301,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 can_download: info.can_download,
                 can_join: info.can_join,
                 trust: info.trust.as_str().into(),
+                locked: info.locked,
                 avatar: info.avatar,
             })
             .collect(),
@@ -321,6 +326,7 @@ async fn verify(chats: &Chats, p: ChatVerifyParams) -> Result<ChatVerifyStep> {
         VerifyStep::Done => ("done", String::new(), Vec::new()),
         VerifyStep::Cancelled(reason) => ("cancelled", reason, Vec::new()),
         VerifyStep::WrongKey => ("wrong_key", String::new(), Vec::new()),
+        VerifyStep::OnlyUnlocked => ("unlocked", String::new(), Vec::new()),
     };
     let emoji = emoji.into_iter();
     Ok(ChatVerifyStep {
@@ -344,6 +350,7 @@ async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
                 attempt: p.attempt,
                 kind: "cancelled".into(),
                 detail: String::new(),
+                browser: false,
             });
         }
         "qr" => AuthInput::Qr,
@@ -362,13 +369,17 @@ async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
 }
 
 fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
+    let browser = matches!(
+        step,
+        AuthStep::Username { browser: true } | AuthStep::Password { browser: true, .. }
+    );
     let (kind, detail) = match step {
         AuthStep::Qr { payload, .. } => ("qr", payload),
         AuthStep::Server => ("server", String::new()),
         AuthStep::Phone => ("phone", String::new()),
-        AuthStep::Username => ("username", String::new()),
+        AuthStep::Username { .. } => ("username", String::new()),
         AuthStep::Code { hint } => ("code", hint),
-        AuthStep::Password { hint } => ("password", hint),
+        AuthStep::Password { hint, .. } => ("password", hint),
         AuthStep::Browser { url } => ("browser", url),
         AuthStep::Done { name, .. } => ("done", name),
     };
@@ -376,6 +387,7 @@ fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
         attempt,
         kind: kind.into(),
         detail,
+        browser,
     }
 }
 

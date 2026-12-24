@@ -1186,6 +1186,12 @@ fn an_invitation_goes_once_it_is_answered() {
     fixture.commit(vec![ended()]);
     assert!(fixture.store.conversations(false).unwrap().is_empty());
     fixture.commit(vec![ended()]);
+    // A window may still have it, and mean this one.
+    let old = fixture.store.conversation_id("room").unwrap().unwrap();
+    assert!(fixture.store.conversation(old).unwrap().is_none());
+    fixture.commit(vec![Change::Conversation(ConversationPatch::new("other"))]);
+    assert_ne!(fixture.room().id, old);
+    fixture.commit(vec![Change::InvitationEnded("other".into())]);
 
     fixture.commit(vec![
         invited("grace"),

@@ -219,6 +219,9 @@ pub enum VerifyStep {
     Done,
     Cancelled(String),
     WrongKey,
+    /// The key opens older messages, but there is nothing to vouch for this
+    /// device with.
+    OnlyUnlocked,
 }
 
 /// What the user does about a conversation as a whole.
@@ -248,13 +251,18 @@ pub enum AuthStep {
     },
     Server,
     Phone,
-    Username,
+    Username {
+        /// Whether [`AuthInput::Browser`] is another way.
+        browser: bool,
+    },
     /// A code was sent; `hint` says where.
     Code {
         hint: String,
     },
     Password {
         hint: String,
+        /// Whether [`AuthInput::Browser`] is another way.
+        browser: bool,
     },
     /// Open this. Ask with [`AuthInput::Poll`] whether it is done, or come back
     /// with the address it ended at in [`AuthInput::Callback`].
@@ -364,6 +372,12 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// Windows look again on [`super::store::ChatEvent::Status`].
     fn trust(&self) -> Trust {
         Trust::None
+    }
+
+    /// Whether entering a recovery key would open older messages. Told as
+    /// changes of trust are.
+    fn is_locked(&self) -> bool {
+        false
     }
 
     async fn verify(&self, _input: VerifyInput, _sink: Sink) -> Result<VerifyStep> {

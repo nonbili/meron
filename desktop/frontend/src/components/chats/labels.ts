@@ -75,6 +75,8 @@ const labels = {
   verified: 'Verified',
   unverified: 'Not verified: others can’t tell that this device is yours.',
   verifyAsked: 'Another device wants to verify this one ({name}).',
+  unlock: 'Unlock older messages',
+  unlockHint: 'Enter the recovery key of your account, or the passphrase for it.',
   verifyStart: 'Compare emoji with another device you are signed in on, such as Element on your phone.',
   verifyAnswer: 'Another device you are signed in on asks to compare emoji. If that isn’t you, decline.',
   compare: 'Compare emoji',
@@ -86,6 +88,8 @@ const labels = {
   noMatch: 'They don’t match',
   verifyConfirming: 'Now confirm on the other device.',
   verifyDone: 'This device is verified. Older messages open as their keys arrive.',
+  verifyUnlocked:
+    'Older messages open as their keys arrive. This device is still not verified: the recovery key has nothing to verify it with.',
   verifyCancelled: 'Verification was cancelled. {reason}',
   close: 'Close',
   accounts: 'Chat accounts',

@@ -68,6 +68,7 @@ pub struct Capabilities {
     pub react: bool,
     pub threads: bool,
     /// Whether any message can begin a thread, which is named after it.
+    /// Those there are can be read without being allowed to write.
     pub start_threads: bool,
     /// Whether others learn what this account has read.
     pub read_receipts: bool,
@@ -352,7 +353,7 @@ pub enum Change {
     /// mention conversations the account isn't part of.
     ConversationUpdated(ConversationPatch),
     /// An invitation was turned down or taken back. The conversation goes,
-    /// unless it has messages from before.
+    /// as one that isn't joined, unless it has messages from before.
     InvitationEnded(String),
     Actor(ActorPatch),
     Container(Container),

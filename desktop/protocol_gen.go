@@ -594,7 +594,7 @@ type Chat struct {
 	CanDelete       bool         `json:"can_delete"`
 	CanDeleteOthers bool         `json:"can_delete_others"`
 	CanDeleteForMe  bool         `json:"can_delete_for_me"`
-	// Whether a message can begin a thread.
+	// Whether any message can begin a thread, for those who may write.
 	CanStartThreads bool `json:"can_start_threads"`
 }
 
@@ -617,6 +617,9 @@ type ChatAccount struct {
 	// `unverified`, `asked` while another device of the account asks to
 	// compare, or empty where there is no such thing. See `chat.verify`.
 	Trust string `json:"trust"`
+	// Whether older messages stay closed until `chat.verify` gets the
+	// account's recovery key.
+	Locked bool `json:"locked"`
 	// Where its picture is, as with `ChatMedia::file`, or empty.
 	Avatar string `json:"avatar"`
 }
@@ -910,6 +913,9 @@ type ChatSignInStep struct {
 	// What to show with it: the code to scan, where a login code was sent, a
 	// password's hint, or the page to open.
 	Detail string `json:"detail"`
+	// Whether signing in on a web page is another way, for a `username` or
+	// `password`.
+	Browser bool `json:"browser"`
 }
 
 // `chat.signOut`: end a chat account's session and forget its messages.
@@ -942,7 +948,8 @@ type ChatVerifyParams struct {
 // How far having this device trusted has come.
 type ChatVerifyStep struct {
 	// `idle`, `waiting` for the other device, `compare`, `confirming` while
-	// the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+	// the other device has yet to agree, `done`, `cancelled`, `wrong_key`, or
+	// `unlocked` where the key only opens older messages.
 	Kind string `json:"kind"`
 	// Why it was cancelled.
 	Detail string `json:"detail"`

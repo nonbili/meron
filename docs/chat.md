@@ -61,6 +61,10 @@ gains something.
 - Joining, leaving and other changes to a Matrix room aren't shown in its
   timeline. Rooms can't be created or left from Meron, and a space doesn't list
   the rooms in it that you haven't joined.
+- Unread messages in threads count with the chat, so reading its main timeline
+  in another Matrix app marks them read as well.
+- In a Matrix room that notifies about mentions only, a mention added by an edit,
+  or in a message whose key comes late, isn't announced.
 - Matrix devices are verified against the account's own other devices. Other
   people can't be verified, nor devices by QR code, which takes a camera.
 - A Matrix account without a recovery key and keys to verify with isn't given

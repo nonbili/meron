@@ -2,7 +2,7 @@ import { useValue } from '@legendapp/state/react'
 import { Eye, LogOut, Plus, ShieldCheck } from 'lucide-react'
 import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
-import { addChatAccount, chats$, confirmSignOutOfChat } from '../../states/chats'
+import { addChatAccount, canCompare, chats$, confirmSignOutOfChat } from '../../states/chats'
 import { setAccountSideNavHidden, settings$ } from '../../states/settings'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
@@ -56,9 +56,14 @@ export function ChatAccountsPanel() {
                     {label('signInAgain')}
                   </Button>
                 )}
-                {(account.trust === 'unverified' || account.trust === 'asked') && !account.signed_out && (
+                {canCompare(account) && !account.signed_out && (
                   <Button size="sm" variant="secondary" onClick={() => chats$.verifying.set(account.id)}>
                     {label('verify')}
+                  </Button>
+                )}
+                {account.locked && !canCompare(account) && !account.signed_out && (
+                  <Button size="sm" variant="secondary" onClick={() => chats$.verifying.set(account.id)}>
+                    {label('unlock')}
                   </Button>
                 )}
                 <Button

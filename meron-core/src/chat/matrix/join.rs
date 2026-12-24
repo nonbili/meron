@@ -9,7 +9,7 @@ use super::Shared;
 use super::http::{Client, escaped, found, path, refused};
 use super::room::{INVITES, ROOM, Room, load, write};
 use crate::chat::adapter::{Action, ChangeBatch, Sink};
-use crate::chat::model::{Change, ConversationPatch};
+use crate::chat::model::{Capabilities, Change, ConversationPatch};
 
 /// An invitation without an answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -112,6 +112,15 @@ impl Shared {
                 Ok(joined)
             }
             Action::Decline { conversation } => {
+                // It may have been accepted elsewhere since.
+                load::<Invitation>(&self.store, INVITES, &conversation)?
+                    .context("The invitation is gone")?;
+                // That would leave the room, and syncing brings it.
+                let joined = client.get(&path(&["joined_rooms"])).await?;
+                let mut joined = joined["joined_rooms"].as_array().into_iter().flatten();
+                if joined.any(|room| *room == *conversation) {
+                    bail!("You accepted this invitation on another device.");
+                }
                 let to = path(&["rooms", &conversation, "leave"]);
                 if let Err(err) = client.post(&to, &json!({})).await
                     // It was taken back.
@@ -146,13 +155,15 @@ impl Shared {
         if created["type"] == "m.space" {
             return Ok(None);
         }
-        // Syncing brings the rest, or has already.
+        // Syncing brings the rest, or has already. Until then nothing can be
+        // sent: what is known may be from before the room was encrypted.
         let session = self.session()?;
         let turn = self.turn(&session).await?;
         if load::<Room>(&self.store, ROOM, id)?.is_none_or(|room| room.left) {
             let patch = ConversationPatch {
                 joined: Some(true),
                 invited_by: Some(String::new()),
+                capabilities: Some(Capabilities::default()),
                 ..ConversationPatch::new(id)
             };
             sink.commit(ChangeBatch::new(vec![Change::Conversation(patch)]))

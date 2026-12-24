@@ -13,11 +13,12 @@ use ruma::UserId;
 use ruma::events::key::verification::VerificationMethod;
 use ruma::events::secret::request::SecretName;
 use std::collections::BTreeSet;
+use std::sync::atomic::Ordering;
 
 use super::Shared;
 use super::convert::{KEY_JOB, Waiting};
 use super::crypto::{Turn, Vault, use_backup};
-use super::http::Client;
+use super::http::{Client, found, path};
 use super::room::{WAITING, pair};
 use crate::chat::adapter::{ChangeBatch, RecoveryJob, Sink, Trust, VerifyInput, VerifyStep};
 use crate::chat::store::ChatEvent;
@@ -37,9 +38,12 @@ impl Shared {
             self.unlock(&session, &client, &vault, &key).await?;
             let turn = self.turn(&session).await?;
             self.look_for_keys(&turn, &sink).await?;
-            self.update_trust(&turn, &session.user).await?;
+            let verified = self.update_trust(&turn, &session.user).await?;
             turn.done();
-            return Ok(VerifyStep::Done);
+            return Ok(match verified {
+                true => VerifyStep::Done,
+                false => VerifyStep::OnlyUnlocked,
+            });
         }
         let me = UserId::parse(&session.user)?;
         let turn = self.turn(&session).await?;
@@ -147,16 +151,18 @@ impl Shared {
         advance(turn, client, &request).await
     }
 
-    /// Say so if it changed whether this device is trusted.
-    pub(super) async fn update_trust(&self, turn: &Turn, user: &str) -> Result<()> {
+    /// Say so if it changed whether this device is trusted. Returns whether it
+    /// is, whatever else goes on.
+    pub(super) async fn update_trust(&self, turn: &Turn, user: &str) -> Result<bool> {
         let me = UserId::parse(user)?;
         let device = turn.machine.get_device(&me, turn.machine.device_id(), None);
+        let device = device.await?;
+        // The account's keys can be replaced, and those that were are to be
+        // verified first.
+        let verified = device.is_some_and(|device| device.is_cross_signing_trusted());
         let trust = if asking(turn, &me).is_some() {
             Trust::Asked
-        } else if device
-            .await?
-            .is_some_and(|device| device.is_cross_signed_by_owner())
-        {
+        } else if verified {
             Trust::Verified
         } else if turn.machine.get_identity(&me, None).await?.is_some() {
             Trust::Unverified
@@ -164,7 +170,24 @@ impl Shared {
             Trust::None
         };
         let old = std::mem::replace(&mut *self.trusted(), trust);
-        if old != trust {
+        let unlocked = turn.has_backup().await && self.locked.swap(false, Ordering::Relaxed);
+        if old != trust || unlocked {
+            self.store.notify(ChatEvent::Status);
+        }
+        Ok(verified)
+    }
+
+    /// Find out whether the account's recovery key would open older messages.
+    pub(super) async fn update_locked(
+        &self,
+        turn: &Turn,
+        client: &Client,
+        user: &str,
+    ) -> Result<()> {
+        let locked = !turn.has_backup().await
+            && found(client.get(&path(&["room_keys", "version"])).await)?.is_some()
+            && Vault::find(client, user).await?.is_some();
+        if self.locked.swap(locked, Ordering::Relaxed) != locked {
             self.store.notify(ChatEvent::Status);
         }
         Ok(())
@@ -199,7 +222,7 @@ impl Shared {
     }
 
     /// Have the backup asked for the keys that messages wait for.
-    async fn look_for_keys(&self, turn: &Turn, sink: &Sink) -> Result<()> {
+    pub(super) async fn look_for_keys(&self, turn: &Turn, sink: &Sink) -> Result<()> {
         if !turn.has_backup().await {
             return Ok(());
         }
