@@ -2,7 +2,7 @@ import { standaloneCompose, STANDALONE_COMPOSE_KEY } from '../lib/composeWindow'
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
 import { t } from '../lib/i18n'
-import type { ComposeDraft, ComposerAttachment, MessageTab } from '../types'
+import type { ComposeDraft, ComposerAttachment, Message, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
 import { persistableAttachments } from '../lib/composerMedia'
 
@@ -154,6 +154,10 @@ export const compose$ = observable({
   // null follows the account's "Sign unencrypted mail", otherwise the user's
   // choice for this thread (keyed like quickReplyEncrypt).
   quickReplySign: null as null | { threadId: string; on: boolean },
+  // The message the user chose to answer in `threadId` (its menu's Reply),
+  // quoted whatever the setting says. Null answers the conversation (see
+  // pickReplyTarget). Cleared with the reply.
+  quickReplyChosen: null as null | { threadId: string; message: Message },
   // Server-side draft backing the active thread's quick reply, shared with the
   // full composer's saveDraft/discardDraft mechanism (mail.saveDraft/
   // mail.discardDraft) rather than a separate persistence path. Reset on

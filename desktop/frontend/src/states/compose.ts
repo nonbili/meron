@@ -30,6 +30,7 @@ import {
   buildReplyThreading,
   detectAliasFrom,
   detectSenderFrom,
+  chosenReplyTarget,
   pickReplyTarget,
   quickReplyEncryptOff,
   quickReplyEncrypts,
@@ -325,7 +326,8 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   // it off, the composer adds none.
   const carried = compose$.composer.peek()
   // A bar holding a saved quoted reply already carries its quote.
-  const quote = replyQuote(target)
+  const chosen = !!chosenReplyTarget(t.thread_id)
+  const quote = replyQuote(target, chosen)
   const handed = compose$.composerAttachments.get()
   const tabId = openComposeTab({
     accountId: t.account_id || undefined,
@@ -357,7 +359,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
     sign: quickReplySigns(),
     sensitiveSource: target.crypto?.encrypted ? 'reply' : undefined,
     encryptedDraft: quickReplyHoldsEncryptedDraft(t.thread_id) || undefined,
-    quoteWithheld: replyQuoteWithheld(target),
+    quoteWithheld: replyQuoteWithheld(target, chosen),
     threadId: t.thread_id,
     quote: quote && !bodyHasReplyQuote(carried, quote) ? quote : undefined,
   })

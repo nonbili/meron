@@ -10,10 +10,12 @@ import { useQuickReply } from './useQuickReply'
 import { usePlainTextLink } from '../composer/usePlainTextLink'
 import { QuickReplyActions } from './QuickReplyActions'
 import { QuickReplyAttachments } from './QuickReplyAttachments'
+import { QuickReplyChosen } from './QuickReplyChosen'
 import { QuickReplyFrom } from './QuickReplyFrom'
 import { QuickReplyRecipients } from './QuickReplyRecipients'
 import { QuickReplySignatureToggle } from './QuickReplySignatureToggle'
 import {
+  chosenReplyTarget,
   quickReplyEncrypts,
   quickReplyFromState,
   quickReplyHoldsEncryptedDraft,
@@ -58,7 +60,8 @@ export function QuickReplyComposer() {
   const sensitive = target?.crypto?.encrypted ? ('reply' as const) : undefined
   // Subscribed so the tooltip follows the setting; the helper peeks.
   useValue(settings$.quoteReplies)
-  const quoteWithheld = replyQuoteWithheld(target)
+  const chosen = useValue(() => chosenReplyTarget(target?.thread_id))
+  const quoteWithheld = replyQuoteWithheld(target, !!chosen)
   const blocked = encryptionBlocksSend(encrypt, keys)
   const canSend = !sendingReply && !isQuickReplyBlank() && !blocked
 
@@ -90,6 +93,7 @@ export function QuickReplyComposer() {
         }}
         className="pointer-events-auto flex flex-col gap-1 w-full bg-chats p-2 rounded-2xl border border-border/40 shadow-float focus-within:ring-1 focus-within:ring-accent transition-all duration-150"
       >
+        {chosen && <QuickReplyChosen message={chosen} encrypt={encrypt} withheld={quoteWithheld} />}
         <QuickReplyAttachments
           attachments={composerAttachments}
           // Removed from the keyboard, the × takes the focus with it: back to the text.

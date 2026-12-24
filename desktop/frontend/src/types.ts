@@ -97,6 +97,8 @@ export type Message = {
   bcc?: string
   /** Normalized Message-ID ("id@host", no angle brackets). Replies use this for In-Reply-To. */
   message_id?: string
+  /** The Message-ID this message answers, normalized like `message_id`. */
+  in_reply_to?: string
   /** Normalized References chain (space-separated bare ids). */
   references?: string
   subject: string

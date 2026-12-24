@@ -31,12 +31,15 @@ import {
   replyQuote,
   saveComposedDraft,
   textToHtml,
+  withDraftReplyQuote,
 } from './compose'
 import { inlineRichStyles, prepareInlineImages } from '../components/composer/composerHelpers'
 import {
   addressQuickReply,
   buildReplyRecipients,
   buildReplyThreading,
+  chosenReplyTarget,
+  conversationReplyTarget,
   pickReplyTarget,
   quickReplyEncrypts,
   quickReplySigns,
@@ -206,12 +209,14 @@ export async function sendReply(sendAt?: number) {
   // Recipients and threading follow the reply target, which the thread load
   // below can change; the From indicator's pick, else the alias the original
   // was delivered to. Ignore this send's own bubble after it is inserted: in a
-  // sent-only thread, pickReplyTarget otherwise falls back to that newest local
+  // sent-only thread, conversationReplyTarget otherwise falls back to that newest local
   // message while it is still waiting for its Message-ID.
   // Who the box had added from its recipient line, read now: it is cleared below.
   const added = compose$.quickReplyAdded.peek()
+  // Likewise the message chosen to answer; one chosen later is the next reply's.
+  const chosen = chosenReplyTarget(activeT.thread_id)
   const addressReply = () => {
-    const target = pickReplyTarget(activeT, tempId)
+    const target = chosen ?? conversationReplyTarget(activeT, tempId)
     const { to, cc } = addressQuickReply(target, added)
     const { in_reply_to, references } = buildReplyThreading(target)
     return { target, to, cc, in_reply_to, references, from: resolveQuickReplyFrom(target, activeAcc) }
@@ -276,6 +281,7 @@ export async function sendReply(sendAt?: number) {
     attachments,
     from: compose$.quickReplyFrom.peek(),
     added,
+    chosen: compose$.quickReplyChosen.peek(),
     signatureOff: compose$.quickReplySignatureOff.peek(),
     signatureUnmanaged: compose$.quickReplySignatureUnmanaged.peek(),
     signatureKey: compose$.quickReplySignatureKey.peek(),
@@ -330,7 +336,7 @@ export async function sendReply(sendAt?: number) {
           cc: addressed.cc,
           subject,
           rich: false,
-          content: text,
+          content: withDraftReplyQuote(text, chosen),
           inReplyTo: addressed.in_reply_to,
           references: addressed.references,
           draftMessageId: rescueDraftId || ownDraftId || claim.unconfirmedDraftId || newDraftMessageId(),
@@ -382,6 +388,7 @@ export async function sendReply(sendAt?: number) {
       compose$.composerAttachments.set(box.attachments)
       compose$.quickReplyFrom.set(box.from)
       compose$.quickReplyAdded.set(box.added)
+      compose$.quickReplyChosen.set(box.chosen)
       compose$.quickReplySignatureOff.set(box.signatureOff)
       compose$.quickReplySignatureUnmanaged.set(box.signatureUnmanaged)
       compose$.quickReplySignatureKey.set(box.signatureKey)
@@ -454,7 +461,7 @@ export async function sendReply(sendAt?: number) {
   if (!encryptChosen) encrypt ||= !!addressed.target?.crypto?.encrypted
   // A decrypted original is never quoted into an unencrypted reply ("Re:
   // What's up Johnny?"): its text would go out in the clear.
-  const quote = mayQuoteInto(addressed.target, encrypt) ? replyQuote(addressed.target) : undefined
+  const quote = mayQuoteInto(addressed.target, encrypt) ? replyQuote(addressed.target, !!chosen) : undefined
   // A saved quoted reply carried back into the box already holds its quote.
   if (quote && !bodyHasReplyQuote(text, quote)) {
     const body = text.trim() ? `${text.replace(/\n+$/, '')}\n\n${quote.text}` : quote.text

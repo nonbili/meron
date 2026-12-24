@@ -38,13 +38,33 @@ export function replySubject(subject: string, target?: Message): string {
   return base.startsWith('Re:') ? base : `Re: ${base}`
 }
 
+/** The message the user chose to answer in this thread, as loaded now (its body
+ * may have arrived since), or null. Reactive. */
+export function chosenReplyTarget(threadId: string | undefined): Message | null {
+  const chosen = compose$.quickReplyChosen.get()
+  if (!chosen || chosen.threadId !== threadId) return null
+  return mail$.messages.get().find((m) => m.id === chosen.message.id) ?? chosen.message
+}
+
+/** Whether the quick reply can answer `message` by name: one that was sent or
+ * received, so not a draft or a reply still on its way out. */
+export function canAnswerByName(message: Message): boolean {
+  return !!message.message_id && !message.send_status && !isDraftFolder(message.folder_id, message.account_id)
+}
+
+/** The message the quick reply answers: the one the user chose, or else the
+ * conversation's own ({@link conversationReplyTarget}). */
+export function pickReplyTarget(activeT: Message): Message {
+  return chosenReplyTarget(activeT.thread_id) ?? conversationReplyTarget(activeT)
+}
+
 /** Pick the source message to reply to: the most recent loaded message in the
  * active thread that wasn't sent by us — its Reply-To/Cc are the headers we
  * should honor — preferring one that accepts replies, so a no-reply
  * notification or a bounce doesn't take the reply (the core decides which, see
  * `accepts_replies`). Falls back to the thread header when no loaded message
  * matches. */
-export function pickReplyTarget(activeT: Message, excludedId = ''): Message {
+export function conversationReplyTarget(activeT: Message, excludedId = ''): Message {
   const messages = mail$.messages.get()
   const accounts = accounts$.get()
   const inThread = messages.filter((m) => m.thread_id === activeT.thread_id && m.id !== excludedId)
@@ -54,7 +74,7 @@ export function pickReplyTarget(activeT: Message, excludedId = ''): Message {
 }
 
 /** The message the conversation's action bar replies to and forwards: picked
- * as {@link pickReplyTarget} picks, but only from loaded messages, whose
+ * as {@link conversationReplyTarget} picks, but only from loaded messages, whose
  * headers and body a reply or forward needs (the thread row has neither), and
  * never a draft, which would answer a message never sent. Null until one has
  * loaded. Reactive. */

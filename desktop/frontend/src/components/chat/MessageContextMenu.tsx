@@ -41,6 +41,7 @@ import {
 } from '../../states/compose'
 import { mayQuoteSelection } from '../../states/composeQuote'
 import { messageCanReplyAll } from '../../states/composeReply'
+import { canChooseReplyTarget, chooseReplyTarget } from '../../states/quickReply'
 import { printMail } from '../../lib/printMail'
 import { copyAttachmentImage, downloadAttachment, saveMessageAsEml, showMessageSource } from '../../states/mail'
 import { markMessageReadState, starMessage } from '../../states/mailFlags'
@@ -300,6 +301,17 @@ export function MessageContextMenu({
                 onClick={() => {
                   onClose()
                   onReply()
+                }}
+              />
+            )}
+            {!onReply && !isRSS && !headerOnly && canChooseReplyTarget(state.message) && (
+              <MenuItem
+                icon={<Reply size={13} className="text-accent" />}
+                label={t('chat.actions.reply')}
+                onClick={() => {
+                  const message = state.message
+                  onClose()
+                  chooseReplyTarget(message)
                 }}
               />
             )}
