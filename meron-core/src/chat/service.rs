@@ -570,7 +570,12 @@ impl Chats {
             let (name, unread, avatar, muted) = tokio::task::spawn_blocking(move || {
                 let name = store.meta(NAME)?.unwrap_or_default();
                 let avatar = picture_key(&store, &of)?;
-                anyhow::Ok((name, store.unread_chats()?, avatar, is_set(&store, MUTED)?))
+                anyhow::Ok((
+                    name,
+                    store.unread_messages()?,
+                    avatar,
+                    is_set(&store, MUTED)?,
+                ))
             })
             .await??;
             infos.push(AccountInfo {

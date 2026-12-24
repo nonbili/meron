@@ -705,7 +705,10 @@ export type ChatAccount = {
   /** `telegram`, `signal` or `matrix`. */
   service: string
   name: string
-  /** Chats with something unread, leaving out muted and archived ones. */
+  /**
+   * Unread messages, leaving out muted and archived chats. Only the mentions
+   * where only those are announced; an invitation counts as one.
+   */
   unread: number
   /** Why it isn't syncing, or empty. */
   problem: string

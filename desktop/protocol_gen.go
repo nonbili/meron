@@ -608,7 +608,8 @@ type ChatAccount struct {
 	// `telegram`, `signal` or `matrix`.
 	Service string `json:"service"`
 	Name    string `json:"name"`
-	// Chats with something unread, leaving out muted and archived ones.
+	// Unread messages, leaving out muted and archived chats. Only the mentions
+	// where only those are announced; an invitation counts as one.
 	Unread int64 `json:"unread"`
 	// Why it isn't syncing, or empty.
 	Problem string `json:"problem"`

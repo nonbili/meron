@@ -931,7 +931,7 @@ async fn invitations_are_answered() {
     );
     assert_eq!(chat.invited_by.as_deref(), Some("Alice"));
     assert!(!chat.joined);
-    assert_eq!(fixture.store.unread_chats().unwrap(), 1);
+    assert_eq!(fixture.store.unread_messages().unwrap(), 1);
 
     let decline = Action::Decline {
         conversation: conversation(),
@@ -1182,7 +1182,7 @@ async fn only_mentions_count_where_that_is_set() {
     // Alice may not address everyone.
     assert_eq!(chat().unread_mentions, 2);
     assert_eq!([1, 2, 3, 4].map(news), [false, true, false, true]);
-    assert_eq!(fixture.store.unread_chats().unwrap(), 1);
+    assert_eq!(fixture.store.unread_messages().unwrap(), 2);
 
     let powers = json!({ "users": { ALICE: 50 } });
     fixture

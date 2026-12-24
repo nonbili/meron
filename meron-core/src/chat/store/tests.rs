@@ -1169,6 +1169,35 @@ fn a_message_from_before_a_send_still_counts() {
 }
 
 #[test]
+fn an_account_counts_the_unread_messages_of_its_chats() {
+    let fixture = fixture();
+    let said = |id: i64, chat: &str| {
+        Change::Message(RemoteMessage {
+            conversation: chat.into(),
+            ..message(id, "hello")
+        })
+    };
+    let count = || fixture.store.unread_messages().unwrap();
+    assert_eq!(count(), 0);
+    fixture.commit((1..=4).map(|id| said(id, "room")).collect());
+    fixture.commit(vec![said(5, "garden"), said(6, "garden")]);
+    assert_eq!(count(), 6);
+    let garden = |muted_until, archived| {
+        Change::Conversation(ConversationPatch {
+            muted_until: Some(muted_until),
+            archived: Some(archived),
+            ..ConversationPatch::new("garden")
+        })
+    };
+    fixture.commit(vec![garden(i64::MAX, false)]);
+    assert_eq!(count(), 4);
+    fixture.commit(vec![garden(0, true)]);
+    assert_eq!(count(), 4);
+    fixture.commit(vec![garden(0, false)]);
+    assert_eq!(count(), 6);
+}
+
+#[test]
 fn an_invitation_goes_once_it_is_answered() {
     let fixture = fixture();
     let invited = |by: &str| {
@@ -1182,7 +1211,7 @@ fn an_invitation_goes_once_it_is_answered() {
     fixture.commit(vec![invited("grace")]);
     // Nobody has said what they are called.
     assert_eq!(fixture.room().invited_by.as_deref(), Some("grace"));
-    assert_eq!(fixture.store.unread_chats().unwrap(), 1);
+    assert_eq!(fixture.store.unread_messages().unwrap(), 1);
     fixture.commit(vec![ended()]);
     assert!(fixture.store.conversations(false).unwrap().is_empty());
     fixture.commit(vec![ended()]);
@@ -1259,7 +1288,7 @@ fn a_chat_that_was_left_comes_back_with_its_messages() {
     assert!(fixture.store.search("before", None, 5).unwrap().is_empty());
     // One that comes late is no news.
     fixture.commit(vec![Change::Message(message(2, "late"))]);
-    assert_eq!(fixture.store.unread_chats().unwrap(), 0);
+    assert_eq!(fixture.store.unread_messages().unwrap(), 0);
     let late = fixture.store.message_id(&message(2, "").refs[0]).unwrap();
     assert!(!fixture.store.is_news(late.unwrap()).unwrap());
     let patch = |joined| ConversationPatch {
