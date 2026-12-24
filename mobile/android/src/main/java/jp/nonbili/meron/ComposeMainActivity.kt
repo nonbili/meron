@@ -341,7 +341,13 @@ class ComposeMainActivity : ComponentActivity() {
                         val (profile, token) = server
                         LoggedMeronCore(
                             ServerProfileCore(
-                                jp.nonbili.meron.shared.RemoteMeronCore(profile.url, token, serverTransport) {
+                                applicationContext,
+                                jp.nonbili.meron.shared.RemoteMeronCore(
+                                    profile.url,
+                                    token,
+                                    serverTransport,
+                                    showsReminders = { AndroidReminders.canShow(applicationContext) },
+                                ) {
                                     profileHost.signedOutOfServer(profile.id, token)
                                 },
                                 profile.id,

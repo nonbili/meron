@@ -180,13 +180,16 @@ private fun JsonElement.stringOrNull(): String? = (this as? JsonPrimitive)?.take
  * The core of a server profile: each command goes to the server, which runs
  * it in the user's own core there. Replies come back as the local core's
  * (`{"id":..,"result":..}`), so the app reads them alike; an error the server
- * gives is thrown as the local core's are. [onSignedOut] runs once the
- * device's token stops working.
+ * gives is thrown as the local core's are. [showsReminders] says, as each
+ * event stream opens, whether its `reminder.due` events are shown: the server
+ * keeps those due for an app that does. [onSignedOut] runs once the device's
+ * token stops working.
  */
 class RemoteMeronCore(
     baseUrl: String,
     private val token: String,
     private val transport: ServerTransport,
+    private val showsReminders: () -> Boolean = { false },
     private val onSignedOut: () -> Unit = {},
 ) : MeronCore {
     private val base = normalizeServerUrl(baseUrl)
@@ -276,7 +279,7 @@ class RemoteMeronCore(
     private inner class RemoteEventStream : CoreEventStream {
         override fun subscribe(listener: (CoreEvent) -> Unit): CloseableHandle =
             transport.stream(
-                "$base/api/events",
+                if (showsReminders()) "$base/api/events?reminders=1" else "$base/api/events",
                 token,
                 onData = { line -> runCatching { parseCoreEventEnvelope(line) }.getOrNull()?.let(listener) },
                 onEnd = { error -> if (error is ServerSignedOutException) onSignedOut() },

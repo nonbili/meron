@@ -534,6 +534,7 @@ object AndroidNotificationService {
         profileId: String,
     ) {
         if (profileId == LOCAL_PROFILE_ID) return
+        AndroidReminders.cancelFromServer(context, profileId)
         val prefix = newMailGroupKey("", profileId)
         val manager = NotificationManagerCompat.from(context)
         try {

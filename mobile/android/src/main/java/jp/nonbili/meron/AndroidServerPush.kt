@@ -37,6 +37,7 @@ import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.UnifiedPush
 import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "MeronServerPush"
@@ -56,6 +57,9 @@ private const val KEY_OWN_CHOSEN = "ownChosen"
 
 /** Before an instance's id: the endpoint it was given last. */
 private const val KEY_ENDPOINT_PREFIX = "endpoint:"
+
+/** A task or an event of a server's to remind the user of. */
+private const val REMINDER_EVENT = "reminder.due"
 
 /** Google Play services, through which the app's own FCM distributor
  *  pushes. */
@@ -512,6 +516,7 @@ class PushRegisterWorker(
                     .put("endpoint", endpoint)
                     .put("p256dh", inputData.getString(KEY_P256DH).orEmpty())
                     .put("auth", inputData.getString(KEY_AUTH).orEmpty())
+                    .put("reminders", true)
             }
         // Signed out, or forgotten: nothing to tell.
         val response = ServerCalls.invoke(applicationContext, profileId, identity, method, params) ?: return Result.success()
@@ -550,6 +555,12 @@ class PushDiscoverWorker(
                 Log.i(TAG, "push discovery failed: ${it.javaClass.simpleName}")
                 return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
             }
+        if (SET_TIME_ZONE in info.commands) {
+            // The server's days are the user's: a task due on one is
+            // reminded of at nine here.
+            val zone = JSONObject().put("time_zone", TimeZone.getDefault().id)
+            ServerCalls.invoke(applicationContext, profileId, identity, SET_TIME_ZONE, zone)
+        }
         val key = info.push?.vapidKey.orEmpty()
         ServerPush.setPushes(applicationContext, profileId, key.isNotBlank())
         if (key.isBlank()) {
@@ -573,6 +584,8 @@ class PushDiscoverWorker(
     private companion object {
         /** About a day of exponential backoff from 30 s. */
         const val MAX_ATTEMPTS = 12
+
+        const val SET_TIME_ZONE = "user.setTimeZone"
     }
 }
 
@@ -609,6 +622,10 @@ class MeronPushService : PushService() {
             "mail.newMessages" -> {
                 val detail = push.optJSONObject("detail") ?: return
                 AndroidNotificationService.notifyNewMail(this, fillShortenedPush(detail), instance)
+            }
+
+            REMINDER_EVENT -> {
+                AndroidReminders.showFromServer(this, push.optJSONObject("detail") ?: return, instance)
             }
         }
     }
@@ -668,15 +685,23 @@ object ServerLocalEvents {
     }
 }
 
-/** A server profile's core, its events joined by [ServerLocalEvents]'. */
+/** A server profile's core, its events joined by [ServerLocalEvents]', and
+ *  the reminders among them shown. */
 internal class ServerProfileCore(
+    private val context: Context,
     private val core: MeronCore,
     private val profileId: String,
 ) : MeronCore by core {
     override fun events(): CoreEventStream =
         object : CoreEventStream {
             override fun subscribe(listener: (CoreEvent) -> Unit): CloseableHandle {
-                val remote = core.events().subscribe(listener)
+                val remote =
+                    core.events().subscribe { event ->
+                        if (event.name == REMINDER_EVENT) {
+                            AndroidReminders.showFromServer(context, JSONObject(event.detailJson), profileId)
+                        }
+                        listener(event)
+                    }
                 val local = ServerLocalEvents.subscribe(profileId, listener)
                 return CloseableHandle {
                     remote.close()

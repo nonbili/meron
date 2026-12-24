@@ -58,20 +58,99 @@ object AndroidReminders {
         return response.getJSONObject("result")
     }
 
-    private fun reconcile(context: Context) {
-        if (!MeronCoreNative.isLoaded()) return
-        val init = JSONObject(MeronCoreNative.initJson(context.filesDir.absolutePath, MeronDbKey.get(context)))
-        check(!init.has("error")) { "Reminder store unavailable" }
-        val manager = NotificationManagerCompat.from(context)
-        val local = localizedAppContext(context)
+    /** Whether reminders can be shown: notifications allowed, and their
+     *  channel, made here, not muted. */
+    fun canShow(context: Context): Boolean {
         val nativeManager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val local = localizedAppContext(context)
             nativeManager.createNotificationChannel(NotificationChannel(CHANNEL, local.getString(R.string.reminders_title), NotificationManager.IMPORTANCE_DEFAULT))
         }
         val channelEnabled =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
                 nativeManager.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
-        val enabled = AndroidNotificationService.canNotify(context) && manager.areNotificationsEnabled() && channelEnabled
+        return AndroidNotificationService.canNotify(context) &&
+            NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            channelEnabled
+    }
+
+    /** Shows one of [profileId]'s server's, pushed or heard by its open app,
+     *  which may both bring it: once. */
+    fun showFromServer(
+        context: Context,
+        reminder: JSONObject,
+        profileId: String,
+    ) {
+        val key = reminder.optString("key")
+        if (key.isEmpty() || !canShow(context)) return
+        val identity = ServerProfiles.identity(context, profileId) ?: return
+        synchronized(shownFromServer) {
+            if (shownFromServer.put("$identity#$key", Unit) != null) return
+        }
+        show(context, reminder, "$profileId#$key", serverGroup(profileId))
+    }
+
+    /** Withdraws those of [profileId]'s server, signed out of or forgotten. */
+    fun cancelFromServer(
+        context: Context,
+        profileId: String,
+    ) {
+        try {
+            context
+                .getSystemService(NotificationManager::class.java)
+                .activeNotifications
+                .filter { it.notification.group == serverGroup(profileId) }
+                .forEach { NotificationManagerCompat.from(context).cancel(it.tag, it.id) }
+        } catch (_: RuntimeException) {
+            // Reading the shade back can be refused; the rows then stay.
+        }
+    }
+
+    private fun serverGroup(profileId: String) = "meron_reminders:$profileId"
+
+    /** The last shown from servers, by whose they are and their key. */
+    private val shownFromServer =
+        object : LinkedHashMap<String, Unit>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean = size > 200
+        }
+
+    /** Posts [reminder] under [tag]; whether it could be. */
+    private fun show(
+        context: Context,
+        reminder: JSONObject,
+        tag: String,
+        group: String? = null,
+    ): Boolean {
+        val local = localizedAppContext(context)
+        val open = PendingIntent.getActivity(context, 0, Intent(context, ComposeMainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val kind = local.getString(if (reminder.getString("kind") == "tasks") R.string.tasks_title else R.string.calendar_title)
+        val body = listOf(kind, reminder.optString("body")).filter { it.isNotBlank() }.joinToString(" · ")
+        val notification =
+            NotificationCompat
+                .Builder(local, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_mail)
+                .setContentTitle(reminder.getString("title"))
+                .setContentText(body)
+                .setContentIntent(open)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setAutoCancel(true)
+                .setGroup(group)
+                .build()
+        return try {
+            // A tag preserves the full key and cannot collide with mail ids.
+            NotificationManagerCompat.from(context).notify(tag, 0, notification)
+            true
+        } catch (_: SecurityException) {
+            // Permission may be revoked between checking and posting.
+            false
+        }
+    }
+
+    private fun reconcile(context: Context) {
+        if (!MeronCoreNative.isLoaded()) return
+        val init = JSONObject(MeronCoreNative.initJson(context.filesDir.absolutePath, MeronDbKey.get(context)))
+        check(!init.has("error")) { "Reminder store unavailable" }
+        val enabled = canShow(context)
         val prefs = context.getSharedPreferences("meron_reminders", Context.MODE_PRIVATE)
         if (enabled && !prefs.getBoolean("enabled", false)) {
             // Enabling notifications starts with upcoming reminders, without
@@ -87,26 +166,7 @@ object AndroidReminders {
                 val reminder = plan.getJSONObject(i)
                 if (reminder.getLong("at") > now) break
                 val claimed = invoke("reminders.claim", JSONObject().put("key", reminder.getString("key"))).optJSONObject("reminder") ?: continue
-                val open = PendingIntent.getActivity(context, 0, Intent(context, ComposeMainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                val kind = local.getString(if (claimed.getString("kind") == "tasks") R.string.tasks_title else R.string.calendar_title)
-                val body = listOf(kind, claimed.optString("body")).filter { it.isNotBlank() }.joinToString(" · ")
-                val notification =
-                    NotificationCompat
-                        .Builder(local, CHANNEL)
-                        .setSmallIcon(R.drawable.ic_stat_mail)
-                        .setContentTitle(claimed.getString("title"))
-                        .setContentText(body)
-                        .setContentIntent(open)
-                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                        .setAutoCancel(true)
-                        .build()
-                try {
-                    // A tag preserves the full key and cannot collide with mail ids.
-                    manager.notify(claimed.getString("key"), 0, notification)
-                    delivered += 1
-                } catch (_: SecurityException) {
-                    // Permission may be revoked between checking and posting.
-                }
+                if (show(context, claimed, claimed.getString("key"))) delivered += 1
             }
         }
         // Renew the rolling recurrence plan daily even when nothing is due.

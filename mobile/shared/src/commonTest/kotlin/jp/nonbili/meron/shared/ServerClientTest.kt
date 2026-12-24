@@ -14,6 +14,7 @@ private class FakeTransport(
 ) : ServerTransport {
     val posts = mutableListOf<Triple<String, String?, String?>>()
     var streamed: ((String) -> Unit)? = null
+    var streamedUrl: String? = null
     var ended: ((Throwable?) -> Unit)? = null
 
     override suspend fun post(
@@ -41,6 +42,7 @@ private class FakeTransport(
         onEnd: (Throwable?) -> Unit,
     ): CloseableHandle {
         streamed = onData
+        streamedUrl = url
         ended = onEnd
         return CloseableHandle {}
     }
@@ -144,5 +146,9 @@ class ServerClientTest {
         transport.streamed!!("""{"event":"mail.newMessages","detail":{"account":"a","folder":"INBOX"}}""")
         transport.streamed!!("not json")
         assertEquals(listOf(CoreEvent("mail.newMessages", """{"account":"a","folder":"INBOX"}""")), events)
+        assertEquals("https://example.org/api/events", transport.streamedUrl)
+
+        RemoteMeronCore("https://example.org", "t0k", transport, showsReminders = { true }).events().subscribe {}
+        assertEquals("https://example.org/api/events?reminders=1", transport.streamedUrl)
     }
 }
