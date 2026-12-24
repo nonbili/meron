@@ -173,6 +173,10 @@ pub(super) const PROFILE_KEYS: &str = "profile_keys";
 /// By ACI: people the user looked up, who have no name yet but how they were
 /// found.
 pub(super) const LOOKED_UP: &str = "looked_up";
+/// By ACI: people who wrote to this account's phone number, with the times of the
+/// messages since that told them whose it is. Until one has arrived, answers
+/// look to them like another person's.
+pub(super) const BY_NUMBER: &str = "by_number";
 /// By transaction: which members of a group a message has reached.
 pub(super) const DELIVERED: &str = "delivered";
 /// By transaction: where the files of a message on its way were uploaded to,

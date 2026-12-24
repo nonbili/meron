@@ -479,6 +479,12 @@ impl Chats {
             );
             async { tokio::join!(changes, arrivals) }
         };
+        // For while there is no adapter to say it.
+        if let Ok(adapter) = &adapter
+            && let Some(name) = adapter.name()?
+        {
+            store.set_meta(NAME, &name)?;
+        }
         let mut identity = None;
         let (adapter, runtime, problem) = match adapter {
             Ok(adapter) if paused => {
@@ -565,10 +571,14 @@ impl Chats {
                 Some(runtime) => (runtime.problem(), runtime.is_signed_out()),
                 None => (account.problem.clone(), false),
             };
+            let adapter = account.adapter.clone();
             let store = account.store.clone();
             let of = id.clone();
             let (name, unread, avatar, muted) = tokio::task::spawn_blocking(move || {
-                let name = store.meta(NAME)?.unwrap_or_default();
+                let name = match adapter.map(|adapter| adapter.name()).transpose()? {
+                    Some(Some(name)) => name,
+                    _ => store.meta(NAME)?.unwrap_or_default(),
+                };
                 let avatar = picture_key(&store, &of)?;
                 anyhow::Ok((
                     name,

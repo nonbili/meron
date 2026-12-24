@@ -157,6 +157,13 @@ impl ChatAdapter for SignalAdapter {
         Ok(Account::load(&self.shared.store)?.map(|account| account.me()))
     }
 
+    fn name(&self) -> Result<Option<String>> {
+        match Account::load(&self.shared.store)? {
+            Some(account) => self.shared.store.actor_name(&account.me()),
+            None => Ok(None),
+        }
+    }
+
     fn is_signed_out(&self, err: &anyhow::Error) -> bool {
         err.is::<Unlinked>()
     }

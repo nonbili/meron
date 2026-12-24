@@ -34,6 +34,8 @@ pub(super) struct Touched {
     left_over: Vec<String>,
     /// Whether this account's own picture may be another one now.
     own_picture: bool,
+    /// Whether the user is called something else now.
+    own_name: bool,
 }
 
 impl Touched {
@@ -166,6 +168,9 @@ impl ChatStore {
         if touched.own_picture {
             self.own_picture.notify_one();
         }
+        if touched.own_name {
+            self.notify(ChatEvent::Status);
+        }
         if !touched.conversations.is_empty() {
             self.notify(ChatEvent::Changed(
                 touched.conversations.into_iter().collect(),
@@ -240,6 +245,12 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
         }
         Change::Actor(patch) => {
             let id = actor_id(tx, &patch.remote_id)?;
+            touched.own_name |= tx
+                .prepare_cached(
+                    "SELECT 1 FROM actors
+                     WHERE id = ?1 AND COALESCE(?2, is_self) = 1 AND name <> COALESCE(?3, name)",
+                )?
+                .exists(params![id, patch.is_self, patch.name])?;
             tx.prepare_cached(
                 "UPDATE actors SET name = COALESCE(?2, name), username = COALESCE(?3, username),
                         is_self = COALESCE(?4, is_self), is_bot = COALESCE(?5, is_bot)

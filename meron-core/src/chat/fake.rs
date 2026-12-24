@@ -48,6 +48,8 @@ pub(super) struct FakeServer {
     pub(super) slow_sign_out: tokio::sync::Mutex<()>,
     /// The session was ended from elsewhere.
     pub(super) ended: AtomicBool,
+    /// What the user is called since signing in.
+    pub(super) called: Mutex<Option<String>>,
     /// The account's picture, and what it is called.
     pub(super) picture: Mutex<Option<(String, Vec<u8>)>>,
     /// Those of others, by whose they are.
@@ -77,6 +79,7 @@ impl FakeServer {
             signed_out: AtomicUsize::new(0),
             slow_sign_out: tokio::sync::Mutex::default(),
             ended: AtomicBool::new(false),
+            called: Mutex::default(),
             picture: Mutex::default(),
             faces: Mutex::default(),
             meanwhile: Mutex::default(),
@@ -265,6 +268,10 @@ impl ChatAdapter for FakeAdapter {
 
     fn identity(&self) -> Result<Option<String>> {
         Ok(Some("me".into()))
+    }
+
+    fn name(&self) -> Result<Option<String>> {
+        Ok(self.server.called.lock().unwrap().clone())
     }
 
     fn is_signed_out(&self, _err: &anyhow::Error) -> bool {

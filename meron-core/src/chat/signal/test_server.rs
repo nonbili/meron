@@ -143,6 +143,8 @@ pub(super) struct Sent {
     pub to: String,
     pub content: content::Content,
     pub sent: u64,
+    /// Whether it says whose the phone number is.
+    pub proves_number: bool,
 }
 
 pub(super) struct State {
@@ -321,6 +323,32 @@ impl Server {
         drop(state);
         self.changed.send_replace(());
         sent
+    }
+
+    /// The server's own word that something Meron sent has arrived.
+    pub(super) fn deliver_receipt(&self, from: &str, sent: u64) {
+        let mut state = self.state();
+        let received = state.tick();
+        state.queue.push(Queued {
+            from: from.into(),
+            to: Identity::Aci,
+            content: Proto::default(),
+            sent,
+            received,
+            envelope: Some(Envelope {
+                r#type: Some(Type::ServerDeliveryReceipt as i32),
+                source_service_id: Some(from.into()),
+                source_device_id: Some(1),
+                destination_service_id: Some(id(ME).service_id_string()),
+                client_timestamp: Some(sent),
+                server_timestamp: Some(received as u64),
+                ..Envelope::default()
+            }),
+            spoiled: false,
+            done: false,
+        });
+        drop(state);
+        self.changed.send_replace(());
     }
 
     pub(super) fn new_phone(&self, person: &str) {
@@ -731,6 +759,7 @@ impl Link for FakeLink {
                 to,
                 content,
                 sent: timestamp,
+                proves_number: recipient.prove_number,
             });
             results.push(Ok(()));
         }

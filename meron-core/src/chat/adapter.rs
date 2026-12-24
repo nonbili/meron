@@ -366,6 +366,12 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// Whose account it is, as in [`AuthStep::Done`], once signed in.
     fn identity(&self) -> Result<Option<String>>;
 
+    /// What the user is called now, where [`AuthStep::Done`] couldn't tell or it
+    /// may have changed since.
+    fn name(&self) -> Result<Option<String>> {
+        Ok(None)
+    }
+
     /// Whether an error from [`ChatAdapter::run`] means that the session has
     /// ended for good, and not that it is out of reach.
     fn is_signed_out(&self, _err: &anyhow::Error) -> bool {

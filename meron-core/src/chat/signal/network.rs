@@ -69,6 +69,9 @@ pub(super) struct Records {
 pub(super) struct Recipient {
     pub id: ServiceId,
     pub profile_key: Option<ProfileKey>,
+    /// Whether to prove to them that this account has the phone number they
+    /// wrote to.
+    pub prove_number: bool,
 }
 
 /// Why a message didn't reach somebody.
@@ -479,7 +482,7 @@ impl Link for ServerLink {
                     key: key.derive_access_key().to_vec(),
                     certificate,
                 });
-                (recipient.id, access, false)
+                (recipient.id, access, recipient.prove_number)
             })
             .collect();
         let mut sender = self.sender(aci).await?;
@@ -497,10 +500,17 @@ impl Link for ServerLink {
                 .await
         } else {
             let mut results = Vec::new();
-            for (id, access, _) in &to {
+            for (id, access, prove_number) in &to {
                 results.push(
                     sender
-                        .send_message(id, access.as_ref(), body.clone(), timestamp, false, online)
+                        .send_message(
+                            id,
+                            access.as_ref(),
+                            body.clone(),
+                            timestamp,
+                            *prove_number,
+                            online,
+                        )
                         .await,
                 );
             }

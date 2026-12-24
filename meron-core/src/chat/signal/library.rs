@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::Shared;
 use super::account::{
-    self, ACCEPTED, ASKED, Account, BLOCKED, GROUPS, Group, PROFILE_KEYS, RESETS, SENT, STORAGE,
-    TIMERS, Timer,
+    self, ACCEPTED, ASKED, Account, BLOCKED, BY_NUMBER, GROUPS, Group, PROFILE_KEYS, RESETS, SENT,
+    STORAGE, TIMERS, Timer,
 };
 use super::convert::{
     Fetched, aci, capabilities, direct, group_id, job, message_ref, parse_ref, set_blocked,
@@ -92,6 +92,7 @@ impl Shared {
         let account = self.account()?;
         match kind {
             "storage" => {
+                let me = account.me();
                 // An earlier Meron didn't look at all there is.
                 let known = match account.typing_indicators {
                     Some(_) => account::load(&self.store, STORAGE, "version")?,
@@ -101,6 +102,11 @@ impl Shared {
                     && let Some(records) = link.records(key, known).await?
                 {
                     batch = apply_records(&self.store, account, records)?;
+                }
+                // Those records may lack the user's own name, or be out of
+                // reach.
+                if account::is_nameless(&self.store, &me)? {
+                    batch.jobs.push(profile_job(&me));
                 }
                 for (id, _) in self.store.private_all(GROUPS)? {
                     if self.store.private(ASKED, &id)?.is_none()
@@ -127,7 +133,11 @@ impl Shared {
             }
             "profile" => {
                 let id = Aci::parse_from_service_id_string(name).context("not an account id")?;
-                if let Some(key) = account::profile_key(&self.store, name)?
+                let key = match name == account.me() {
+                    true => Some(ProfileKey::create(account.profile_key)),
+                    false => account::profile_key(&self.store, name)?,
+                };
+                if let Some(key) = key
                     && let Some(name_) = link.name(id, key).await?
                     && account::is_nameless(&self.store, name)?
                 {
@@ -281,7 +291,17 @@ impl Shared {
         Ok(Recipient {
             id: account::service_id(aci)?,
             profile_key: account::profile_key(&self.store, aci)?,
+            // Not to a stranger whom the user hasn't answered: some things are
+            // sent without being asked for, or to all in a group.
+            prove_number: self.may_prove(aci)? && self.store.private(ACCEPTED, aci)?.is_some(),
         })
+    }
+
+    /// Whether somebody wrote to the phone number, doesn't know whose it is, and
+    /// isn't blocked.
+    pub(super) fn may_prove(&self, aci: &str) -> Result<bool> {
+        Ok(self.store.private(BY_NUMBER, aci)?.is_some()
+            && self.store.private(BLOCKED, aci)?.is_none())
     }
 }
 
@@ -450,7 +470,8 @@ fn apply_records(
                 if contact.profile_key.len() == 32 {
                     learn_key(store, &mut batch, &id, &contact.profile_key)?;
                 }
-                let name = contact_name(&contact);
+                // The account's own record has the user's name.
+                let name = contact_name(&contact).filter(|_| id != me);
                 if name.is_none()
                     && contact.profile_key.len() == 32
                     && account::is_nameless(store, &id)?

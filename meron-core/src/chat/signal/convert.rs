@@ -84,6 +84,20 @@ pub(super) fn capabilities() -> Capabilities {
     }
 }
 
+/// Somebody got what was sent at these times. If one of them told them whose
+/// phone number they wrote to, they needn't be told again.
+pub(super) fn proof_arrived(
+    store: &ChatStore,
+    who: &str,
+    times: &[u64],
+) -> Result<Option<PrivateWrite>> {
+    let told: Option<Vec<u64>> = account::load(store, account::BY_NUMBER, who)?;
+    match told.is_some_and(|told| times.iter().any(|at| told.contains(at))) {
+        true => account::write::<()>(account::BY_NUMBER, who, None).map(Some),
+        false => Ok(None),
+    }
+}
+
 pub(super) fn direct(aci: &str) -> ConversationPatch {
     ConversationPatch {
         kind: Some(ConversationKind::Direct),
@@ -305,6 +319,8 @@ impl<'a> Converter<'a> {
             }
             ContentBody::SynchronizeMessage(message) => self.sync(message),
             ContentBody::ReceiptMessage(receipt) => {
+                let known = proof_arrived(self.store, &origin.sender, &receipt.timestamp)?;
+                self.batch.private.extend(known);
                 // Whether it reached them says nothing a user can act on.
                 if receipt.r#type() != receipt_message::Type::Delivery {
                     let ours = receipt.timestamp.iter().map(|sent| message_ref(&me, *sent));
