@@ -29,7 +29,8 @@ pub struct ChatAccount {
     /// `telegram`, `signal` or `matrix`.
     pub service: String,
     pub name: String,
-    /// Chats with something unread, leaving out muted and archived ones.
+    /// Unread messages, leaving out muted and archived chats. Only the mentions
+    /// where only those are announced; an invitation counts as one.
     pub unread: i64,
     /// Why it isn't syncing, or empty.
     pub problem: String,

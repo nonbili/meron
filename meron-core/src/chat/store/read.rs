@@ -266,21 +266,24 @@ impl ChatStore {
         Ok(rows)
     }
 
-    /// How many chats have something unread that the user would want to hear of,
-    /// or wait for an answer to an invitation, leaving out muted and archived
-    /// ones.
-    pub fn unread_chats(&self) -> Result<i64> {
+    /// How many unread messages the user would want to hear of, leaving out
+    /// muted and archived chats. Where only mentions count, it is how many of
+    /// those there are. An invitation counts as one.
+    pub fn unread_messages(&self) -> Result<i64> {
         Ok(self
             .conn()
             .prepare_cached(
-                "SELECT count(*) FROM conversations
-                 WHERE archived = 0 AND hidden = 0 AND (invited_by <> '' OR unread > 0 AND muted_until <= ?1
-                   AND (mentions_only = 0 OR EXISTS (
-                     SELECT 1 FROM messages WHERE conversation_id = conversations.id
+                "SELECT COALESCE(sum(CASE
+                   WHEN invited_by <> '' THEN 1
+                   WHEN unread <= 0 OR muted_until > ?1 THEN 0
+                   WHEN mentions_only = 0 THEN unread
+                   ELSE min(unread, (
+                     SELECT count(*) FROM messages WHERE conversation_id = conversations.id
                        AND mentions_me = 1 AND outgoing = 0 AND position > COALESCE(
                          (SELECT position FROM read_markers
                           WHERE conversation_id = conversations.id AND reader = ''),
-                         -9223372036854775808))))",
+                         -9223372036854775808))) END), 0)
+                 FROM conversations WHERE archived = 0 AND hidden = 0",
             )?
             .query_row([crate::chat::runtime::now_ms()], |row| row.get(0))?)
     }

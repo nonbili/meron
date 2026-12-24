@@ -869,7 +869,10 @@ data class ChatAccount(
     /** `telegram`, `signal` or `matrix`. */
     val service: String = "",
     val name: String = "",
-    /** Chats with something unread, leaving out muted and archived ones. */
+    /**
+     * Unread messages, leaving out muted and archived chats. Only the mentions
+     * where only those are announced; an invitation counts as one.
+     */
     val unread: Long = 0L,
     /** Why it isn't syncing, or empty. */
     val problem: String = "",
