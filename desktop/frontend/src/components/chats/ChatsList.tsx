@@ -21,7 +21,16 @@ import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
 import { useNarrowWindow } from '../../lib/useNarrowWindow'
 import { clsx } from '../../lib/utils'
-import { chatKey, chats$, isWaiting, listedAccount, openChat, searchChats, showArchivedChats } from '../../states/chats'
+import {
+  chatKey,
+  chats$,
+  isWaiting,
+  listedAccount,
+  newsIn,
+  openChat,
+  searchChats,
+  showArchivedChats,
+} from '../../states/chats'
 import { ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
@@ -34,9 +43,9 @@ import { chatTitle, kindText, serviceName, useChatLabels, type ChatLabels } from
 const SEARCH_DELAY_MS = 250
 const SEARCH_AGAIN_MS = 1_000
 
-const serviceOf = (accountId: string) => chats$.accounts.get().find(({ id }) => id === accountId)?.service ?? ''
+export const serviceOf = (accountId: string) => chats$.accounts.get().find(({ id }) => id === accountId)?.service ?? ''
 
-const titleOf = (label: ChatLabels, chat: Chat) =>
+export const titleOf = (label: ChatLabels, chat: Chat) =>
   chatTitle(label, serviceOf(chat.account_id), chat.title, chat.to_self)
 
 /** A chat's newest message in a line. */
@@ -48,13 +57,6 @@ function previewText(label: ChatLabels, chat: Chat): string {
   const words = last.text || kindText(label, last.kind)
   const who = last.outgoing ? label('you') : chat.kind === 'group' ? last.sender_name : ''
   return who && words ? `${who}: ${words}` : words
-}
-
-/** What a chat adds to its account's badge, where an invitation counts as one. */
-function newsIn(chat: Chat): number {
-  if (chat.invited) return 1
-  if (chat.muted) return 0
-  return chat.mentions_only ? Math.min(chat.unread, chat.unread_mentions) : chat.unread
 }
 
 const rowClass = (active: boolean) =>
@@ -108,7 +110,17 @@ function RequestsRow({ chats, active }: { chats: Chat[]; active: boolean }) {
   )
 }
 
-function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; service: string }) {
+export function ChatRow({
+  chat,
+  active,
+  service,
+  onOpen = openChat,
+}: {
+  chat: Chat
+  active: boolean
+  service: string
+  onOpen?: (chat: Chat) => unknown
+}) {
   const label = useChatLabels()
   const typing = useValue(chats$.typing[chatKey(chat)])
   const title = titleOf(label, chat)
@@ -119,7 +131,7 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
     <button
       type="button"
       aria-current={active ? 'true' : undefined}
-      onClick={() => void openChat(chat)}
+      onClick={() => void onOpen(chat)}
       onContextMenu={open}
       title={[title, service].filter(Boolean).join('\n')}
       className={rowClass(active)}

@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { ArrowLeft, Ellipsis, MessageCircle } from 'lucide-react'
+import { ArrowLeft, Ellipsis, MessageCircle, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
@@ -22,8 +22,9 @@ import {
   timeline$,
 } from '../../states/chats'
 import { attachToChat } from '../../states/chatFiles'
-import { showToast } from '../../states/ui'
+import { showToast, ui$ } from '../../states/ui'
 import { mediaUrl } from '../../lib/composerMedia'
+import { useTranslation } from '../../lib/i18n'
 import { useFileDrop } from '../../lib/useFileDrop'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
@@ -176,7 +177,9 @@ const onlyRead = (chat: Chat): Chat => ({
 })
 
 function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
+  const { t } = useTranslation()
   const label = useChatLabels()
+  const beside = useValue(ui$.chatBeside)
   const paused = useValue(() => isPaused(listed?.account_id ?? ''))
   const chat = useMemo(() => (listed && paused ? onlyRead(listed) : listed), [listed, paused])
   const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking, thread } = useValue(timeline$)
@@ -324,6 +327,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
           </p>
         </div>
         {openMenu && !thread && <IconButton icon={Ellipsis} size="sm" label={label('more')} onClick={openMenu} />}
+        {beside && <IconButton icon={X} size="sm" label={t('buttons.close')} onClick={closeChat} />}
       </header>
       {menu}
       {error && (

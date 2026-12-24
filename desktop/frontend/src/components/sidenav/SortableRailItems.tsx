@@ -12,6 +12,7 @@ import { settings$, type KanbanBoard } from '../../states/settings'
 import { mail$ } from '../../states/mail'
 import { inboxUnread } from '../../states/mailFolders'
 import { boardUnreadCount } from '../../lib/boardUnread'
+import { chatsUnread } from '../../states/chats'
 import { Avatar } from '../avatar/Avatar'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { serviceName, useChatLabels } from '../chats/labels'
@@ -82,7 +83,7 @@ function useBoardUnread(board: SortableBoardProps['board']): number {
           board.columns,
           mail$.foldersByAccount.get(),
           unifiedAccounts().map((account) => account.id),
-        )
+        ) + chatsUnread(board.columns)
       : 0,
   )
 }

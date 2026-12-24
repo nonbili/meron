@@ -14,9 +14,14 @@ import type {
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
 import { chatText, serviceName, type ChatLabel } from '../components/chats/labels'
+import { chatsIn, type ChatSource } from '../lib/chatSources'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
 import { confirmAction, showToast, ui$ } from './ui'
+
+export type ChatRef = { account_id: string; id: number }
+
+export const chatKey = (chat: ChatRef) => `${chat.account_id}:${chat.id}`
 
 /** Chats on other services (Telegram, Signal, Matrix). Mail shown as a conversation is
  *  `components/chat` and `states/mail`. */
@@ -53,6 +58,8 @@ export const chats$ = observable({
   leaving: {} as Record<string, boolean>,
   /** Who is typing in each chat. */
   typing: {} as Record<string, string>,
+  // An id is one account's own, and isn't told apart by itself.
+  ...({ list_keyExtractor: chatKey, folders_keyExtractor: chatKey } as object),
 })
 
 /** The messages of the open chat. */
@@ -79,16 +86,27 @@ export const timeline$ = observable({
   seeking: false,
 })
 
-type ChatRef = { account_id: string; id: number }
-
-export const chatKey = (chat: ChatRef) => `${chat.account_id}:${chat.id}`
-
 /** What is being written goes by this: a thread has its own. */
 export const draftKey = (key: string, thread: string) => (thread ? `${key}#${thread}` : key)
 
 /** Whether it is up to the user to let a chat in: an invitation, or a stranger
  *  who wrote first. */
 export const isWaiting = (chat: Chat) => chat.invited || chat.request
+
+/** What a chat adds to its account's badge, where an invitation counts as one. */
+export function newsIn(chat: Chat): number {
+  if (chat.invited) return 1
+  if (chat.muted) return 0
+  return chat.mentions_only ? Math.min(chat.unread, chat.unread_mentions) : chat.unread
+}
+
+/** What is new in the chats that columns or a smart folder list, each once. */
+export function chatsUnread(sources: ChatSource[]): number {
+  // Only the archived ones are known while those are shown.
+  const chats = chats$.archived.get() ? [] : (chats$.list.get() ?? [])
+  const listed = new Set(sources.flatMap((source) => chatsIn(source, chats, chats$.folders.get())))
+  return [...listed].reduce((sum, chat) => sum + newsIn(chat), 0)
+}
 
 /** The commands' parameters for the chat a key names. */
 function chatOf(key: string) {
@@ -351,6 +369,7 @@ export function stopSeeking() {
 
 export function closeChat() {
   chats$.selected.set('')
+  ui$.chatBeside.set(false)
   session = null
   timeline$.assign({
     key: '',
@@ -494,6 +513,7 @@ export function openChats(accountId = '') {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   ui$.calendarOpen.set(false)
   ui$.scheduledOpen.set(false)
+  ui$.chatBeside.set(false)
   ui$.chatsOpen.set(true)
 }
 

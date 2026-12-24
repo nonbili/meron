@@ -120,6 +120,9 @@ export const ui$ = observable({
   scheduledOpen: false,
   // Chats on other services, likewise: the list of them and the open one.
   chatsOpen: false,
+  /** Whether the open chat is shown beside a board or a mail list, in the
+   *  conversation's place. */
+  chatBeside: false,
   contactsOpen: false,
   // Command palette (⌘/Ctrl+K). Ephemeral: open flag, search query, and the
   // highlighted row index.
@@ -208,6 +211,7 @@ export function leaveMainViews() {
   ui$.calendarOpen.set(false)
   ui$.scheduledOpen.set(false)
   ui$.chatsOpen.set(false)
+  ui$.chatBeside.set(false)
 }
 
 // Success confirmations last ~2.2s; errors stay until dismissed or replaced.

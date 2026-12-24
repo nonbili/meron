@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react'
 import { Loader2, Pause, Rss, Search } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
@@ -31,11 +31,14 @@ export function KanbanColumnMinimized({
   column,
   wrapper,
   onContextMenu,
+  chats,
 }: {
   boardId: string
   column: KanbanColumn
   wrapper: ColumnWrapper
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void
+  /** What a column of chats shows in place of a mail folder's. */
+  chats?: { avatar: ReactNode; unread: number }
 }) {
   const { t } = useTranslation()
   const key = kanbanColumnKey(column)
@@ -55,7 +58,7 @@ export function KanbanColumnMinimized({
   const overWallpaper = !!boardWallpaper(
     useValue(settings$.kanbanBoards).find((board) => board.id === boardId)?.wallpaper,
   )
-  const columnUnreadCount = kanbanColumnUnreadCount(column, unreadCount, rawThreads)
+  const columnUnreadCount = chats ? chats.unread : kanbanColumnUnreadCount(column, unreadCount, rawThreads)
   const columnAccount = column.accountId !== 'unified' ? accounts.find((a) => a.id === column.accountId) : undefined
   const columnAccountLabel = columnAccount ? columnAccount.display_name || columnAccount.email || columnAccount.id : ''
   const isPaused = !!columnAccount?.paused
@@ -109,14 +112,16 @@ export function KanbanColumnMinimized({
       }}
     >
       <div className="relative shrink-0">
-        <AccountAvatar
-          accountId={column.accountId}
-          name={columnAccountLabel || accountLabel(column.accountId, accounts)}
-          src={columnAccount?.avatar_url}
-          size={26}
-          fallback={isRss ? <Rss size={13} /> : undefined}
-          className={isPaused ? 'grayscale opacity-40' : undefined}
-        />
+        {chats?.avatar ?? (
+          <AccountAvatar
+            accountId={column.accountId}
+            name={columnAccountLabel || accountLabel(column.accountId, accounts)}
+            src={columnAccount?.avatar_url}
+            size={26}
+            fallback={isRss ? <Rss size={13} /> : undefined}
+            className={isPaused ? 'grayscale opacity-40' : undefined}
+          />
+        )}
         {isPaused && (
           <span
             className="absolute -bottom-1 -right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-black/60 text-white/80 ring-2 ring-chats"

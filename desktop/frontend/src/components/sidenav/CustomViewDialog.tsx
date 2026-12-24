@@ -22,6 +22,7 @@ import { Dialog } from '../dialog/Dialog'
 import { RemoveImageBadge } from '../dialog/RemoveImageBadge'
 import { TextInput } from '../field/Field'
 import { Form } from '../field/Form'
+import { useChatSourceGroups } from '../chats/useChatSourceGroups'
 import { AccountSection } from '../kanban/AccountSection'
 import { SearchOptions } from '../search/SearchOptions'
 
@@ -154,6 +155,12 @@ export function CustomViewDialog({
     [accounts, foldersByAccount],
   )
 
+  const chatSources = useChatSourceGroups(true)
+  const chatGroups = useMemo(
+    () => chatSources.map((group) => ({ ...group, tree: buildFolderTree(group.folders) })),
+    [chatSources],
+  )
+
   function toggle(keys: string[], next: boolean) {
     setSelected((current) => {
       const updated = new Set(current)
@@ -173,7 +180,9 @@ export function CustomViewDialog({
     // desktop's, so those stay.
     const candidates = [
       ...(view?.folders ?? []).filter((folder) => isLocalAccountId(folder.accountId) || !folderGone(folder)),
-      ...groups.flatMap(({ accountId, folders }) => folders.map((folder) => ({ accountId, folderId: folder.id }))),
+      ...[...groups, ...chatGroups].flatMap(({ accountId, folders }) =>
+        folders.map((folder) => ({ accountId, folderId: folder.id })),
+      ),
     ]
     const picked = new Map(candidates.map((folder) => [kanbanColumnKey(folder), folder]))
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
@@ -254,7 +263,8 @@ export function CustomViewDialog({
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
-          {groups.map((group) => (
+          {/* A saved search is one of mail. */}
+          {[...groups, ...(query.trim() ? [] : chatGroups)].map((group) => (
             <AccountSection key={group.accountId} group={group} selected={selected} onToggle={toggle} />
           ))}
         </div>

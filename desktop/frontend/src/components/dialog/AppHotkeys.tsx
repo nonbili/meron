@@ -13,7 +13,7 @@ import {
   showToast,
 } from '../../states/ui'
 import { settings$ } from '../../states/settings'
-import { openChats } from '../../states/chats'
+import { chats$, openChats } from '../../states/chats'
 import { railItems } from '../../states/rail'
 import { accounts$ } from '../../states/accounts'
 import {
@@ -83,7 +83,13 @@ function threadSearchVisible(): boolean {
 // The full calendar, Scheduled and chats replace mail; the event editor (from either calendar,
 // the panel included) is a modal over it.
 function mailCovered(): boolean {
-  return ui$.calendarOpen.peek() || ui$.scheduledOpen.peek() || ui$.chatsOpen.peek() || !!calendar$.editor.peek()
+  return (
+    ui$.calendarOpen.peek() ||
+    ui$.scheduledOpen.peek() ||
+    ui$.chatsOpen.peek() ||
+    ui$.chatBeside.peek() ||
+    !!calendar$.editor.peek()
+  )
 }
 
 // Bare shortcuts are thread-list/conversation actions. They apply in the kanban

@@ -54,6 +54,7 @@ import { ContactsView } from './components/contacts/ContactsView'
 import { ScheduledList, ScheduledReader } from './components/scheduled/ScheduledView'
 import { ChatsList } from './components/chats/ChatsList'
 import { ChatPane } from './components/chats/ChatPane'
+import { chats$ } from './states/chats'
 import { useNarrowWindow } from './lib/useNarrowWindow'
 
 export default function App() {
@@ -66,6 +67,7 @@ export default function App() {
   const calendarOpen = useValue(ui$.calendarOpen)
   const scheduledOpen = useValue(ui$.scheduledOpen)
   const chatsOpen = useValue(ui$.chatsOpen)
+  const chatBeside = useValue(ui$.chatBeside)
   const contactsOpen = useValue(ui$.contactsOpen)
   const narrow = useNarrowWindow()
   const fullContacts = contactsOpen && narrow
@@ -150,14 +152,12 @@ export default function App() {
                 boardId={activeBoardId}
                 aside={
                   <KanbanConversationPane
-                    open={showKanbanMessagePane}
+                    open={chatBeside || showKanbanMessagePane}
                     widthPercent={kanbanPaneWidth}
                     resizeTitle={t('layout.resizeConversation')}
                     onResizeStart={startKanbanResize}
                   >
-                    <ErrorBoundary label="conversation">
-                      <MessagePane />
-                    </ErrorBoundary>
+                    <ErrorBoundary label="conversation">{chatBeside ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
                   </KanbanConversationPane>
                 }
               />
@@ -179,9 +179,7 @@ export default function App() {
             !fullContacts &&
             !activeBoardId &&
             !calendarOpen && (
-              <ErrorBoundary label="conversation">
-                <MessagePane />
-              </ErrorBoundary>
+              <ErrorBoundary label="conversation">{chatBeside ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
             )
           )}
 

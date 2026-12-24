@@ -67,6 +67,8 @@ import { AccountAvatar } from '../avatar/AccountAvatar'
 import { IconButton } from '../button/IconButton'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { FolderSwitcher } from '../menu/FolderSwitcher'
+import { ChatColumn } from '../chats/ChatColumn'
+import { isChatSource } from '../../lib/chatSources'
 import { KanbanThreadCard } from './KanbanThreadCard'
 import { KanbanColumnMinimized } from './KanbanColumnMinimized'
 import { BulkActionBar, type BulkActionBarHandle } from '../threads/BulkActionBar'
@@ -870,21 +872,23 @@ export function SortableColumn({
     opacity: isDragging ? 0.5 : undefined,
     zIndex: isDragging ? 30 : undefined,
   }
+  const wrapper: ColumnWrapper = {
+    setNodeRef: setColumnNodeRef,
+    setHandleRef: setActivatorNodeRef,
+    scrollIntoView: scrollColumnIntoView,
+    // A column passing over during a reorder is not a drop into this one.
+    isOver: isOver && active?.data.current?.type === 'thread',
+    isDragging,
+    dropRejection,
+    style,
+    dragHandle: { ...attributes, ...listeners },
+  }
+  if (isChatSource(column.accountId)) return <ChatColumn boardId={boardId} column={column} wrapper={wrapper} />
   return (
     <KanbanColumnContent
       boardId={boardId}
       column={column}
-      wrapper={{
-        setNodeRef: setColumnNodeRef,
-        setHandleRef: setActivatorNodeRef,
-        scrollIntoView: scrollColumnIntoView,
-        // A column passing over during a reorder is not a drop into this one.
-        isOver: isOver && active?.data.current?.type === 'thread',
-        isDragging,
-        dropRejection,
-        style,
-        dragHandle: { ...attributes, ...listeners },
-      }}
+      wrapper={wrapper}
       onMoveThread={onMoveThread}
       onSearchColumn={onSearchColumn}
       threadMenu={threadMenu}

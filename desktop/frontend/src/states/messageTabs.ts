@@ -458,6 +458,7 @@ export function currentConversationThread() {
 // there, never twice; any other shows in Current. Returns whether it went to
 // Current.
 export function showPickedThread(threadId: string) {
+  ui$.chatBeside.set(false)
   const kept = compose$.tabs.peek().find((tab) => tab.kind === 'thread' && tab.threadId === threadId)
   // Leave any open tab first so the selectedThread retarget is recorded as the
   // Current tab's thread (conversationThread) rather than skipped.
