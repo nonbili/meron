@@ -225,11 +225,7 @@ export function ChatBubble({
           className="mx-3 mt-0.5 flex cursor-pointer items-center gap-1 text-xs font-medium text-accent hover:underline"
         >
           <MessagesSquare size={12} aria-hidden="true" />
-          {message.in_thread
-            ? label('inThread')
-            : message.replies === 1
-              ? label('oneReply')
-              : label('replies', { count: message.replies })}
+          {message.in_thread ? label('inThread') : label('replies', { count: message.replies })}
         </button>
       )}
       {message.reactions.length > 0 && (
