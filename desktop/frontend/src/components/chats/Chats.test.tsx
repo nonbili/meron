@@ -463,6 +463,55 @@ it('shows formatting, and links only to places it may open', async () => {
   expect(view.queryByRole('button', { name: 'Hidden text. Click to show it.' })).toBeNull()
 })
 
+it('tells the @names in a Telegram message apart', async () => {
+  const run = (text: string, styles: string[] = []) => ({ text, styles, url: '' })
+  const text = 'ask @ada_l, @bob or ada@example.org, not @ada@example.org or https://t.me/@cleo'
+  const runs = [run(text), run(' @code', ['code']), run('@Ada L', ['mention'])]
+  answers['chat.messages'] = () => page([message(11, 'See you there'), message(10, '', { runs })])
+  const view = await openBob()
+  const names = [...view.getByText('@ada_l').closest('article')!.querySelectorAll('span.font-medium')]
+  expect(names.map((name) => name.textContent)).toEqual(['@ada_l', '@bob', '@Ada L'])
+  expect(view.getByText('@ada_l').closest('article')!.textContent).toContain(`${text} @code@Ada L`)
+})
+
+it('opens and copies a link from its menu', async () => {
+  const [opened, copied]: string[][] = [[], []]
+  const runtime = (window as any).runtime
+  ;(window as any).runtime = {
+    ...runtime,
+    BrowserOpenURL: (url: string) => opened.push(url),
+    ClipboardSetText: async (text: string) => !!copied.push(text),
+  }
+  answers['chat.messages'] = () =>
+    page([message(11, 'See you there'), message(10, 'at https://example.org/garden now')])
+  const view = await openBob()
+  fireEvent.contextMenu(view.getByRole('link'))
+  fireEvent.click(await view.findByText('Open link'))
+  expect(opened).toEqual(['https://example.org/garden'])
+  fireEvent.contextMenu(view.getByRole('link'))
+  // What can be done with the message is there too.
+  expect(await view.findByText('Copy text')).toBeTruthy()
+  fireEvent.click(view.getByText('Copy link address'))
+  await waitFor(() => expect(copied).toEqual(['https://example.org/garden']))
+  menuOf(view.getByText('See you there'))
+  expect(await view.findByText('Copy text')).toBeTruthy()
+  expect(view.queryByText('Open link')).toBeNull()
+  ;(window as any).runtime = runtime
+})
+
+it('copies a block of code', async () => {
+  const copied: string[] = []
+  const runtime = (window as any).runtime
+  ;(window as any).runtime = { ...runtime, ClipboardSetText: async (text: string) => !!copied.push(text) }
+  const code = 'let a = 1\nlet b = 2'
+  answers['chat.messages'] = () =>
+    page([message(11, 'See you there'), message(10, '', { runs: [{ text: code, styles: ['pre'], url: '' }] })])
+  const view = await openBob()
+  fireEvent.click(view.getByRole('button', { name: 'Copy code' }))
+  await waitFor(() => expect(copied).toEqual([code]))
+  ;(window as any).runtime = runtime
+})
+
 it('finds messages and opens the chat at one, pages back', async () => {
   answers['chat.search'] = () => ({
     hits: [
