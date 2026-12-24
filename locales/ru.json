@@ -1774,6 +1774,8 @@
   "settings.swipe.right": "Свайп вправо",
   "settings.swipe.left": "Свайп влево",
   "settings.swipe.none": "Ничего не делать",
+  "settings.swipe.messageToReply": "Свайп сообщения влево для ответа",
+  "settings.swipe.messageToReplyHint": "Цитирует это сообщение вместо перехода к следующей переписке.",
   "settings.sections.typography": "Шрифты",
   "settings.shareSyncLog": "Поделиться журналом синхронизации",
   "settings.shareSyncLogHint": "Экспорт журнала последних фоновых синхронизаций для диагностики",

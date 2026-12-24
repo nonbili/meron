@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Naar rechts vegen",
   "settings.swipe.left": "Naar links vegen",
   "settings.swipe.none": "Niets doen",
+  "settings.swipe.messageToReply": "Bericht naar links vegen om te beantwoorden",
+  "settings.swipe.messageToReplyHint": "Citeert dat bericht in plaats van naar het volgende gesprek te gaan.",
   "settings.sections.typography": "Typografie",
   "settings.shareSyncLog": "Synchronisatielogboek delen",
   "settings.shareSyncLogHint": "Recente synchronisatieactiviteit op de achtergrond exporteren voor probleemoplossing",

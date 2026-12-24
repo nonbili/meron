@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Pühi paremale",
   "settings.swipe.left": "Pühi vasakule",
   "settings.swipe.none": "Ära tee midagi",
+  "settings.swipe.messageToReply": "Vastamiseks pühi sõnumit vasakule",
+  "settings.swipe.messageToReplyHint": "Tsiteerib seda sõnumit, selle asemel et liikuda järgmisele vestlusele.",
   "settings.sections.typography": "Tüpograafia",
   "settings.shareSyncLog": "Jaga sünkroonimise logi",
   "settings.shareSyncLogHint": "Ekspordi hiljutine taustsünkroonimise tegevus tõrkeotsinguks",

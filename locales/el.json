@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Σάρωση δεξιά",
   "settings.swipe.left": "Σάρωση αριστερά",
   "settings.swipe.none": "Καμία ενέργεια",
+  "settings.swipe.messageToReply": "Σάρωση μηνύματος αριστερά για απάντηση",
+  "settings.swipe.messageToReplyHint": "Παραθέτει το μήνυμα, αντί να μεταβαίνει στην επόμενη συνομιλία.",
   "settings.sections.typography": "Τυπογραφία",
   "settings.shareSyncLog": "Κοινή χρήση αρχείου καταγραφής συγχρονισμού",
   "settings.shareSyncLogHint": "Εξαγωγή πρόσφατης δραστηριότητας συγχρονισμού παρασκηνίου για αντιμετώπιση προβλημάτων",

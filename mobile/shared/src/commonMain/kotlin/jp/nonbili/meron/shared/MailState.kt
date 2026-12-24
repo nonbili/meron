@@ -860,6 +860,62 @@ fun replyQuoteAttribution(
     return "On $dateLabel, $sender wrote:"
 }
 
+// The elements the core marks as a message's quoted tail (see quote.rs).
+private const val HTML_QUOTE_MARK = "data-meron-quote"
+private val HTML_TAG = Regex("""<(/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>""")
+private val HTML_VOID_TAGS = setOf("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr")
+private val HTML_VISIBLE = Regex("""(?i)<img\b|[^\s\u00a0]""")
+
+/** [html] without the elements the core marked as its quoted tail. The core
+ *  serializes what it marks, so every element is closed and every attribute
+ *  quoted. */
+private fun withoutMarkedQuote(html: String): String {
+    val kept = StringBuilder()
+    var from = 0
+    // The marked element being dropped, and how many of its name are open inside it.
+    var dropping = ""
+    var depth = 0
+    for (tag in HTML_TAG.findAll(html)) {
+        val name = tag.groupValues[2].lowercase()
+        val closing = tag.groupValues[1].isNotEmpty()
+        if (dropping.isNotEmpty()) {
+            if (name != dropping) continue
+            depth += if (closing) -1 else 1
+            if (depth == 0) {
+                dropping = ""
+                from = tag.range.last + 1
+            }
+        } else if (!closing && tag.groupValues[3].contains(" $HTML_QUOTE_MARK=")) {
+            kept.append(html, from, tag.range.first)
+            from = tag.range.last + 1
+            if (name !in HTML_VOID_TAGS) {
+                dropping = name
+                depth = 1
+            }
+        }
+    }
+    if (dropping.isEmpty()) kept.append(html, from, html.length)
+    return kept.toString()
+}
+
+/** The message as it is quoted in a reply to it alone: without the earlier mail
+ *  it quotes under its own text, so replies don't carry the thread along. Left
+ *  whole where nothing else would remain. */
+fun MessageBody.withoutQuotedTail(): MessageBody {
+    val ownBody = bodyQuoteStart?.takeIf { it in 1 until body.length }?.let { body.substring(0, it).trimEnd() }.orEmpty()
+    val ownHtml = if (bodyHtml.contains(HTML_QUOTE_MARK)) withoutMarkedQuote(bodyHtml) else bodyHtml
+    val htmlRemains =
+        (HTML_BODY.find(ownHtml)?.groupValues?.get(1) ?: ownHtml)
+            .replace("&nbsp;", " ")
+            .replace(HTML_TAG) { if (it.groupValues[2].equals("img", ignoreCase = true)) it.value else "" }
+            .contains(HTML_VISIBLE)
+    return copy(
+        body = ownBody.ifBlank { body },
+        bodyHtml = if (htmlRemains) ownHtml else bodyHtml,
+        bodyQuoteStart = if (ownBody.isBlank()) bodyQuoteStart else null,
+    )
+}
+
 // Whether a reply to this message has anything to quote.
 fun hasReplyQuote(message: MessageBody): Boolean = message.body.isNotBlank() || message.bodyHtml.isNotBlank()
 

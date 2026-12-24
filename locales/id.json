@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Geser ke kanan",
   "settings.swipe.left": "Geser ke kiri",
   "settings.swipe.none": "Tidak melakukan apa pun",
+  "settings.swipe.messageToReply": "Geser pesan ke kiri untuk membalas",
+  "settings.swipe.messageToReplyHint": "Mengutip pesan tersebut, bukan berpindah ke percakapan berikutnya.",
   "settings.sections.typography": "Tipografi",
   "settings.shareSyncLog": "Bagikan log sinkronisasi",
   "settings.shareSyncLogHint": "Ekspor aktivitas sinkronisasi latar belakang terbaru untuk pemecahan masalah",

@@ -70,6 +70,8 @@ internal class QuickReplyBar(
     val onChange: (String) -> Unit,
     val attachments: List<DraftAttachment>,
     val failure: String,
+    /** The message the user chose to answer; null when the reply answers the conversation. */
+    val replyingTo: ReplyingTo?,
     val hasContent: Boolean,
     val sending: Boolean,
     val sendShortcutMode: SendShortcutMode,
@@ -437,6 +439,7 @@ internal fun MeronMobileState.quickReplyBar(
         onChange = ::onQuickReplyBodyChange,
         attachments = if (active) quickReplyAttachments else emptyList(),
         failure = if (active) quickReplyFailure else "",
+        replyingTo = if (active) chosenReplyTarget()?.let { ReplyingTo(it, ::clearReplyTarget) } else null,
         hasContent = active && !quickReplyIsBlank() && quickReplyAttachmentsLoad == null,
         sending = active && quickReplySendInFlight,
         sendShortcutMode = sendShortcutMode,

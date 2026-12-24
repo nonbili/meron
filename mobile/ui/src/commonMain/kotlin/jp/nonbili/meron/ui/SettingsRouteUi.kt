@@ -189,6 +189,11 @@ internal fun SettingsRouteContent(
                 swipeEndToStartAction = action
                 saveSwipeAction(prefs, SWIPE_END_TO_START_PREF, action)
             },
+            swipeMessageToReply = swipeMessageToReply,
+            onToggleSwipeMessageToReply = {
+                swipeMessageToReply = !swipeMessageToReply
+                saveAppBoolean(prefs, SWIPE_MESSAGE_TO_REPLY_PREF, swipeMessageToReply)
+            },
             conversationToolbar = conversationToolbar,
             onConversationToolbarChange = { actions ->
                 conversationToolbar = actions

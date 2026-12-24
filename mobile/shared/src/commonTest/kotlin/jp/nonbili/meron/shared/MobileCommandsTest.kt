@@ -1486,6 +1486,24 @@ class MobileCommandsTest {
     }
 
     @Test
+    fun withoutQuotedTailKeepsOnlyWhatTheSenderWrote() {
+        val body = "Lunch?\n\nOn Mon, Ann wrote:\n> First"
+        val html =
+            """<html><head><style>p{}</style></head><body><div><p title="a > b">Lunch?</p><br data-meron-quote="">""" +
+                """<div class="gmail_quote" data-meron-quote="">On Mon<div>First</div></div></div><p>PS</p></body></html>"""
+        val message = MessageBody(id = "m", from = "Jane", to = "", subject = "Hi", body = body, bodyHtml = html, bodyQuoteStart = 8)
+
+        val own = message.withoutQuotedTail()
+        assertEquals("Lunch?", own.body)
+        assertEquals("""<html><head><style>p{}</style></head><body><div><p title="a > b">Lunch?</p></div><p>PS</p></body></html>""", own.bodyHtml)
+        assertEquals(own, own.withoutQuotedTail())
+
+        // Nothing but a quote is quoted whole.
+        val quoteOnly = message.copy(bodyQuoteStart = 0, bodyHtml = """<body><div data-meron-quote="">First</div>&nbsp;</body>""")
+        assertEquals(quoteOnly, quoteOnly.withoutQuotedTail())
+    }
+
+    @Test
     fun withReplyQuoteAppendsTheQuoteToTheSentReply() {
         val params = SendMailParams(accountId = "a", to = "jane@example.com", subject = "Re: Hi", body = "Sounds good")
         val quote = "\n\nOn Mon, Jane wrote:\n> Lunch?"

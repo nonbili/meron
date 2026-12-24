@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "السحب لليمين",
   "settings.swipe.left": "السحب لليسار",
   "settings.swipe.none": "لا شيء",
+  "settings.swipe.messageToReply": "السحب لليسار على رسالة للرد",
+  "settings.swipe.messageToReplyHint": "يقتبس تلك الرسالة بدلاً من الانتقال إلى المحادثة التالية.",
   "settings.sections.typography": "الخطوط",
   "settings.shareSyncLog": "مشاركة سجل المزامنة",
   "settings.shareSyncLogHint": "تصدير نشاط المزامنة في الخلفية الأخير لاستكشاف الأخطاء وإصلاحها",

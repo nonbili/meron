@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "ปัดขวา",
   "settings.swipe.left": "ปัดซ้าย",
   "settings.swipe.none": "ไม่ทำอะไร",
+  "settings.swipe.messageToReply": "ปัดข้อความไปทางซ้ายเพื่อตอบกลับ",
+  "settings.swipe.messageToReplyHint": "อ้างอิงข้อความนั้นแทนการไปยังการสนทนาถัดไป",
   "settings.sections.typography": "รูปแบบตัวอักษร",
   "settings.shareSyncLog": "แชร์บันทึกการซิงค์",
   "settings.shareSyncLogHint": "ส่งออกกิจกรรมการซิงค์ในเบื้องหลังล่าสุดเพื่อแก้ไขปัญหา",

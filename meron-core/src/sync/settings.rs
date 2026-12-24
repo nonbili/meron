@@ -23,6 +23,7 @@ const SYNCED_SETTINGS: &[&str] = &[
     "mobile.app.mark_as_read_after_v1",
     "mobile.app.quote_replies_v1",
     "mobile.app.swipe_end_to_start_v1",
+    "mobile.app.swipe_message_to_reply_v1",
     "mobile.app.swipe_start_to_end_v1",
     "mobile.app.tasks_enabled_v1",
     "mobile.kanban.kanban_boards_v1",

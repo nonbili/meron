@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Vuốt sang phải",
   "settings.swipe.left": "Vuốt sang trái",
   "settings.swipe.none": "Không làm gì",
+  "settings.swipe.messageToReply": "Vuốt thư sang trái để trả lời",
+  "settings.swipe.messageToReplyHint": "Trích dẫn thư đó thay vì chuyển sang cuộc hội thoại tiếp theo.",
   "settings.sections.typography": "Kiểu chữ",
   "settings.shareSyncLog": "Chia sẻ nhật ký đồng bộ hóa",
   "settings.shareSyncLogHint": "Xuất hoạt động đồng bộ hóa nền gần đây để khắc phục sự cố",

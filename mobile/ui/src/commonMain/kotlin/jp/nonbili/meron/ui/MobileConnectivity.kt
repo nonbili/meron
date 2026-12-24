@@ -56,6 +56,7 @@ internal data class QuickReplySchedule(
     val barBody: String,
     val barSignature: QuickReplySignature,
     val barQuote: String,
+    val barTarget: MessageBody?,
     val barAttachments: List<DraftAttachment>,
     val bubble: MessageBody,
     /** The reply as its draft holds it, without a draft id. */

@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Csúsztatás jobbra",
   "settings.swipe.left": "Csúsztatás balra",
   "settings.swipe.none": "Nincs művelet",
+  "settings.swipe.messageToReply": "Üzenet balra csúsztatása a válaszhoz",
+  "settings.swipe.messageToReplyHint": "Idézi az üzenetet, ahelyett hogy a következő beszélgetésre lépne.",
   "settings.sections.typography": "Tipográfia",
   "settings.shareSyncLog": "Szinkronizálási napló megosztása",
   "settings.shareSyncLogHint": "A legutóbbi háttérszinkronizálási tevékenység exportálása hibaelhárításhoz",

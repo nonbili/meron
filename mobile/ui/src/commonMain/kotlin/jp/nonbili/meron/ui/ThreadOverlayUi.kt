@@ -96,6 +96,9 @@ internal fun OpenThreadPager(
                                 pageThread
                                     ?.takeIf { active && !threadIdIsRss(it.id) }
                                     ?.let { SelectionQuoter { message, selection, fromReader -> quoteSelectionInReply(message, selection, fromReader) } },
+                            LocalReplyFromBar provides
+                                pageThread?.takeIf { active && !threadIdIsRss(it.id) }?.let { ::chooseReplyTarget },
+                            LocalSwipeMessageToReply provides swipeMessageToReply,
                             LocalQuickReplyFocusRequest provides quickReplyFocusRequest.takeIf { active },
                             LocalOwnSignature provides ownSignature,
                         ) {

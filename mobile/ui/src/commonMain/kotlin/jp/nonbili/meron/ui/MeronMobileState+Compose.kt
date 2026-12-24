@@ -784,7 +784,7 @@ internal fun MeronMobileState.canReplyAllToThread(
     messages: List<MessageBody> = this.messages,
 ): Boolean {
     if (thread == null || threadIdIsRss(thread.id)) return false
-    val parent = quickReplyParent(thread, messages) ?: return false
+    val parent = quickReplyAnswered(thread, messages) ?: return false
     return replyAllAddsRecipients(parent)
 }
 

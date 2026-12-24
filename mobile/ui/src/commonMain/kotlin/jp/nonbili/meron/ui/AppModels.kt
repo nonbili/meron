@@ -229,6 +229,10 @@ internal const val CONVERSATION_FOOTER_PREF = "conversation_footer_v1"
 internal const val SWIPE_START_TO_END_PREF = "swipe_start_to_end_v1"
 internal const val SWIPE_END_TO_START_PREF = "swipe_end_to_start_v1"
 
+/** Whether swiping a message left, in a conversation, answers it instead of
+ *  moving to the next conversation. */
+internal const val SWIPE_MESSAGE_TO_REPLY_PREF = "swipe_message_to_reply_v1"
+
 /** Which actions sit on a conversation's top bar, in order (see ConversationToolbarUi.kt). */
 internal const val CONVERSATION_TOOLBAR_PREF = "conversation_toolbar_v1"
 

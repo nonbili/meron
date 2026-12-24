@@ -361,6 +361,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 swipeEndToStartAction = loadSwipeAction(prefs, SWIPE_END_TO_START_PREF)
             }
 
+            settingKeyFor(SWIPE_MESSAGE_TO_REPLY_PREF) -> {
+                swipeMessageToReply = loadAppBoolean(prefs, SWIPE_MESSAGE_TO_REPLY_PREF, false)
+            }
+
             settingKeyFor(CONVERSATION_TOOLBAR_PREF) -> {
                 conversationToolbar = loadConversationToolbar(prefs)
             }

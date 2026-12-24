@@ -203,6 +203,8 @@ internal fun SettingsScreen(
     onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
     swipeEndToStartAction: SwipeAction,
     onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
+    swipeMessageToReply: Boolean,
+    onToggleSwipeMessageToReply: () -> Unit,
     conversationToolbar: List<ConversationToolbarAction>,
     onConversationToolbarChange: (List<ConversationToolbarAction>) -> Unit,
     showUnreadBadges: Boolean,
@@ -500,6 +502,8 @@ internal fun SettingsScreen(
                     onSwipeStartToEndActionChange = onSwipeStartToEndActionChange,
                     swipeEndToStartAction = swipeEndToStartAction,
                     onSwipeEndToStartActionChange = onSwipeEndToStartActionChange,
+                    swipeMessageToReply = swipeMessageToReply,
+                    onToggleSwipeMessageToReply = onToggleSwipeMessageToReply,
                     conversationToolbarCount = conversationToolbar.size,
                     onOpenConversationToolbar = { settingsNavController.navigate(SettingsRoutes.ConversationToolbar) },
                     remoteImageSenderCount = remoteImageSenders.size,
@@ -1334,6 +1338,8 @@ internal fun SettingsMessagesPage(
     onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
     swipeEndToStartAction: SwipeAction,
     onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
+    swipeMessageToReply: Boolean,
+    onToggleSwipeMessageToReply: () -> Unit,
     conversationToolbarCount: Int,
     onOpenConversationToolbar: () -> Unit,
     remoteImageSenderCount: Int,
@@ -1487,6 +1493,15 @@ internal fun SettingsMessagesPage(
                 title = tr("settings.swipe.left"),
                 action = if (rtl) swipeStartToEndAction else swipeEndToStartAction,
                 onChange = if (rtl) onSwipeStartToEndActionChange else onSwipeEndToStartActionChange,
+            )
+        }
+        item {
+            SettingsToggleRow(
+                icon = Icons.AutoMirrored.Filled.Reply,
+                title = tr("settings.swipe.messageToReply"),
+                hint = tr("settings.swipe.messageToReplyHint"),
+                checked = swipeMessageToReply,
+                onToggle = onToggleSwipeMessageToReply,
             )
         }
 

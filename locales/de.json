@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Nach rechts wischen",
   "settings.swipe.left": "Nach links wischen",
   "settings.swipe.none": "Nichts tun",
+  "settings.swipe.messageToReply": "Nachricht nach links wischen, um zu antworten",
+  "settings.swipe.messageToReplyHint": "Zitiert diese Nachricht, statt zur nächsten Konversation zu wechseln.",
   "settings.sections.typography": "Typografie",
   "settings.shareSyncLog": "Sync-Protokoll teilen",
   "settings.shareSyncLogHint": "Aktuelle Hintergrundsynchronisierungsaktivität zur Fehlerbehebung exportieren",

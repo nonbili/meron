@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Balayer vers la droite",
   "settings.swipe.left": "Balayer vers la gauche",
   "settings.swipe.none": "Ne rien faire",
+  "settings.swipe.messageToReply": "Balayer un message vers la gauche pour répondre",
+  "settings.swipe.messageToReplyHint": "Cite ce message au lieu de passer à la conversation suivante.",
   "settings.sections.typography": "Typographie",
   "settings.shareSyncLog": "Partager le journal de synchronisation",
   "settings.shareSyncLogHint": "Exporter l'activité récente de synchronisation en arrière-plan pour le dépannage",

@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "右にスワイプ",
   "settings.swipe.left": "左にスワイプ",
   "settings.swipe.none": "何もしない",
+  "settings.swipe.messageToReply": "メッセージを左にスワイプして返信",
+  "settings.swipe.messageToReplyHint": "次の会話に移動する代わりに、そのメッセージを引用して返信します。",
   "settings.sections.typography": "文字とフォント",
   "settings.shareSyncLog": "同期ログを共有",
   "settings.shareSyncLogHint": "トラブルシューティングのために最近のバックグラウンド同期活動をエクスポート",

@@ -20,11 +20,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInFull
@@ -71,10 +73,13 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import jp.nonbili.meron.shared.DraftAttachment
+import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.ReplyRecipients
 import jp.nonbili.meron.shared.SendIdentity
 import jp.nonbili.meron.shared.formatSendIdentity
+import jp.nonbili.meron.shared.mayQuoteOriginal
+import jp.nonbili.meron.shared.withoutQuotedTail
 
 internal val REPLY_CARD_TOP_MARGIN = 8.dp
 internal val REPLY_CARD_RADIUS = 24.dp
@@ -192,12 +197,69 @@ internal class ReplySignature(
     val onToggle: () -> Unit,
 )
 
+/** The message the user chose to answer, and letting go of it. */
+internal class ReplyingTo(
+    val message: MessageBody,
+    val onCancel: () -> Unit,
+)
+
+/** Whom the reply answers, over its text: the sender and the first of what they
+ *  wrote, or why that won't be quoted. */
+@Composable
+private fun ReplyingToStrip(replyingTo: ReplyingTo) {
+    val message = replyingTo.message
+    val snippet =
+        remember(message.body, message.subject) {
+            message
+                .withoutQuotedTail()
+                .body
+                .take(400)
+                .split(Regex("\\s+"))
+                .joinToString(" ")
+                .trim()
+                .ifBlank { message.subject }
+        }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.Reply,
+            contentDescription = tr("chat.actions.reply"),
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                message.from.ifBlank { message.fromAddr },
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (message.mayQuoteOriginal()) snippet else tr("crypto.quoteWithheld"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (message.mayQuoteOriginal()) 1 else 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = replyingTo.onCancel) {
+            Icon(Icons.Filled.Close, contentDescription = tr("buttons.cancel"), modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 @Composable
 internal fun ReplyBar(
     value: String,
     onChange: (String) -> Unit,
     attachments: List<DraftAttachment>,
     failureMessage: String,
+    replyingTo: ReplyingTo? = null,
     sendShortcutMode: SendShortcutMode,
     onAttach: () -> Unit,
     onRemoveAttachment: (DraftAttachment) -> Unit,
@@ -228,6 +290,7 @@ internal fun ReplyBar(
         shadowElevation = FLOATING_CARD_ELEVATION,
     ) {
         Column(Modifier.fillMaxWidth().padding(4.dp)) {
+            replyingTo?.let { ReplyingToStrip(it) }
             if (attachments.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp),

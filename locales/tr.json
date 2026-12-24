@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Sağa kaydır",
   "settings.swipe.left": "Sola kaydır",
   "settings.swipe.none": "Hiçbir şey yapma",
+  "settings.swipe.messageToReply": "Yanıtlamak için iletiyi sola kaydır",
+  "settings.swipe.messageToReplyHint": "Sonraki konuşmaya geçmek yerine o iletiyi alıntılar.",
   "settings.sections.typography": "Tipografi",
   "settings.shareSyncLog": "Senkronizasyon günlüğünü paylaş",
   "settings.shareSyncLogHint": "Sorun giderme için son arka plan senkronizasyon etkinliğini dışa aktar",

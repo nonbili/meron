@@ -137,7 +137,7 @@ internal fun MeronMobileState.quickReplyRecipients(
 ): ReplyRecipients {
     val none = ReplyRecipients("", "")
     if (thread == null || threadIdIsRss(thread.id)) return none
-    val parent = quickReplyParent(thread, messages) ?: return none
+    val parent = quickReplyAnswered(thread, messages) ?: return none
     return buildReplyRecipients(parent)
 }
 
@@ -153,7 +153,7 @@ internal fun MeronMobileState.selectedQuickReplyIdentity(
     if (identities.isEmpty()) return null
     val account = coreAccounts.firstOrNull { it.id == identities.first().accountId } ?: return null
     val pickedFrom = if (thread?.id == selectedCoreThread?.id) quickReplyFrom else ""
-    val parent = quickReplyParent(thread, messages)
+    val parent = quickReplyAnswered(thread, messages)
     val email = (parent?.let { resolveQuickReplyFrom(it, account, pickedFrom, messages) } ?: pickedFrom).ifBlank { account.email }
     return identities.firstOrNull { it.email.equals(email, ignoreCase = true) } ?: identities.first()
 }
@@ -198,6 +198,7 @@ internal fun MeronMobileState.clearQuickReplyText() {
     quickReplyBody = ""
     quickReplySignature = QuickReplySignature.On
     quickReplyQuote = ""
+    quickReplyTarget = null
     quickReplyLoadedText = ""
     quickReplyAttachmentsLoad = null
 }
@@ -283,7 +284,8 @@ private suspend fun MeronMobileState.saveQuickReplyDraftLocked(showStatus: Boole
     val thread = selectedCoreThread
     val generation = quickReplyGeneration
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
-    val parent = quickReplyParent()
+    val chosen = chosenReplyTarget()
+    val parent = quickReplyAnswered()
     if (accountId.isBlank() || thread == null || parent == null) {
         if (showStatus) status = trs("mobile.status.openThreadBeforeSavingReply")
         return false
@@ -324,7 +326,7 @@ private suspend fun MeronMobileState.saveQuickReplyDraftLocked(showStatus: Boole
         draftId = newDraftMessageId(accountId)
     }
     val savedAttachments = ownAttachments.orEmpty() + pickedAttachments
-    val outgoingText = signedQuickReplyText(typed, quote, if (signed) signatureTextFor(accountId) else "")
+    val outgoingText = withDraftReplyQuote(signedQuickReplyText(typed, quote, if (signed) signatureTextFor(accountId) else ""), chosen)
     val draft = ComposeDraft(replyParams.to, replyParams.cc, "", replyParams.subject, outgoingText, savedAttachments)
     return runCatching {
         withContext(ioDispatcher) {
@@ -403,7 +405,8 @@ internal fun MeronMobileState.visibleThreadMessages(): List<MessageBody> {
 
 /**
  * What the conversation shows at its bottom: the conversation-footer setting,
- * except that a reply already in the bar keeps it, so switching the setting
+ * except that a reply already in the bar, or a message chosen to answer from
+ * it, keeps it, so switching the setting
  * mid-reply hides nothing unsaved. The reply keeps its bar until it is sent,
  * emptied, or left behind with its thread, through its send, so a failed one
  * still has the bar's Retry, and while the bar still owns a saved draft, which
@@ -412,6 +415,7 @@ internal fun MeronMobileState.visibleThreadMessages(): List<MessageBody> {
 internal fun MeronMobileState.effectiveConversationFooter(): ConversationFooter {
     val replyHeld =
         !quickReplyIsBlank() ||
+            quickReplyTarget != null ||
             quickReplyDraftId.isNotBlank() ||
             (quickReplySendInFlight && quickReplySendThreadId == quickReplyThreadId) ||
             quickReplyFailure.isNotBlank()
@@ -577,7 +581,8 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
     if (waitingForQuickReplyAttachments()) return
     val thread = selectedCoreThread
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
-    val parent = quickReplyParent()
+    val chosen = chosenReplyTarget()
+    val parent = quickReplyAnswered()
     if (accountId.isBlank() || thread == null || parent == null) {
         status = trs("mobile.status.openThreadBeforeReplying")
         return
@@ -661,12 +666,12 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         screen = Screen.Compose
         status = ""
     }
-    if (appSignatureLoaded && !quoteReplies) {
+    if (appSignatureLoaded && !quoteReplies && chosen == null) {
         open(null)
     } else {
         scope.launch {
             awaitAppSignatureLoaded()
-            open(replyQuoteFor(parent, accountId))
+            open(barReplyQuoteFor(parent, accountId, chosen = chosen != null))
         }
     }
 }
@@ -678,7 +683,8 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
     val thread = selectedCoreThread
     val threadId = thread?.backendThreadId().orEmpty()
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
-    val parent = quickReplyParent()
+    val chosen = chosenReplyTarget()
+    val parent = quickReplyAnswered()
     val sentAttachments = quickReplyAttachments
     if (accountId.isBlank() || thread == null || parent == null) {
         status = trs("mobile.status.openThreadBeforeReplying")
@@ -781,10 +787,11 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
                 barBody = barBodyAtClick,
                 barSignature = barSignatureAtClick,
                 barQuote = barQuoteAtClick,
+                barTarget = chosen,
                 barAttachments = sentAttachments,
                 bubble = bubble,
                 draft =
-                    ComposeDraft(baseParams.to, baseParams.cc, "", baseParams.subject, sentBody, sentAttachments)
+                    ComposeDraft(baseParams.to, baseParams.cc, "", baseParams.subject, withDraftReplyQuote(sentBody, chosen), sentAttachments)
                         .toSaveDraftParams(accountId = accountId, draftId = "", from = replyFrom)
                         .copy(inReplyTo = baseParams.inReplyTo, references = baseParams.references),
             )
@@ -833,6 +840,7 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
                             quickReplyBody = barBodyAtClick
                             quickReplySignature = barSignatureAtClick
                             quickReplyQuote = barQuoteAtClick
+                            quickReplyTarget = chosen
                             quickReplyAttachments = sentAttachments
                         }
                         status = trsError("compose.toast.sendFailed", it)
@@ -840,7 +848,7 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
                     }
                 // The quote goes out with the mail but stays out of the bar and
                 // the bubble: the conversation already shows what it answers.
-                val quote = replyQuoteFor(parent, accountId)
+                val quote = barReplyQuoteFor(parent, accountId, chosen = chosen != null)
                 val params =
                     baseParams
                         .copy(messageId = outboundMessageId)
@@ -1073,6 +1081,7 @@ private fun MeronMobileState.restoreUnscheduledReply(pending: PendingQuickReplyS
         quickReplyBody = schedule.barBody
         quickReplySignature = schedule.barSignature
         quickReplyQuote = schedule.barQuote
+        quickReplyTarget = schedule.barTarget
         quickReplyAttachments = schedule.barAttachments
         // It is sent again from the bar, not by its Retry.
         quickReplyFailure = ""

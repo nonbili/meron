@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "向右滑動",
   "settings.swipe.left": "向左滑動",
   "settings.swipe.none": "無動作",
+  "settings.swipe.messageToReply": "向左滑動郵件以回覆",
+  "settings.swipe.messageToReplyHint": "引用該郵件，而不是切換到下一個對話。",
   "settings.sections.typography": "字型與字級",
   "settings.shareSyncLog": "分享同步紀錄",
   "settings.shareSyncLogHint": "匯出最近的背景同步活動以進行疑難排解",

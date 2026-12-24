@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Deslizar a la derecha",
   "settings.swipe.left": "Deslizar a la izquierda",
   "settings.swipe.none": "No hacer nada",
+  "settings.swipe.messageToReply": "Deslizar un mensaje a la izquierda para responder",
+  "settings.swipe.messageToReplyHint": "Cita ese mensaje en lugar de pasar a la siguiente conversación.",
   "settings.sections.typography": "Tipografía",
   "settings.shareSyncLog": "Compartir registro de sincronización",
   "settings.shareSyncLogHint": "Exportar la actividad reciente de sincronización en segundo plano para solucionar problemas",

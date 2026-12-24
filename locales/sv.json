@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Svep åt höger",
   "settings.swipe.left": "Svep åt vänster",
   "settings.swipe.none": "Gör ingenting",
+  "settings.swipe.messageToReply": "Svep ett meddelande åt vänster för att svara",
+  "settings.swipe.messageToReplyHint": "Citerar meddelandet i stället för att gå till nästa konversation.",
   "settings.sections.typography": "Typografi",
   "settings.shareSyncLog": "Dela synkroniseringslogg",
   "settings.shareSyncLogHint": "Exportera senaste bakgrundssynkroniseringsaktivitet för felsökning",

@@ -396,6 +396,10 @@ internal class MeronMobileState(
     // above while the box still ends in it.
     var quickReplyQuote = ""
 
+    // The message the user chose to answer (swiped, or its menu's Reply), quoted
+    // whatever the setting says. Null answers the conversation: see quickReplyAnswered.
+    var quickReplyTarget by mutableStateOf<MessageBody?>(null)
+
     // The box as the draft's text was put in it, to tell what has been written since.
     var quickReplyLoadedText = ""
 
@@ -564,6 +568,7 @@ internal class MeronMobileState(
     var conversationFooter by mutableStateOf(loadConversationFooter(prefs))
     var swipeStartToEndAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_START_TO_END_PREF))
     var swipeEndToStartAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_END_TO_START_PREF))
+    var swipeMessageToReply by mutableStateOf(loadAppBoolean(prefs, SWIPE_MESSAGE_TO_REPLY_PREF, false))
     var conversationToolbar by mutableStateOf(loadConversationToolbar(prefs))
     var appFontScale by mutableStateOf(loadAppFontScale(prefs))
     var messageFontScale by mutableStateOf(loadMessageFontScale(prefs))

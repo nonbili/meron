@@ -9,7 +9,9 @@ import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.MessageCrypto
 import jp.nonbili.meron.shared.QuickReplySignature
+import jp.nonbili.meron.shared.SendStatus
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.ThreadSummary
 import kotlinx.coroutines.CompletableDeferred
@@ -759,11 +761,134 @@ class ComposeSignatureTest {
             assertEquals("t2 and more\n\nFrom A", state.body)
         }
 
+    /** An older message by someone else, quoting an earlier one, above the conversation's newest. */
+    private fun MeronMobileState.addOlderMessage(): MessageBody {
+        val own = "Bob's point"
+        val older =
+            MessageBody(
+                id = "older",
+                folderId = "INBOX",
+                from = "Bob",
+                fromAddr = "bob@example.com",
+                to = "a@example.com",
+                subject = "Subject",
+                body = "$own\n\nOn Mon, Ann wrote:\n> First",
+                bodyQuoteStart = own.length + 2,
+                messageId = "older@example.com",
+            )
+        messages = listOf(older) + messages
+        return older
+    }
+
+    private fun bobsQuote() = "On ${formatMessageFullTimestamp(0)}, Bob <bob@example.com> wrote:\n> Bob's point"
+
+    @Test
+    fun aChosenMessageIsWhatTheBarAnswersUntilLetGo() {
+        val state = quickReplyState()
+        val older = state.addOlderMessage()
+        assertEquals("root", state.quickReplyAnswered()?.id)
+
+        state.chooseReplyTarget(older)
+        assertEquals("older", state.quickReplyAnswered()?.id)
+        assertEquals("bob@example.com", state.quickReplyRecipients().to)
+        // The conversation beside it, and the conversation's own actions, are not affected.
+        assertEquals("root", state.conversationActionTarget(state.selectedCoreThread, state.messages)?.id)
+
+        state.clearReplyTarget()
+        assertEquals("root", state.quickReplyAnswered()?.id)
+
+        state.chooseReplyTarget(older)
+        state.clearQuickReplyText()
+        assertNull(state.quickReplyTarget)
+    }
+
+    @Test
+    fun aDraftOrAnUnsentReplyCannotBeChosen() {
+        val state = quickReplyState()
+        val root = state.messages.single()
+
+        state.chooseReplyTarget(root.copy(folderId = "Drafts", folderRole = "drafts"))
+        state.chooseReplyTarget(root.copy(sendStatus = SendStatus.Sending))
+        state.chooseReplyTarget(root.copy(messageId = ""))
+
+        assertNull(state.quickReplyTarget)
+    }
+
+    @Test
+    fun sendingAnswersAndQuotesOnlyTheChosenMessage() =
+        runBlocking {
+            val sends = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, core = FakeCore { command, payload -> if (command == "mail.send") sends.trySend(payload) })
+            state.chooseReplyTarget(state.addOlderMessage())
+            state.quickReplyBody = "Agreed"
+
+            state.sendQuickReply()
+
+            assertNull(state.quickReplyTarget)
+            val sent = withTimeout(5_000) { sends.receive() }
+            assertTrue("older@example.com" in sent, sent)
+            assertTrue("bob@example.com" in sent, sent)
+            assertTrue("> Bob's point" in sent, sent)
+            assertFalse("> First" in sent, sent)
+        }
+
+    @Test
+    fun aSavedReplyComesBackToItsChosenMessage() =
+        runBlocking {
+            val saves = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, core = FakeCore { command, payload -> if (command == "mail.saveDraft") saves.trySend(payload) })
+            state.quickReplyBody = "Agreed"
+            state.chooseReplyTarget(state.addOlderMessage())
+            val saved = withTimeout(5_000) { saves.receive() }
+            assertTrue("older@example.com" in saved, saved)
+            assertTrue("> Bob's point" in saved, saved)
+
+            // Line endings and trailing space don't survive mail.
+            state.hydrateFrom("Agreed\n\nFrom A\n\n${bobsQuote()} \n", inReplyTo = "<older@example.com>")
+            assertEquals("older", state.quickReplyTarget?.id)
+            assertEquals("Agreed", state.quickReplyBody)
+            assertEquals(QuickReplySignature.On, state.quickReplySignature)
+        }
+
+    @Test
+    fun aSavedReplyWithoutItsQuoteIntactAnswersTheConversation() {
+        val state = quickReplyState()
+        state.addOlderMessage()
+
+        state.hydrateFrom("Agreed", inReplyTo = "older@example.com")
+        assertNull(state.quickReplyTarget)
+
+        val edited = "Agreed\n\n${bobsQuote()}\n\nand more"
+        state.hydrateFrom(edited, inReplyTo = "older@example.com")
+        assertNull(state.quickReplyTarget)
+        assertEquals(edited, state.quickReplyBody)
+    }
+
+    @Test
+    fun encryptedMailStaysOutOfTheSavedDraftButIsStillAnswered() {
+        val state = quickReplyState()
+        val older = state.addOlderMessage().copy(crypto = MessageCrypto(encrypted = true, signed = true, trust = "verified"))
+        state.messages = listOf(older) + state.messages.drop(1)
+
+        assertEquals("Agreed", withDraftReplyQuote("Agreed", older))
+        state.hydrateFrom("Agreed", inReplyTo = "older@example.com")
+        assertEquals("older", state.quickReplyTarget?.id)
+    }
+
+    @Test
+    fun onlyAClearSwipeLeftAnswers() {
+        assertTrue(claimsReplySwipe(dx = -30f, dy = 5f, slop = 10f))
+        assertFalse(claimsReplySwipe(dx = 30f, dy = 5f, slop = 10f))
+        assertFalse(claimsReplySwipe(dx = -15f, dy = 0f, slop = 10f))
+        assertFalse(claimsReplySwipe(dx = -30f, dy = 20f, slop = 10f))
+    }
+
     /** A draft reply at the tail of the conversation, loaded into the bar. */
     private fun MeronMobileState.hydrateFrom(
         saved: String,
         quoteStart: Int? = null,
         attachments: Boolean = false,
+        inReplyTo: String = "",
     ) {
         clearQuickReplyText()
         quickReplyDraftId = ""
@@ -778,6 +903,7 @@ class ComposeSignatureTest {
                 messageId = "draft-1",
                 bodyQuoteStart = quoteStart,
                 hasAttachments = attachments,
+                inReplyTo = inReplyTo,
             )
         hydrateQuickReplyFromTailDraft(quickReplyThreadId, messages + draft)
     }

@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "오른쪽으로 스와이프",
   "settings.swipe.left": "왼쪽으로 스와이프",
   "settings.swipe.none": "아무 작업 안 함",
+  "settings.swipe.messageToReply": "메시지를 왼쪽으로 스와이프하여 답장",
+  "settings.swipe.messageToReplyHint": "다음 대화로 이동하는 대신 해당 메시지를 인용합니다.",
   "settings.sections.typography": "글꼴과 크기",
   "settings.shareSyncLog": "동기화 로그 공유",
   "settings.shareSyncLogHint": "문제 해결을 위해 최근 백그라운드 동기화 활동 내보내기",

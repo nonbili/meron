@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Свайп праворуч",
   "settings.swipe.left": "Свайп ліворуч",
   "settings.swipe.none": "Нічого не робити",
+  "settings.swipe.messageToReply": "Свайп повідомлення ліворуч для відповіді",
+  "settings.swipe.messageToReplyHint": "Цитує це повідомлення замість переходу до наступної розмови.",
   "settings.sections.typography": "Шрифти та розміри",
   "settings.shareSyncLog": "Поділитися журналом синхронізації",
   "settings.shareSyncLogHint": "Надіслати журнал для діагностики проблем синхронізації",

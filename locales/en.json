@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Swipe right",
   "settings.swipe.left": "Swipe left",
   "settings.swipe.none": "Do nothing",
+  "settings.swipe.messageToReply": "Swipe left on a message to reply",
+  "settings.swipe.messageToReplyHint": "Quotes that message, instead of moving to the next conversation.",
   "settings.sections.typography": "Typography",
   "settings.shareSyncLog": "Share sync log",
   "settings.shareSyncLogHint": "Export recent background sync activity for troubleshooting",

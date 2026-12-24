@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Przesuń w prawo",
   "settings.swipe.left": "Przesuń w lewo",
   "settings.swipe.none": "Nic nie rób",
+  "settings.swipe.messageToReply": "Przesuń wiadomość w lewo, aby odpowiedzieć",
+  "settings.swipe.messageToReplyHint": "Cytuje tę wiadomość zamiast przechodzić do następnej rozmowy.",
   "settings.sections.typography": "Typografia",
   "settings.shareSyncLog": "Udostępnij dziennik synchronizacji",
   "settings.shareSyncLogHint": "Eksportuj ostatnią aktywność synchronizacji w tle do rozwiązywania problemów",

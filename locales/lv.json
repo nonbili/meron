@@ -1980,6 +1980,8 @@
   "settings.swipe.right": "Vilkt pa labi",
   "settings.swipe.left": "Vilkt pa kreisi",
   "settings.swipe.none": "Nedarīt neko",
+  "settings.swipe.messageToReply": "Vilkt ziņojumu pa kreisi, lai atbildētu",
+  "settings.swipe.messageToReplyHint": "Citē šo ziņojumu, nevis pāriet uz nākamo sarunu.",
   "settings.sections.typography": "Tipogrāfija",
   "settings.shareSyncLog": "Kopīgot sinhronizācijas žurnālu",
   "settings.shareSyncLogHint": "Eksportēt nesenās fona sinhronizācijas darbības problēmu novēršanai",
