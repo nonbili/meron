@@ -29,6 +29,10 @@ pub struct ConversationRow {
     /// The name of who invited this account, or what the service calls them,
     /// while it hasn't answered.
     pub invited_by: Option<String>,
+    /// Whether a stranger began it, and the user hasn't answered them yet.
+    pub requested: bool,
+    /// Whether it is this account's chat with itself.
+    pub to_self: bool,
 }
 
 /// A space or folder, with the conversations in it.
@@ -62,6 +66,7 @@ pub struct SearchRow {
     pub message_id: i64,
     pub conversation_id: i64,
     pub conversation_title: String,
+    pub to_self: bool,
     pub sender_name: String,
     pub date: i64,
     /// Without what spoilers hide, though they are searched too.
@@ -97,7 +102,10 @@ const CONVERSATION_COLUMNS: &str = "id, remote_id, kind,
          (SELECT position FROM read_markers
           WHERE conversation_id = conversations.id AND reader = ''), -9223372036854775808)),
     CASE WHEN invited_by <> '' THEN COALESCE(
-      (SELECT NULLIF(name, '') FROM actors WHERE remote_id = invited_by), invited_by) END";
+      (SELECT NULLIF(name, '') FROM actors WHERE remote_id = invited_by), invited_by) END,
+    requested,
+    kind = 'direct' AND COALESCE((SELECT is_self FROM actors
+      WHERE remote_id = conversations.remote_id), 0)";
 
 fn conversation_row(row: &Row<'_>) -> rusqlite::Result<ConversationRow> {
     Ok(ConversationRow {
@@ -115,6 +123,8 @@ fn conversation_row(row: &Row<'_>) -> rusqlite::Result<ConversationRow> {
         mentions_only: row.get(11)?,
         unread_mentions: row.get(12)?,
         invited_by: row.get(13)?,
+        requested: row.get(14)?,
+        to_self: row.get(15)?,
     })
 }
 
@@ -221,6 +231,18 @@ impl ChatStore {
         Ok(self
             .conn()
             .prepare_cached("SELECT id FROM conversations WHERE remote_id = ?1")?
+            .query_row([remote_id], |row| row.get(0))
+            .optional()?)
+    }
+
+    /// Whether a conversation waits for the user to answer a stranger. `None`
+    /// when it isn't there, or was left.
+    pub fn is_request(&self, remote_id: &str) -> Result<Option<bool>> {
+        Ok(self
+            .conn()
+            .prepare_cached(
+                "SELECT requested FROM conversations WHERE remote_id = ?1 AND hidden = 0",
+            )?
             .query_row([remote_id], |row| row.get(0))
             .optional()?)
     }
@@ -616,7 +638,9 @@ impl ChatStore {
             "SELECT m.id, m.conversation_id,
                     COALESCE(NULLIF(c.title, ''),
                              (SELECT name FROM actors WHERE remote_id = c.remote_id), ''),
-                    COALESCE(a.name, ''), m.date, m.text, m.content
+                    COALESCE(a.name, ''), m.date, m.text, m.content,
+                    c.kind = 'direct' AND COALESCE(
+                      (SELECT is_self FROM actors WHERE remote_id = c.remote_id), 0)
              FROM messages m JOIN conversations c ON c.id = m.conversation_id
              LEFT JOIN actors a ON a.id = m.sender_id
              WHERE c.hidden = 0 AND (m.date, m.id) < (?1, ?2) AND m.text <> ''{filter}
@@ -643,6 +667,7 @@ impl ChatStore {
                 message_id: row.get(0)?,
                 conversation_id: row.get(1)?,
                 conversation_title: row.get(2)?,
+                to_self: row.get(7)?,
                 sender_name: row.get(3)?,
                 date: row.get(4)?,
                 text: masked(&content),

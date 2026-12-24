@@ -8,17 +8,18 @@ use futures::stream::LocalBoxStream;
 use futures::{AsyncReadExt, StreamExt, TryStreamExt};
 use libsignal_service::cipher::ServiceCipher;
 use libsignal_service::configuration::{ServiceConfiguration, SignalServers};
-use libsignal_service::content::ContentBody;
+use libsignal_service::content::{ContentBody, GroupContextV2};
 use libsignal_service::envelope::Envelope;
 use libsignal_service::groups_v2::{
     GroupOperations, GroupsManager, InMemoryCredentialsCache, decrypt_group,
 };
 use libsignal_service::messagepipe::{Incoming as PipeIncoming, MessagePipe};
 use libsignal_service::prelude::{
-    GroupMasterKey, GroupSecretParams, MessageSender, MessageSenderError, ProfileKey, PushService,
-    ServiceError, StorageServiceKey,
+    GroupMasterKey, GroupSecretParams, MessageSender, MessageSenderError, ProfileKey,
+    ProtobufMessage, PushService, ServiceError, StorageServiceKey,
 };
 use libsignal_service::profile_cipher::ProfileCipher;
+use libsignal_service::proto::group_change::Actions;
 use libsignal_service::proto::manifest_record::identifier::Type as RecordType;
 use libsignal_service::proto::{AttachmentPointer, StorageRecord};
 use libsignal_service::protocol::*;
@@ -173,6 +174,10 @@ pub(super) trait Link: Send + Sync {
     /// A group and its members' profile keys. `None` when the account is no
     /// longer in it.
     async fn group(&self, master_key: &[u8]) -> Result<Option<(Group, Vec<(String, ProfileKey)>)>>;
+
+    /// Leave a group. Returns what to tell the others in it; `None` when the
+    /// account wasn't in it any more.
+    async fn leave_group(&self, master_key: &[u8]) -> Result<Option<GroupContextV2>>;
 
     async fn name(&self, aci: Aci, key: ProfileKey) -> Result<Option<String>>;
 
@@ -605,6 +610,51 @@ impl Link for ServerLink {
                 .map_or(0, |timer| timer.duration),
         };
         Ok(Some((group, keys)))
+    }
+
+    async fn leave_group(&self, master_key: &[u8]) -> Result<Option<GroupContextV2>> {
+        let me = self.account.aci();
+        let key = GroupMasterKey::new(master_key.try_into()?);
+        let operations = GroupOperations::new(GroupSecretParams::derive_from_master_key(key));
+        let params = ServiceConfiguration::from(self.account.servers).zkgroup_server_public_params;
+        let mut tries = 0;
+        loop {
+            let Some(group) = self.fetch_group(master_key).await? else {
+                return Ok(None);
+            };
+            // Nobody can change one that has ended.
+            if group.terminated || !group.members.iter().any(|member| member.aci == me) {
+                return Ok(None);
+            }
+            let revision = group.version + 1;
+            let actions = Actions {
+                version: revision,
+                delete_members: vec![operations.build_remove_member_action(me)?],
+                ..Actions::default()
+            };
+            let mut credentials = self.group_credentials.lock().await;
+            let changed = GroupsManager::new(
+                self.account.ids(),
+                self.service.clone(),
+                self.unidentified.clone(),
+                &mut *credentials,
+                params.clone(),
+            )
+            .modify_group(&mut rand_09::rng(), master_key, actions)
+            .await;
+            match changed {
+                Ok(change) => {
+                    return Ok(Some(GroupContextV2 {
+                        master_key: Some(master_key.to_vec()),
+                        revision: Some(revision),
+                        group_change: Some(change.encode_to_vec()),
+                    }));
+                }
+                // Somebody else may have changed it first.
+                Err(_) if tries == 0 => tries += 1,
+                Err(err) => return Err(err.into()),
+            }
+        }
     }
 
     async fn name(&self, aci: Aci, key: ProfileKey) -> Result<Option<String>> {

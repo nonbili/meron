@@ -51,7 +51,7 @@ export function ChatLinkCard({
       </a>
       {picture && isPicture(picture) && (
         <ChatMedia
-          key={picture.id}
+          key={`${picture.id}:${picture.spoiler}`}
           accountId={accountId}
           service={service}
           available={available}

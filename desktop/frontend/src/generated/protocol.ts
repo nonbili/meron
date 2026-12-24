@@ -664,6 +664,11 @@ export type Chat = {
   kind: string
   title: string
   /**
+   * Whether it is this account's chat with itself, which services have
+   * names of their own for.
+   */
+  to_self: boolean
+  /**
    * Where its picture is, as with `ChatMedia::file`, or empty. That of the
    * other person in a chat with one.
    */
@@ -681,6 +686,11 @@ export type Chat = {
   invited: boolean
   /** Who invited it. */
   invited_by: string
+  /**
+   * Whether a stranger began it, whom the user hasn't answered: see
+   * `chat.answerInvitation`. Until then it can only be read.
+   */
+  request: boolean
   pinned: boolean
   archived: boolean
   /** When its newest message was sent, in milliseconds. */
@@ -759,11 +769,16 @@ export type ChatAccounts = {
   accounts: ChatAccount[]
 }
 
-/** `chat.answerInvitation`: join a chat this account was invited to, or don't. */
+/**
+ * `chat.answerInvitation`: join a chat this account was invited to, or don't.
+ * Or take up the chat a stranger began, or delete it.
+ */
 export type ChatAnswerParams = {
   account_id: string
   chat_id: number
   accept: boolean
+  /** Whether to hear nothing from that stranger, or group, again. */
+  block?: boolean | null
 }
 
 /** `chat.delete`: delete a message, here or for everyone in the chat. */
@@ -834,6 +849,8 @@ export type ChatHit = {
   chat_id: number
   message_id: number
   chat_title: string
+  /** See `Chat::to_self`. */
+  to_self: boolean
   sender_name: string
   date: number
   text: string

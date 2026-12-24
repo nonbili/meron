@@ -159,6 +159,9 @@ pub struct Chat {
     /// `direct`, `group` or `channel`.
     pub kind: String,
     pub title: String,
+    /// Whether it is this account's chat with itself, which services have
+    /// names of their own for.
+    pub to_self: bool,
     /// Where its picture is, as with [`ChatMedia::file`], or empty. That of the
     /// other person in a chat with one.
     pub avatar: String,
@@ -173,6 +176,9 @@ pub struct Chat {
     pub invited: bool,
     /// Who invited it.
     pub invited_by: String,
+    /// Whether a stranger began it, whom the user hasn't answered: see
+    /// `chat.answerInvitation`. Until then it can only be read.
+    pub request: bool,
     pub pinned: bool,
     pub archived: bool,
     /// When its newest message was sent, in milliseconds.
@@ -361,6 +367,8 @@ pub struct ChatHit {
     pub chat_id: i64,
     pub message_id: i64,
     pub chat_title: String,
+    /// See [`Chat::to_self`].
+    pub to_self: bool,
     pub sender_name: String,
     pub date: i64,
     pub text: String,
@@ -368,17 +376,21 @@ pub struct ChatHit {
 
 pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) -> Result<Chat> {
     let last = store.timeline_rows(row.id, None, 1)?.pop();
-    // An invitation can be from anybody, with any picture.
-    let avatar = match row.invited_by {
-        Some(_) => String::new(),
-        None => avatar(store, account, &row.remote_id, row.id, false)?,
+    // Those can be from anybody, with any picture.
+    let avatar = match row.invited_by.is_some() || row.requested {
+        true => String::new(),
+        false => avatar(store, account, &row.remote_id, row.id, false)?,
     };
-    let can = &row.capabilities;
+    let can = match row.requested {
+        true => Capabilities::default(),
+        false => row.capabilities,
+    };
     Ok(Chat {
         account_id: account.into(),
         id: row.id,
         kind: row.kind.as_str().into(),
         title: row.title,
+        to_self: row.to_self,
         avatar,
         unread: row.unread,
         muted: row.muted_until > now,
@@ -386,6 +398,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
         unread_mentions: row.unread_mentions,
         invited: row.invited_by.is_some(),
         invited_by: row.invited_by.unwrap_or_default(),
+        request: row.requested,
         pinned: row.pinned,
         archived: row.archived,
         last_date: row.last_date,
@@ -455,10 +468,11 @@ pub fn page(
     look_up_links: bool,
 ) -> Result<ChatPage> {
     let row = store.conversation(id)?;
+    let request = row.as_ref().is_some_and(|row| row.requested);
     // Elsewhere it is clear who writes.
     let faces = row
         .as_ref()
-        .is_some_and(|row| row.kind == ConversationKind::Group);
+        .is_some_and(|row| row.kind == ConversationKind::Group && !request);
     let info = row.map(|row| chat(store, account, row, now)).transpose()?;
     let before = read_cursor(cursor);
     // One more than asked for, to know what comes before the last.
@@ -509,6 +523,14 @@ pub fn page(
         let mut message = message(store, account, row, seen, missing_before, blocks, faces)?;
         if !in_thread && !thread.is_empty() {
             message.replies = store.thread_size(chat, &thread)?;
+        }
+        // A stranger's pictures are not fetched, or shown, by themselves.
+        if request && !message.outgoing {
+            let picture = message.preview.as_mut();
+            let picture = picture.and_then(|preview| preview.picture.as_mut());
+            for media in message.media.iter_mut().chain(picture) {
+                media.spoiler = true;
+            }
         }
         message.in_thread = in_thread;
         message.thread = thread;

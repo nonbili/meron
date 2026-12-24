@@ -60,6 +60,18 @@ const labels = {
   invitation: '{name} invited you to this chat.',
   accept: 'Join',
   decline: 'Decline',
+  request: 'Message request',
+  requestDirect: '{name} wants to write to you. They won’t know you have read this until you accept.',
+  requestGroup: 'Somebody you don’t know added you to this group.',
+  acceptRequest: 'Accept',
+  deleteRequest: 'Delete',
+  leaveRequest: 'Leave',
+  blockRequest: 'Block',
+  confirmDeleteRequest: 'Delete this chat with “{name}”? They can still write to you again.',
+  confirmLeaveRequest: 'Leave “{name}” and delete this chat?',
+  confirmBlockRequest: 'Block “{name}” and delete this chat? You can only unblock them on your phone.',
+  noteToSelf: 'Note to Self',
+  savedMessages: 'Saved Messages',
   more: 'More',
   mute: 'Mute',
   unmute: 'Unmute',
@@ -217,6 +229,14 @@ export function useChatLabels() {
 /** The same outside of components. */
 export const chatText = (key: ChatLabel, values?: Record<string, string | number>) =>
   translate(`chats.${key}`, { defaultValue: labels[key], ...values })
+
+const TO_SELF: Record<string, ChatLabel> = { signal: 'noteToSelf', telegram: 'savedMessages' }
+
+/** What a chat is called: the one with oneself as its service calls it. */
+export function chatTitle(label: ChatLabels, service: string, title: string, toSelf: boolean): string {
+  const own = toSelf && TO_SELF[service]
+  return own ? label(own) : title || label('unknown')
+}
 
 export type ChatLabels = ReturnType<typeof useChatLabels>
 

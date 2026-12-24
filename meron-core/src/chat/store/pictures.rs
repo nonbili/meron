@@ -47,8 +47,8 @@ impl Row {
 }
 
 /// The service said which picture somebody has, or that it is another one now.
-/// Returns the conversations that show another one now.
-pub(super) fn told(tx: &Connection, name: &str, source: Option<&str>) -> Result<Vec<i64>> {
+/// Returns whether that is news, and the conversations that show another one now.
+pub(super) fn told(tx: &Connection, name: &str, source: Option<&str>) -> Result<(bool, Vec<i64>)> {
     let known = tx
         .prepare_cached("SELECT 1 FROM pictures WHERE name = ?1")?
         .exists([name])?;
@@ -60,7 +60,7 @@ pub(super) fn told(tx: &Connection, name: &str, source: Option<&str>) -> Result<
         )?
         .execute(params![name, source])?;
     if changed == 0 {
-        return Ok(Vec::new());
+        return Ok((false, Vec::new()));
     }
     // Where nothing was known, whoever shows it has asked already. That spares
     // looking for everybody in a new account.
@@ -71,7 +71,7 @@ pub(super) fn told(tx: &Connection, name: &str, source: Option<&str>) -> Result<
          WHERE ?2 AND sender_id = (SELECT id FROM actors WHERE remote_id = ?1)",
     )?;
     let shown = shown.query_map(params![name, known], |row| row.get(0))?;
-    Ok(shown.collect::<rusqlite::Result<_>>()?)
+    Ok((true, shown.collect::<rusqlite::Result<_>>()?))
 }
 
 impl ChatStore {

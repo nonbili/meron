@@ -1629,12 +1629,15 @@ impl Params for ChatJoinParams {
 }
 
 /// `chat.answerInvitation`: join a chat this account was invited to, or don't.
+/// Or take up the chat a stranger began, or delete it.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatAnswerParams {
     pub account_id: String,
     pub chat_id: i64,
     pub accept: bool,
+    /// Whether to hear nothing from that stranger, or group, again.
+    pub block: Option<bool>,
 }
 
 impl Params for ChatAnswerParams {

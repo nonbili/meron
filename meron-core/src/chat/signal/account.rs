@@ -162,7 +162,8 @@ pub(super) const GROUPS: &str = "groups";
 pub(super) const ASKED: &str = "asked_groups";
 pub(super) const TIMERS: &str = "timers";
 /// Conversations, which for people are their ACIs. A blocked person's messages
-/// still arrive: the server doesn't know who sent them.
+/// still arrive: the server doesn't know who sent them. With when that was, if
+/// it was done here.
 pub(super) const BLOCKED: &str = "blocked";
 /// Conversations the user has taken up, here or on the phone.
 pub(super) const ACCEPTED: &str = "accepted";

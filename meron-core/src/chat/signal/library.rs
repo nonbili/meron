@@ -4,8 +4,10 @@
 
 use anyhow::{Context, Result, bail};
 use libsignal_service::ServiceIdExt;
-use libsignal_service::content::{ContentBody, DataMessage, NullMessage, SyncMessage};
-use libsignal_service::prelude::ProfileKey;
+use libsignal_service::content::{
+    ContentBody, DataMessage, GroupContextV2, NullMessage, SyncMessage,
+};
+use libsignal_service::prelude::{ProfileKey, ProtobufMessage};
 use libsignal_service::proto::account_record::pinned_conversation::Identifier as Pinned;
 use libsignal_service::proto::storage_record::Record;
 use libsignal_service::proto::{ContactRecord, GroupV2Record};
@@ -62,6 +64,16 @@ pub(super) fn reset_job(aci: &str, device: DeviceId) -> RecoveryJob {
 /// Ask for a group message that came without its key.
 pub(super) fn ask_job(aci: &str, device: DeviceId, sent: u64) -> RecoveryJob {
     job(format!("ask:{aci}:{}:{sent}", u8::from(device)), [])
+}
+
+/// Tell those in a group that this account has left it.
+pub(super) fn left_job(
+    id: &str,
+    change: &GroupContextV2,
+    members: &[String],
+) -> Result<RecoveryJob> {
+    let payload = serde_json::to_vec(&(change.encode_to_vec(), members))?;
+    Ok(job(format!("left:{id}"), payload))
 }
 
 /// Send `aci` one of our messages again, which they couldn't decrypt.
@@ -183,6 +195,27 @@ impl Shared {
                             .push(account::write(RESETS, &job.key, Some(&(times + 1)))?);
                     }
                 }
+            }
+            "left" => {
+                let (change, members): (Vec<u8>, Vec<String>) =
+                    serde_json::from_slice(&job.payload)?;
+                let mut to = Vec::new();
+                for id in &members {
+                    if self.store.private(BLOCKED, id)?.is_none() {
+                        to.push(self.recipient(id)?);
+                    }
+                }
+                let sent = self.timestamps(1);
+                // Without the key to this account's profile.
+                let body = DataMessage {
+                    timestamp: Some(sent),
+                    group_v2: Some(GroupContextV2::decode(&*change)?),
+                    ..DataMessage::default()
+                };
+                let keys = direct(Identity::Aci, account.own_aci()?);
+                // Whom it doesn't reach learns it from the server.
+                link.send(keys.clone(), to, body.into(), sent, true).await?;
+                self.tell(&keys, &mut batch)?;
             }
             // From a newer Meron.
             _ => {}
@@ -315,6 +348,10 @@ pub(super) fn fetched_group(
                 capabilities: Some(Capabilities::default()),
                 ..ConversationPatch::new(&id)
             }));
+        // There is nothing left to answer.
+        if store.is_request(&id)? == Some(true) {
+            batch.changes.push(Change::ConversationLeft(id.clone()));
+        }
         return Ok(Fetched {
             id,
             group: known,
@@ -398,7 +435,16 @@ fn apply_records(
                 if contact.blocked {
                     blocked.insert(id.clone());
                 }
-                if contact.whitelisted {
+                // Who is in the phone's address book is no stranger.
+                let known = contact.whitelisted
+                    || !contact.hidden
+                        && join(&contact.system_given_name, &contact.system_family_name).is_some();
+                let requested = match known || store.private(ACCEPTED, &id)?.is_some() {
+                    true => Some(false),
+                    // They wrote before this list was here.
+                    false => store.newest_position(&id)?.map(|_| !contact.blocked),
+                };
+                if known {
                     accepted.insert(id.clone());
                 }
                 if contact.profile_key.len() == 32 {
@@ -427,6 +473,7 @@ fn apply_records(
                 let patch = ConversationPatch {
                     archived: Some(contact.archived),
                     muted_until: until(contact.muted_until_timestamp),
+                    requested,
                     ..direct(&id)
                 };
                 let talked_to = contact.whitelisted
@@ -452,13 +499,19 @@ fn apply_records(
                 if whitelisted {
                     accepted.insert(id.clone());
                 }
-                if !is_blocked && Group::load(store, &id)?.is_none() {
+                let was_blocked = store.private(BLOCKED, &id)?.is_some();
+                if !is_blocked && (was_blocked || Group::load(store, &id)?.is_none()) {
                     batch.jobs.push(group_job(&id, &master_key));
                 }
+                // Who adds the user to one again may be somebody else.
+                let was_left =
+                    store.conversation_id(&id)?.is_some() && store.is_request(&id)?.is_none();
+                let known = whitelisted || store.private(ACCEPTED, &id)?.is_some();
                 let patch = ConversationPatch {
                     kind: Some(ConversationKind::Group),
                     archived: Some(archived),
                     muted_until: until(muted_until_timestamp),
+                    requested: Some(!known && !is_blocked && !was_left),
                     ..ConversationPatch::new(&id)
                 };
                 patches.insert(id, (patch, !is_blocked));
@@ -477,6 +530,12 @@ fn apply_records(
                     is_self: Some(true),
                     ..ActorPatch::new(&me)
                 }));
+                if record.avatar_url_path != store.picture_id()? {
+                    batch.changes.push(Change::Picture {
+                        of: me.clone(),
+                        source: None,
+                    });
+                }
                 let notes = ConversationPatch {
                     archived: Some(record.note_to_self_archived),
                     ..direct(&me)
@@ -510,7 +569,7 @@ fn apply_records(
             value: Some(Vec::new()),
         });
     }
-    batch.private.extend(set_blocked(store, blocked)?);
+    set_blocked(store, &mut batch, blocked)?;
     batch
         .private
         .push(account::write(STORAGE, "version", Some(&version))?);

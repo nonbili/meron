@@ -11,6 +11,7 @@
 //! - `receive`, `convert`: from an encrypted envelope to a stored batch.
 //! - `send`: carrying out commands.
 //! - `files`: attachments.
+//! - `contact`: beginning a chat, and answering strangers who did.
 //! - `library`: contacts, groups, names and repairs.
 //! - `sign_in`: linking.
 //!
@@ -211,12 +212,26 @@ impl ChatAdapter for SignalAdapter {
     }
 
     async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
-        let Action::Join { address } = action else {
-            bail!("Meron can't do this here yet");
-        };
         let shared = self.shared.clone();
         on_thread(move || async move {
-            tokio::time::timeout(RECOVER_TIMEOUT, shared.write_to(&address, sink))
+            let act = async {
+                match action {
+                    Action::Join { address } => shared.write_to(&address, sink).await,
+                    Action::Accept { conversation } => {
+                        shared.accept(&conversation, sink).await?;
+                        Ok(Some(conversation))
+                    }
+                    Action::Decline {
+                        conversation,
+                        block,
+                    } => {
+                        shared.decline(&conversation, block, sink).await?;
+                        Ok(None)
+                    }
+                    _ => bail!("Meron can't do this here yet"),
+                }
+            };
+            tokio::time::timeout(RECOVER_TIMEOUT, act)
                 .await
                 .context("Signal took too long to answer")?
         })

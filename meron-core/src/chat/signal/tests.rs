@@ -16,7 +16,7 @@ use libsignal_service::protocol::{
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use super::account::{ACCEPTED, ACCOUNT, ASKED, SENT, UPLOADED};
+use super::account::{ACCEPTED, ACCOUNT, ASKED, BLOCKED, SENT, UPLOADED};
 use super::convert::{message_ref, next_position, to_signal};
 use super::keys::{Identity, Keys, Own};
 use super::test_server::*;
@@ -697,7 +697,9 @@ async fn contacts_and_groups_come_from_signals_own_list() {
     assert!(f.chat(ALICE).unwrap().pinned);
     assert!(f.chat(BOB).unwrap().archived);
     assert_eq!(f.chat(&the_group()).unwrap().muted_until, i64::MAX);
-    assert_eq!(f.chat(ME).unwrap().title, "Me");
+    let notes = f.chat(ME).unwrap();
+    assert_eq!((&*notes.title, notes.to_self), ("Me", true));
+    assert!(!f.chat(ALICE).unwrap().to_self);
     assert!(f.chat(EVE).is_none());
     f.say(EVE, "psst");
     f.settled().await;
@@ -1684,4 +1686,309 @@ async fn pictures_come_from_profiles_and_groups() {
     let mut batch = ChangeBatch::default();
     super::library::learn_key(&f.store, &mut batch, EVE, &[6; 32]).unwrap();
     assert!(batch.changes.is_empty() && batch.private.is_empty());
+}
+
+/// With Signal's own list here, so that strangers can be told apart.
+async fn listed(group: bool, records: Vec<storage_record::Record>) -> Fixture {
+    let server = Server::new(group);
+    let records = records.into_iter().map(|record| StorageRecord {
+        record: Some(record),
+    });
+    server.state().records = Some(records.collect());
+    let f = fixture_on(server).await;
+    eventually("the list is here", || {
+        let version = f.store.private(super::account::STORAGE, "version");
+        version.unwrap().is_some()
+    })
+    .await;
+    f
+}
+
+impl Fixture {
+    async fn act(&self, action: Action) -> anyhow::Result<Option<String>> {
+        self.runtime.as_ref().unwrap().act(action).await
+    }
+
+    fn is_request(&self, conversation: &str) -> bool {
+        self.chat(conversation).unwrap().requested
+    }
+
+    /// What this account's other devices were told about strangers.
+    fn answers(&self) -> Vec<sync::message_request_response::Type> {
+        let state = self.server.state();
+        let answers = state.sent.iter().filter_map(|sent| match &sent.content {
+            Proto::SyncMessage(sync) => match &sync.content {
+                Some(sync_message::Content::MessageRequestResponse(answer)) => {
+                    assert_eq!(sent.to, ME);
+                    Some(answer.r#type())
+                }
+                _ => None,
+            },
+            _ => None,
+        });
+        answers.collect()
+    }
+}
+
+fn response(who: &str, kind: sync::message_request_response::Type) -> sync_message::Content {
+    sync_message::Content::MessageRequestResponse(sync::MessageRequestResponse {
+        thread_aci: Some(who.into()),
+        r#type: Some(kind as i32),
+        ..sync::MessageRequestResponse::default()
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stranger_waits_for_an_answer() {
+    use sync::message_request_response::Type;
+    let known = |aci: &str, whitelisted, system: &str| {
+        storage_record::Record::Contact(ContactRecord {
+            aci: aci.into(),
+            whitelisted,
+            system_given_name: system.into(),
+            ..ContactRecord::default()
+        })
+    };
+    let f = listed(
+        false,
+        vec![known(ALICE, true, ""), known(BOB, false, "Bob")],
+    )
+    .await;
+    for who in [ALICE, BOB, EVE] {
+        f.say(who, "hi");
+    }
+    f.settled().await;
+    assert_eq!(
+        [ALICE, BOB, EVE].map(|who| f.is_request(who)),
+        [false, false, true]
+    );
+
+    let accept = || Action::Accept {
+        conversation: EVE.into(),
+    };
+    f.act(accept()).await.unwrap();
+    assert!(!f.is_request(EVE));
+    assert_eq!(f.answers(), [Type::Accept]);
+    // Nothing went to her.
+    assert!(f.server.sent_to(EVE).is_empty());
+    f.say(EVE, "still there?");
+    f.settled().await;
+    assert!(!f.is_request(EVE));
+    // It is too late for that.
+    let decline = Action::Decline {
+        conversation: EVE.into(),
+        block: true,
+    };
+    assert!(f.act(decline).await.is_err());
+    assert_eq!(f.texts(EVE), ["hi", "still there?"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_declined_stranger_can_ask_again_and_a_blocked_one_cannot() {
+    use sync::message_request_response::Type;
+    let f = listed(false, Vec::new()).await;
+    let decline = |block| Action::Decline {
+        conversation: EVE.into(),
+        block,
+    };
+    f.say(EVE, "buy this");
+    f.settled().await;
+    // The phone has to hear of it.
+    f.server.state().unreachable.insert(ME.into());
+    assert!(f.act(decline(false)).await.is_err());
+    assert!(f.is_request(EVE));
+    f.server.state().unreachable.clear();
+    f.act(decline(false)).await.unwrap();
+    assert!(f.chat(EVE).is_none());
+    assert_eq!(f.store.unread_messages().unwrap(), 0);
+
+    f.say(EVE, "please");
+    f.settled().await;
+    assert!(f.is_request(EVE));
+    assert_eq!(f.texts(EVE), ["please"]);
+    f.act(decline(true)).await.unwrap();
+    // A list from before the phone knew of that.
+    f.phone_tells(sync_message::Content::Blocked(sync::Blocked::default()));
+    f.say(EVE, "now");
+    f.settled().await;
+    assert!(f.chat(EVE).is_none());
+    assert_eq!(f.answers(), [Type::Delete, Type::BlockAndDelete]);
+    // A later one counts, even if none had her in it.
+    let long_ago = super::account::write(BLOCKED, EVE, Some(&(now_ms() - 60 * 60 * 1000)));
+    f.store.write_private(&[long_ago.unwrap()]).unwrap();
+    f.phone_tells(sync_message::Content::Blocked(sync::Blocked::default()));
+    f.say(EVE, "thanks");
+    f.settled().await;
+    assert!(f.is_request(EVE));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn answers_from_the_phone_count_here() {
+    use sync::message_request_response::Type;
+    let f = listed(false, Vec::new()).await;
+    for who in [ALICE, BOB, EVE] {
+        f.say(who, "hi");
+    }
+    f.settled().await;
+    f.phone_tells(response(ALICE, Type::Accept));
+    f.phone_tells(response(BOB, Type::Delete));
+    f.phone_tells(response(EVE, Type::Block));
+    f.settled().await;
+    assert!(!f.is_request(ALICE));
+    assert!(f.chat(BOB).is_none() && f.chat(EVE).is_none());
+    // Unblocked, with what she wrote before.
+    f.phone_tells(response(EVE, Type::Accept));
+    f.say(EVE, "thanks");
+    f.settled().await;
+    assert!(!f.is_request(EVE));
+    assert_eq!(f.texts(EVE), ["hi", "thanks"]);
+
+    // So does writing to them there.
+    f.say(BOB, "me again");
+    f.settled().await;
+    assert!(f.is_request(BOB));
+    f.phone_tells(sync_message::Content::Sent(sync::Sent {
+        destination_service_id: Some(BOB.into()),
+        timestamp: Some(now_ms() as u64),
+        message: Some(f.server.text(false, "hello")),
+        ..sync::Sent::default()
+    }));
+    f.settled().await;
+    assert!(!f.is_request(BOB));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn somebody_who_wrote_before_the_list_was_here_is_a_stranger_too() {
+    let mut f = fixture().await;
+    f.say(EVE, "hi");
+    f.settled().await;
+    assert!(!f.is_request(EVE));
+    f.stop().await;
+    let eve = ContactRecord {
+        aci: EVE.into(),
+        ..ContactRecord::default()
+    };
+    f.server.state().records = Some(vec![StorageRecord {
+        record: Some(storage_record::Record::Contact(eve)),
+    }]);
+    f.start().await;
+    eventually("she is a stranger", || f.is_request(EVE)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_strangers_group_is_left_when_declined() {
+    let mut f = listed(true, Vec::new()).await;
+    let group = the_group();
+    f.server
+        .deliver(EVE, f.server.text(false, "not in the group"));
+    f.server.deliver(ALICE, f.server.text(true, "welcome"));
+    f.settled().await;
+    assert!(f.is_request(&group));
+    let decline = || Action::Decline {
+        conversation: group.clone(),
+        block: false,
+    };
+    // As long as nobody knows the group it can't be left.
+    let kept = [super::account::GROUPS, ASKED].map(|space| {
+        let value = f.store.private(space, &group).unwrap();
+        assert!(value.is_some());
+        PrivateWrite {
+            space: space.into(),
+            key: group.clone(),
+            value,
+        }
+    });
+    let without = kept.clone().map(|write| PrivateWrite {
+        value: None,
+        ..write
+    });
+    f.store.write_private(&without).unwrap();
+    assert!(f.act(decline()).await.is_err());
+    assert!(f.is_request(&group) && f.answers().is_empty());
+    f.store.write_private(&kept).unwrap();
+    // The group is left, and only then the connection breaks.
+    f.server.state().unreachable.insert(ME.into());
+    assert!(f.act(decline()).await.is_err());
+    f.server.state().unreachable.clear();
+    f.act(decline()).await.unwrap();
+    assert!(f.chat(&group).is_none());
+    assert!(!f.server.state().group.has(ME));
+    eventually("the others know", || {
+        [ALICE, BOB]
+            .iter()
+            .all(|who| !f.server.sent_to(who).is_empty())
+    })
+    .await;
+    let (_, told) = f.server.sent_to(ALICE).pop().unwrap();
+    assert!(told.profile_key.is_none() && told.body.is_none());
+    assert_eq!(told.group_v2.unwrap().group_change, Some(b"left".to_vec()));
+    f.server.deliver(ALICE, f.server.text(true, "bye"));
+    f.settled().await;
+    assert!(f.chat(&group).is_none());
+
+    // Signal's list still has it, and then a friend brings the user back.
+    f.stop().await;
+    let forget = super::account::write::<()>(super::account::STORAGE, "version", None);
+    f.store.write_private(&[forget.unwrap()]).unwrap();
+    let left = storage_record::Record::GroupV2(GroupV2Record {
+        master_key: vec![7; 32],
+        ..GroupV2Record::default()
+    });
+    let bob = storage_record::Record::Contact(ContactRecord {
+        aci: BOB.into(),
+        whitelisted: true,
+        ..ContactRecord::default()
+    });
+    let records = [left, bob].map(|record| StorageRecord {
+        record: Some(record),
+    });
+    f.server.state().records = Some(records.into());
+    f.start().await;
+    eventually("Bob is a friend", || {
+        f.store.private(ACCEPTED, BOB).unwrap().is_some()
+    })
+    .await;
+    assert!(f.chat(&group).is_none());
+    {
+        let mut state = f.server.state();
+        state.group.members.push(ME.into());
+        state.group.revision += 1;
+    }
+    f.server.deliver(BOB, f.server.text(true, "come back"));
+    f.settled().await;
+    assert_eq!(f.texts(&group), ["come back"]);
+    assert!(!f.is_request(&group));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_friends_group_is_no_request() {
+    let alice = storage_record::Record::Contact(ContactRecord {
+        aci: ALICE.into(),
+        whitelisted: true,
+        ..ContactRecord::default()
+    });
+    let f = listed(true, vec![alice]).await;
+    f.server.deliver(ALICE, f.server.text(true, "welcome"));
+    f.server.deliver(BOB, f.server.text(true, "who are you?"));
+    f.settled().await;
+    assert_eq!(f.texts(&the_group()), ["welcome", "who are you?"]);
+    assert!(!f.is_request(&the_group()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_picture_of_ones_own_is_noticed() {
+    let f = fixture().await;
+    let changed = f.store.own_picture.clone();
+    f.phone_tells(sync_message::Content::FetchLatest(sync::FetchLatest {
+        r#type: Some(sync::fetch_latest::Type::LocalProfile as i32),
+    }));
+    let told = tokio::time::timeout(std::time::Duration::from_secs(5), changed.notified());
+    told.await.expect("nobody was told");
+    // Somebody else's says nothing about it.
+    let mut hello = f.server.text(false, "hi");
+    hello.profile_key = Some(vec![7; 32]);
+    f.server.deliver(ALICE, hello);
+    f.settled().await;
+    let told = tokio::time::timeout(std::time::Duration::from_millis(50), changed.notified());
+    assert!(told.await.is_err());
 }

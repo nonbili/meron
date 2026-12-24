@@ -570,6 +570,9 @@ type Chat struct {
 	// `direct`, `group` or `channel`.
 	Kind  string `json:"kind"`
 	Title string `json:"title"`
+	// Whether it is this account's chat with itself, which services have
+	// names of their own for.
+	ToSelf bool `json:"to_self"`
 	// Where its picture is, as with `ChatMedia::file`, or empty. That of the
 	// other person in a chat with one.
 	Avatar string `json:"avatar"`
@@ -584,8 +587,11 @@ type Chat struct {
 	Invited bool `json:"invited"`
 	// Who invited it.
 	InvitedBy string `json:"invited_by"`
-	Pinned    bool   `json:"pinned"`
-	Archived  bool   `json:"archived"`
+	// Whether a stranger began it, whom the user hasn't answered: see
+	// `chat.answerInvitation`. Until then it can only be read.
+	Request  bool `json:"request"`
+	Pinned   bool `json:"pinned"`
+	Archived bool `json:"archived"`
 	// When its newest message was sent, in milliseconds.
 	LastDate        int64        `json:"last_date"`
 	LastMessage     *ChatPreview `json:"last_message"`
@@ -653,10 +659,13 @@ type ChatAccounts struct {
 }
 
 // `chat.answerInvitation`: join a chat this account was invited to, or don't.
+// Or take up the chat a stranger began, or delete it.
 type ChatAnswerParams struct {
 	AccountID string `json:"account_id"`
 	ChatID    int64  `json:"chat_id"`
 	Accept    bool   `json:"accept"`
+	// Whether to hear nothing from that stranger, or group, again.
+	Block *bool `json:"block,omitempty"`
 }
 
 // `chat.delete`: delete a message, here or for everyone in the chat.
@@ -721,10 +730,12 @@ type ChatFolder struct {
 
 // A message found by its words.
 type ChatHit struct {
-	AccountID  string `json:"account_id"`
-	ChatID     int64  `json:"chat_id"`
-	MessageID  int64  `json:"message_id"`
-	ChatTitle  string `json:"chat_title"`
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	MessageID int64  `json:"message_id"`
+	ChatTitle string `json:"chat_title"`
+	// See `Chat::to_self`.
+	ToSelf     bool   `json:"to_self"`
 	SenderName string `json:"sender_name"`
 	Date       int64  `json:"date"`
 	Text       string `json:"text"`

@@ -20,7 +20,7 @@ use std::sync::atomic::Ordering;
 
 use super::Shared;
 use super::account::{self, ACCEPTED, ASKED, Account, BLOCKED, DELIVERED, Group, SENT, Timer};
-use super::convert::{edited, message_ref, parse_ref, to_signal};
+use super::convert::{edited, message_ref, parse_ref, taken_up, to_signal};
 use super::files;
 use super::keys::{Identity, Keys, unhex};
 use super::network::{Link, SendError, Unlinked};
@@ -243,6 +243,14 @@ impl Shared {
         receipt
             .changes
             .extend(identity_notices(&self.store, &keys, now_ms())?.0);
+        // See `post_to`.
+        if matches!(posted, Posted::Sent)
+            && let Command::Send { conversation, .. }
+            | Command::Edit { conversation, .. }
+            | Command::React { conversation, .. } = &prepared.command
+        {
+            receipt.changes.extend(taken_up(&self.store, conversation)?);
+        }
         Ok(match posted {
             Posted::Sent => Outcome::Confirmed(receipt),
             Posted::Again(wait) => Outcome::RetryAfter(wait),
@@ -255,7 +263,13 @@ impl Shared {
     pub(super) fn knows_members(&self, conversation: &str) -> Result<bool> {
         Ok(!conversation.starts_with("group:")
             || Group::load(&self.store, conversation)?.is_some()
-                && self.store.private(ASKED, conversation)?.is_some())
+                && self.is_looked_up(conversation)?)
+    }
+
+    /// Whether the server has said what it knows of a group, if it is one.
+    pub(super) fn is_looked_up(&self, conversation: &str) -> Result<bool> {
+        Ok(!conversation.starts_with("group:")
+            || self.store.private(ASKED, conversation)?.is_some())
     }
 
     /// Send to everyone in a conversation who doesn't have it yet.

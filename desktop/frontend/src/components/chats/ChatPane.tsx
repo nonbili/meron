@@ -4,6 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
   answerInvitation,
+  answerRequest,
   chatKey,
   chats$,
   closeChat,
@@ -32,7 +33,7 @@ import { EmptyState } from '../empty-state/EmptyState'
 import { ChatBubble } from './ChatBubble'
 import { ChatComposer, drafts$, type Composing } from './ChatComposer'
 import { useChatMenu } from './ChatMenu'
-import { chatText, serviceName, useChatLabels } from './labels'
+import { chatText, chatTitle, serviceName, useChatLabels } from './labels'
 
 /** How close to the oldest message, in pixels, to get the ones before it. */
 const NEAR_TOP = 400
@@ -101,6 +102,36 @@ function Invitation({ chat }: { chat: Chat }) {
         </Button>
         <Button disabled={busy} onClick={() => void answer(true)}>
           {label('accept')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** The same for a chat that a stranger began. */
+function Request({ chat }: { chat: Chat }) {
+  const label = useChatLabels()
+  const [busy, setBusy] = useState(false)
+  const group = chat.kind !== 'direct'
+  const answer = async (choice: 'accept' | 'delete' | 'block') => {
+    setBusy(true)
+    await answerRequest(chat, choice)
+    setBusy(false)
+  }
+  return (
+    <div className="flex shrink-0 flex-col items-center gap-3 border-t border-border/60 px-4 py-4">
+      <p className="text-center text-sm break-words">
+        {label(group ? 'requestGroup' : 'requestDirect', { name: chat.title || label('unknown') })}
+      </p>
+      <div className="flex gap-2">
+        <Button variant="secondary" disabled={busy} onClick={() => void answer('block')}>
+          {label('blockRequest')}
+        </Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void answer('delete')}>
+          {label(group ? 'leaveRequest' : 'deleteRequest')}
+        </Button>
+        <Button disabled={busy} onClick={() => void answer('accept')}>
+          {label('acceptRequest')}
         </Button>
       </div>
     </div>
@@ -251,7 +282,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     }
   }, [paused, unread, atBottom, newest, seeking, target])
 
-  const title = chat?.title || label('unknown')
+  const title = chatTitle(label, service, chat?.title ?? '', !!chat?.to_self)
   const { open: openMenu, menu } = useChatMenu(chat)
   const gap = (before: number) =>
     !paused && (
@@ -369,7 +400,8 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
       </div>
       {chat && paused && <Paused accountId={chat.account_id} />}
       {chat?.invited && !paused && <Invitation chat={chat} />}
-      {chat && !chat.invited && !paused && (
+      {chat?.request && !paused && <Request chat={chat} />}
+      {chat && !chat.invited && !chat.request && !paused && (
         <ChatComposer
           chat={chat}
           thread={thread}

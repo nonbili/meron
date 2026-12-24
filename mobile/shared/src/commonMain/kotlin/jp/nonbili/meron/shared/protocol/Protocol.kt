@@ -813,6 +813,12 @@ data class Chat(
     val kind: String = "",
     val title: String = "",
     /**
+     * Whether it is this account's chat with itself, which services have
+     * names of their own for.
+     */
+    @SerialName("to_self")
+    val toSelf: Boolean = false,
+    /**
      * Where its picture is, as with `ChatMedia::file`, or empty. That of the
      * other person in a chat with one.
      */
@@ -833,6 +839,11 @@ data class Chat(
     /** Who invited it. */
     @SerialName("invited_by")
     val invitedBy: String = "",
+    /**
+     * Whether a stranger began it, whom the user hasn't answered: see
+     * `chat.answerInvitation`. Until then it can only be read.
+     */
+    val request: Boolean = false,
     val pinned: Boolean = false,
     val archived: Boolean = false,
     /** When its newest message was sent, in milliseconds. */
@@ -933,7 +944,10 @@ data class ChatAccounts(
     val accounts: List<ChatAccount> = emptyList(),
 )
 
-/** `chat.answerInvitation`: join a chat this account was invited to, or don't. */
+/**
+ * `chat.answerInvitation`: join a chat this account was invited to, or don't.
+ * Or take up the chat a stranger began, or delete it.
+ */
 @Serializable
 data class ChatAnswerParams(
     @SerialName("account_id")
@@ -941,6 +955,8 @@ data class ChatAnswerParams(
     @SerialName("chat_id")
     val chatId: Long,
     val accept: Boolean,
+    /** Whether to hear nothing from that stranger, or group, again. */
+    val block: Boolean? = null,
 )
 
 /** `chat.delete`: delete a message, here or for everyone in the chat. */
@@ -1034,6 +1050,9 @@ data class ChatHit(
     val messageId: Long = 0L,
     @SerialName("chat_title")
     val chatTitle: String = "",
+    /** See `Chat::to_self`. */
+    @SerialName("to_self")
+    val toSelf: Boolean = false,
     @SerialName("sender_name")
     val senderName: String = "",
     val date: Long = 0L,
