@@ -224,6 +224,7 @@ impl ChatAdapter for SignalAdapter {
             let act = async {
                 match action {
                     Action::Join { address } => shared.write_to(&address, sink).await,
+                    Action::WriteTo { actor } => shared.write_to_actor(&actor, None, sink).await,
                     Action::Accept { conversation } => {
                         shared.accept(&conversation, sink).await?;
                         Ok(Some(conversation))
@@ -255,20 +256,19 @@ impl ChatAdapter for SignalAdapter {
         &self,
         conversation: &str,
         _typed: &str,
+        _many: bool,
         _sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
         let store = &self.shared.store;
         let group = Group::load(store, conversation)?;
         let mut members = Vec::new();
         for id in group.context("nobody knows who is in it")?.members {
-            // Who has no name yet can't be told from others.
-            if let Some(name) = store.actor_name(&id)? {
-                members.push(Member {
-                    id,
-                    name,
-                    ..Member::default()
-                });
-            }
+            // Who has no name yet isn't suggested, only listed.
+            members.push(Member {
+                name: store.actor_name(&id)?.unwrap_or_default(),
+                id,
+                ..Member::default()
+            });
         }
         Ok((members, true))
     }

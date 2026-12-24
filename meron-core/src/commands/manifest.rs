@@ -180,6 +180,7 @@ manifest! {
     "chat.messages" => Refused, ChatMessagesParams -> ChatPage;
     "chat.fetch" => Refused, ChatFetchParams -> _;
     "chat.join" => Refused, ChatJoinParams -> ChatJoined;
+    "chat.writeTo" => Refused, ChatWriteToParams -> ChatJoined;
     "chat.answerInvitation" => Refused, ChatAnswerParams -> _;
     "chat.members" => Refused, ChatMembersParams -> ChatMembers;
     "chat.typing" => Refused, ChatTypingParams -> _;

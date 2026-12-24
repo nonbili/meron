@@ -10,7 +10,7 @@ use super::{
     ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams, ChatMention,
     ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
     ChatSetAccountParams, ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatTypingParams,
-    ChatVerifyParams, NoParams, parse,
+    ChatVerifyParams, ChatWriteToParams, NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::markup;
@@ -87,6 +87,11 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             let chat_id = chat.unwrap_or(0);
             return Ok(serde_json::to_value(ChatJoined { chat_id })?);
         }
+        "chat.writeTo" => {
+            let p: ChatWriteToParams = parse(command, params)?;
+            let chat_id = chats.write_to(&p.account_id, p.actor).await?;
+            return Ok(serde_json::to_value(ChatJoined { chat_id })?);
+        }
         "chat.answerInvitation" => {
             let p: ChatAnswerParams = parse(command, params)?;
             let find = move |store: &ChatStore| conversation(store, p.chat_id);
@@ -102,15 +107,25 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         }
         "chat.members" => {
             let p: ChatMembersParams = parse(command, params)?;
+            if p.all {
+                let found = chats.everybody(&p.account_id, p.chat_id, &p.typed).await?;
+                return Ok(serde_json::to_value(found)?);
+            }
             let found = chats.members(&p.account_id, p.chat_id, &p.typed).await?;
             let members = found.into_iter().map(|(member, text, enough)| ChatMember {
+                actor: member.id.clone(),
                 id: if enough { String::new() } else { member.id },
                 name: member.name,
                 handle: member.handle,
                 text,
+                is_self: false,
+                avatar: String::new(),
             });
-            let members = members.collect();
-            return Ok(serde_json::to_value(ChatMembers { members })?);
+            let found = ChatMembers {
+                members: members.collect(),
+                complete: false,
+            };
+            return Ok(serde_json::to_value(found)?);
         }
         "chat.typing" => {
             let p: ChatTypingParams = parse(command, params)?;

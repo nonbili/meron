@@ -813,18 +813,29 @@ type ChatMember struct {
 	Handle string `json:"handle"`
 	// What to put in the message.
 	Text string `json:"text"`
+	// As `chat.writeTo` takes it.
+	Actor  string `json:"actor"`
+	IsSelf bool   `json:"is_self"`
+	// As `ChatMessage::sender_avatar`, if it is here already.
+	Avatar string `json:"avatar"`
 }
 
 // Whom to mention.
 type ChatMembers struct {
 	Members []ChatMember `json:"members"`
+	// Whether that is everybody, as far as was asked for all.
+	Complete bool `json:"complete"`
 }
 
-// `chat.members`: whom to mention, for what was typed of a name.
+// `chat.members`: whom to mention, for what was typed of a name. Or who is in
+// the chat.
 type ChatMembersParams struct {
 	AccountID string  `json:"account_id"`
 	ChatID    int64   `json:"chat_id"`
 	Typed     *string `json:"typed,omitempty"`
+	// Everybody whose name fits, this account as well, or as many as the
+	// service lists. Without it, the few likeliest to be mentioned.
+	All *bool `json:"all,omitempty"`
 }
 
 // Somebody named in a text.
@@ -1048,6 +1059,8 @@ type ChatTextRun struct {
 	Styles []string `json:"styles"`
 	// Where a link goes.
 	URL string `json:"url"`
+	// Whom a mention means, as `chat.writeTo` takes it.
+	Actor string `json:"actor"`
 }
 
 // `chat.typing`: tell the others in a chat that the user is writing, every few
@@ -1091,6 +1104,14 @@ const (
 	ChatWallpaperPreset = "preset"
 	ChatWallpaperCustom = "custom"
 )
+
+// `chat.writeTo`: find the chat with somebody, or begin one. Fails for this
+// account itself.
+type ChatWriteToParams struct {
+	AccountID string `json:"account_id"`
+	// As a member or a mention has it, or a Telegram `@name`.
+	Actor string `json:"actor"`
+}
 
 // A correspondent surfaced for recipient autocomplete.
 type Contact struct {

@@ -231,6 +231,11 @@ pub enum Action {
     Join {
         address: String,
     },
+    /// Show the chat with somebody, by the actor they are, and begin it if there
+    /// is none. A name that is a mention by itself will do as well.
+    WriteTo {
+        actor: String,
+    },
     /// An invitation or a stranger's request, by its conversation.
     Accept {
         conversation: String,
@@ -426,11 +431,13 @@ pub trait ChatAdapter: Send + Sync + 'static {
     }
 
     /// Who is in a conversation, and whether that is everybody or only those
-    /// that `typed` may mean.
+    /// that `typed` may mean. `many` asks for as many as one can get at once,
+    /// not for a few to mention.
     async fn members(
         &self,
         _conversation: &str,
         _typed: &str,
+        _many: bool,
         _sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
         bail!("nobody knows who is in it");

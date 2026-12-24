@@ -244,6 +244,7 @@ impl ChatAdapter for MatrixAdapter {
         &self,
         conversation: &str,
         _typed: &str,
+        _many: bool,
         _sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
         let (_, client) = self.shared.client()?;

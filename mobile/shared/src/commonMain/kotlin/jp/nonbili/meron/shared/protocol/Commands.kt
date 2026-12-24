@@ -163,6 +163,8 @@ object CoreCommands {
         CoreCommand("chat.fetch", remote = false, ChatFetchParams.serializer(), JsonElement.serializer())
     val chatJoin =
         CoreCommand("chat.join", remote = false, ChatJoinParams.serializer(), ChatJoined.serializer())
+    val chatWriteTo =
+        CoreCommand("chat.writeTo", remote = false, ChatWriteToParams.serializer(), ChatJoined.serializer())
     val chatAnswerInvitation =
         CoreCommand("chat.answerInvitation", remote = false, ChatAnswerParams.serializer(), JsonElement.serializer())
     val chatMembers =
@@ -344,6 +346,7 @@ object CoreCommands {
             chatMessages,
             chatFetch,
             chatJoin,
+            chatWriteTo,
             chatAnswerInvitation,
             chatMembers,
             chatTyping,

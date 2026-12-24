@@ -23,6 +23,9 @@ enum Address {
     Invitation(String),
 }
 
+/// As many members as Telegram lists at once.
+const MANY: i32 = 200;
+
 impl Address {
     fn read(typed: &str) -> Option<Self> {
         let typed = typed.trim();
@@ -90,6 +93,10 @@ fn explained(err: InvocationError) -> anyhow::Error {
         ),
         ("USERS_TOO_MUCH", "The group is full."),
         (
+            "CHAT_ADMIN_REQUIRED",
+            "Only admins can see who is in this chat.",
+        ),
+        (
             "CHANNEL_PRIVATE",
             "This group is private, or you were removed from it.",
         ),
@@ -117,6 +124,7 @@ impl TelegramAdapter {
         };
         let patch = match action {
             Action::Join { address } => return self.join(&address, sink).await,
+            Action::WriteTo { actor } => return self.write_to(&actor, sink).await,
             Action::Accept { .. } | Action::Decline { .. } => {
                 bail!("Telegram has no such invitations")
             }
@@ -230,6 +238,42 @@ impl TelegramAdapter {
         }
     }
 
+    /// Show the chat with a person, by their key or their @name.
+    async fn write_to(&self, actor: &str, sink: Sink) -> Result<Option<String>> {
+        let mut converter = Converter::new(self.self_id()?, &self.peers);
+        let key = match actor.strip_prefix('@') {
+            Some(username) => {
+                let request = tl::functions::contacts::ResolveUsername {
+                    username: username.into(),
+                    referer: None,
+                };
+                let found = fetch(&*self.rpc, &request).await.map_err(explained)?;
+                let tl::enums::contacts::ResolvedPeer::Peer(found) = found;
+                // Joining is more than whoever looks at a name asked for.
+                if !matches!(found.peer, tl::enums::Peer::User(_)) {
+                    bail!("{actor} is a group or channel, not a person.");
+                }
+                converter.users(found.users);
+                // With what it takes to address it.
+                self.commit(&sink, converter.batch).await?;
+                converter = Converter::new(self.self_id()?, &self.peers);
+                peer_key(&found.peer)
+            }
+            None => actor.to_string(),
+        };
+        if !key.starts_with('u') || self.peers.input_peer(&key).is_none() {
+            bail!("Telegram doesn't let Meron write to them yet.");
+        }
+        converter.push(Change::Conversation(ConversationPatch {
+            kind: Some(ConversationKind::Direct),
+            joined: Some(true),
+            ..ConversationPatch::new(&key)
+        }));
+        self.may_have_more(&mut converter, &key)?;
+        self.commit(&sink, converter.batch).await?;
+        Ok(Some(key))
+    }
+
     /// Join a group or channel, or show the chat with a person.
     async fn join(&self, typed: &str, sink: Sink) -> Result<Option<String>> {
         let rpc = &*self.rpc;
@@ -307,28 +351,40 @@ impl TelegramAdapter {
         &self,
         conversation: &str,
         typed: &str,
+        many: bool,
         sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
-        use tl::enums::{ChatFull, ChatParticipants, channels::ChannelParticipants};
+        use tl::enums::{
+            ChannelParticipantsFilter, ChatFull, ChatParticipants, channels::ChannelParticipants,
+        };
         let rpc = &*self.rpc;
         let id = conversation.get(1..).and_then(|id| id.parse().ok());
         let id: i64 = id.context("not a Telegram chat")?;
         let (mut users, all) = match conversation.as_bytes()[0] {
             b'c' => {
                 let channel = self.peers.input_channel(id);
-                let request = tl::functions::channels::GetParticipants {
-                    channel: channel.context("the conversation can't be addressed yet")?,
-                    filter: tl::types::ChannelParticipantsMentions {
-                        q: Some(typed.to_string()).filter(|typed| !typed.is_empty()),
+                let q = typed.to_string();
+                let filter = match many {
+                    true if q.is_empty() => ChannelParticipantsFilter::ChannelParticipantsRecent,
+                    true => tl::types::ChannelParticipantsSearch { q }.into(),
+                    false => tl::types::ChannelParticipantsMentions {
+                        q: Some(q).filter(|typed| !typed.is_empty()),
                         top_msg_id: None,
                     }
                     .into(),
+                };
+                let request = tl::functions::channels::GetParticipants {
+                    channel: channel.context("the conversation can't be addressed yet")?,
+                    filter,
                     offset: 0,
-                    limit: 30,
+                    limit: if many { MANY } else { 30 },
                     hash: 0,
                 };
-                match fetch(rpc, &request).await? {
-                    ChannelParticipants::Participants(found) => (found.users, false),
+                match fetch(rpc, &request).await.map_err(explained)? {
+                    ChannelParticipants::Participants(found) => {
+                        let all = many && typed.is_empty() && found.count <= MANY;
+                        (found.users, all)
+                    }
                     ChannelParticipants::NotModified => (Vec::new(), false),
                 }
             }

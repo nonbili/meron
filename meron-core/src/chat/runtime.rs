@@ -107,9 +107,14 @@ impl AccountRuntime {
         self.adapter.typing(conversation, active).await
     }
 
-    pub async fn members(&self, conversation: &str, typed: &str) -> Result<(Vec<Member>, bool)> {
+    pub async fn members(
+        &self,
+        conversation: &str,
+        typed: &str,
+        many: bool,
+    ) -> Result<(Vec<Member>, bool)> {
         let sink = self.sink.clone();
-        self.adapter.members(conversation, typed, sink).await
+        self.adapter.members(conversation, typed, many, sink).await
     }
 
     pub async fn verify(&self, input: VerifyInput) -> Result<VerifyStep> {

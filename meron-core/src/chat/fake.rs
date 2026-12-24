@@ -299,6 +299,7 @@ impl ChatAdapter for FakeAdapter {
         &self,
         conversation: &str,
         _typed: &str,
+        _many: bool,
         _sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
         if conversation != "room" {
@@ -317,7 +318,7 @@ impl ChatAdapter for FakeAdapter {
         Ok((members.into(), true))
     }
 
-    async fn act(&self, action: Action, _sink: Sink) -> Result<Option<String>> {
+    async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
         let change = match action {
             Action::Mute {
                 conversation,
@@ -327,6 +328,17 @@ impl ChatAdapter for FakeAdapter {
                 ..ConversationPatch::new(conversation)
             }),
             Action::Leave { conversation } => Change::ConversationLeft(conversation),
+            Action::WriteTo { actor } => {
+                let key = format!("with-{actor}");
+                let patch = ConversationPatch {
+                    kind: Some(super::model::ConversationKind::Direct),
+                    joined: Some(true),
+                    ..ConversationPatch::new(&key)
+                };
+                let patch = vec![Change::Conversation(patch)];
+                sink.commit(ChangeBatch::new(patch)).await?;
+                return Ok(Some(key));
+            }
             _ => bail!("not here"),
         };
         self.server.push(change);

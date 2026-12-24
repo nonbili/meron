@@ -111,6 +111,10 @@ impl Shared {
                 )?;
                 self.join(&client, &address, &sink).await
             }
+            Action::WriteTo { actor } => {
+                let user = person(&actor).context("not somebody on Matrix")?;
+                self.write_to(&session.user, &client, &user, &sink).await
+            }
             Action::Accept { conversation } => {
                 let invitation = load::<Invitation>(&self.store, INVITES, &conversation)?;
                 let invitation = invitation.context("The invitation is gone")?;

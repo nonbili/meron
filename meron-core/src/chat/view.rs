@@ -88,6 +88,8 @@ pub struct ChatSignInStep {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatMembers {
     pub members: Vec<ChatMember>,
+    /// Whether that is everybody, as far as was asked for all.
+    pub complete: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -100,6 +102,11 @@ pub struct ChatMember {
     pub handle: String,
     /// What to put in the message.
     pub text: String,
+    /// As `chat.writeTo` takes it.
+    pub actor: String,
+    pub is_self: bool,
+    /// As `ChatMessage::sender_avatar`, if it is here already.
+    pub avatar: String,
 }
 
 /// How far having this device trusted has come.
@@ -291,6 +298,8 @@ pub struct ChatTextRun {
     pub styles: Vec<String>,
     /// Where a link goes.
     pub url: String,
+    /// Whom a mention means, as `chat.writeTo` takes it.
+    pub actor: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -557,6 +566,12 @@ fn avatar(store: &ChatStore, account: &str, name: &str, chat: i64, soon: bool) -
     Ok(file.map_or(String::new(), |file| format!("chats/{account}/{file}")))
 }
 
+/// As [`avatar`], for a list of more people than are worth fetching one for.
+pub(super) fn known_avatar(store: &ChatStore, account: &str, name: &str) -> Result<String> {
+    let file = store.picture_here(name)?;
+    Ok(file.map_or(String::new(), |file| format!("chats/{account}/{file}")))
+}
+
 /// Where a window finds a message's file, if it is here.
 pub fn file_key(store: &ChatStore, account: &str, message: i64, media: &Media) -> String {
     match store.file(message, media) {
@@ -721,7 +736,10 @@ fn runs(text: &str, entities: &[Entity]) -> Vec<ChatTextRun> {
                         run.url = url.clone();
                         "link"
                     }
-                    EntityKind::Mention { .. } => "mention",
+                    EntityKind::Mention { actor } => {
+                        run.actor = actor.clone();
+                        "mention"
+                    }
                 };
                 if !run.styles.iter().any(|known| known == style) {
                     run.styles.push(style.into());

@@ -1628,6 +1628,20 @@ impl Params for ChatJoinParams {
     const STRICT: &'static [&'static str] = &[];
 }
 
+/// `chat.writeTo`: find the chat with somebody, or begin one. Fails for this
+/// account itself.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatWriteToParams {
+    pub account_id: String,
+    /// As a member or a mention has it, or a Telegram `@name`.
+    pub actor: String,
+}
+
+impl Params for ChatWriteToParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
 /// `chat.answerInvitation`: join a chat this account was invited to, or don't.
 /// Or take up the chat a stranger began, or delete it.
 #[derive(Debug, Deserialize)]
@@ -1772,7 +1786,8 @@ impl Params for ChatTypingParams {
     const STRICT: &'static [&'static str] = &[];
 }
 
-/// `chat.members`: whom to mention, for what was typed of a name.
+/// `chat.members`: whom to mention, for what was typed of a name. Or who is in
+/// the chat.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatMembersParams {
@@ -1780,10 +1795,14 @@ pub struct ChatMembersParams {
     pub chat_id: i64,
     #[serde(default)]
     pub typed: String,
+    /// Everybody whose name fits, this account as well, or as many as the
+    /// service lists. Without it, the few likeliest to be mentioned.
+    #[serde(default)]
+    pub all: bool,
 }
 
 impl Params for ChatMembersParams {
-    const STRICT: &'static [&'static str] = &["typed"];
+    const STRICT: &'static [&'static str] = &["typed", "all"];
 }
 
 /// A file on this machine, which is copied.

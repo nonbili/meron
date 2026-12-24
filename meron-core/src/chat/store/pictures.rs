@@ -87,6 +87,12 @@ impl ChatStore {
         Ok(file)
     }
 
+    /// As [`Self::show_picture`], without fetching it.
+    pub fn picture_here(&self, name: &str) -> Result<Option<String>> {
+        let file = row(&self.conn(), name)?.file;
+        Ok(Some(file).filter(|file| !file.is_empty()))
+    }
+
     /// What the service calls somebody's picture, unless it has to be asked,
     /// and what it calls the one that is here.
     pub fn picture_source(&self, name: &str) -> Result<(Option<String>, String)> {

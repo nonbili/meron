@@ -22,7 +22,7 @@ use super::runtime::{AccountRuntime, expire, now_ms};
 use super::store::{ChatEvent, ChatStore, MessageRow, Want, source_id};
 use super::telegram::{self, ApiCredentials, TelegramAdapter};
 use super::text::link_to_look_up;
-use super::view::{ChatPreview, file_key, picture_key, preview};
+use super::view::{ChatMember, ChatMembers, ChatPreview, file_key, picture_key, preview};
 use crate::log::Level;
 
 /// What the user calls the account, or the service does.
@@ -343,6 +343,8 @@ pub struct Chats {
 
 /// After this long it is no longer true.
 const TELL_TYPING: Duration = Duration::from_secs(8);
+/// How long to wait for who is in a chat.
+const LIST_MEMBERS: Duration = Duration::from_secs(30);
 
 /// A file being fetched, removed unless it was moved to its place.
 struct Unfinished(PathBuf);
@@ -822,7 +824,7 @@ impl Chats {
             return Ok(suggest(all));
         }
         let ask = self.while_running(id, async |runtime| {
-            runtime.members(&conversation, typed).await
+            runtime.members(&conversation, typed, false).await
         });
         let answer = tokio::time::timeout(members::PATIENCE, ask).await;
         Ok(match answer.map_err(anyhow::Error::from).flatten() {
@@ -843,6 +845,56 @@ impl Chats {
                 found
             }
         })
+    }
+
+    /// Who is in a chat, of those `typed` may mean.
+    pub async fn everybody(&self, id: &str, chat: i64, typed: &str) -> Result<ChatMembers> {
+        self.refuse_paused(id)?;
+        let account = self.account(id)?;
+        let store = account.store.clone();
+        let find = move || store.conversation(chat)?.context("The chat is gone");
+        let conversation = tokio::task::spawn_blocking(find).await??.remote_id;
+        let me = match &account.adapter {
+            Some(adapter) => adapter.identity()?,
+            None => None,
+        };
+        let typed = typed.trim();
+        let ask = self.while_running(id, async |runtime| {
+            runtime.members(&conversation, typed, true).await
+        });
+        let answer = tokio::time::timeout(LIST_MEMBERS, ask).await;
+        let (all, complete) = answer.context("The service took too long to answer")??;
+        let store = account.store.clone();
+        let (id, typed) = (id.to_string(), typed.to_string());
+        let shown = move || {
+            let found = members::listed(all, &typed, me.as_deref()).into_iter();
+            let members = found.map(|member| {
+                Ok(ChatMember {
+                    is_self: Some(&*member.id) == me.as_deref(),
+                    avatar: super::view::known_avatar(&store, &id, &member.id)?,
+                    id: String::new(),
+                    text: String::new(),
+                    actor: member.id,
+                    name: member.name,
+                    handle: member.handle,
+                })
+            });
+            let members = members.collect::<Result<Vec<_>>>()?;
+            Ok(ChatMembers { members, complete })
+        };
+        tokio::task::spawn_blocking(shown).await?
+    }
+
+    /// The chat with somebody, begun if there is none.
+    pub async fn write_to(&self, id: &str, actor: String) -> Result<i64> {
+        self.refuse_paused(id)?;
+        if let Some(adapter) = &self.account(id)?.adapter
+            && adapter.identity()?.as_ref() == Some(&actor)
+        {
+            bail!("That is you.");
+        }
+        let chat = self.act(id, Action::WriteTo { actor }).await?;
+        chat.context("The chat isn't there yet")
     }
 
     pub async fn verify(&self, account: &str, input: VerifyInput) -> Result<VerifyStep> {

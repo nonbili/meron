@@ -932,18 +932,33 @@ export type ChatMember = {
   handle: string
   /** What to put in the message. */
   text: string
+  /** As `chat.writeTo` takes it. */
+  actor: string
+  is_self: boolean
+  /** As `ChatMessage::sender_avatar`, if it is here already. */
+  avatar: string
 }
 
 /** Whom to mention. */
 export type ChatMembers = {
   members: ChatMember[]
+  /** Whether that is everybody, as far as was asked for all. */
+  complete: boolean
 }
 
-/** `chat.members`: whom to mention, for what was typed of a name. */
+/**
+ * `chat.members`: whom to mention, for what was typed of a name. Or who is in
+ * the chat.
+ */
 export type ChatMembersParams = {
   account_id: string
   chat_id: number
   typed?: string
+  /**
+   * Everybody whose name fits, this account as well, or as many as the
+   * service lists. Without it, the few likeliest to be mentioned.
+   */
+  all?: boolean
 }
 
 /** Somebody named in a text. */
@@ -1195,6 +1210,8 @@ export type ChatTextRun = {
   styles: string[]
   /** Where a link goes. */
   url: string
+  /** Whom a mention means, as `chat.writeTo` takes it. */
+  actor: string
 }
 
 /**
@@ -1243,6 +1260,16 @@ export type ChatWallpaper =
       kind: 'custom'
       url: string
     }
+
+/**
+ * `chat.writeTo`: find the chat with somebody, or begin one. Fails for this
+ * account itself.
+ */
+export type ChatWriteToParams = {
+  account_id: string
+  /** As a member or a mention has it, or a Telegram `@name`. */
+  actor: string
+}
 
 /** A correspondent surfaced for recipient autocomplete. */
 export type Contact = {

@@ -2216,14 +2216,19 @@ async fn those_in_a_room_can_be_mentioned() {
     set("@carol:example.org", json!({ "membership": "join" }));
     set("@dave:example.org", json!({ "membership": "leave" }));
     let runtime = fixture.runtime.as_ref().unwrap();
-    let (mut members, all) = runtime.members(CLUB, "a").await.unwrap();
+    let (mut members, all) = runtime.members(CLUB, "a", false).await.unwrap();
     assert!(all);
     members.sort_by(|a, b| a.id.cmp(&b.id));
     let names: Vec<_> = members.iter().map(|one| (&*one.id, &*one.name)).collect();
     let carol = ("@carol:example.org", "@carol:example.org");
     assert_eq!(names, [(ALICE, "Alice"), carol]);
     // Refused, and not a room without anybody in it.
-    assert!(runtime.members("!gone:example.org", "").await.is_err());
+    assert!(
+        runtime
+            .members("!gone:example.org", "", false)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

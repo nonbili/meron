@@ -112,25 +112,40 @@ impl Shared {
         let Some(aci) = found else {
             bail!("Nobody on Signal has this username.");
         };
-        let id = aci.service_id_string();
-        if self.store.private(BLOCKED, &id)?.is_some() {
+        let username = username.to_string();
+        self.write_to_actor(&aci.service_id_string(), Some(username), sink)
+            .await
+    }
+
+    /// Show the chat with somebody. `username` is what to call them until they
+    /// have a name.
+    pub(super) async fn write_to_actor(
+        &self,
+        id: &str,
+        username: Option<String>,
+        sink: Sink,
+    ) -> Result<Option<String>> {
+        Aci::parse_from_service_id_string(id).context("not somebody on Signal")?;
+        if self.store.private(BLOCKED, id)?.is_some() {
             bail!("You have blocked them. Undo that on your phone first.");
         }
         let _turn = self.store.private_turn.clone().lock_owned().await;
         let mut batch = ChangeBatch::default();
-        if self.store.actor_name(&id)?.is_none() {
+        if let Some(username) = username
+            && self.store.actor_name(id)?.is_none()
+        {
             // Their own name is for those they have written to.
-            batch.private.push(write(LOOKED_UP, &id, Some(&true))?);
+            batch.private.push(write(LOOKED_UP, id, Some(&true))?);
             batch.changes.push(Change::Actor(ActorPatch {
-                name: Some(username.to_string()),
-                ..ActorPatch::new(&id)
+                name: Some(username),
+                ..ActorPatch::new(id)
             }));
         }
         batch.changes.push(Change::Conversation(ConversationPatch {
             joined: Some(true),
-            ..direct(&id)
+            ..direct(id)
         }));
         sink.commit(batch).await?;
-        Ok(Some(id))
+        Ok(Some(id.into()))
     }
 }

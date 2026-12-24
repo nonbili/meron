@@ -1150,15 +1150,26 @@ data class ChatMember(
     val handle: String = "",
     /** What to put in the message. */
     val text: String = "",
+    /** As `chat.writeTo` takes it. */
+    val actor: String = "",
+    @SerialName("is_self")
+    val isSelf: Boolean = false,
+    /** As `ChatMessage::sender_avatar`, if it is here already. */
+    val avatar: String = "",
 )
 
 /** Whom to mention. */
 @Serializable
 data class ChatMembers(
     val members: List<ChatMember> = emptyList(),
+    /** Whether that is everybody, as far as was asked for all. */
+    val complete: Boolean = false,
 )
 
-/** `chat.members`: whom to mention, for what was typed of a name. */
+/**
+ * `chat.members`: whom to mention, for what was typed of a name. Or who is in
+ * the chat.
+ */
 @Serializable
 data class ChatMembersParams(
     @SerialName("account_id")
@@ -1166,6 +1177,11 @@ data class ChatMembersParams(
     @SerialName("chat_id")
     val chatId: Long,
     val typed: String = "",
+    /**
+     * Everybody whose name fits, this account as well, or as many as the
+     * service lists. Without it, the few likeliest to be mentioned.
+     */
+    val all: Boolean = false,
 )
 
 /** Somebody named in a text. */
@@ -1461,6 +1477,8 @@ data class ChatTextRun(
     val styles: List<String> = emptyList(),
     /** Where a link goes. */
     val url: String = "",
+    /** Whom a mention means, as `chat.writeTo` takes it. */
+    val actor: String = "",
 )
 
 /**
@@ -1521,6 +1539,18 @@ sealed class ChatWallpaper {
         val url: String = "",
     ) : ChatWallpaper()
 }
+
+/**
+ * `chat.writeTo`: find the chat with somebody, or begin one. Fails for this
+ * account itself.
+ */
+@Serializable
+data class ChatWriteToParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /** As a member or a mention has it, or a Telegram `@name`. */
+    val actor: String,
+)
 
 /** A correspondent surfaced for recipient autocomplete. */
 @Serializable

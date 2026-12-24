@@ -70,6 +70,24 @@ pub(super) fn matching(
     found.map(|(.., member)| member.clone()).collect()
 }
 
+/// Those whose name has `typed` in it, by name, this account first.
+pub(super) fn listed(members: Vec<Member>, typed: &str, me: Option<&str>) -> Vec<Member> {
+    let typed = typed.to_lowercase();
+    let mut found: Vec<Member> = members
+        .into_iter()
+        .filter(|member| {
+            let of = [&member.name, &member.handle];
+            of.iter().any(|one| one.to_lowercase().contains(&typed))
+        })
+        .collect();
+    // Those without a name last.
+    found.sort_by_cached_key(|member| {
+        let name = member.name.to_lowercase();
+        (Some(&*member.id) != me, name.is_empty(), name)
+    });
+    found
+}
+
 /// What to type for a member, and whether that says who it is by itself.
 pub(super) fn written(member: &Member, all: &[Member]) -> (String, bool) {
     if member.handle_is_enough {

@@ -1386,7 +1386,8 @@ async fn those_in_a_group_can_be_mentioned() {
     };
     let found = tl::enums::channels::ChannelParticipants::from(found);
     server.answer::<f::channels::GetParticipants>(Ok(found.to_bytes()));
-    let answer = adapter.members("c100", "b", sink(&store)).await.unwrap();
+    let answer = adapter.members("c100", "b", false, sink(&store));
+    let answer = answer.await.unwrap();
     let member = |id: &str, name: &str, handle: &str| Member {
         id: id.into(),
         name: name.into(),
@@ -1402,6 +1403,50 @@ async fn those_in_a_group_can_be_mentioned() {
         panic!("another filter");
     };
     assert_eq!(filter.q.as_deref(), Some("b"));
+
+    // The whole list, and a chat with one of them.
+    let few = tl::types::channels::ChannelParticipants {
+        count: 2,
+        participants: Vec::new(),
+        chats: Vec::new(),
+        users: users(),
+    };
+    let few = tl::enums::channels::ChannelParticipants::from(few);
+    server.answer::<f::channels::GetParticipants>(Ok(few.to_bytes()));
+    let all = adapter.members("c100", "", true, sink(&store)).await;
+    let (all, complete) = all.unwrap();
+    assert_eq!((all.len(), complete), (2, true));
+    let asked = server.requests::<f::channels::GetParticipants>();
+    let filter = &asked[1].filter;
+    assert!(matches!(
+        filter,
+        tl::enums::ChannelParticipantsFilter::ChannelParticipantsRecent
+    ));
+    let write = |actor: &str| {
+        adapter.act(
+            Action::WriteTo {
+                actor: actor.into(),
+            },
+            sink(&store),
+        )
+    };
+    assert_eq!(write("u71").await.unwrap().as_deref(), Some("u71"));
+    assert_eq!(row(&store, "u71").unwrap().kind, ConversationKind::Direct);
+    // Somebody Telegram gave no way to write to.
+    assert!(write("u99").await.is_err());
+    let resolved = |peer: tl::enums::Peer, chats, users| {
+        let found = tl::types::contacts::ResolvedPeer { peer, chats, users };
+        Ok(tl::enums::contacts::ResolvedPeer::from(found).to_bytes())
+    };
+    // A name may be a group's, which nobody asked to join.
+    let club = channel(300, "Book club").into();
+    let found = resolved(peer("c300"), vec![club], vec![]);
+    server.answer::<f::contacts::ResolveUsername>(found);
+    let err = write("@book_club").await.unwrap_err();
+    assert!(err.to_string().contains("not a person"), "{err}");
+    let found = resolved(peer("u72"), vec![], vec![bob.clone().into()]);
+    server.answer::<f::contacts::ResolveUsername>(found);
+    assert_eq!(write("@bob_b").await.unwrap().as_deref(), Some("u72"));
 
     // They can be named in a message now.
     let content = Content {

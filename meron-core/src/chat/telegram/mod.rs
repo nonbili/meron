@@ -266,9 +266,10 @@ impl ChatAdapter for TelegramAdapter {
         &self,
         conversation: &str,
         typed: &str,
+        many: bool,
         sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
-        self.find_members(conversation, typed, sink).await
+        self.find_members(conversation, typed, many, sink).await
     }
 
     fn can_download(&self) -> bool {

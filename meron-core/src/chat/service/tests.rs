@@ -793,6 +793,7 @@ async fn a_paused_account_is_only_read() {
         ("chat.set", of(json!({ "muted": true }))),
         ("chat.leave", of(json!({}))),
         ("chat.join", of(json!({ "address": "room" }))),
+        ("chat.writeTo", of(json!({ "actor": "bob" }))),
         ("chat.verify", of(json!({ "input": "start" }))),
     ] {
         let err = f.run(command, params).await.unwrap_err();
@@ -1118,6 +1119,32 @@ async fn what_is_written_has_formatting_and_mentions() {
     let list = list["chats"].as_array().unwrap();
     let other = list.iter().find(|other| other["id"] != chat["id"]).unwrap();
     assert_eq!(members(other, "c").await, [(json!("cleo"), json!("@Cleo"))]);
+
+    // Everybody, this account first.
+    let of = |typed: &str| json!({ "account_id": account, "chat_id": chat["id"], "typed": typed, "all": true });
+    let found = f.ask("chat.members", of("")).await;
+    assert_eq!(found["complete"], true);
+    let found = found["members"].as_array().unwrap().clone();
+    let of_each = |name: &str| {
+        found
+            .iter()
+            .map(|one| one[name].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of_each("actor"), ["me", "u3", "bob"]);
+    assert_eq!(of_each("is_self"), [true, false, false]);
+    let found = f.ask("chat.members", of("BOB")).await;
+    assert_eq!(found["members"][0]["name"], "Bob B");
+    // Nobody is made up where the service doesn't say.
+    let unknown = json!({ "account_id": account, "chat_id": other["id"], "all": true });
+    assert!(f.run("chat.members", unknown).await.is_err());
+
+    let write = |actor: &str| json!({ "account_id": account, "actor": actor });
+    let with = f.ask("chat.writeTo", write("bob")).await["chat_id"].clone();
+    assert!(with.as_i64().unwrap() > 0);
+    assert_eq!(f.ask("chat.writeTo", write("bob")).await["chat_id"], with);
+    let me = f.run("chat.writeTo", write("me")).await.unwrap_err();
+    assert_eq!(me.to_string(), "That is you.");
 
     let send = json!({
         "account_id": account, "chat_id": chat["id"], "markup": true,

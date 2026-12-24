@@ -75,6 +75,7 @@ var manifestCommands = []string{
 	"chat.messages",
 	"chat.fetch",
 	"chat.join",
+	"chat.writeTo",
 	"chat.answerInvitation",
 	"chat.members",
 	"chat.typing",

@@ -57,6 +57,7 @@ import type {
   ChatTypingParams,
   ChatVerifyParams,
   ChatVerifyStep,
+  ChatWriteToParams,
   ContactList,
   ContactsNoteGetParams,
   ContactsNoteSetParams,
@@ -206,6 +207,7 @@ export const coreCommands = [
   'chat.messages',
   'chat.fetch',
   'chat.join',
+  'chat.writeTo',
   'chat.answerInvitation',
   'chat.members',
   'chat.typing',
@@ -417,6 +419,7 @@ export type CoreCommandParams = {
   'chat.messages': ChatMessagesParams
   'chat.fetch': ChatFetchParams
   'chat.join': ChatJoinParams
+  'chat.writeTo': ChatWriteToParams
   'chat.answerInvitation': ChatAnswerParams
   'chat.members': ChatMembersParams
   'chat.typing': ChatTypingParams
@@ -499,6 +502,7 @@ export type CoreCommandResults = {
   'chat.list': ChatList
   'chat.messages': ChatPage
   'chat.join': ChatJoined
+  'chat.writeTo': ChatJoined
   'chat.members': ChatMembers
   'chat.verify': ChatVerifyStep
   'chat.search': ChatHits
