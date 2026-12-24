@@ -1,7 +1,8 @@
 # Chat service support
 
 What Meron does with each chat service, as of December 2026. Taken from the
-code in `meron-core/src/chat` and `desktop/frontend/src/components/chats`, not
+code in `meron-core/src/chat`, `desktop/frontend/src/components/chats` and
+`mobile/ui`, not
 from tests against live accounts. Update it when an adapter or the chat view
 gains something.
 
@@ -23,6 +24,7 @@ gains something.
 | Accept or decline invitations | — | — | ✅ listed under Requests |
 | Answer strangers who write first | ❌ shown as any other chat | ✅ listed under Requests; accept, delete or block, on all devices; a group is left. No unblocking, no reporting | — see invitations |
 | Chat with oneself, by the service's name for it | ✅ | ✅ | — |
+| List who is in a group, and write to one of them | ✅ the first 200, others by searching; not in channels | ✅ | ✅ |
 | Leave | ✅ groups and channels | ❌ | ✅ |
 | Channels | ✅ | — | — |
 | Forum topics | 🟡 messages show in one timeline; can't pick a topic | — | — |
@@ -59,7 +61,10 @@ gains something.
 | Mute an account, on this computer only | ✅ | ✅ | ✅ |
 | Pause an account: disconnected, and only read | ✅ | ✅ | ✅ |
 | Desktop | ✅ | ✅ | ✅ |
-| Android | ❌ only generated protocol types | ❌ same | ❌ same |
+| On Kanban boards and in smart folders | ✅ desktop only | ✅ same | ✅ same |
+| Through the proxy set in Settings | ✅ | ❌ always connects directly | ✅ |
+| Android | ✅ tried only on Matrix | ✅ same | ✅ same |
+| iOS | ❌ | ❌ | ❌ |
 
 ## Formatting
 
@@ -84,6 +89,14 @@ where the words stay.
 
 ## Known limits
 
+- Signal goes past the proxy set in Settings: libsignal-service makes its own
+  HTTP client and gRPC channels, and has no way to give them one. It needs a
+  change there.
+- A smart folder that keeps a search lists only mail. Phones keep the chats that
+  a board or smart folder has on desktop, but don't show them there.
+- On Android, chats stay connected only while the app is open or live push is
+  on. Otherwise a background sync, some 15 minutes apart at best, finds what is
+  new, and messages up to a day old are still announced then.
 - Meron's Telegram API ID is in `meron-core/src/chat/telegram/mod.rs`. A fork
   needs one of its own. `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`,
   when both are set, replace it.
