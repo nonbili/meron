@@ -19,6 +19,7 @@ const REMOVING: &str = ".removing";
 pub struct Accounts {
     root: PathBuf,
     key: String,
+    late_news: bool,
 }
 
 impl Accounts {
@@ -33,7 +34,11 @@ impl Accounts {
     /// The accounts under `root`, finishing any removal a crash cut short.
     /// What still can't be removed is left for the next time.
     pub fn open(root: PathBuf, key: String) -> Result<Self> {
-        let accounts = Self { root, key };
+        let accounts = Self {
+            root,
+            key,
+            late_news: false,
+        };
         if accounts.root.exists() {
             accounts.keep_private()?;
         }
@@ -45,6 +50,23 @@ impl Accounts {
             }
         }
         Ok(accounts)
+    }
+
+    /// As those of an app that only looks for messages now and then, see
+    /// [`ChatStore::announce_late`].
+    pub fn with_late_news(self) -> Self {
+        Self {
+            late_news: true,
+            ..self
+        }
+    }
+
+    fn open_store(&self, path: &Path) -> Result<ChatStore> {
+        let store = ChatStore::open(path, &self.key)?;
+        if self.late_news {
+            store.announce_late()?;
+        }
+        Ok(store)
     }
 
     fn directories(&self) -> Result<Vec<String>> {
@@ -91,7 +113,7 @@ impl Accounts {
     pub fn create(&self, service: &str) -> Result<(String, Arc<ChatStore>)> {
         self.keep_private()?;
         let id = uuid::Uuid::new_v4().to_string();
-        let store = ChatStore::open(&self.dir(&id)?.join(DATABASE), &self.key)?;
+        let store = self.open_store(&self.dir(&id)?.join(DATABASE))?;
         store.set_meta(SERVICE, service)?;
         Ok((id, Arc::new(store)))
     }
@@ -102,7 +124,7 @@ impl Accounts {
         if !path.exists() {
             bail!("no chat account {id}");
         }
-        let store = ChatStore::open(&path, &self.key)?;
+        let store = self.open_store(&path)?;
         let service = store
             .meta(SERVICE)?
             .with_context(|| format!("chat account {id} doesn't say its service"))?;

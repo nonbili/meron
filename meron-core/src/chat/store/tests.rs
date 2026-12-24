@@ -1,6 +1,7 @@
 use super::*;
 use crate::chat::adapter::{ChangeBatch, Outcome, Receipt};
 use crate::chat::model::*;
+use crate::chat::runtime::now_ms;
 use crate::chat::search::search;
 use crate::test_support::TempDir;
 
@@ -58,6 +59,51 @@ fn message(id: i64, text: &str) -> RemoteMessage {
         sender: Some("grace".into()),
         ..RemoteMessage::new("room", id, id * 1000, Content::text(text))
     }
+}
+
+#[test]
+fn late_messages_are_news_only_where_messages_come_late() {
+    const MINUTE: i64 = 60_000;
+    let now = now_ms();
+    // Added yesterday morning, as far as `late` knows.
+    let announced = |late: bool, minutes_ago: i64| {
+        let f = fixture();
+        if late {
+            let added = (now - 30 * 60 * MINUTE).to_string();
+            f.store.set_meta(super::LATE_SINCE, &added).unwrap();
+            f.store.announce_late().unwrap();
+        }
+        let mut events = f.store.subscribe();
+        let sent = RemoteMessage {
+            date: now - minutes_ago * MINUTE,
+            ..message(1, "hello")
+        };
+        f.commit(vec![Change::Message(sent)]);
+        std::iter::from_fn(|| events.try_recv().ok())
+            .any(|event| matches!(event, ChatEvent::Arrived(_)))
+    };
+    assert!(announced(false, 5) && announced(true, 5));
+    // A phone that looks every quarter of an hour, or was asleep all night.
+    assert!(!announced(false, 15) && announced(true, 15));
+    assert!(announced(true, 9 * 60));
+    assert!(!announced(true, 25 * 60));
+
+    // What an account had when it was added is no news.
+    let f = fixture();
+    f.store.announce_late().unwrap();
+    let mut events = f.store.subscribe();
+    let sent = RemoteMessage {
+        date: now - 15 * MINUTE,
+        ..message(1, "hello")
+    };
+    f.commit(vec![Change::Message(sent)]);
+    let arrived = std::iter::from_fn(|| events.try_recv().ok());
+    assert_eq!(
+        arrived
+            .filter(|event| matches!(event, ChatEvent::Arrived(_)))
+            .count(),
+        0
+    );
 }
 
 #[test]

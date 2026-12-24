@@ -26,7 +26,7 @@ pub use wants::{Want, Wants};
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use tokio::sync::{Notify, broadcast};
 
 use super::adapter::{Ephemeral, RecoveryJob};
@@ -102,6 +102,8 @@ pub struct ChatStore {
     pub(crate) own_picture: Arc<Notify>,
     /// What windows show and isn't here yet.
     pub(crate) wants: Wants,
+    /// See [`Self::announce_late`].
+    late_since: OnceLock<i64>,
     /// Held by an adapter while it changes private state it has read, so that
     /// a run on its way out can't undo what the next one writes.
     pub(crate) private_turn: Arc<tokio::sync::Mutex<()>>,
@@ -109,6 +111,8 @@ pub struct ChatStore {
     #[cfg(test)]
     pub(crate) fail_after: std::sync::atomic::AtomicI64,
 }
+
+const LATE_SINCE: &str = "late_since";
 
 impl ChatStore {
     /// Open or create the database at `path`. There is no unencrypted form: it
@@ -126,10 +130,27 @@ impl ChatStore {
             sends_changed: Arc::default(),
             own_picture: Arc::default(),
             wants: Wants::default(),
+            late_since: OnceLock::new(),
             private_turn: Arc::default(),
             #[cfg(test)]
             fail_after: std::sync::atomic::AtomicI64::new(i64::MAX),
         })
+    }
+
+    /// Count messages as news that come hours late, as they do where nothing
+    /// stays connected. Not those from before this was first asked for: they
+    /// are what the account already had when it was added.
+    pub fn announce_late(&self) -> Result<()> {
+        let since = match self.meta(LATE_SINCE)? {
+            Some(since) => since.parse()?,
+            None => {
+                let now = crate::chat::runtime::now_ms();
+                self.set_meta(LATE_SINCE, &now.to_string())?;
+                now
+            }
+        };
+        let _ = self.late_since.set(since);
+        Ok(())
     }
 
     pub fn path(&self) -> &Path {

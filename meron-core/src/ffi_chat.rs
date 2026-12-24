@@ -66,7 +66,7 @@ async fn chats(data_dir: &str) -> Result<&'static Arc<Chats>> {
     CHATS
         .get_or_try_init(|| async {
             let key = crate::protocol::mobile_db_key().context("chat needs an encrypted store")?;
-            let accounts = Accounts::open(Path::new(data_dir).join("chat"), key)?;
+            let accounts = Accounts::open(Path::new(data_dir).join("chat"), key)?.with_late_news();
             let data_dir = data_dir.to_string();
             // One thread, so that events keep their order: a host may take its
             // time with one.

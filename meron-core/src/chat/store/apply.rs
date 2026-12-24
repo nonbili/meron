@@ -19,6 +19,9 @@ const EARLY_CHANGES_KEPT: i64 = 10_000;
 /// How old a message may be to still be announced: a first sync, or one after
 /// a night offline, brings many that aren't news.
 const NEWS_FOR: i64 = 10 * 60 * 1000;
+/// The same where it only looks for messages now and then, see
+/// [`ChatStore::announce_late`].
+const LATE_NEWS_FOR: i64 = 24 * 60 * 60 * 1000;
 
 /// What a transaction did, by the conversations it did it in.
 #[derive(Default)]
@@ -26,6 +29,8 @@ pub(super) struct Touched {
     pub conversations: BTreeSet<i64>,
     /// Messages that came in unread.
     arrived: Vec<i64>,
+    /// Messages from after this are news even when they come late.
+    late_since: Option<i64>,
     /// Messages that are gone, and with them their files.
     gone: Vec<i64>,
     /// Files that go by another name now.
@@ -47,7 +52,10 @@ impl Touched {
 impl ChatStore {
     /// Store a batch from run `generation`, all of it or, on an error, nothing.
     pub(crate) fn commit(&self, generation: i64, batch: ChangeBatch) -> Result<()> {
-        let mut touched = Touched::default();
+        let mut touched = Touched {
+            late_since: self.late_since.get().copied(),
+            ..Touched::default()
+        };
         {
             let mut conn = self.conn();
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -770,7 +778,10 @@ fn insert_message(tx: &Connection, message: &RemoteMessage, touched: &mut Touche
             "UPDATE conversations SET unread = unread + 1 WHERE id = ?1",
             [row.conversation],
         )?;
-        if message.date > now_ms() - NEWS_FOR {
+        let now = now_ms();
+        let late = touched.late_since;
+        let late = late.is_some_and(|since| message.date > since.max(now - LATE_NEWS_FOR));
+        if late || message.date > now - NEWS_FOR {
             touched.arrived.push(id);
         }
     }
