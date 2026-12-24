@@ -103,6 +103,10 @@ impl AccountRuntime {
         self.adapter.act(action, self.sink.clone()).await
     }
 
+    pub async fn typing(&self, conversation: &str, active: bool) -> Result<()> {
+        self.adapter.typing(conversation, active).await
+    }
+
     pub async fn members(&self, conversation: &str, typed: &str) -> Result<(Vec<Member>, bool)> {
         let sink = self.sink.clone();
         self.adapter.members(conversation, typed, sink).await

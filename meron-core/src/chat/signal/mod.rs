@@ -30,15 +30,17 @@ mod sign_in;
 pub(super) mod test_server;
 #[cfg(test)]
 mod tests;
+mod typing;
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use libsignal_service::configuration::SignalServers;
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::adapter::*;
 use super::model::{Command, Media, RemoteRef};
@@ -68,6 +70,8 @@ struct Shared {
     linking: tokio::sync::Mutex<Option<sign_in::Linking>>,
     /// When the last message was sent: no two may be at the same time.
     last_sent: Mutex<u64>,
+    /// When others were last told that this account is writing, by conversation.
+    typing: Mutex<HashMap<String, Instant>>,
 }
 
 impl Shared {
@@ -79,6 +83,7 @@ impl Shared {
             unlinked: AtomicBool::default(),
             linking: tokio::sync::Mutex::default(),
             last_sent: Mutex::default(),
+            typing: Mutex::default(),
         })
     }
 
@@ -216,6 +221,12 @@ impl ChatAdapter for SignalAdapter {
                 .context("Signal took too long to answer")?
         })
         .await
+    }
+
+    async fn typing(&self, conversation: &str, active: bool) -> Result<()> {
+        let shared = self.shared.clone();
+        let conversation = conversation.to_string();
+        on_thread(move || async move { shared.tell_typing(&conversation, active).await }).await
     }
 
     async fn members(

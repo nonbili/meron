@@ -1006,6 +1006,14 @@ type ChatTextRun struct {
 	URL string `json:"url"`
 }
 
+// `chat.typing`: tell the others in a chat that the user is writing, every few
+// seconds, or has stopped. Never fails for that alone.
+type ChatTypingParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	Typing    bool   `json:"typing"`
+}
+
 // `chat.verify`: have this device trusted, a step at a time.
 type ChatVerifyParams struct {
 	AccountID string `json:"account_id"`

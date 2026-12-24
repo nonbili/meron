@@ -1526,3 +1526,42 @@ async fn a_chat_begins_with_a_username() {
     .await;
     fixture.stop().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn others_see_that_one_is_writing() {
+    use libsignal_service::proto::typing_message::Action;
+    let f = fixture().await;
+    let runtime = || f.runtime.as_ref().unwrap();
+    let told = || -> Vec<(String, Action, bool)> {
+        let state = f.server.state();
+        let sent = state.sent.iter().filter_map(|sent| {
+            let Proto::TypingMessage(typing) = &sent.content else {
+                return None;
+            };
+            assert_eq!(typing.timestamp, Some(sent.sent));
+            Some((sent.to.clone(), typing.action(), typing.group_id.is_some()))
+        });
+        sent.collect()
+    };
+    // Not a stranger.
+    f.say(BOB, "hi");
+    f.settled().await;
+    runtime().typing(BOB, true).await.unwrap();
+    runtime().typing(BOB, false).await.unwrap();
+    assert_eq!(told(), []);
+
+    send(&f.store, BOB, "hello");
+    f.sent().await;
+    // Once is enough for a while, and nobody hears twice that it is over.
+    for active in [true, true, false, false] {
+        runtime().typing(BOB, active).await.unwrap();
+    }
+    let bob = |action| (BOB.to_string(), action, false);
+    assert_eq!(told(), [bob(Action::Started), bob(Action::Stopped)]);
+
+    let mut account = super::account::Account::load(&f.store).unwrap().unwrap();
+    account.typing_indicators = Some(false);
+    f.store.write_private(&[account.write().unwrap()]).unwrap();
+    runtime().typing(BOB, true).await.unwrap();
+    assert_eq!(told().len(), 2);
+}

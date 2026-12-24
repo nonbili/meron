@@ -231,6 +231,9 @@ pub struct Chats {
     members: tokio::sync::Mutex<members::Known>,
 }
 
+/// After this long it is no longer true.
+const TELL_TYPING: Duration = Duration::from_secs(8);
+
 /// A file being fetched, removed unless it was moved to its place.
 struct Unfinished(PathBuf);
 
@@ -578,6 +581,18 @@ impl Chats {
         match self.while_running(account, act).await? {
             Some(conversation) => self.store(account)?.conversation_id(&conversation),
             None => Ok(None),
+        }
+    }
+
+    /// Tell the others in a chat that this account is writing, or has stopped.
+    /// Nothing depends on whether that works.
+    pub async fn typing(&self, id: &str, conversation: &str, active: bool) {
+        let tell = self.while_running(id, async |runtime| {
+            runtime.typing(conversation, active).await
+        });
+        let told = tokio::time::timeout(TELL_TYPING, tell).await;
+        if let Err(err) = told.map_err(anyhow::Error::from).flatten() {
+            crate::mlog!(Level::Debug, "chat", "telling about typing: {err:#}");
         }
     }
 

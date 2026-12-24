@@ -39,7 +39,7 @@ gains something.
 | Add formatting | ✅ as typed (below), or from the formatting menu | ✅ same, without links and quotes, which Signal doesn't have | ✅ |
 | Mention people | ✅ | ✅ | ✅ |
 | Read receipts, both ways | ✅ | ✅ follows the account setting | ✅ always sent |
-| Typing indicator | 🟡 receive only | 🟡 receive only | 🟡 receive only |
+| Typing indicator, both ways | ✅ | ✅ follows the account setting; not sent to strangers or groups over 20 | ✅ |
 | Disappearing messages | 🟡 honoured, can't set the timer | 🟡 honoured, can't set the timer | — |
 | Polls, contacts, view-once | 🟡 placeholder | 🟡 placeholder | 🟡 placeholder for polls |
 | Locations | 🟡 placeholder | — | 🟡 placeholder |

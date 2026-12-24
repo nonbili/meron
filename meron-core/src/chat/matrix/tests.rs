@@ -2219,6 +2219,23 @@ async fn those_in_a_room_can_be_mentioned() {
     assert!(runtime.members("!gone:example.org", "").await.is_err());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn others_see_that_one_is_writing() {
+    let fixture = fixture(false).await;
+    let runtime = fixture.runtime.as_ref().unwrap();
+    runtime.typing(LOBBY, true).await.unwrap();
+    runtime.typing(LOBBY, false).await.unwrap();
+    let typed = std::mem::take(&mut fixture.server.state().typed);
+    let said = |content| (LOBBY.to_string(), content);
+    assert_eq!(
+        typed,
+        [
+            said(json!({ "typing": true, "timeout": 10_000 })),
+            said(json!({ "typing": false }))
+        ]
+    );
+}
+
 /// Two accounts, `alice` and `bob` with the password `secret`, on a homeserver
 /// of its own, such as Synapse in a container:
 /// (the test after this one needs a `carol` whose keys nobody has set up):
@@ -2716,7 +2733,11 @@ async fn chats_are_made_and_changed_on_a_real_server() {
         chat().is_some_and(|chat| chat.capabilities.send)
     })
     .await;
-    assert_eq!(chat().unwrap().kind, ConversationKind::Direct);
+    // Syncing can bring it before the list of those that are.
+    eventually("it is with one person", || {
+        chat().is_some_and(|chat| chat.kind == ConversationKind::Direct)
+    })
+    .await;
     let again = write_to("carol").await.unwrap();
     assert_eq!(again.as_ref(), Some(&conversation));
 

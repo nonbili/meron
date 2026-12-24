@@ -1399,6 +1399,19 @@ data class ChatTextRun(
     val url: String = "",
 )
 
+/**
+ * `chat.typing`: tell the others in a chat that the user is writing, every few
+ * seconds, or has stopped. Never fails for that alone.
+ */
+@Serializable
+data class ChatTypingParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val typing: Boolean,
+)
+
 /** `chat.verify`: have this device trusted, a step at a time. */
 @Serializable
 data class ChatVerifyParams(

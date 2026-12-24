@@ -39,6 +39,8 @@ pub struct State {
     /// Everything that happens has a number.
     seq: u64,
     pub rooms: BTreeMap<String, Vec<Event>>,
+    /// Who was said to be writing where, as asked.
+    pub typed: Vec<(String, Value)>,
     /// Syncs no longer have events up to here.
     floor: u64,
     pub fault: Option<SendFault>,
@@ -741,6 +743,11 @@ impl Server {
                 let event = self.redact(id, user, target);
                 self.state().sent.insert((*txn).into(), event.clone());
                 ok(json!({ "event_id": event }))
+            }
+            ("PUT", ["rooms", id, "typing", who]) => {
+                assert_eq!(*who, user);
+                state.typed.push((id.to_string(), body.clone()));
+                ok(json!({}))
             }
             ("POST", ["rooms", id, "receipt", "m.read", event]) => {
                 drop(state);

@@ -1139,6 +1139,16 @@ export type ChatTextRun = {
   url: string
 }
 
+/**
+ * `chat.typing`: tell the others in a chat that the user is writing, every few
+ * seconds, or has stopped. Never fails for that alone.
+ */
+export type ChatTypingParams = {
+  account_id: string
+  chat_id: number
+  typing: boolean
+}
+
 /** `chat.verify`: have this device trusted, a step at a time. */
 export type ChatVerifyParams = {
   account_id: string

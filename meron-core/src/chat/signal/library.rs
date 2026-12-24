@@ -80,7 +80,11 @@ impl Shared {
         let account = self.account()?;
         match kind {
             "storage" => {
-                let known = account::load(&self.store, STORAGE, "version")?;
+                // An earlier Meron didn't look at all there is.
+                let known = match account.typing_indicators {
+                    Some(_) => account::load(&self.store, STORAGE, "version")?,
+                    None => None,
+                };
                 if let Some(key) = account.storage_key()
                     && let Some(records) = link.records(key, known).await?
                 {
@@ -416,6 +420,7 @@ fn apply_records(
             }
             Record::Account(record) => {
                 account.read_receipts = record.read_receipts;
+                account.typing_indicators = Some(record.typing_indicators);
                 // The phone makes a new one when somebody is blocked.
                 if let Ok(key) = record.profile_key.try_into() {
                     account.profile_key = key;
