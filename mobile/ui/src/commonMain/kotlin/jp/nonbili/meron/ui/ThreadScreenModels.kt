@@ -79,6 +79,8 @@ internal class QuickReplyBar(
     val onRemoveAttachment: (DraftAttachment) -> Unit,
     val onOpenFullEditor: () -> Unit,
     val onSend: () -> Unit,
+    /** Schedules the reply for a time in epoch seconds; null where nothing would send it then. */
+    val onSchedule: ((Long) -> Unit)?,
     val onRetry: () -> Unit,
     val fromIdentities: List<SendIdentity>,
     val recipients: ReplyRecipients,
@@ -457,7 +459,8 @@ internal fun MeronMobileState.quickReplyBar(
             }
         },
         onOpenFullEditor = { openQuickReplyInFullEditor() },
-        onSend = ::sendQuickReply,
+        onSend = { sendQuickReply() },
+        onSchedule = if (canScheduleMail()) ({ time -> sendQuickReply(time) }) else null,
         onRetry = ::retryQuickReplySend,
         fromIdentities = quickReplyIdentities(pageThread),
         recipients = quickReplyRecipients(pageThread, pageMessages),

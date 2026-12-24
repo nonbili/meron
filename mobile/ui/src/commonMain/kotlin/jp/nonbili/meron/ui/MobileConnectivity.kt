@@ -3,8 +3,12 @@ package jp.nonbili.meron.ui
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.AddPasswordAccountParams
 import jp.nonbili.meron.shared.CertificateProtocol
+import jp.nonbili.meron.shared.DraftAttachment
+import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.SaveDraftParams
 import jp.nonbili.meron.shared.SendMailParams
 import jp.nonbili.meron.shared.ServerCertificate
+import jp.nonbili.meron.shared.SignatureMark
 import kotlinx.coroutines.CancellationException
 
 internal data class MobileSyncError(
@@ -42,6 +46,19 @@ internal data class PendingQuickReplySend(
     val threadId: String,
     val draftOwner: ComposeDraftOwner?,
     val quickReplyGeneration: Int,
+    /** Set for a reply to go out later: it is put in the outbox, with no bubble. */
+    val schedule: QuickReplySchedule? = null,
+)
+
+/** When a quick reply goes out, and the bar as it was, to put back if it can't be scheduled. */
+internal data class QuickReplySchedule(
+    val sendAt: Long,
+    val barBody: String,
+    val barSignature: SignatureMark?,
+    val barAttachments: List<DraftAttachment>,
+    val bubble: MessageBody,
+    /** The reply as its draft holds it, without a draft id. */
+    val draft: SaveDraftParams,
 )
 
 internal sealed interface PendingCertificateRetry {

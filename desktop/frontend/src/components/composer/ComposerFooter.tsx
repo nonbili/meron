@@ -1,4 +1,4 @@
-import { CalendarClock, ChevronDown, Paperclip, Image as ImageIcon, RefreshCw, Send, Type } from 'lucide-react'
+import { ChevronDown, Paperclip, Image as ImageIcon, RefreshCw, Send, Type } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { sendShortcutLabel } from '../../states/settings'
@@ -9,8 +9,7 @@ import { SignToggle } from '../crypto/SignToggle'
 import type { SignatureSwitch } from '../../lib/signature'
 import { SignatureToggle, type SignatureChoices } from './SignatureToggle'
 import { useScheduledTranslation } from '../scheduled/labels'
-import { sendPresets } from '../scheduled/presets'
-import { MenuItem } from '../menu/MenuItem'
+import { SendLaterItems } from '../scheduled/SendLaterItems'
 import { MenuSurface } from '../menu/MenuSurface'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
 
@@ -262,13 +261,6 @@ function SendLaterMenu({
     close()
     onSchedule(time)
   }
-  const format = new Intl.DateTimeFormat(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  })
   // Arrow keys walk the items, wrapping, as in any menu.
   const moveFocus = (step: number) => {
     const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
@@ -310,18 +302,7 @@ function SendLaterMenu({
             }
           }}
         >
-          <div className="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold text-secondary">
-            {scheduled('sendLater')}
-          </div>
-          {sendPresets().map((preset) => (
-            <MenuItem
-              key={preset.key}
-              label={scheduled(preset.key)}
-              trailing={<span className="shrink-0 text-secondary">{format.format(preset.at)}</span>}
-              onClick={() => choose(Math.floor(preset.at.getTime() / 1000))}
-            />
-          ))}
-          <MenuItem icon={<CalendarClock size={14} />} label={scheduled('pickTime')} onClick={() => choose()} />
+          <SendLaterItems onChoose={choose} />
         </MenuSurface>
       )}
     </div>

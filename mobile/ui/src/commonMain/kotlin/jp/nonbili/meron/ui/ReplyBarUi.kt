@@ -21,11 +21,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -191,6 +193,7 @@ internal fun ReplyBar(
     onOpenFullEditor: () -> Unit,
     onFocusChange: (Boolean) -> Unit = {},
     onSend: () -> Unit,
+    onSchedule: ((Long) -> Unit)? = null,
     onRetry: () -> Unit = onSend,
     // Whether the bar holds anything worth sending. Passed in rather than read
     // off `value`, because a bar seeded with the account's signature is not
@@ -331,22 +334,7 @@ internal fun ReplyBar(
                 },
             )
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onAttach, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        Icons.Filled.AttachFile,
-                        contentDescription = tr("composer.actions.attachFiles"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = onOpenFullEditor, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        Icons.Filled.OpenInFull,
-                        contentDescription = tr("composer.actions.openFullEditor"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+                ReplyActionsMenu(canSend = canSend, onAttach = onAttach, onSchedule = onSchedule, onOpenFullEditor = onOpenFullEditor)
                 // The recipients sit against the send button and are measured
                 // first — they change from thread to thread — so the send-as
                 // address after the buttons is the one that truncates, down to
@@ -383,6 +371,66 @@ internal fun ReplyBar(
                 }
             }
         }
+    }
+}
+
+// The bar's + menu: attach files, send later, open the full editor.
+@Composable
+private fun ReplyActionsMenu(
+    canSend: Boolean,
+    onAttach: () -> Unit,
+    onSchedule: ((Long) -> Unit)?,
+    onOpenFullEditor: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var choosingSendTime by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = tr("chat.moreActions"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        MeronDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(tr("composer.actions.attachFiles")) },
+                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onAttach()
+                },
+            )
+            if (onSchedule != null) {
+                DropdownMenuItem(
+                    text = { Text(scheduledText("sendLater")) },
+                    leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
+                    enabled = canSend,
+                    onClick = {
+                        expanded = false
+                        choosingSendTime = true
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(tr("composer.actions.openFullEditor")) },
+                leadingIcon = { Icon(Icons.Filled.OpenInFull, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onOpenFullEditor()
+                },
+            )
+        }
+    }
+    if (choosingSendTime && onSchedule != null) {
+        ScheduledTimeDialog(
+            onDismiss = { choosingSendTime = false },
+            onConfirm = { time ->
+                choosingSendTime = false
+                onSchedule(time)
+            },
+        )
     }
 }
 

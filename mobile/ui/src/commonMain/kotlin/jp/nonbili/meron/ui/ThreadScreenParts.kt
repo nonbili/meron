@@ -1491,6 +1491,7 @@ internal fun BoxScope.ThreadFooter(
                     ui.followNextLocalSend = true
                     quickReply.onSend()
                 },
+                onSchedule = quickReply.onSchedule,
                 onRetry = quickReply.onRetry,
                 hasContent = quickReply.hasContent,
                 sending = quickReply.sending,

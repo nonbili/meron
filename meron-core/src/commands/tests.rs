@@ -412,6 +412,7 @@ const REFRESHES: &[&str] = &[
     "mail.sync",
     "mail.send",
     "mail.react",
+    "scheduled.create",
     "scheduled.reschedule",
     "scheduled.sendNow",
     "scheduled.cancel",

@@ -1,13 +1,14 @@
-import { Loader2, Maximize2, Paperclip, Send } from 'lucide-react'
+import { Loader2, Send } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { isTyping } from '../../lib/shortcuts'
-import { openReplyInFullEditor, replyQuoteWithheld } from '../../states/compose'
+import { replyQuoteWithheld } from '../../states/compose'
 import { compose$ } from '../../states/composeState'
 import { isQuickReplyBlank, scheduleQuickReplyDraftSave, setQuickReplySign } from '../../states/quickReply'
 import { sendShortcutLabel, settings$ } from '../../states/settings'
 import { useQuickReply } from './useQuickReply'
 import { usePlainTextLink } from '../composer/usePlainTextLink'
+import { QuickReplyActions } from './QuickReplyActions'
 import { QuickReplyAttachments } from './QuickReplyAttachments'
 import { QuickReplyFrom } from './QuickReplyFrom'
 import { QuickReplyRecipients } from './QuickReplyRecipients'
@@ -126,20 +127,11 @@ export function QuickReplyComposer() {
             follows the buttons on the left, where it is the first to truncate
             when the pane narrows — recipients change from thread to thread. */}
         <div data-tooltip-delay="150" className="-mb-1 flex w-full min-w-0 items-center gap-1">
-          <button
-            onClick={() => void pickAttachmentFiles()}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-secondary hover:bg-active hover:text-primary transition-colors cursor-pointer"
-            title={t('composer.actions.attachFiles')}
-          >
-            <Paperclip size={15} />
-          </button>
-          <button
-            onClick={() => openReplyInFullEditor()}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-secondary hover:bg-active hover:text-primary transition-colors cursor-pointer"
-            title={t('composer.actions.openFullEditor')}
-          >
-            <Maximize2 size={14} />
-          </button>
+          <QuickReplyActions
+            canSend={canSend}
+            onAttach={() => void pickAttachmentFiles()}
+            onSchedule={(time) => void handleSendReply(time)}
+          />
           {target && (
             <EncryptToggle
               key={target.thread_id}
@@ -195,7 +187,7 @@ export function QuickReplyComposer() {
             <QuickReplyRecipients />
           </div>
           <button
-            onClick={handleSendReply}
+            onClick={() => void handleSendReply()}
             disabled={!canSend}
             className={`ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow transition-all ${
               sendingReply

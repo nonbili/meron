@@ -112,7 +112,10 @@ export function conversationHtmlBody(text: string, attachments: ComposerAttachme
   return `${body}<p>${images.map(inlineImageTag).join(' ')}</p>`
 }
 
-export async function sendReply() {
+/** Sends the quick reply, or with `sendAt` (epoch seconds) puts it in the
+ * outbox to go out then. A scheduled reply shows no bubble: it is listed under
+ * Scheduled, not in the conversation, until it is sent. */
+export async function sendReply(sendAt?: number) {
   const scope = quickReplyScope
   const pending = waitForQuickReplyRead()
   if (pending) await pending
@@ -257,8 +260,10 @@ export async function sendReply() {
       url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : undefined,
     })),
   }
-  mail$.messages.push(sent)
-  thread$.pendingOwnSendId.set(tempId)
+  if (sendAt === undefined) {
+    mail$.messages.push(sent)
+    thread$.pendingOwnSendId.set(tempId)
+  }
 
   // Clear the composer optimistically, in the same tick as the click: nothing
   // has happened since that could make the box anyone else's. On a failed SMTP
@@ -314,7 +319,10 @@ export async function sendReply() {
       // the same reply twice in Drafts. The claim has to stay in the pending
       // list until then for the handover to find it.
       while (quickReplyDraftSaveInFlight) await quickReplyDraftSaveInFlight
-      if (!claim.draftId) {
+      // A scheduled reply leaves nothing to retry, and its last edits may not
+      // have reached the claim's draft: write them over it.
+      if (!claim.draftId || sendAt !== undefined) {
+        const ownDraftId = draftOpenInComposeTab(claim.draftId) ? '' : claim.draftId
         savedDraftId = await saveComposedDraft({
           accountId: replyAccountId,
           from: addressed.from,
@@ -325,7 +333,7 @@ export async function sendReply() {
           content: text,
           inReplyTo: addressed.in_reply_to,
           references: addressed.references,
-          draftMessageId: rescueDraftId || claim.unconfirmedDraftId || newDraftMessageId(),
+          draftMessageId: rescueDraftId || ownDraftId || claim.unconfirmedDraftId || newDraftMessageId(),
           attachments: box.attachments,
           encrypt,
           sign,
@@ -383,7 +391,7 @@ export async function sendReply() {
       claim.generation = quickReplyBoxGeneration
       dropUnsentBubble()
       releaseUnsentQuickReplyClaim(claim)
-    } else if (claim.draftId) {
+    } else if (claim.draftId && sendAt === undefined) {
       // The box has moved on, but the reply survives in the draft the claim
       // took and is about to unsuppress — the bubble is redundant.
       dropUnsentBubble()
@@ -394,6 +402,8 @@ export async function sendReply() {
       // deleting the bubble in that window has to reach the rescue. Releases
       // the claim itself, once the autosave it may be waiting on has had its
       // chance to hand a draft over.
+      // A scheduled reply had none until now.
+      if (sendAt !== undefined && ui$.selectedThread.peek() === activeT.thread_id) mail$.messages.push(sent)
       setSendStatus(tempId, 'failed')
       const bubble = mail$.messages.peek().find((message) => message.id === tempId) ?? sent
       setUnsentRescue(tempId, {
@@ -406,6 +416,11 @@ export async function sendReply() {
       void rescueUnsentQuickReply()
     }
     return error
+  }
+
+  const failSchedule = (error: unknown) => {
+    abortUnsent(error)
+    showToast(error instanceof Error ? error.message : t('compose.toast.sendFailed'), 'error')
   }
 
   // Guarantee the open thread is loaded *with Message-IDs* before choosing a
@@ -424,6 +439,7 @@ export async function sendReply() {
     try {
       await loadThread(activeT.thread_id)
     } catch (error) {
+      if (sendAt !== undefined) return failSchedule(error)
       throw abortUnsent(error)
     }
     addressed = addressReply()
@@ -453,6 +469,42 @@ export async function sendReply() {
       )
       outgoing = { body, html: prepared.html, attachments: prepared.attachments }
     }
+  }
+
+  if (sendAt !== undefined) {
+    const files = outgoing.attachments.map(outgoingAttachment)
+    try {
+      await invoke('scheduled.create', {
+        id: claim.draftId || newDraftMessageId(),
+        send_at: sendAt,
+        // The core discards it once the reply is safely in the outbox, even if
+        // that has to wait for a connection.
+        ...(claim.draftId && !draftOpenInComposeTab(claim.draftId) ? { draft_id: claim.draftId } : {}),
+        account_id: replyAccountId,
+        from: addressed.from,
+        to: addressed.to,
+        cc: addressed.cc,
+        bcc: '',
+        reply_to: '',
+        subject,
+        body: outgoing.body,
+        html: outgoing.html,
+        in_reply_to: addressed.in_reply_to,
+        references: addressed.references,
+        encrypt,
+        plain: !encrypt,
+        ...(sign === undefined || encrypt ? {} : { sign }),
+        attachments: files,
+      })
+    } catch (error) {
+      return failSchedule(error)
+    }
+    // The outbox keeps copies of its own.
+    releaseComposerFiles({ keys: files.flatMap((file) => (file.key ? [file.key] : [])) })
+    guardSendingDraft(tempId, claim, replyAccountId)
+    showToast(t('scheduled.saved'))
+    void finishQuickReplySendLifecycle(tempId)
+    return
   }
 
   let messageId: string
@@ -495,26 +547,29 @@ export async function sendReply() {
       from_addr: addressed.from || activeAcc?.email || '',
     })
   }
-  // From this point the current quick reply belongs to the optimistic send.
-  // Keep background thread refreshes from hydrating its still-persisted draft
-  // back into the editor until SMTP and the post-send discard settle. This is
-  // keyed by the send so navigation cannot accidentally reopen the race.
-  // The claim becomes the guard, carrying whatever a save that landed during the
-  // allocation above handed to it.
+  guardSendingDraft(tempId, claim, replyAccountId)
+  setPendingSend(tempId, payload)
+
+  await dispatchSend(tempId)
+}
+
+// From this point the current quick reply belongs to the send. Keep background
+// thread refreshes from hydrating its still-persisted draft back into the
+// editor until the send and the post-send discard settle. This is keyed by the
+// send so navigation cannot accidentally reopen the race. The claim becomes the
+// guard, carrying whatever a save that landed meanwhile handed to it.
+function guardSendingDraft(tempId: string, claim: QuickReplySendClaim, accountId: string) {
   pendingQuickReplySendClaims.splice(pendingQuickReplySendClaims.indexOf(claim), 1)
   quickReplySendHydrationGuards.set(tempId, {
-    threadId: activeT.thread_id,
-    accountId: replyAccountId,
+    threadId: claim.threadId,
+    accountId,
     draftId: claim.draftId,
     unconfirmedDraftId: claim.unconfirmedDraftId,
-    claimTick,
+    claimTick: claim.tick,
     inFlight: true,
     suppressDraft: true,
   })
   publishSendingDraftIds()
-  setPendingSend(tempId, payload)
-
-  await dispatchSend(tempId)
 }
 
 // Set the send lifecycle status on the optimistic message with the given id.

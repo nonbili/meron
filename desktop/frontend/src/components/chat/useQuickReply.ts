@@ -147,34 +147,38 @@ export function useQuickReply() {
   const previousAttachmentsRef = useRef(attachmentSnapshot(composerAttachments))
   const [sendingReply, setSendingReply] = useState(false)
 
-  const handleSendReply = useCallback(async () => {
-    if (sendingReply) return
-    setSendingReply(true)
-    try {
-      // A recipient's key changed since the last encrypted mail: ask first,
-      // before the send claims the box's draft.
-      const scope = quickReplyScope
-      const pending = waitForQuickReplyRead()
-      if (pending) await pending
-      while (scope === quickReplyScope) {
-        const target = quickReplyTarget()
-        if (!target || !quickReplyEncrypts()) {
-          await sendReply()
-          break
+  // Sends the reply, or schedules it for `sendAt` (epoch seconds).
+  const handleSendReply = useCallback(
+    async (sendAt?: number) => {
+      if (sendingReply) return
+      setSendingReply(true)
+      try {
+        // A recipient's key changed since the last encrypted mail: ask first,
+        // before the send claims the box's draft.
+        const scope = quickReplyScope
+        const pending = waitForQuickReplyRead()
+        if (pending) await pending
+        while (scope === quickReplyScope) {
+          const target = quickReplyTarget()
+          if (!target || !quickReplyEncrypts()) {
+            await sendReply(sendAt)
+            break
+          }
+          const { to, cc } = quickReplyRecipients()
+          if (!(await confirmKeyChanges(target.account_id, recipientAddresses(to, cc)))) break
+          if (scope !== quickReplyScope) break
+          const current = quickReplyRecipients()
+          if (quickReplyTarget()?.account_id === target.account_id && current.to === to && current.cc === cc) {
+            await sendReply(sendAt)
+            break
+          }
         }
-        const { to, cc } = quickReplyRecipients()
-        if (!(await confirmKeyChanges(target.account_id, recipientAddresses(to, cc)))) break
-        if (scope !== quickReplyScope) break
-        const current = quickReplyRecipients()
-        if (quickReplyTarget()?.account_id === target.account_id && current.to === to && current.cc === cc) {
-          await sendReply()
-          break
-        }
+      } finally {
+        setSendingReply(false)
       }
-    } finally {
-      setSendingReply(false)
-    }
-  }, [sendingReply])
+    },
+    [sendingReply],
+  )
 
   useEffect(() => {
     const textarea = textareaRef.current

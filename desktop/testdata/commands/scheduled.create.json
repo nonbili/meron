@@ -12,6 +12,9 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [
+        "outbox changed"
+      ],
       "result": {
         "ok": true
       },
@@ -93,6 +96,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -162,6 +166,7 @@
         "subject": "Seed swap",
         "to": ""
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -231,6 +236,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -300,6 +306,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -369,6 +376,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -438,6 +446,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -514,6 +523,9 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [
+        "outbox changed"
+      ],
       "result": {
         "ok": true
       },
@@ -602,6 +614,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -672,6 +685,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [
@@ -741,6 +755,9 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [
+        "outbox changed"
+      ],
       "result": {
         "ok": true
       },
@@ -822,6 +839,7 @@
         "subject": "Seed swap",
         "to": "ada@example.com"
       },
+      "refreshes": [],
       "result": null,
       "state": {
         "items": [

@@ -90,7 +90,7 @@ internal fun ComposeRouteContent(
             onAutoSaveDraft = ::autoSaveComposeDraft,
             onDiscardDraft = ::discardComposeDraft,
             onSend = { sendMail() },
-            onSchedule = if (platformName == "android" && coreLoaded) ({ choosingSendTime = true }) else null,
+            onSchedule = if (canScheduleMail()) ({ choosingSendTime = true }) else null,
             onBack = ::closeCompose,
             sending = composeSendInFlight,
             snackbarHost = { SnackbarHost(snackbarHost) },

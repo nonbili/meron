@@ -21,6 +21,7 @@ pub(super) async fn dispatch(
     match command {
         "scheduled.create" => {
             scheduled::create(engine, &create_request(host, params)?).await?;
+            host.outbox_changed();
         }
         "scheduled.list" => return scheduled::list(engine),
         "scheduled.read" => return scheduled::read(engine, &id(command, params)?),

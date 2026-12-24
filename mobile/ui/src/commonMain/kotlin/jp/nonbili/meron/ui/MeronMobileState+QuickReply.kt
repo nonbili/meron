@@ -615,7 +615,8 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
     }
 }
 
-internal fun MeronMobileState.sendQuickReply() {
+/** Send the quick reply, or with [sendAt] (epoch seconds) schedule it for then. */
+internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
     if (quickReplySendInFlight) return
     val thread = selectedCoreThread
     val threadId = thread?.backendThreadId().orEmpty()
@@ -689,8 +690,8 @@ internal fun MeronMobileState.sendQuickReply() {
     // A counter suffix keeps ids unique even for two sends in the same
     // millisecond — message ids key the conversation list, duplicates crash.
     val tempId = "local-send-${currentTimeMillis()}-${localSendSequence++}"
-    messages =
-        messages +
+    // A scheduled reply has none: it is listed under Scheduled until it is sent.
+    val bubble =
         MessageBody(
             id = tempId,
             folderId = parent.folderId,
@@ -709,6 +710,21 @@ internal fun MeronMobileState.sendQuickReply() {
                 },
             sendStatus = SendStatus.Sending,
         )
+    if (sendAt == null) messages = messages + bubble
+    val schedule =
+        sendAt?.let {
+            QuickReplySchedule(
+                sendAt = it,
+                barBody = barBodyAtClick,
+                barSignature = barSignatureAtClick,
+                barAttachments = sentAttachments,
+                bubble = bubble,
+                draft =
+                    ComposeDraft(baseParams.to, baseParams.cc, "", baseParams.subject, sentBody, sentAttachments)
+                        .toSaveDraftParams(accountId = accountId, draftId = "", from = replyFrom)
+                        .copy(inReplyTo = baseParams.inReplyTo, references = baseParams.references),
+            )
+        }
     scope.launch {
         val pending =
             quickReplySaveMutex.withLock {
@@ -746,12 +762,14 @@ internal fun MeronMobileState.sendQuickReply() {
                         // reply for Retry to resend. Put the reply back where the
                         // user left it instead: the box they typed it into, ready
                         // to send again. Only if they have not started another.
-                        if (quickReplyGeneration == generation) {
+                        quickReplyFailure = it.message.orEmpty()
+                        if (schedule != null) {
+                            restoreUnscheduledReply(PendingQuickReplySend(accountId, baseParams, tempId, threadId, resolvedOwner, generation, schedule))
+                        } else if (quickReplyGeneration == generation) {
                             quickReplyBody = barBodyAtClick
                             quickReplySignature = barSignatureAtClick
                             quickReplyAttachments = sentAttachments
                         }
-                        quickReplyFailure = it.message.orEmpty()
                         status = trsError("compose.toast.sendFailed", it)
                         return@launch
                     }
@@ -774,10 +792,11 @@ internal fun MeronMobileState.sendQuickReply() {
                     threadId = threadId,
                     draftOwner = resolvedOwner,
                     quickReplyGeneration = generation,
+                    schedule = schedule,
                 )
             }
         pendingQuickReplySend = pending
-        status = trs("mobile.status.sendingReply")
+        if (sendAt == null) status = trs("mobile.status.sendingReply")
         dispatchQuickReplySend(pending)
     }
 }
@@ -813,6 +832,8 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             quickReplySendThreadId = ""
             quickReplyFailure = it.message.orEmpty()
             messages = messages.map { message -> if (message.id == pending.tempMessageId) message.copy(sendStatus = SendStatus.Failed) else message }
+            if (pending.schedule != null) status = trsError("mobile.status.replyFailed", it)
+            restoreUnscheduledReply(pending)
             return
         }
     if (encryptedReply && !runCatching { confirmChangedRecipientKeys(pending.accountId, pending.params.to, pending.params.cc, pending.params.bcc) }.getOrDefault(false)) {
@@ -820,6 +841,7 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
         quickReplySendInFlight = false
         quickReplySendThreadId = ""
         messages = messages.map { if (it.id == pending.tempMessageId) it.copy(sendStatus = SendStatus.Failed) else it }
+        restoreUnscheduledReply(pending)
         return
     }
     // Claim the draft this reply consumed for as long as the send is settling,
@@ -831,10 +853,18 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             ?.normalizedComposeDraftId()
             .orEmpty()
     if (consumedDraftId.isNotBlank()) quickReplyConsumedDraftIds += consumedDraftId
+    val schedule = pending.schedule
+    // The core discards a scheduled reply's draft itself, once the reply is
+    // safely queued and even if that has to wait for a connection.
+    val coreDiscardsDraft = schedule != null && pending.draftOwner != null && !barKeepsDraftOf(pending)
     runCatching {
         withContext(ioDispatcher) {
             val client = MobileMailCommandClient(core)
-            withManagedGoogleAuth(client, pending.accountId) { client.send(pending.params) }
+            if (schedule != null) {
+                client.schedule(pending.params, schedule.sendAt, if (coreDiscardsDraft) pending.draftOwner?.draftId.orEmpty() else "")
+            } else {
+                withManagedGoogleAuth(client, pending.accountId) { client.send(pending.params) }
+            }
         }
     }.onSuccess { response ->
         val sameEditorGeneration = quickReplyGeneration == pending.quickReplyGeneration
@@ -842,21 +872,13 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
         // kept the id — so it holds the user's next reply now, not the text that
         // just went out, and the autosave following this send will write theirs
         // over it. That is the one case where the draft stays.
-        val barKeptTheDraft =
-            !sameEditorGeneration &&
-                // An empty box is not "the user's next reply". Typing one and
-                // clearing it again moves the generation on while leaving the id
-                // claimed, and treating that as kept is what left the draft in
-                // Drafts still holding the reply that already went out.
-                !quickReplyIsBlank() &&
-                quickReplyThreadId == pending.draftOwner?.threadId &&
-                quickReplyDraftId.normalizedComposeDraftId() == pending.draftOwner?.draftId?.normalizedComposeDraftId()
+        val barKeptTheDraft = !coreDiscardsDraft && barKeepsDraftOf(pending)
         // Everything else — the bar untouched, or moved to another thread or
         // another draft — leaves nobody pointing at the consumed copy, and not
         // discarding it is what strands it in Drafts beside the sent reply.
         var consumedDraftDiscarded = false
         pending.draftOwner?.takeIf { !barKeptTheDraft }?.let { owner ->
-            consumedDraftDiscarded =
+            consumedDraftDiscarded = coreDiscardsDraft ||
                 runCatching {
                     withContext(ioDispatcher) {
                         MobileMailCommandClient(core).discardDraft(
@@ -889,13 +911,19 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             ++quickReplyGeneration
             seedQuickReplySignature()
         }
-        status = trs("mobile.status.replySent")
+        status = trs(if (schedule == null) "mobile.status.replySent" else "scheduled.saved")
         val threadStillOpen = selectedCoreThread?.backendThreadId() == pending.threadId
         if (threadStillOpen) {
-            messages = messages.map { if (it.id == pending.tempMessageId) it.copy(sendStatus = SendStatus.None) else it }
+            messages =
+                if (schedule == null) {
+                    messages.map { if (it.id == pending.tempMessageId) it.copy(sendStatus = SendStatus.None) else it }
+                } else {
+                    // A bubble an earlier attempt that failed left.
+                    messages.filterNot { it.id == pending.tempMessageId }
+                }
         }
         errorBanner = null
-        warnUndelivered(response)
+        if (schedule == null) warnUndelivered(response)
         syncCoreThreads(syncFirst = false)
         refreshKanbanColumnsHoldingThread(pending.threadId)
         if (threadStillOpen) {
@@ -917,7 +945,8 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             // a safety net: released now, it could hydrate the sent text back
             // into the bar. It stays hidden until a retry removes it.
             retrySentDraftDiscard(undiscardedDraft)
-        } else if (consumedDraftId.isNotBlank()) {
+        } else if (consumedDraftId.isNotBlank() && !coreDiscardsDraft) {
+            // One the core discards may still be there: it stays hidden.
             quickReplyConsumedDraftIds -= consumedDraftId
         }
         runDeferredQuickReplyAutosave()
@@ -939,6 +968,7 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
         if (selectedCoreThread?.backendThreadId() == pending.threadId) {
             quickReplyFailure = message
         }
+        restoreUnscheduledReply(pending)
         if (untrustedCertificateProtocol(message) != null) {
             errorBanner = message
             pendingCertificateRetry = PendingCertificateRetry.QuickReply(pending)
@@ -946,6 +976,93 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             pendingCertificateRetry = null
         }
         runDeferredQuickReplyAutosave()
+    }
+}
+
+/**
+ * Whether [pending]'s draft holds something else by now: the reply the bar has
+ * moved on to, or what the full editor took over from it.
+ */
+private fun MeronMobileState.barKeepsDraftOf(pending: PendingQuickReplySend): Boolean {
+    val draftId = pending.draftOwner?.draftId?.normalizedComposeDraftId()
+    if (draftId.isNullOrBlank() || quickReplyGeneration == pending.quickReplyGeneration) return false
+    if (composeDraftId.normalizedComposeDraftId() == draftId) return true
+    // An empty box is not "the user's next reply". Typing one and
+    // clearing it again moves the generation on while leaving the id
+    // claimed, and treating that as kept is what left the draft in
+    // Drafts still holding the reply that already went out.
+    return !quickReplyIsBlank() &&
+        quickReplyThreadId == pending.draftOwner.threadId &&
+        quickReplyDraftId.normalizedComposeDraftId() == draftId
+}
+
+/**
+ * Put a reply that couldn't be scheduled back in the bar, to schedule or send
+ * again. If the bar has moved on (another reply, another conversation), save it
+ * to Drafts instead: the save pending at the tap was cancelled, so nothing else
+ * may hold what was written. No-op for a reply sent now.
+ */
+private fun MeronMobileState.restoreUnscheduledReply(pending: PendingQuickReplySend) {
+    val schedule = pending.schedule ?: return
+    if (quickReplyGeneration == pending.quickReplyGeneration) {
+        quickReplyBody = schedule.barBody
+        quickReplySignature = schedule.barSignature
+        quickReplyAttachments = schedule.barAttachments
+        // It is sent again from the bar, not by its Retry.
+        quickReplyFailure = ""
+        if (pendingQuickReplySend == pending) pendingQuickReplySend = null
+        autoSaveQuickReplyDraft()
+        return
+    }
+    // No Retry while the rescue below runs: scheduled again meanwhile, the
+    // reply would end up both in Drafts and in the outbox.
+    val failure = quickReplyFailure
+    quickReplyFailure = ""
+    if (pendingQuickReplySend == pending) pendingQuickReplySend = null
+    val ownDraftId = pending.draftOwner?.draftId.orEmpty()
+    val heldId = ownDraftId.normalizedComposeDraftId()
+    // Decided once: a draft the bar or the full editor carries on with is
+    // theirs for good, even after they have let go of it.
+    var draftId =
+        ownDraftId.takeIf {
+            heldId.isNotBlank() &&
+                quickReplyDraftId.normalizedComposeDraftId() != heldId &&
+                composeDraftId.normalizedComposeDraftId() != heldId
+        }
+    // Its older text must not fill the bar while the newer is written over it.
+    val held = draftId != null
+    if (held) quickReplyConsumedDraftIds += heldId
+    scope.launch {
+        var saved = false
+        for (delayMs in listOf(0L) + sentDraftDiscardRetryDelaysMs) {
+            delay(delayMs)
+            saved =
+                quickReplySaveMutex.withLock {
+                    // Opened in the full editor since.
+                    if (held && draftId == ownDraftId && composeDraftId.normalizedComposeDraftId() == heldId) draftId = null
+                    runCatching {
+                        withContext(NonCancellable + ioDispatcher) {
+                            val client = MobileMailCommandClient(core)
+                            val id = draftId ?: allocateCoreMessageId(client, pending.accountId, draft = true).also { draftId = it }
+                            withManagedGoogleAuth(client, pending.accountId) { client.saveDraft(schedule.draft.copy(draftId = id)) }
+                        }
+                    }.isSuccess
+                }
+            if (saved) break
+            // Until a save lands, the bubble shows what hasn't been kept.
+            if (selectedCoreThread?.backendThreadId() == pending.threadId && messages.none { it.id == pending.tempMessageId }) {
+                messages = messages + schedule.bubble.copy(sendStatus = SendStatus.Failed)
+            }
+        }
+        if (held) quickReplyConsumedDraftIds -= heldId
+        if (saved) {
+            messages = messages.filterNot { it.id == pending.tempMessageId }
+            markThreadDraftEverywhere(pending.threadId)
+            status = trs("composer.status.savedToDrafts")
+        } else if (selectedCoreThread?.backendThreadId() == pending.threadId && pendingQuickReplySend == null && !quickReplySendInFlight) {
+            pendingQuickReplySend = pending
+            quickReplyFailure = failure.ifBlank { trs("compose.toast.sendFailed") }
+        }
     }
 }
 

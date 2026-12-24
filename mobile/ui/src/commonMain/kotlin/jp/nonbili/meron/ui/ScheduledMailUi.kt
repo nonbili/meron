@@ -135,6 +135,10 @@ internal fun MeronMobileState.scheduledMailBadge(): ScheduledBadge? {
     )
 }
 
+/** Whether mail can be kept to send later: on Android, with the core on the
+ *  device. Meron Server runs no scheduler and refuses it. */
+internal fun MeronMobileState.canScheduleMail(): Boolean = platformName == "android" && coreLoaded && core.remote == null
+
 /** Whether a message is stuck until the user acts on it. */
 internal fun scheduledNeedsAttention(item: ScheduledMessage): Boolean =
     (item.status == "queued" && item.retryAt > 0) ||
