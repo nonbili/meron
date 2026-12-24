@@ -1,0 +1,215 @@
+import { expect, test, type Page } from '@playwright/test'
+import { invoke, modKey } from '../support/app'
+import { cleanupAll, cleanupAllNow } from '../support/cleanup'
+import { MATRIX_PASSWORD, MatrixUser, startMatrixServer } from '../support/matrixServer'
+import { newMessage } from '../support/compose'
+import { TEST_PASSWORD } from '../support/mailServer'
+import { WEB_PASSWORD, startMeronWeb, type MeronWeb } from '../support/meronWeb'
+import { signedOut } from '../support/signIn'
+
+// Chats, on a real Matrix server: Telegram and Signal have none that tests could
+// use. Alice uses Meron, Bob another app. They have a Meron of their own, as
+// chats need a keychain, and one of these restarts it.
+
+test.use(signedOut)
+
+const ALICE = '@alice:localhost'
+/** Another mailbox than the one the other tests read. */
+const MAILBOX = 'studio@mail.test'
+
+let server: string
+let meron: MeronWeb
+let bob: MatrixUser
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000)
+  // Playwright ends an interrupted worker without waiting for afterAll.
+  process.on('exit', cleanupAllNow)
+  ;[server, meron] = await Promise.all([startMatrixServer(['alice', 'bob']), startMeronWeb({ keyring: 'file' })])
+  bob = await MatrixUser.signIn(server, 'bob')
+})
+
+test.afterAll(async () => {
+  await cleanupAll()
+})
+
+/** Opens Meron, with a mailbox: without one it shows how to connect one. */
+async function open(page: Page) {
+  await page.goto(meron.baseURL)
+  const password = page.getByLabel('Password')
+  await password.or(page.locator('#root > *')).first().waitFor()
+  // Still signed in after a restart.
+  if (new URL(page.url()).pathname === '/sign-in') {
+    await password.fill(WEB_PASSWORD)
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.waitForURL(`${meron.baseURL}/`)
+  }
+  const { accounts } = await invoke<{ accounts: unknown[] }>(page, 'account.list')
+  if (!accounts.length) await addMailbox(page)
+  await newMessage(page).waitFor()
+}
+
+async function addMailbox(page: Page) {
+  await invoke(page, 'account.addPassword', {
+    email: MAILBOX,
+    display_name: 'Studio',
+    sender_name: 'Studio',
+    imap_host: '127.0.0.1',
+    imap_port: Number(process.env.MERON_E2E_IMAP_PORT),
+    smtp_host: '127.0.0.1',
+    smtp_port: Number(process.env.MERON_E2E_SMTP_PORT),
+    username: MAILBOX,
+    password: TEST_PASSWORD,
+    tls: false,
+    starttls: false,
+    smtp_tls: false,
+    smtp_starttls: false,
+    cert_pin: '',
+    smtp_cert_pin: '',
+  })
+  await page.reload()
+}
+
+interface SignInStep {
+  attempt: string
+  kind: string
+}
+
+/** Opens the chats, signed in to Matrix as Alice. */
+async function openChats(page: Page) {
+  await open(page)
+  const { accounts } = await invoke<{ accounts: unknown[] }>(page, 'chat.accounts')
+  if (!accounts.length) {
+    const answers: Record<string, string> = { server, username: 'alice', password: MATRIX_PASSWORD }
+    let step = await invoke<SignInStep>(page, 'chat.signIn', { input: 'start', service: 'matrix' })
+    while (step.kind !== 'done') {
+      const { kind, attempt } = step
+      expect(Object.keys(answers)).toContain(kind)
+      step = await invoke<SignInStep>(page, 'chat.signIn', { input: kind, attempt, value: answers[kind] })
+    }
+    await page.reload()
+  }
+  await accountTile(page).click()
+}
+
+const accountTile = (page: Page) => page.getByRole('button', { name: 'alice (Matrix)' })
+const chatNamed = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(name) })
+const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true })
+const said = (page: Page, text: string) => page.locator('[data-message]').filter({ hasText: text })
+const join = (page: Page) => page.getByRole('button', { name: 'Join', exact: true })
+
+/** Has Bob make a group, and Alice accept his invitation to it in Meron. */
+async function joinRoom(page: Page, name: string): Promise<string> {
+  const room = await bob.makeRoom(name, [ALICE])
+  await chatNamed(page, name).click()
+  await join(page).click()
+  await expect(composer(page)).toBeEnabled()
+  return room
+}
+
+const bodies = async (room: string) => (await bob.messages(room)).map(({ content }) => content.body)
+
+test('signs in to Matrix, and shows a chat with its messages', async ({ page }) => {
+  // Before Meron knows of the account: all of it is history.
+  const alice = await MatrixUser.signIn(server, 'alice')
+  const room = await bob.makeRoom('Rowing club', [ALICE])
+  await alice.call('POST', `/join/${encodeURIComponent(room)}`, {})
+  await bob.say(room, 'The boats are back in the water.')
+
+  await open(page)
+  await page.keyboard.press(`${modKey()}+,`)
+  await page.getByRole('button', { name: 'Add account' }).first().click()
+  await page.getByRole('tab', { name: 'Chat' }).click()
+  const dialog = page.getByRole('dialog').filter({ has: page.getByRole('tab') })
+  await dialog.getByRole('button', { name: 'Matrix' }).click()
+  for (const answer of [server, 'alice', MATRIX_PASSWORD]) {
+    const field = dialog.locator('form input')
+    await expect(field).toHaveValue('')
+    await field.fill(answer)
+    await field.press('Enter')
+    await expect(field.and(dialog.locator(`[value="${answer}"]`))).toHaveCount(0)
+  }
+  await expect(dialog).toBeHidden()
+
+  await accountTile(page).click()
+  await chatNamed(page, 'Rowing club').click()
+  await expect(said(page, 'The boats are back in the water.')).toBeVisible()
+})
+
+test('sends messages, and shows the answers as they come', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Seed swap')
+  await composer(page).fill('I have too many tomatoes.')
+  await composer(page).press('Enter')
+  await expect(composer(page)).toHaveValue('')
+  await expect.poll(() => bodies(room)).toEqual(['I have too many tomatoes.'])
+
+  await bob.say(room, 'I will take six.')
+  await expect(said(page, 'I will take six.')).toBeVisible()
+})
+
+test('accepts an invitation, and leaves the chat', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Kite flyers')
+  await expect.poll(() => bob.membership(room, ALICE)).toBe('join')
+
+  await chatNamed(page, 'Kite flyers').first().click({ button: 'right' })
+  await page.getByRole('button', { name: 'Leave', exact: true }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Leave' }).click()
+  await expect(chatNamed(page, 'Kite flyers')).toHaveCount(0)
+  await expect.poll(() => bob.membership(room, ALICE)).toBe('leave')
+})
+
+test('mentions somebody and formats a message, and edits it as it was typed', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Choir')
+  const input = composer(page)
+  await input.click()
+  await input.pressSequentially('Thanks @bo', { delay: 40 })
+  await page.getByRole('option').filter({ hasText: 'bob' }).click()
+  await expect(input).toHaveValue(/^Thanks @\S+ $/)
+  const typed = `${await input.inputValue()}**very** much`
+  await input.pressSequentially('**very** much')
+  await input.press('Enter')
+
+  await expect.poll(async () => (await bob.messages(room)).length).toBe(1)
+  const [sent] = await bob.messages(room)
+  expect(sent.content['m.mentions']).toEqual({ user_ids: [bob.id] })
+  expect(sent.content.formatted_body).toContain('<strong>very</strong> much')
+
+  await said(page, 'very much').locator('article').click({ button: 'right' })
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(input).toHaveValue(typed)
+  await input.press('End')
+  await input.pressSequentially(' indeed')
+  await input.press('Enter')
+  await expect(said(page, 'very much indeed')).toBeVisible()
+  await expect.poll(async () => (await bob.messages(room)).at(-1)?.content['m.new_content']?.formatted_body).toContain(
+    '<strong>very</strong> much indeed',
+  )
+})
+
+test('has the chats after a restart, and sends nothing twice', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Night sky')
+  for (const text of ['Clear tonight.', 'Bring the telescope.']) {
+    await composer(page).fill(text)
+    await composer(page).press('Enter')
+  }
+  await expect.poll(() => bodies(room)).toEqual(['Clear tonight.', 'Bring the telescope.'])
+
+  await page.goto('about:blank')
+  await meron.stop()
+  await bob.say(room, 'On my way.')
+  meron = await startMeronWeb({ keyring: 'file', after: meron })
+
+  await openChats(page)
+  await chatNamed(page, 'Night sky').click()
+  await expect(said(page, 'On my way.')).toBeVisible()
+  await expect(page.locator('[data-message] article')).toHaveCount(3)
+  await composer(page).fill('See you there.')
+  await composer(page).press('Enter')
+  await expect
+    .poll(() => bodies(room))
+    .toEqual(['Clear tonight.', 'Bring the telescope.', 'On my way.', 'See you there.'])
+})

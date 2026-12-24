@@ -2237,9 +2237,8 @@ async fn others_see_that_one_is_writing() {
     );
 }
 
-/// Two accounts, `alice` and `bob` with the password `secret`, on a homeserver
-/// of its own, such as Synapse in a container:
-/// (the test after this one needs a `carol` whose keys nobody has set up):
+/// `bun run test:matrix` runs these on a Synapse of their own. On another
+/// homeserver, with `alice`, `bob` and `carol`, whose password is `secret`:
 /// `MERON_MATRIX_SERVER=http://127.0.0.1:8008 cargo test real_server -- --ignored`
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a homeserver"]

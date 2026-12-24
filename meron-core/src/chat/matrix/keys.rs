@@ -734,9 +734,12 @@ mod tests {
     use crate::chat::conformance::KEY;
     use crate::test_support::TempDir;
     use matrix_sdk_crypto::cryptostore_integration_tests;
-    use std::sync::LazyLock;
 
-    static DIR: LazyLock<TempDir> = LazyLock::new(|| TempDir::new("matrix-keys"));
+    thread_local! {
+        /// Each test runs on its own thread, so this goes when the test ends. A
+        /// static would stay behind.
+        static DIR: TempDir = TempDir::new("matrix-keys");
+    }
 
     impl Keys {
         /// The suite calls it that.
@@ -747,7 +750,7 @@ mod tests {
 
     /// The same database for the same name, as the suite opens some again.
     async fn get_store(name: &str, _passphrase: Option<&str>, clear: bool) -> Keys {
-        let path = DIR.join(&format!("{name}.db"));
+        let path = DIR.with(|dir| dir.join(format!("{name}.db")));
         if clear {
             let _ = std::fs::remove_file(&path);
         }

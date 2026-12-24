@@ -46,6 +46,12 @@ pub const SERVICE: &str = "telegram";
 /// a resync, not updates (see `receiver`).
 const UPDATE_QUEUE: usize = 4096;
 
+/// Meron's ID with Telegram. Not a secret, as every release holds it, and it
+/// opens nobody's account. A fork needs one of its own:
+/// <https://core.telegram.org/api/obtaining_api_id>
+const API_ID: i32 = 37699007;
+const API_HASH: &str = "b2a16d98f184ec5a9188e1259ab6b5b5";
+
 /// What identifies Meron to Telegram, from <https://my.telegram.org>.
 #[derive(Clone)]
 pub struct ApiCredentials {
@@ -59,28 +65,20 @@ pub struct ApiCredentials {
 }
 
 impl ApiCredentials {
-    /// From `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`, when Meron
-    /// runs or else as it was when built. A build without them has no Telegram.
-    pub fn from_env() -> Option<Self> {
-        let get = |name: &str, built_in: Option<&str>| {
-            std::env::var(name)
-                .ok()
-                .or_else(|| built_in.map(str::to_string))
-                .filter(|value| !value.is_empty())
-        };
-        Some(Self {
-            id: get(
-                "MERON_TELEGRAM_API_ID",
-                option_env!("MERON_TELEGRAM_API_ID"),
-            )?
-            .parse()
-            .ok()?,
-            hash: get(
-                "MERON_TELEGRAM_API_HASH",
-                option_env!("MERON_TELEGRAM_API_HASH"),
-            )?,
+    /// Meron's own, or `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`
+    /// when both are set.
+    pub fn from_env() -> Self {
+        let own = std::env::var("MERON_TELEGRAM_API_ID")
+            .ok()
+            .and_then(|id| id.parse().ok())
+            .zip(std::env::var("MERON_TELEGRAM_API_HASH").ok())
+            .filter(|(_, hash)| !hash.is_empty());
+        let (id, hash) = own.unwrap_or_else(|| (API_ID, API_HASH.into()));
+        Self {
+            id,
+            hash,
             test_servers: std::env::var("MERON_TELEGRAM_TEST_SERVERS").is_ok_and(|on| on == "1"),
-        })
+        }
     }
 }
 

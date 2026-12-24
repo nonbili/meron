@@ -52,7 +52,7 @@ gains something.
 | **App** | | | |
 | Search downloaded messages | ✅ | ✅ | ✅ |
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
-| Desktop | 🟡 needs API credentials | ✅ | ✅ |
+| Desktop | ✅ | ✅ | ✅ |
 | Android | ❌ only generated protocol types | ❌ same | ❌ same |
 
 ## Formatting
@@ -78,9 +78,9 @@ where the words stay.
 
 ## Known limits
 
-- Telegram needs `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`, when
-  building or when running. No release workflow sets them yet, so release
-  builds don't offer Telegram.
+- Meron's Telegram API ID is in `meron-core/src/chat/telegram/mod.rs`. A fork
+  needs one of its own. `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`,
+  when both are set, replace it.
 - Signal texts over 2,048 bytes can't be sent. The full text of a longer one
   that comes in is a `message.txt` attachment.
 - Joining, leaving and other changes to a Matrix room aren't shown in its
