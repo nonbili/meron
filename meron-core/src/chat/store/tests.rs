@@ -1169,6 +1169,26 @@ fn a_message_from_before_a_send_still_counts() {
 }
 
 #[test]
+fn windows_hear_of_the_users_new_name() {
+    let fixture = fixture();
+    let mut events = fixture.store.subscribe();
+    let mut told = |id: &str, is_self, name: Option<&str>| {
+        fixture.commit(vec![Change::Actor(ActorPatch {
+            name: name.map(Into::into),
+            is_self,
+            ..ActorPatch::new(id)
+        })]);
+        std::iter::from_fn(|| events.try_recv().ok())
+            .any(|event| matches!(event, ChatEvent::Status))
+    };
+    assert!(told("me", Some(true), Some("Ada")));
+    assert!(!told("me", None, Some("Ada")));
+    assert!(!told("me", Some(true), None));
+    assert!(told("me", None, Some("Ada L")));
+    assert!(!told("grace", None, Some("Grace")));
+}
+
+#[test]
 fn an_account_counts_the_unread_messages_of_its_chats() {
     let fixture = fixture();
     let said = |id: i64, chat: &str| {

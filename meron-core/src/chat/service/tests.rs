@@ -840,6 +840,21 @@ async fn a_paused_account_is_only_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_account_keeps_its_newest_name() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    *f.server.called.lock().unwrap() = Some("Ada Example".into());
+    assert_eq!(pause(&f, &account, true).await["name"], "Ada Example");
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let accounts = f.ask("chat.accounts", json!({})).await;
+    assert_eq!(accounts["accounts"][0]["name"], "Ada Example");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_paused_account_lets_go_of_its_connection() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;

@@ -17,8 +17,8 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::Shared;
-use super::account::Account;
-use super::convert::{Converter, Fetched, direct, message_ref, next_position};
+use super::account::{self, Account, BY_NUMBER};
+use super::convert::{Converter, Fetched, direct, message_ref, next_position, proof_arrived};
 use super::keys::{Identity, Keys};
 use super::library;
 use super::network::{Incoming, Link, Unlinked};
@@ -93,6 +93,23 @@ impl Shared {
             // Not for this account, and never will be.
             _ => return Ok(()),
         };
+        // The server's own word that something arrived, where it knew who sent it.
+        if envelope.is_receipt() {
+            let Some(ServiceId::Aci(who)) = envelope.parse_source_service_id() else {
+                return Ok(());
+            };
+            let times = [envelope.client_timestamp()];
+            let known = proof_arrived(&self.store, &who.service_id_string(), &times)?;
+            if known.is_none() {
+                return Ok(());
+            }
+            return sink
+                .commit(ChangeBatch {
+                    private: known.into_iter().collect(),
+                    ..ChangeBatch::default()
+                })
+                .await;
+        }
         if envelope.content.is_none() {
             return Ok(());
         }
@@ -139,6 +156,15 @@ impl Shared {
                     }
                 } else {
                     converter.content(&content.metadata, content.body)?;
+                }
+                if identity == Identity::Pni
+                    && let ServiceId::Aci(sender) = content.metadata.sender
+                    && sender != account.aci()
+                {
+                    let id = sender.service_id_string();
+                    // Whatever told them before, they don't seem to know.
+                    let write = account::write(BY_NUMBER, &id, Some(&Vec::<u64>::new()))?;
+                    converter.batch.private.push(write);
                 }
                 for event in converter.ephemeral {
                     sink.ephemeral(event);

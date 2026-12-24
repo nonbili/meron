@@ -835,6 +835,135 @@ async fn a_message_to_the_phone_number_arrives_too() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_wrote_to_the_phone_number_learns_whose_it_is() {
+    let f = fixture().await;
+    let answer = async |to: &str, text: &str| {
+        send(&f.store, to, text);
+        f.sent().await;
+        let sent = f.server.sent_to(to).pop().unwrap().0;
+        let state = f.server.state();
+        let proves = |one: &&Sent| one.to == to && one.sent == sent;
+        (sent, state.sent.iter().find(proves).unwrap().proves_number)
+    };
+    let delivered = |sent| ReceiptMessage {
+        r#type: Some(receipt_message::Type::Delivery as i32),
+        timestamp: vec![sent],
+    };
+    f.say(ALICE, "hi");
+    f.say(BOB, "hi");
+    f.settled().await;
+    let (before, proved) = answer(ALICE, "hello").await;
+    assert!(!proved);
+    let body = f.server.text(false, "is this your number?");
+    f.server
+        .deliver_to(ALICE, Identity::Pni, body.into(), None, false);
+    f.settled().await;
+    assert!(answer(ALICE, "it is").await.1);
+    assert!(!answer(BOB, "hello").await.1);
+    // Until something that said so has arrived.
+    f.server.deliver(ALICE, delivered(before));
+    f.settled().await;
+    let (told, proved) = answer(ALICE, "still me").await;
+    assert!(proved);
+    f.server.deliver(BOB, delivered(told));
+    f.settled().await;
+    assert!(answer(ALICE, "and still").await.1);
+    f.server.deliver(ALICE, delivered(told));
+    f.settled().await;
+    assert!(!answer(ALICE, "you know me").await.1);
+    // The server may say so instead.
+    let body = f.server.text(false, "your number again");
+    f.server
+        .deliver_to(ALICE, Identity::Pni, body.into(), None, false);
+    f.settled().await;
+    f.server.deliver_receipt(ALICE, told);
+    f.settled().await;
+    let (told, proved) = answer(ALICE, "yes").await;
+    assert!(proved);
+    f.server.deliver_receipt(ALICE, told);
+    f.settled().await;
+    assert!(!answer(ALICE, "good").await.1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_who_was_answered_learns_whose_the_number_is() {
+    let f = fixture_on(Server::new(true)).await;
+    let proved = async |text: &str| {
+        send(&f.store, &the_group(), text);
+        f.sent().await;
+        let sent = f.server.sent_to(ALICE).pop().unwrap().0;
+        let state = f.server.state();
+        let theirs = |one: &&Sent| one.to == ALICE && one.sent == sent;
+        state.sent.iter().find(theirs).unwrap().proves_number
+    };
+    f.server.deliver(ALICE, f.server.text(true, "welcome, all"));
+    let body = f.server.text(false, "is this you?");
+    f.server
+        .deliver_to(ALICE, Identity::Pni, body.into(), None, false);
+    f.settled().await;
+    // Neither what is said to all, nor what mends a session, answers her.
+    assert!(!proved("hi, all").await);
+    let before = f.server.state().sent.len();
+    f.server
+        .deliver_spoiled(ALICE, f.server.text(false, "garbled"));
+    eventually("a new session is begun", || {
+        let state = f.server.state();
+        let mut since = state.sent[before..].iter();
+        since.any(|one| {
+            assert!(!one.proves_number);
+            one.to == ALICE && matches!(one.content, Proto::NullMessage(_))
+        })
+    })
+    .await;
+    send(&f.store, ALICE, "it is");
+    f.sent().await;
+    assert!(proved("as I told Alice").await);
+    let block = PrivateWrite {
+        space: BLOCKED.into(),
+        key: ALICE.into(),
+        value: Some(b"0".to_vec()),
+    };
+    f.store.write_private(&[block]).unwrap();
+    assert!(!proved("not for you").await);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_account_goes_by_the_users_own_name() {
+    let named = async |f: &Fixture, name: &str| {
+        eventually("the account has a name", || {
+            let adapter = f.server.signal_adapter(&f.store);
+            adapter.name().unwrap().as_deref() == Some(name)
+        })
+        .await;
+    };
+    // From the profile, where Signal's records don't have it.
+    let server = Server::new(false);
+    server.state().names.insert(ME.into(), "Ada".into());
+    named(&fixture_on(server).await, "Ada").await;
+
+    let server = Server::new(false);
+    server.state().records = Some(
+        [
+            storage_record::Record::Account(AccountRecord {
+                given_name: "Ada".into(),
+                family_name: "Example".into(),
+                ..AccountRecord::default()
+            }),
+            storage_record::Record::Contact(ContactRecord {
+                aci: ME.into(),
+                system_given_name: "My number".into(),
+                ..ContactRecord::default()
+            }),
+        ]
+        .map(|record| StorageRecord {
+            record: Some(record),
+        })
+        .into(),
+    );
+    named(&fixture_on(server).await, "Ada Example").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_senders_clock_cannot_put_a_message_in_the_future() {
     let f = fixture().await;
     let body = f.server.text(false, "from the future");

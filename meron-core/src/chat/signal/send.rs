@@ -19,7 +19,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::Shared;
-use super::account::{self, ACCEPTED, ASKED, Account, BLOCKED, DELIVERED, Group, SENT, Timer};
+use super::account::{
+    self, ACCEPTED, ASKED, Account, BLOCKED, BY_NUMBER, DELIVERED, Group, SENT, Timer,
+};
 use super::convert::{edited, message_ref, parse_ref, taken_up, to_signal};
 use super::files;
 use super::keys::{Identity, Keys, unhex};
@@ -35,6 +37,9 @@ const LONGEST_TEXT: usize = 2048;
 /// Tries after which a group message has arrived if it reached anybody: one
 /// member's trouble must not hold up the conversation for good.
 const GROUP_TRIES: u32 = 5;
+/// How many messages that told somebody whose phone number they wrote to are
+/// remembered. Any of them arriving will do.
+const PROOFS: usize = 100;
 /// What to wait when the server doesn't say.
 const WAIT: i64 = 5_000;
 /// The first format with reactions.
@@ -327,12 +332,31 @@ impl Shared {
             .filter(|id| !reached.contains(id))
             .filter(|id| !is_group || only.as_ref().is_none_or(|only| only.contains(id)))
             .collect();
-        let to = left
+        let mut to = left
             .iter()
             .map(|id| self.recipient(id))
             .collect::<Result<Vec<_>>>()?;
+        if !is_group {
+            // This is the answer.
+            for (id, to) in left.iter().zip(&mut to) {
+                to.prove_number = self.may_prove(id)?;
+            }
+        }
         let is_message = matches!(body, ContentBody::DataMessage(_));
+        let proved: Vec<bool> = to.iter().map(|to| to.prove_number).collect();
         let results = link.send(keys.clone(), to, body, sent, is_group).await?;
+        let mut told = Vec::new();
+        for ((id, proved), result) in left.iter().zip(proved).zip(&results) {
+            if proved && result.is_ok() {
+                let mut times: Vec<u64> =
+                    account::load(&self.store, BY_NUMBER, id)?.unwrap_or_default();
+                times.push(sent);
+                let old = times.len().saturating_sub(PROOFS);
+                times.drain(..old);
+                told.push(account::write(BY_NUMBER, id, Some(&times))?);
+            }
+        }
+        self.store.write_private(&told)?;
         let mut wait = None;
         let mut refused = None;
         for (id, result) in left.iter().zip(results) {
