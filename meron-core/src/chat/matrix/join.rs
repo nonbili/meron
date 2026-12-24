@@ -133,7 +133,7 @@ impl Shared {
                 }
                 Ok(joined)
             }
-            Action::Decline { conversation } => {
+            Action::Decline { conversation, .. } => {
                 // It may have been accepted elsewhere since.
                 load::<Invitation>(&self.store, INVITES, &conversation)?
                     .context("The invitation is gone")?;

@@ -1129,7 +1129,8 @@ async fn follow_picture(
                 wait
             }
         };
-        tokio::time::sleep(wait).await;
+        // Or as soon as the service says so.
+        let _ = tokio::time::timeout(wait, store.own_picture.notified()).await;
     }
 }
 

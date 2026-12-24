@@ -783,6 +783,21 @@ impl Link for FakeLink {
         Ok(Some((group, keys)))
     }
 
+    async fn leave_group(&self, master_key: &[u8]) -> Result<Option<GroupContextV2>> {
+        let mut state = self.0.state();
+        let group = &mut state.group;
+        if group.master_key != master_key || !group.has(ME) {
+            return Ok(None);
+        }
+        group.members.retain(|member| member != ME);
+        group.revision += 1;
+        Ok(Some(GroupContextV2 {
+            master_key: Some(master_key.to_vec()),
+            revision: Some(group.revision),
+            group_change: Some(b"left".to_vec()),
+        }))
+    }
+
     async fn name(&self, aci: Aci, _key: ProfileKey) -> Result<Option<String>> {
         let name = self.0.state().names.get(&aci.service_id_string()).cloned();
         Ok(name)

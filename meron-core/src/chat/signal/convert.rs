@@ -25,6 +25,7 @@ use super::keys::hex;
 use super::library;
 use crate::chat::adapter::{ChangeBatch, Ephemeral, RecoveryJob};
 use crate::chat::model::*;
+use crate::chat::runtime::now_ms;
 use crate::chat::store::{ChatStore, PrivateWrite};
 use crate::chat::text::{has_link, to_utf16, utf16_range};
 
@@ -89,6 +90,75 @@ pub(super) fn direct(aci: &str) -> ConversationPatch {
         capabilities: Some(capabilities()),
         ..ConversationPatch::new(aci)
     }
+}
+
+/// What the user decided about somebody who began a chat, here or on another
+/// device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Answer {
+    pub accept: bool,
+    pub block: bool,
+    pub delete: bool,
+}
+
+/// For how long somebody blocked here stays so whatever the phone's list says:
+/// it can be from before the phone knew. Not for ever, as they may be unblocked
+/// there.
+const LIST_IS_LATE: i64 = 10 * 60 * 1000;
+
+/// What an answer does to what is stored.
+pub(super) fn answered(
+    store: &ChatStore,
+    batch: &mut ChangeBatch,
+    id: &str,
+    answer: Answer,
+) -> Result<()> {
+    let mark = |space: &str, set: bool| PrivateWrite {
+        space: space.into(),
+        key: id.into(),
+        value: set.then(Vec::new),
+    };
+    if answer.accept {
+        let blocked = store.private(BLOCKED, id)?.is_some();
+        batch.private.push(mark(ACCEPTED, true));
+        batch.private.push(mark(BLOCKED, false));
+        batch.changes.extend(taken_up(store, id)?);
+        if blocked && let Some(group) = Group::load(store, id)? {
+            // It may have been hidden, and changed since.
+            batch.jobs.push(library::group_job(id, &group.master_key));
+        }
+        return Ok(());
+    }
+    if answer.block {
+        batch.private.push(mark(BLOCKED, true));
+    }
+    if answer.delete {
+        let gone = store.refs_until(id, i64::MAX, false)?;
+        if !gone.is_empty() {
+            batch.changes.push(Change::Deleted(gone));
+        }
+    }
+    if answer.delete || store.is_request(id)? == Some(true) {
+        batch.changes.push(Change::ConversationLeft(id.into()));
+    }
+    Ok(())
+}
+
+/// A conversation is no request any more, once the user has said something in it
+/// or accepted it.
+pub(super) fn taken_up(store: &ChatStore, id: &str) -> Result<Option<Change>> {
+    let back = match store.is_request(id)? {
+        Some(true) => None,
+        Some(false) => return Ok(None),
+        // Hidden while they were blocked.
+        None if !id.starts_with("group:") && store.newest_position(id)?.is_some() => Some(true),
+        None => return Ok(None),
+    };
+    Ok(Some(Change::ConversationUpdated(ConversationPatch {
+        requested: Some(false),
+        joined: back,
+        ..ConversationPatch::new(id)
+    })))
 }
 
 /// Who wrote something, and where.
@@ -304,7 +374,30 @@ impl<'a> Converter<'a> {
         } else if !origin.outgoing && !known.is_some_and(|group| group.has(&origin.sender)) {
             return Ok(None);
         }
+        // Being added to a group is the first thing one hears of it.
+        if self.is_unasked(origin, &id)? {
+            self.push(Change::ConversationUpdated(ConversationPatch {
+                requested: Some(true),
+                ..ConversationPatch::new(&id)
+            }));
+        }
         Ok(Some(id))
+    }
+
+    /// Whether somebody the user doesn't know begins a conversation with this.
+    fn is_unasked(&self, origin: &Origin, conversation: &str) -> Result<bool> {
+        let accepted = |id: &str| anyhow::Ok(self.store.private(ACCEPTED, id)?.is_some());
+        // Until Signal's own list is here everybody looks like a stranger.
+        if origin.outgoing
+            || accepted(conversation)?
+            || self.store.private(account::STORAGE, "version")?.is_none()
+        {
+            return Ok(false);
+        }
+        // In a group only who brought the user there counts, not everybody who
+        // writes later.
+        Ok(!conversation.starts_with("group:")
+            || self.store.is_request(conversation)?.is_none() && !accepted(&origin.sender)?)
     }
 
     /// Whether the sender may do more in a conversation than react.
@@ -405,13 +498,20 @@ impl<'a> Converter<'a> {
         }
         let timer = self.timer(&conversation, message)?;
         // Only a message starts a conversation, not a change to one.
+        let requested = self.is_unasked(origin, &conversation)?.then_some(true);
         self.push(Change::Conversation(if message.group_v2.is_some() {
             ConversationPatch {
                 kind: Some(ConversationKind::Group),
+                requested,
                 ..ConversationPatch::new(&conversation)
             }
         } else {
-            direct(&conversation)
+            ConversationPatch {
+                // Back again, if it was deleted.
+                joined: Some(true),
+                requested,
+                ..direct(&conversation)
+            }
         }));
         let date = (origin.sent as i64).min(self.position);
         let expiry = if flag { None } else { timer.millis() };
@@ -636,8 +736,21 @@ impl<'a> Converter<'a> {
         match message.content {
             Some(sync_message::Content::Sent(sent)) => self.sent(sent),
             Some(sync_message::Content::FetchLatest(latest)) => {
-                if latest.r#type() == sync_message::fetch_latest::Type::StorageManifest {
-                    self.batch.jobs.push(library::storage_job());
+                use sync_message::fetch_latest::Type;
+                match latest.r#type() {
+                    Type::StorageManifest => self.batch.jobs.push(library::storage_job()),
+                    Type::LocalProfile => {
+                        let me = self.account.me();
+                        self.push(Change::Actor(ActorPatch {
+                            is_self: Some(true),
+                            ..ActorPatch::new(&me)
+                        }));
+                        self.push(Change::Picture {
+                            of: me,
+                            source: None,
+                        });
+                    }
+                    _ => {}
                 }
                 Ok(())
             }
@@ -667,10 +780,9 @@ impl<'a> Converter<'a> {
                     .filter_map(|id| aci(Some(id), None))
                     .chain(blocked.acis.iter().filter_map(|id| aci(None, Some(id))));
                 let groups = blocked.group_ids.iter().map(|id| group_conversation(id));
-                let writes = set_blocked(self.store, people.chain(groups).collect())?;
-                self.batch.private.extend(writes);
-                Ok(())
+                set_blocked(self.store, &mut self.batch, people.chain(groups).collect())
             }
+            Some(sync_message::Content::MessageRequestResponse(response)) => self.answer(&response),
             Some(sync_message::Content::DeleteForMe(delete)) => self.delete_for_me(delete),
             _ => Ok(()),
         }
@@ -716,14 +828,50 @@ impl<'a> Converter<'a> {
                 self.write(account::write(SENT, &at, Some(&reached))?);
             }
         }
-        self.write(PrivateWrite {
-            space: ACCEPTED.into(),
-            key: conversation,
-            value: Some(Vec::new()),
-        });
+        // Changing a group, as by leaving it, isn't taking it up.
+        let changes_group = content.group_v2.as_ref();
+        if !changes_group.is_some_and(|group| group.group_change.is_some()) {
+            let taken_up = taken_up(self.store, &conversation)?;
+            self.batch.changes.extend(taken_up);
+            self.write(PrivateWrite {
+                space: ACCEPTED.into(),
+                key: conversation,
+                value: Some(Vec::new()),
+            });
+        }
         match (sent.message, sent.edit_message) {
             (Some(message), _) => self.data(&origin, &message),
             (_, Some(edit)) => self.edit(&origin, edit.target_sent_timestamp(), edit.data_message),
+            _ => Ok(()),
+        }
+    }
+
+    /// The user answered a stranger on another device.
+    fn answer(&mut self, response: &sync_message::MessageRequestResponse) -> Result<()> {
+        use sync_message::message_request_response::Type;
+        let id = match &response.group_id {
+            Some(id) => Some(group_conversation(id)),
+            None => aci(
+                response.thread_aci_binary.as_deref(),
+                response.thread_aci.as_deref(),
+            ),
+        };
+        let (accept, block, delete) = match response.r#type() {
+            Type::Accept => (true, false, false),
+            Type::Delete => (false, false, true),
+            Type::Block | Type::BlockAndSpam => (false, true, false),
+            Type::BlockAndDelete => (false, true, true),
+            Type::Unknown | Type::Spam => return Ok(()),
+        };
+        let answer = Answer {
+            accept,
+            block,
+            delete,
+        };
+        match id {
+            Some(id) if id != self.account.me() => {
+                answered(self.store, &mut self.batch, &id, answer)
+            }
             _ => Ok(()),
         }
     }
@@ -785,24 +933,32 @@ pub(super) fn edited(author: &str, target: u64, sent: u64, content: Content) -> 
     ]
 }
 
-/// Block these and nobody else.
+/// Block these and nobody else, but for those just blocked here.
 pub(super) fn set_blocked(
     store: &ChatStore,
+    batch: &mut ChangeBatch,
     blocked: BTreeSet<String>,
-) -> Result<Vec<PrivateWrite>> {
+) -> Result<()> {
     let write = |key: &str, value| PrivateWrite {
         space: BLOCKED.into(),
         key: key.into(),
         value,
     };
-    let mut writes: Vec<_> = store
-        .private_all(BLOCKED)?
-        .iter()
-        .filter(|(id, _)| !blocked.contains(id))
-        .map(|(id, _)| write(id, None))
-        .collect();
-    writes.extend(blocked.iter().map(|id| write(id, Some(Vec::new()))));
-    Ok(writes)
+    for (id, at) in store.private_all(BLOCKED)? {
+        let at: Option<i64> = serde_json::from_slice(&at).ok();
+        let just_now = at.is_some_and(|at| (0..LIST_IS_LATE).contains(&(now_ms() - at)));
+        if !blocked.contains(&id) && !just_now {
+            batch.private.push(write(&id, None));
+        }
+    }
+    for id in &blocked {
+        batch.private.push(write(id, Some(Vec::new())));
+        // Blocking is an answer too.
+        if store.is_request(id)? == Some(true) {
+            batch.changes.push(Change::ConversationLeft(id.clone()));
+        }
+    }
+    Ok(())
 }
 
 fn addressed(message: &AddressableMessage) -> Option<RemoteRef> {

@@ -93,7 +93,10 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             let conversation = on(chats, &p.account_id, find).await?;
             let action = match p.accept {
                 true => Action::Accept { conversation },
-                false => Action::Decline { conversation },
+                false => Action::Decline {
+                    conversation,
+                    block: p.block.unwrap_or(false),
+                },
             };
             chats.act(&p.account_id, action).await?;
         }
@@ -572,6 +575,7 @@ async fn search(chats: &Chats, p: ChatSearchParams) -> Result<ChatHits> {
                 chat_id: hit.row.conversation_id,
                 message_id: hit.row.message_id,
                 chat_title: hit.row.conversation_title,
+                to_self: hit.row.to_self,
                 sender_name: hit.row.sender_name,
                 date: hit.row.date,
                 text: hit.row.text,

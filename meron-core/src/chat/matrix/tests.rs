@@ -935,6 +935,7 @@ async fn invitations_are_answered() {
 
     let decline = Action::Decline {
         conversation: conversation(),
+        block: false,
     };
     assert_eq!(act(&fixture, decline).await.unwrap(), None);
     assert!(fixture.chat(CLUB).is_none());
@@ -982,6 +983,7 @@ async fn declining_does_not_leave_a_room_joined_elsewhere() {
     let adapter = fixture.server.adapter(&fixture.store);
     let decline = Action::Decline {
         conversation: CLUB.into(),
+        block: false,
     };
     assert!(adapter.act(decline, sink).await.is_err());
     assert!(fixture.requests("POST rooms").is_empty());
@@ -1857,7 +1859,10 @@ async fn a_late_no_leaves_nothing() {
     let mut fixture = fixture(false).await;
     let conversation = LOBBY.to_string();
     let runtime = fixture.runtime.as_ref().unwrap();
-    let decline = runtime.act(Action::Decline { conversation });
+    let decline = runtime.act(Action::Decline {
+        conversation,
+        block: false,
+    });
     assert!(decline.await.is_err());
     assert!(
         fixture
@@ -2314,7 +2319,10 @@ async fn two_accounts_talk_over_a_real_server() {
     eventually("he is invited", || invited(&unwanted)).await;
     let conversation = unwanted.clone();
     runtimes[1]
-        .act(Action::Decline { conversation })
+        .act(Action::Decline {
+            conversation,
+            block: false,
+        })
         .await
         .unwrap();
     assert!(!invited(&unwanted));

@@ -62,6 +62,8 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   unread_mentions: 0,
   invited: false,
   invited_by: '',
+  request: false,
+  to_self: false,
   pinned: false,
   archived: false,
   last_date: 1_700_000_000_000,
@@ -1267,6 +1269,53 @@ it('asks what to do about an invitation', async () => {
   list = [chat(1, 'Bob')]
   await waitFor(() => expect(chats$.selected.peek()).toBe(''))
   expect(view.queryByText('Club')).toBeNull()
+})
+
+it('asks what to do about a stranger', async () => {
+  const stranger = chat(3, 'Eve', { request: true, can_send: false, can_react: false })
+  let list = [stranger, chat(1, 'Bob')]
+  answers['chat.list'] = () => ({ chats: list, folders: [] })
+  answers['chat.messages'] = () => page([message(1, 'hi')], { chat: list[0] })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+      <AppConfirm />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: /Eve.*Message request/ }))
+  expect(await view.findByText(/^Eve wants to write to you/)).toBeTruthy()
+  expect(await view.findByText('hi')).toBeTruthy()
+  expect(view.queryByRole('textbox', { name: 'Message' })).toBeNull()
+
+  fireEvent.click(view.getByRole('button', { name: 'Block' }))
+  fireEvent.click(within(await view.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(view.getByRole('button', { name: 'Accept' }).hasAttribute('disabled')).toBe(false))
+  expect(called('chat.answerInvitation')).toEqual([])
+
+  list = [chat(3, 'Eve'), chat(1, 'Bob')]
+  fireEvent.click(view.getByRole('button', { name: 'Accept' }))
+  expect(await view.findByRole('textbox', { name: 'Message' })).toBeTruthy()
+  const params = { account_id: 'a1', chat_id: 3 }
+  expect(called('chat.answerInvitation')).toEqual([{ ...params, accept: true, block: false }])
+
+  list = [stranger, chat(1, 'Bob')]
+  events['chat.changed']?.({ account_id: 'a1', chat_ids: [3] })
+  fireEvent.click(await view.findByRole('button', { name: 'Block' }))
+  list = [chat(1, 'Bob')]
+  fireEvent.click(within(await view.findByRole('alertdialog')).getByRole('button', { name: 'Block' }))
+  await waitFor(() => expect(chats$.selected.peek()).toBe(''))
+  expect(called('chat.answerInvitation')[1]).toEqual({ ...params, accept: false, block: true })
+})
+
+it('calls the chat with oneself what its service does', async () => {
+  answers['chat.accounts'] = () => ({ services: ['signal'], accounts: [{ ...account, service: 'signal' }] })
+  answers['chat.list'] = () => ({ chats: [chat(3, 'Ada', { to_self: true }), chat(1, 'Bob')], folders: [] })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  expect(await view.findByRole('button', { name: /Note to Self/ })).toBeTruthy()
+  expect(view.queryByRole('button', { name: /Ada/ })).toBeNull()
 })
 
 it('joins a chat by its address', async () => {

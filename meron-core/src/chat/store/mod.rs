@@ -45,6 +45,12 @@ const MIGRATIONS: &[Migration] = &[
         step: Step::Sql(include_str!("migrations/0002_pictures.sql")),
         source: include_str!("migrations/0002_pictures.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_requests",
+        step: Step::Sql(include_str!("migrations/0003_requests.sql")),
+        source: include_str!("migrations/0003_requests.sql"),
+    },
 ];
 
 /// The adapter's own state, read and written outside of batches only while
@@ -92,6 +98,8 @@ pub struct ChatStore {
     /// Wake the runtime for a new recovery job, or a new send.
     pub(crate) jobs_changed: Arc<Notify>,
     pub(crate) sends_changed: Arc<Notify>,
+    /// The account may have another picture now.
+    pub(crate) own_picture: Arc<Notify>,
     /// What windows show and isn't here yet.
     pub(crate) wants: Wants,
     /// Held by an adapter while it changes private state it has read, so that
@@ -116,6 +124,7 @@ impl ChatStore {
             events: broadcast::channel(256).0,
             jobs_changed: Arc::default(),
             sends_changed: Arc::default(),
+            own_picture: Arc::default(),
             wants: Wants::default(),
             private_turn: Arc::default(),
             #[cfg(test)]

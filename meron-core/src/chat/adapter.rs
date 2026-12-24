@@ -231,12 +231,14 @@ pub enum Action {
     Join {
         address: String,
     },
-    /// An invitation, by its conversation.
+    /// An invitation or a stranger's request, by its conversation.
     Accept {
         conversation: String,
     },
     Decline {
         conversation: String,
+        /// Whether to hear nothing from there again. Only for requests.
+        block: bool,
     },
     /// Until it is undone.
     Mute {

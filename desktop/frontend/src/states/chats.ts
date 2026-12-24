@@ -13,7 +13,7 @@ import type {
 } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
-import { chatText, serviceName } from '../components/chats/labels'
+import { chatText, serviceName, type ChatLabel } from '../components/chats/labels'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
 import { confirmAction, showToast, ui$ } from './ui'
@@ -441,6 +441,32 @@ export async function answerInvitation(chat: Chat, accept: boolean) {
   // A space is no chat once joined.
   const gone = !accept || !chats$.list.peek()?.some((other) => chatKey(other) === chatKey(chat))
   if (gone && chats$.selected.peek() === chatKey(chat)) closeChat()
+}
+
+/** Take up a chat that a stranger began, or delete it and maybe hear nothing
+ *  from them again. */
+export async function answerRequest(chat: Chat, answer: 'accept' | 'delete' | 'block') {
+  if (answer !== 'accept') {
+    const group = chat.kind !== 'direct'
+    const [message, confirm]: [ChatLabel, ChatLabel] =
+      answer === 'block'
+        ? ['confirmBlockRequest', 'blockRequest']
+        : group
+          ? ['confirmLeaveRequest', 'leaveRequest']
+          : ['confirmDeleteRequest', 'deleteRequest']
+    const confirmed = await confirmAction({
+      title: chatText(confirm),
+      message: chatText(message, { name: chat.title || chatText('unknown') }),
+      confirmLabel: chatText(confirm),
+      tone: 'danger',
+    })
+    if (!confirmed) return
+  }
+  const { account_id, id: chat_id } = chat
+  const accept = answer === 'accept'
+  if (!(await chatCommand('chat.answerInvitation', { account_id, chat_id, accept, block: answer === 'block' }))) return
+  if (!accept && chats$.selected.peek() === chatKey(chat)) closeChat()
+  await loadChats()
 }
 
 /** Open the add-account dialog at a chat service, `returning` to sign in again

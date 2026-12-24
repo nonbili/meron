@@ -95,6 +95,8 @@ pub struct ConversationPatch {
     /// The actor who invited this account, which hasn't answered yet. Empty
     /// once it has.
     pub invited_by: Option<String>,
+    /// Whether a stranger began it, and the user hasn't answered them yet.
+    pub requested: Option<bool>,
     pub capabilities: Option<Capabilities>,
 }
 

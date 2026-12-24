@@ -21,6 +21,8 @@ gains something.
 | Write to somebody new | ✅ by username, phone number or `t.me` link | 🟡 by username only | ✅ by ID or link; encrypted if they have a device that can read it |
 | Join by address | ✅ by username, `t.me` or invitation link | ❌ | ✅ also by `matrix.to` and `matrix:` link |
 | Accept or decline invitations | — | — | ✅ |
+| Answer strangers who write first | ❌ shown as any other chat | ✅ accept, delete or block, on all devices; a group is left. No unblocking, no reporting | — see invitations |
+| Chat with oneself, by the service's name for it | ✅ | ✅ | — |
 | Leave | ✅ groups and channels | ❌ | ✅ |
 | Channels | ✅ | — | — |
 | Forum topics | 🟡 messages show in one timeline; can't pick a topic | — | — |
@@ -29,7 +31,7 @@ gains something.
 | Secret chats | ❌ | — | — (encrypted rooms are ordinary chats) |
 | Stories, calls | ❌ | ❌ | ❌ |
 | Pin, archive, mute | ✅ mutes until undone | 🟡 shown, can't be changed | ✅ pin and mute; mentions-only is shown, can't be changed; there is no archive |
-| Pictures of people and chats | ✅ | ✅ looked up once a day | ✅ a direct chat without one has the other person's |
+| Pictures of people and chats | ✅ | ✅ looked up once a day; the account's own as soon as it changes | ✅ a direct chat without one has the other person's |
 | Older history | ✅ fetched on demand | ❌ only from linking onwards | ✅ fetched on demand; encrypted messages need their key |
 | **Messages** | | | |
 | Send, reply, edit own | ✅ | ✅ (up to 2,048 bytes of text) | ✅ |

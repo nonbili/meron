@@ -17,15 +17,21 @@ import { IconButton } from '../button/IconButton'
 import { EmptyState } from '../empty-state/EmptyState'
 import { TextInput } from '../field/Field'
 import { useChatMenu } from './ChatMenu'
-import { kindText, serviceName, useChatLabels, type ChatLabels } from './labels'
+import { chatTitle, kindText, serviceName, useChatLabels, type ChatLabels } from './labels'
 
 const SEARCH_DELAY_MS = 250
 const SEARCH_AGAIN_MS = 1_000
+
+const serviceOf = (accountId: string) => chats$.accounts.get().find(({ id }) => id === accountId)?.service ?? ''
+
+const titleOf = (label: ChatLabels, chat: Chat) =>
+  chatTitle(label, serviceOf(chat.account_id), chat.title, chat.to_self)
 
 /** A chat's newest message in a line. */
 function previewText(label: ChatLabels, chat: Chat): string {
   const last = chat.last_message
   if (chat.invited) return label('invitedBy', { name: chat.invited_by })
+  if (chat.request) return label('request')
   if (!last) return ''
   const words = last.text || kindText(label, last.kind)
   const who = last.outgoing ? label('you') : chat.kind === 'group' ? last.sender_name : ''
@@ -42,7 +48,7 @@ const rowClass = (active: boolean) =>
 function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; service: string }) {
   const label = useChatLabels()
   const typing = useValue(chats$.typing[chatKey(chat)])
-  const title = chat.title || label('unknown')
+  const title = titleOf(label, chat)
   const failed = chat.last_message?.state === 'failed'
   const { open, menu } = useChatMenu(chat)
   const row = (
@@ -188,7 +194,7 @@ export function ChatsList({
   )
   const here = account ? [account] : accounts
   const shown = query
-    ? (list ?? []).filter((chat) => chat.title.toLowerCase().includes(query.toLowerCase()))
+    ? (list ?? []).filter((chat) => titleOf(label, chat).toLowerCase().includes(query.toLowerCase()))
     : (list ?? [])
   // Tells accounts apart, so one alone needs none.
   const accountName = (id: string) => {
@@ -311,7 +317,7 @@ export function ChatsList({
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
                           <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
-                            {hit.chat_title || label('unknown')}
+                            {chatTitle(label, serviceOf(hit.account_id), hit.chat_title, hit.to_self)}
                           </span>
                           <span className="shrink-0 text-[0.6875rem] text-secondary">
                             {formatThreadDate(hit.date / 1000)}

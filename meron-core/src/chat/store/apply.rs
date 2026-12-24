@@ -32,6 +32,8 @@ pub(super) struct Touched {
     renamed: Vec<(String, String)>,
     /// Files that a message no longer has.
     left_over: Vec<String>,
+    /// Whether this account's own picture may be another one now.
+    own_picture: bool,
 }
 
 impl Touched {
@@ -161,6 +163,9 @@ impl ChatStore {
         if !touched.gone.is_empty() {
             self.remove_files(&touched.gone);
         }
+        if touched.own_picture {
+            self.own_picture.notify_one();
+        }
         if !touched.conversations.is_empty() {
             self.notify(ChatEvent::Changed(
                 touched.conversations.into_iter().collect(),
@@ -223,7 +228,7 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
             let id: Option<i64> = tx
                 .query_row(
                     "UPDATE conversations SET invited_by = '', joined = 0, unread = 0, pinned = 0,
-                            hidden = 1
+                            requested = 0, hidden = 1
                      WHERE remote_id = ?1 RETURNING id",
                     [remote_id],
                     |row| row.get(0),
@@ -249,8 +254,12 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
             ])?;
         }
         Change::Picture { of, source } => {
-            let shown = super::pictures::told(tx, of, source.as_deref())?;
+            let (changed, shown) = super::pictures::told(tx, of, source.as_deref())?;
             touched.conversations.extend(shown);
+            touched.own_picture |= changed
+                && tx
+                    .prepare_cached("SELECT 1 FROM actors WHERE remote_id = ?1 AND is_self = 1")?
+                    .exists([of])?;
         }
         Change::Container(container) => {
             let id: i64 = tx.query_row(
@@ -502,6 +511,7 @@ fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<i64> {
            archived = COALESCE(?7, archived), joined = COALESCE(?8, joined),
            capabilities = COALESCE(?9, capabilities),
            mentions_only = COALESCE(?10, mentions_only), invited_by = COALESCE(?11, invited_by),
+           requested = COALESCE(?12, requested),
            hidden = CASE WHEN ?8 = 1 OR ?11 <> '' THEN 0 ELSE hidden END
          WHERE id = ?1",
     )?
@@ -517,6 +527,7 @@ fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<i64> {
         capabilities,
         patch.mentions_only,
         patch.invited_by,
+        patch.requested,
     ])?;
     Ok(id)
 }

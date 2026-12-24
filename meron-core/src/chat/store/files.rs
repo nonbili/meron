@@ -268,12 +268,21 @@ impl ChatStore {
     /// The account's own picture: the name of its file in the folder, and what
     /// the service calls it.
     fn known_picture(&self) -> Result<Option<(String, String)>> {
-        let known = self.meta(PICTURE)?.unwrap_or_default();
-        let Some((name, id)) = known.split_once(' ') else {
-            return Ok(None);
-        };
-        let here = self.files_dir().join(name).is_file();
-        Ok(here.then(|| (name.into(), id.into())))
+        let mut known = self.meta(PICTURE)?.unwrap_or_default();
+        loop {
+            let Some((name, id)) = known.split_once(' ') else {
+                return Ok(None);
+            };
+            if self.files_dir().join(name).is_file() {
+                return Ok(Some((name.into(), id.into())));
+            }
+            // Another one may just have taken its place.
+            let now = self.meta(PICTURE)?.unwrap_or_default();
+            if now == known {
+                return Ok(None);
+            }
+            known = now;
+        }
     }
 
     /// What the service calls the picture that is here, or empty.
