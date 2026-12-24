@@ -20,6 +20,7 @@ import {
 } from '../../states/chats'
 import { attachToChat } from '../../states/chatFiles'
 import { showToast } from '../../states/ui'
+import { mediaUrl } from '../../lib/composerMedia'
 import { useFileDrop } from '../../lib/useFileDrop'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
@@ -236,7 +237,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
           className={thread ? undefined : 'min-[769px]:hidden'}
           onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
         />
-        <Avatar name={title} size={28} />
+        <Avatar name={title} src={chat?.avatar ? mediaUrl(chat.avatar) : undefined} size={28} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-semibold">{title}</h2>
           <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">

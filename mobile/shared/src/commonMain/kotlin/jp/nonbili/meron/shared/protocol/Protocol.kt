@@ -812,6 +812,11 @@ data class Chat(
     /** `direct`, `group` or `channel`. */
     val kind: String = "",
     val title: String = "",
+    /**
+     * Where its picture is, as with `ChatMedia::file`, or empty. That of the
+     * other person in a chat with one.
+     */
+    val avatar: String = "",
     val unread: Long = 0L,
     val muted: Boolean = false,
     /** Whether only mentions of this account are announced. */
@@ -1058,6 +1063,17 @@ data class ChatLeaveParams(
     val chatId: Long,
 )
 
+/** What a link leads to. Any of the words can be empty. */
+@Serializable
+data class ChatLinkPreview(
+    val url: String = "",
+    val site: String = "",
+    val title: String = "",
+    val description: String = "",
+    /** `chat.download` has it after the message's attachments. */
+    val picture: ChatMedia? = null,
+)
+
 @Serializable
 data class ChatList(
     /** Invitations first, then pinned, then by newest message. */
@@ -1140,6 +1156,9 @@ data class ChatMessage(
     val senderId: String = "",
     @SerialName("sender_name")
     val senderName: String = "",
+    /** Where the sender's picture is, as with `ChatMedia::file`, or empty. */
+    @SerialName("sender_avatar")
+    val senderAvatar: String = "",
     val outgoing: Boolean = false,
     /** In milliseconds. */
     val date: Long = 0L,
@@ -1160,6 +1179,8 @@ data class ChatMessage(
      */
     val source: String = "",
     val media: List<ChatMedia> = emptyList(),
+    /** What a link in it leads to. */
+    val preview: ChatLinkPreview? = null,
     val notice: ChatNotice? = null,
     /** A kind of message Meron can't show, or empty. */
     val unsupported: String = "",

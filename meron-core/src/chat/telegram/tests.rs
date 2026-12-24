@@ -1445,3 +1445,218 @@ async fn others_see_that_one_is_writing() {
     server.answer::<f::messages::SetTyping>(refused);
     assert!(adapter.typing("c100", true).await.is_err());
 }
+
+fn picture(photo_id: i64) -> tl::enums::UserProfilePhoto {
+    tl::types::UserProfilePhoto {
+        has_video: false,
+        personal: false,
+        photo_id,
+        stripped_thumb: None,
+        dc_id: 2,
+    }
+    .into()
+}
+
+fn image(bytes: &[u8]) -> Result<Vec<u8>, grammers_mtsender::InvocationError> {
+    let file = tl::enums::upload::File::from(tl::types::upload::File {
+        r#type: tl::enums::storage::FileType::FileJpeg,
+        mtime: 0,
+        bytes: bytes.to_vec(),
+    });
+    Ok(file.to_bytes())
+}
+
+#[test]
+fn pictures_come_with_people_and_chats() {
+    let account = Account::new();
+    let peers = Peers::load(&account.open()).unwrap();
+    let mut converter = Converter::new(ME, &peers);
+    let mut grace = user(GRACE, "Grace");
+    grace.photo = Some(picture(8));
+    // As another account sees them.
+    let mut hidden = user(6, "Alan");
+    hidden.min = true;
+    hidden.photo = Some(picture(9));
+    let mut garden = channel(100, "Garden");
+    garden.photo = tl::types::ChatPhoto {
+        has_video: false,
+        photo_id: 10,
+        stripped_thumb: None,
+        dc_id: 4,
+    }
+    .into();
+    converter.users(vec![grace.into(), hidden.into()]);
+    converter.chats(vec![garden.into(), group(100, "Harbor").into()]);
+    let pictures: Vec<_> = converter
+        .batch
+        .changes
+        .into_iter()
+        .filter_map(|change| match change {
+            Change::Picture { of, source } => Some((of, source.unwrap())),
+            _ => None,
+        })
+        .collect();
+    let expected = [("u5", "8.2"), ("c100", "10.4"), ("g100", "")];
+    let expected = expected.map(|(of, source)| (of.to_string(), source.to_string()));
+    assert_eq!(pictures, expected);
+
+    // That somebody changed something is all this says.
+    let mut converter = Converter::new(ME, &peers);
+    converter.update(tl::types::UpdateUser { user_id: GRACE }.into());
+    let asks = Change::Picture {
+        of: "u5".into(),
+        source: None,
+    };
+    assert_eq!(converter.batch.changes, [asks]);
+}
+
+#[tokio::test]
+async fn a_picture_is_fetched_from_whoever_has_it() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let adapter = server.connect(&store, QUEUE);
+    let new = |id: &str, image: &[u8]| Picture::New {
+        id: id.into(),
+        image: image.to_vec(),
+    };
+    server.answer::<f::upload::GetFile>(image(b"a face"));
+    let found = adapter.picture_of("u5", Some("8.2"), "").await.unwrap();
+    assert_eq!(found, new("8.2", b"a face"));
+
+    // Another one by now, which Telegram has to be asked for.
+    let mut grace = user(GRACE, "Grace");
+    grace.photo = Some(picture(11));
+    let grace = vec![tl::enums::User::from(grace)].to_bytes();
+    server.answer::<f::upload::GetFile>(Err(rpc_error(400, "LOCATION_INVALID")));
+    server.answer::<f::users::GetUsers>(Ok(grace.clone()));
+    server.answer::<f::upload::GetFile>(image(b"another"));
+    let found = adapter.picture_of("u5", Some("8.2"), "").await.unwrap();
+    assert_eq!(found, new("11.2", b"another"));
+    server.answer::<f::users::GetUsers>(Ok(grace));
+    let found = adapter.picture_of("u5", None, "11.2").await.unwrap();
+    assert_eq!(found, Picture::Same);
+
+    let chats = tl::types::messages::Chats {
+        chats: vec![group(7, "Harbor").into()],
+    };
+    let chats = tl::enums::messages::Chats::from(chats);
+    server.answer::<f::messages::GetChats>(Ok(chats.to_bytes()));
+    let found = adapter.picture_of("g7", None, "3.2").await.unwrap();
+    assert_eq!(found, Picture::Without);
+    assert!(server.state().answers.is_empty());
+
+    // Asking again wouldn't help.
+    server.answer::<f::messages::GetChats>(Err(rpc_error(406, "CHANNEL_PRIVATE")));
+    let found = adapter.picture_of("g7", None, "3.2").await.unwrap();
+    assert_eq!(found, Picture::Same);
+    server.answer::<f::messages::GetChats>(Err(rpc_error(401, "SESSION_REVOKED")));
+    adapter.picture_of("g7", None, "3.2").await.unwrap_err();
+
+    // Nobody says how to ask for them.
+    adapter.picture_of("u77", None, "").await.unwrap_err();
+}
+
+fn photo(id: i64) -> tl::types::Photo {
+    let size = tl::types::PhotoSize {
+        r#type: "x".into(),
+        w: 40,
+        h: 20,
+        size: 8,
+    };
+    tl::types::Photo {
+        has_stickers: false,
+        id,
+        access_hash: 1,
+        file_reference: vec![1],
+        date: 1,
+        sizes: vec![size.into()],
+        video_sizes: None,
+        dc_id: 2,
+    }
+}
+
+fn link_to(webpage: tl::enums::WebPage) -> tl::enums::MessageMedia {
+    tl::types::MessageMediaWebPage {
+        force_large_media: false,
+        force_small_media: false,
+        manual: false,
+        safe: false,
+        webpage,
+    }
+    .into()
+}
+
+fn page(url: &str) -> tl::enums::WebPage {
+    let parts = [
+        0u32.to_bytes(),
+        9i64.to_bytes(),
+        url.to_string().to_bytes(),
+        url.to_string().to_bytes(),
+        0i32.to_bytes(),
+    ];
+    let mut page = tl::types::WebPage::from_bytes(&parts.concat()).unwrap();
+    page.site_name = Some("Example".into());
+    page.title = Some("Garden".into());
+    page.photo = Some(photo(12).into());
+    page.into()
+}
+
+/// Telegram reads pages by itself, which can take longer than the message.
+#[tokio::test]
+async fn links_say_where_they_lead() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    let url = "https://example.org/garden";
+    server.state().attach = Some(link_to(page(url)));
+    server.say("u5", url);
+    let pending = tl::types::WebPagePending {
+        id: 9,
+        url: None,
+        date: 1,
+    };
+    server.state().attach = Some(link_to(pending.into()));
+    server.say("u5", url);
+    server.say("u5", "https://example.org/nothing");
+    let adapter = server.connect(&store, QUEUE);
+    sync(&adapter, &sink(&store)).await;
+    let id = store.conversations(false).unwrap()[0].id;
+    let mut rows = store.timeline(id, None, 10).unwrap();
+    rows.reverse();
+    let [ready, pending, none] = &rows[..] else {
+        panic!("three messages");
+    };
+    let preview = ready.content.preview.clone().unwrap();
+    assert_eq!((&*preview.title, &*preview.site), ("Garden", "Example"));
+    assert!(pending.content.preview.as_ref().unwrap().pending);
+    assert!(!none.content.preview.as_ref().unwrap().says_any());
+
+    // One that is covered stays so.
+    let mut covered = message("u5", 9, GRACE, 100, url);
+    let spoiler = tl::types::MessageEntitySpoiler {
+        offset: 0,
+        length: url.len() as i32,
+    };
+    covered.entities = Some(vec![spoiler.into()]);
+    covered.media = Some(link_to(page(url)));
+    let covered = converted(covered).0.content.preview.unwrap();
+    assert!(!covered.says_any());
+
+    let find = |target| adapter.preview("u5", target, url);
+    assert_eq!(find(&ready.refs[0]).await.unwrap(), Some(preview.clone()));
+    // To be asked again.
+    find(&pending.refs[0]).await.unwrap_err();
+    // This won't change by asking.
+    server.answer::<f::messages::GetMessages>(Err(rpc_error(400, "CHANNEL_PRIVATE")));
+    assert_eq!(find(&ready.refs[0]).await.unwrap(), None);
+
+    server.answer::<f::upload::GetFile>(image(b"a garden"));
+    let to = store.new_download().unwrap();
+    let picture = preview.picture.unwrap();
+    adapter
+        .download("u5", &ready.refs[0], &Media { size: 8, ..picture }, &to)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"a garden");
+}

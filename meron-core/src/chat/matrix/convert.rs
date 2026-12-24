@@ -12,7 +12,7 @@ use super::room::*;
 use crate::chat::adapter::{ChangeBatch, RecoveryJob};
 use crate::chat::model::*;
 use crate::chat::store::{ChatStore, MessagePlace};
-use crate::chat::text::drop_invalid_entities;
+use crate::chat::text::{drop_invalid_entities, first_link, has_link};
 
 /// Positions are times in microseconds, moved where the servers' clocks
 /// disagree with the order they give.
@@ -21,6 +21,9 @@ const PER_MS: i64 = 1000;
 const ROOM_FOR_MISSING: i64 = 1_000_000;
 /// How far ahead a sender's clock may be.
 const AHEAD: i64 = 24 * 60 * 60 * 1000;
+
+/// Marks events that came encrypted, once they are open.
+pub(super) const WAS_CLOSED: &str = "meron.was_closed";
 
 /// Asks the backup for a key, by its id.
 pub(super) const KEY_JOB: &str = "key";
@@ -35,6 +38,9 @@ pub(super) struct Waiting {
     pub event: Value,
 }
 
+/// What a preview says of its picture's size may be wrong.
+const LARGEST_PREVIEW: u64 = 10 << 20;
+
 /// Where a file is, and how to open it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Source {
@@ -42,6 +48,9 @@ pub(super) struct Source {
     /// All that an encrypted one's event says of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<Value>,
+    /// How large it may be, for one that is fetched without being asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub most: Option<u64>,
 }
 
 /// Within its room: nobody there has a say over what is in another, even if
@@ -67,6 +76,8 @@ pub(super) struct Converter<'a> {
     /// Whether keys can be had from a backup.
     pub backup: bool,
     direct: BTreeMap<String, String>,
+    /// As it was before this batch.
+    was_direct: BTreeMap<String, String>,
     names: HashMap<String, String>,
     /// The messages of this batch, by room and id, with who sent them where.
     messages: HashMap<String, (String, i64)>,
@@ -85,13 +96,15 @@ pub(super) struct Converter<'a> {
 
 impl<'a> Converter<'a> {
     pub fn new(store: &'a ChatStore, me: &'a str, now: i64) -> Result<Self> {
+        let direct: BTreeMap<_, _> = load(store, LISTS, DIRECT)?.unwrap_or_default();
         Ok(Self {
             me,
             store,
             now,
             batch: ChangeBatch::default(),
             backup: false,
-            direct: load(store, LISTS, DIRECT)?.unwrap_or_default(),
+            was_direct: direct.clone(),
+            direct,
             names: HashMap::new(),
             messages: HashMap::new(),
             reactions: HashMap::new(),
@@ -149,7 +162,7 @@ impl<'a> Converter<'a> {
         let (mut room, mut invitation) = (Room::default(), Invitation::default());
         for event in events.as_array().into_iter().flatten() {
             room.state(event);
-            self.member(event);
+            self.named(event);
             if event["type"] == "m.room.member" && event["state_key"] == self.me {
                 invitation.from = text(&event["sender"]).into();
                 invitation.direct = event["content"]["is_direct"] == true;
@@ -214,6 +227,11 @@ impl<'a> Converter<'a> {
                         let patch = self.describe(&id, &room)?;
                         self.push(Change::ConversationUpdated(patch));
                     }
+                    let mut rooms = old;
+                    rooms.extend(self.direct.clone());
+                    for id in rooms.keys() {
+                        self.other_person(id, &Room::load(self.store, id)?)?;
+                    }
                 }
                 "m.push_rules" => {
                     let (muted, mentions) = muted_rooms(content);
@@ -274,6 +292,23 @@ impl<'a> Converter<'a> {
             ..self.describe(id, room)?
         };
         self.push(Change::Conversation(patch));
+        self.other_person(id, room)
+    }
+
+    /// Have a room's picture looked up again if it was that of somebody else
+    /// than it would be now.
+    fn other_person(&mut self, id: &str, room: &Room) -> Result<()> {
+        if self.store.asked_picture(id)?.is_none() {
+            return Ok(());
+        }
+        let before = Room::load(self.store, id)?;
+        let before = before.other_person(self.me, self.was_direct.get(id));
+        if before != room.other_person(self.me, self.direct.get(id)) {
+            self.push(Change::Picture {
+                of: id.into(),
+                source: None,
+            });
+        }
         Ok(())
     }
 
@@ -289,8 +324,42 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Take in who people are.
-    pub fn member(&mut self, event: &Value) {
+    /// Take in who people in a room are.
+    pub fn member(&mut self, id: &str, room: &Room, event: &Value) -> Result<()> {
+        self.named(event);
+        // Somebody else wrote what an invitation says of them.
+        if event["type"] != "m.room.member" || event["content"]["membership"] != "join" {
+            return Ok(());
+        }
+        let Some(user) = event["state_key"].as_str() else {
+            return Ok(());
+        };
+        let url = picture_url(&event["content"]["avatar_url"]);
+        // A chat without a picture shows that of the other person.
+        if room.other_person(self.me, self.direct.get(id)) == Some(user)
+            && match self.store.asked_picture(id)? {
+                Some(shown) => shown != url,
+                // It may be being looked up right now.
+                None => {
+                    self.store.picture_source(id)?.0.is_none()
+                        && self.store.picture_source(user)?.0.as_ref() != Some(&url)
+                }
+            }
+        {
+            self.push(Change::Picture {
+                of: id.into(),
+                source: None,
+            });
+        }
+        self.push(Change::Picture {
+            of: user.into(),
+            source: Some(url),
+        });
+        Ok(())
+    }
+
+    /// Take in what people are called.
+    fn named(&mut self, event: &Value) {
         let Some(user) = event["state_key"].as_str() else {
             return;
         };
@@ -309,6 +378,18 @@ impl<'a> Converter<'a> {
                 is_self: (user == self.me).then_some(true),
                 ..ActorPatch::new(user)
             }));
+        }
+    }
+
+    /// Take in what a room looks like. Without a picture of its own, it may be
+    /// that of the other person: the adapter finds out when asked.
+    pub fn room_picture(&mut self, id: &str, event: &Value) {
+        if event["type"] == "m.room.avatar" && event["state_key"] == "" {
+            let url = picture_url(&event["content"]["url"]);
+            self.push(Change::Picture {
+                of: id.into(),
+                source: Some(url).filter(|url| !url.is_empty()),
+            });
         }
     }
 
@@ -580,6 +661,18 @@ impl<'a> Converter<'a> {
                 self.batch.private.push(write::<()>(EDITED, &*name, None)?);
                 self.edit_is_gone(id, target, &message, &sender, revision)?;
             }
+            // It may have been what gave the room its picture.
+            let message = self.store.message_id(&message_ref(id, target))?;
+            let message = message.map(|id| self.store.message(id)).transpose()?;
+            let written = message
+                .flatten()
+                .is_some_and(|m| m.content.notice.is_none());
+            if !written {
+                self.push(Change::Picture {
+                    of: id.into(),
+                    source: None,
+                });
+            }
             self.gone.insert(name);
             return Ok(());
         };
@@ -727,11 +820,25 @@ impl<'a> Converter<'a> {
             return Ok(None);
         }
         let event = serde_json::json!({ "type": edit["type"], "content": new });
+        let mut event = event;
+        event[WAS_CLOSED] = edit[WAS_CLOSED].clone();
         self.content(&event, sender)
     }
 
     /// What a message says. `None` for events that aren't any.
     fn content(&self, event: &Value, sender: &str) -> Result<Option<Content>> {
+        let mut content = self.read(event, sender)?;
+        // The server isn't to know, so it can't be asked about the link.
+        if event[WAS_CLOSED] == true
+            && let Some(content) = &mut content
+            && content.preview.is_none()
+        {
+            content.preview = first_link(content).map(LinkPreview::nothing);
+        }
+        Ok(content)
+    }
+
+    fn read(&self, event: &Value, sender: &str) -> Result<Option<Content>> {
         let content = &event["content"];
         let notice = |kind: &str, detail: &str| Content {
             notice: Some(Notice {
@@ -897,8 +1004,83 @@ fn inside(
     }
 }
 
-/// The words of a text message.
+/// Where a picture is. Empty for anything that isn't on a Matrix server.
+pub(super) fn picture_url(url: &Value) -> String {
+    let url = text(url);
+    let place = url.strip_prefix("mxc://");
+    match place.and_then(|place| place.split_once('/')) {
+        Some((server, id)) if !server.is_empty() && !id.is_empty() => url.into(),
+        _ => String::new(),
+    }
+}
+
+/// What a page says of itself, as a server or a sender's app read it.
+pub(super) fn link_preview(url: &str, page: &Value) -> LinkPreview {
+    let words = |key: &str| text(&page[key]).trim().to_string();
+    let number = |keys: [&str; 2]| {
+        let found = keys.iter().find_map(|key| match &page[*key] {
+            Value::String(number) => number.parse().ok(),
+            number => number.as_f64(),
+        });
+        found.unwrap_or(0.0).max(0.0)
+    };
+    let file = &page["beeper:image:encryption"];
+    let place = match picture_url(&file["url"]) {
+        url if url.is_empty() => picture_url(&page["og:image"]),
+        url => url,
+    };
+    let source = Source {
+        url: place,
+        file: file.is_object().then(|| file.clone()),
+        most: Some(LARGEST_PREVIEW),
+    };
+    let picture = match serde_json::to_string(&source) {
+        Ok(written) if !source.url.is_empty() => Some(Media {
+            kind: MediaKind::Photo,
+            source: written,
+            name: String::new(),
+            mime: Some(words("og:image:type"))
+                .filter(|mime| !mime.is_empty())
+                .unwrap_or_else(|| "image/jpeg".into()),
+            size: number(["matrix:image:size", "og:image:size"]) as i64,
+            width: number(["og:image:width", "og:image:w"]) as i32,
+            height: number(["og:image:height", "og:image:h"]) as i32,
+            duration_ms: 0,
+            spoiler: false,
+        }),
+        _ => None,
+    };
+    LinkPreview {
+        url: url.into(),
+        site: words("og:site_name"),
+        title: words("og:title"),
+        description: words("og:description"),
+        picture,
+        pending: false,
+    }
+}
+
+/// What the sender's app found behind a link, if it says. An empty list says
+/// that there is to be no preview.
+fn sent_preview(content: &Value, words: &Content) -> Option<LinkPreview> {
+    let previews = content["com.beeper.linkpreviews"].as_array()?;
+    let found = previews.iter().find_map(|preview| {
+        let url = [&preview["matched_url"], &preview["og:url"]];
+        let url = url.into_iter().find_map(|url| url.as_str())?;
+        // The sender's word: it has to be about what is there to see.
+        has_link(words, url).then(|| link_preview(url, preview))
+    });
+    found.or_else(|| first_link(words).map(LinkPreview::nothing))
+}
+
 fn words(content: &Value) -> Content {
+    let mut words = plain_words(content);
+    words.preview = sent_preview(content, &words);
+    words
+}
+
+/// The words of a text message.
+fn plain_words(content: &Value) -> Content {
     let body = text(&content["body"]);
     let formatted = content["formatted_body"].as_str();
     let formatted = formatted.filter(|_| content["format"] == "org.matrix.custom.html");
@@ -953,10 +1135,12 @@ fn media(content: &Value, kind: MediaKind) -> Option<Media> {
         Some(url) => Source {
             url: url.into(),
             file: Some(file.clone()),
+            most: None,
         },
         None => Source {
             url: content["url"].as_str()?.into(),
             file: None,
+            most: None,
         },
     };
     let info = &content["info"];

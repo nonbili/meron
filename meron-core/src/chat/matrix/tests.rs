@@ -1235,6 +1235,7 @@ async fn threads_are_shown_whole() {
             100,
             now_ms(),
             true,
+            false,
         )
         .unwrap()
     };
@@ -2825,4 +2826,191 @@ async fn chats_are_made_and_changed_on_a_real_server() {
     };
     runtime.act(leave).await.unwrap();
     runtime.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn people_and_rooms_have_pictures() {
+    let mut fixture = signed_in(false);
+    let server = fixture.server.clone();
+    server.account_data("m.direct", json!({ ALICE: [ROOM] }));
+    let at = |id: &str| format!("mxc://example.org/{id}");
+    server.set(LOBBY, ALICE, "m.room.name", "", json!({ "name": "Lobby" }));
+    let shown = server.set(
+        LOBBY,
+        ALICE,
+        "m.room.avatar",
+        "",
+        json!({ "url": at("m6") }),
+    );
+    let member = json!({
+        "membership": "join", "displayname": "Alice", "avatar_url": at("m5"),
+    });
+    for room in [ROOM, LOBBY] {
+        server.set(room, ALICE, "m.room.member", ALICE, member.clone());
+    }
+    for (id, image) in [("m5", b"face"), ("m6", b"room")] {
+        server.state().media.insert(id.into(), image.to_vec());
+    }
+    server.state().avatars.insert(ALICE.into(), at("m5"));
+    fixture.start().await;
+    let source = |of: &str| fixture.store.picture_source(of).unwrap().0;
+    assert_eq!(source(ALICE), Some(at("m5")));
+    assert_eq!(source(LOBBY), Some(at("m6")));
+    // It has none, but that of the other person.
+    assert_eq!(source(ROOM), None);
+
+    let adapter = server.adapter(&fixture.store);
+    let new = |id: &str, image: &[u8]| Picture::New {
+        id: at(id),
+        image: image.to_vec(),
+    };
+    for source in [Some(at("m6")), None] {
+        let found = adapter.picture_of(LOBBY, source.as_deref(), "").await;
+        assert_eq!(found.unwrap(), new("m6", b"room"));
+    }
+    let found = adapter.picture_of(ROOM, None, "").await.unwrap();
+    assert_eq!(found, new("m5", b"face"));
+    let found = adapter.picture_of(ALICE, None, &at("m5")).await.unwrap();
+    assert_eq!(found, Picture::Same);
+
+    // An invitation can say anything of anybody.
+    let forged = json!({
+        "membership": "join", "displayname": "Alice", "avatar_url": at("forged"),
+    });
+    server.set(CLUB, ALICE, "m.room.member", ALICE, forged);
+    server.invite(CLUB, false);
+    eventually("the invitation is here", || fixture.chat(CLUB).is_some()).await;
+    assert_eq!(source(ALICE), Some(at("m5")));
+
+    // While the chat's is looked up, theirs can become another.
+    let version = || fixture.store.picture_version(ROOM).unwrap();
+    let before = version();
+    let mut hat = member.clone();
+    hat["avatar_url"] = json!(at("m9"));
+    server.set(ROOM, ALICE, "m.room.member", ALICE, hat);
+    eventually("it is another", || source(ALICE) == Some(at("m9"))).await;
+    assert_ne!(version(), before);
+
+    // Another one is that of the chat with them too.
+    fixture
+        .store
+        .keep_picture(
+            ROOM,
+            None,
+            fixture.store.picture_version(ROOM).unwrap(),
+            new("m5", b"face"),
+        )
+        .unwrap();
+    assert_eq!(source(ROOM), Some(at("m5")));
+    let mut member = member;
+    member["avatar_url"] = json!(at("m7"));
+    server.state().media.insert("m7".into(), b"hats".to_vec());
+    server.set(ROOM, ALICE, "m.room.member", ALICE, member);
+    eventually("it is another", || source(ALICE) == Some(at("m7"))).await;
+    assert_eq!(source(ROOM), None);
+    // As the room says, whatever the profile does.
+    let found = adapter.picture_of(ROOM, None, "").await.unwrap();
+    assert_eq!(found, new("m7", b"hats"));
+
+    // It isn't once the chat is with somebody else.
+    fixture
+        .store
+        .keep_picture(
+            ROOM,
+            None,
+            fixture.store.picture_version(ROOM).unwrap(),
+            new("m7", b"hats"),
+        )
+        .unwrap();
+    assert_eq!(source(ROOM), Some(at("m7")));
+    server.account_data("m.direct", json!({ "@carol:example.org": [ROOM] }));
+    eventually("it is looked up again", || source(ROOM).is_none()).await;
+
+    // A picture can be taken back like a message.
+    server.redact(LOBBY, ALICE, &shown);
+    eventually("it is gone", || source(LOBBY).is_none()).await;
+
+    // One that is no address isn't one to try.
+    for wrong in [
+        "mxc://example.org",
+        "mxc://example.org/",
+        "https://example.org/a",
+    ] {
+        assert_eq!(super::convert::picture_url(&json!(wrong)), "");
+    }
+
+    // One that is gone won't come back by asking.
+    let found = adapter.picture_of(ALICE, Some(&at("gone")), "").await;
+    assert_eq!(found.unwrap(), new("gone", b""));
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_say_where_they_lead() {
+    let url = "https://example.org/garden";
+    let asked = |fixture: &Fixture| fixture.requests("GET media/preview_url").len();
+    for encrypted in [false, true] {
+        let mut fixture = fixture(encrypted).await;
+        let page = json!({
+            "og:title": "Garden", "og:image": "mxc://example.org/m7", "matrix:image:size": 8,
+        });
+        fixture.server.state().pages.insert(url.into(), page);
+        let target = fixture.say(ROOM, words(url));
+        fixture.shows(ROOM, &[url]).await;
+        // Known from the message alone, whatever is known of the room.
+        let came = fixture.messages(ROOM).remove(0).content.preview;
+        assert_eq!(came.is_some(), encrypted);
+        let adapter = fixture.server.adapter(&fixture.store);
+        let found = adapter.preview(ROOM, &target, url).await.unwrap();
+        // The server isn't to know what is written in an encrypted room.
+        assert_eq!(found.is_some(), !encrypted);
+        assert_eq!(asked(&fixture), usize::from(!encrypted));
+        if let Some(found) = found {
+            assert_eq!(found.title, "Garden");
+            let picture = found.picture.unwrap();
+            assert_eq!(picture.size, 8);
+            // Nobody asks for it, so it can't be as large as it likes.
+            let to = fixture.store.new_download().unwrap();
+            let is = |size| {
+                let media = &mut fixture.server.state().media;
+                media.insert("m7".into(), vec![1; size]);
+            };
+            is(8);
+            adapter
+                .download(ROOM, &target, &picture, &to)
+                .await
+                .unwrap();
+            is((10 << 20) + 1);
+            let large = adapter.download(ROOM, &target, &picture, &to).await;
+            large.unwrap_err();
+            let other = "https://example.org/nothing";
+            assert_eq!(adapter.preview(ROOM, &target, other).await.unwrap(), None);
+        }
+        fixture.stop().await;
+    }
+}
+
+/// Some apps say what is behind a link, which works in encrypted rooms too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sender_can_say_where_a_link_leads() {
+    let mut fixture = fixture(true).await;
+    let url = "https://example.org/garden";
+    let sent = |matched: &str| {
+        json!({
+            "msgtype": "m.text", "body": url,
+            "com.beeper.linkpreviews": [{
+                "matched_url": matched, "og:title": "Garden",
+                "beeper:image:encryption": { "url": "mxc://example.org/m8" },
+            }],
+        })
+    };
+    fixture.say(ROOM, sent(url));
+    fixture.say(ROOM, sent("https://other.example/"));
+    fixture.shows(ROOM, &[url, url]).await;
+    let messages = fixture.messages(ROOM);
+    let preview = |at: usize| messages[at].content.preview.clone().unwrap();
+    assert_eq!(preview(0).title, "Garden");
+    assert!(preview(0).picture.unwrap().source.contains("m8"));
+    assert!(!preview(1).says_any());
+    fixture.stop().await;
 }

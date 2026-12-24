@@ -26,7 +26,7 @@ export async function startImageServer(): Promise<string> {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
-function solidPng(width: number, height: number): Buffer {
+export function solidPng(width: number, height: number): Buffer {
   const chunk = (type: string, data: Buffer) => {
     const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
     const length = Buffer.alloc(4)

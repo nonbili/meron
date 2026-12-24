@@ -170,7 +170,8 @@ pub(super) struct State {
     pub names: BTreeMap<String, String>,
     /// Whose they are.
     pub usernames: BTreeMap<String, String>,
-    pub picture: Option<(String, Vec<u8>)>,
+    /// Of people, and of the "group": what each is called, and the image.
+    pub pictures: BTreeMap<String, (String, Vec<u8>)>,
     pub key_refreshes: usize,
     pub read_receipts: bool,
     /// Whether the next code is scanned, and how many were shown.
@@ -189,6 +190,14 @@ pub(crate) struct Server {
 }
 
 impl Server {
+    fn picture(&self, of: &str, known: &str) -> Picture {
+        match self.state().pictures.get(of).cloned() {
+            None => Picture::Without,
+            Some((id, _)) if id == known => Picture::Same,
+            Some((id, image)) => Picture::New { id, image },
+        }
+    }
+
     pub(crate) fn new(group: bool) -> Arc<Self> {
         let mut rng = rand_09::rng();
         let pair = IdentityKeyPair::generate(&mut rng);
@@ -233,7 +242,7 @@ impl Server {
                 records: None,
                 names: BTreeMap::new(),
                 usernames: BTreeMap::new(),
-                picture: None,
+                pictures: BTreeMap::new(),
                 key_refreshes: 0,
                 read_receipts: true,
                 scanned: watch::Sender::new(None),
@@ -779,12 +788,12 @@ impl Link for FakeLink {
         Ok(name)
     }
 
-    async fn own_picture(&self, _account: &Account, known: &str) -> Result<Picture> {
-        Ok(match self.0.state().picture.clone() {
-            None => Picture::Without,
-            Some((id, _)) if id == known => Picture::Same,
-            Some((id, image)) => Picture::New { id, image },
-        })
+    async fn profile_picture(&self, aci: Aci, _key: ProfileKey, known: &str) -> Result<Picture> {
+        Ok(self.0.picture(&aci.service_id_string(), known))
+    }
+
+    async fn group_picture(&self, _master_key: &[u8], known: &str) -> Result<Picture> {
+        Ok(self.0.picture("group", known))
     }
 
     async fn refresh_keys(&self, _aci: Keys, _pni: Keys) -> Result<()> {

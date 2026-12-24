@@ -223,6 +223,74 @@ pub(crate) fn masked(content: &Content) -> String {
         .collect()
 }
 
+fn is_page(url: &str) -> bool {
+    ["https://", "http://"].iter().any(|start| {
+        let begins = url.get(..start.len());
+        begins.is_some_and(|begins| begins.eq_ignore_ascii_case(start))
+    })
+}
+
+/// The web pages a message can be seen to lead to, in order: not those that are
+/// hidden, or part of some code.
+pub(crate) fn links(content: &Content) -> Vec<String> {
+    let overlaps = |start: usize, end: usize, is: fn(&EntityKind) -> bool| {
+        let mut entities = content.entities.iter();
+        entities.any(|entity| is(&entity.kind) && entity.start < end && start < entity.end)
+    };
+    let hides = |kind: &EntityKind| {
+        matches!(
+            kind,
+            EntityKind::Spoiler | EntityKind::Code | EntityKind::Pre { .. }
+        )
+    };
+    let leads = |kind: &EntityKind| matches!(kind, EntityKind::Link { .. });
+    let written = crate::linkify::bare_urls(&content.text);
+    let written = written.into_iter().map(|(at, url)| (at.start, at.end, url));
+    // The words of a link can be an address too, and it leads elsewhere.
+    let written = written.filter(|(start, end, _)| !overlaps(*start, *end, leads));
+    let marked = content.entities.iter().filter_map(|entity| {
+        let EntityKind::Link { url } = &entity.kind else {
+            return None;
+        };
+        is_page(url).then(|| (entity.start, entity.end, url.clone()))
+    });
+    let mut links: Vec<_> = marked
+        .chain(written)
+        .filter(|(start, end, _)| !overlaps(*start, *end, hides))
+        .collect();
+    links.sort_by_key(|(start, ..)| *start);
+    links.into_iter().map(|(.., url)| url).collect()
+}
+
+/// The first web page a message leads to.
+pub(crate) fn first_link(content: &Content) -> Option<String> {
+    links(content).into_iter().next()
+}
+
+/// Whether a message has this link in it. What one is said to lead to may be
+/// the sender's word, and mustn't be about another.
+pub(crate) fn has_link(content: &Content, url: &str) -> bool {
+    // The address of a whole site is the same with a slash at its end.
+    let whole = |url: &str| {
+        let host = url.split_once("://").map_or("", |(_, host)| host);
+        match host.contains(['/', '?', '#']) {
+            true => url.to_string(),
+            false => format!("{url}/"),
+        }
+    };
+    is_page(url) && links(content).iter().any(|link| whole(link) == whole(url))
+}
+
+/// The link in a message whose preview is still to be found.
+pub(crate) fn link_to_look_up(content: &Content) -> Option<String> {
+    match &content.preview {
+        _ if !content.media.is_empty() => None,
+        Some(preview) if preview.pending => Some(preview.url.clone()),
+        Some(_) => None,
+        None => first_link(content),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,5 +427,50 @@ mod tests {
         };
         drop_invalid_entities(&mut content);
         assert_eq!(content.entities, vec![entity(0, 3)]);
+    }
+
+    #[test]
+    fn the_first_link_that_shows_is_found() {
+        let find = first_link;
+        let plain = |text: &str| find(&Content::text(text));
+        assert_eq!(
+            plain("see (https://example.org/a_(b)), or http://b.example."),
+            Some("https://example.org/a_(b)".into())
+        );
+        assert_eq!(plain("ftp://example.org and example.org"), None);
+        let link = EntityKind::Link {
+            url: "https://example.org/".into(),
+        };
+        let content = marked("[here], not https://b.example", link);
+        assert_eq!(find(&content), Some("https://example.org/".into()));
+        assert!(has_link(&content, "https://example.org/"));
+        assert!(has_link(&content, "https://b.example"));
+        assert!(!has_link(&content, "https://c.example"));
+        assert!(!has_link(&content, "here"));
+        // Only as a whole.
+        let long = Content::text("https://a.example/?to=https://b.example/c_");
+        assert!(has_link(
+            &long,
+            "https://a.example/?to=https://b.example/c_"
+        ));
+        assert!(!has_link(&long, "https://a.example/"));
+        assert!(!has_link(&long, "https://b.example/c_"));
+        assert!(!has_link(
+            &Content::text("https://b.example/c"),
+            "https://b.example/c/"
+        ));
+        assert!(has_link(
+            &Content::text("https://b.example"),
+            "https://b.example/"
+        ));
+        let hidden = marked("[https://example.org]", EntityKind::Spoiler);
+        assert!(!has_link(&hidden, "https://example.org"));
+        assert_eq!(
+            plain("www.example.org]"),
+            Some("https://www.example.org".into())
+        );
+        for hidden in [EntityKind::Spoiler, EntityKind::Code] {
+            assert_eq!(find(&marked("[https://example.org]", hidden)), None);
+        }
     }
 }

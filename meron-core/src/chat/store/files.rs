@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -68,12 +69,8 @@ pub fn source_id(media: &Media) -> String {
 
 /// The files that a message's new content has no use for.
 pub(super) fn left_over(message: i64, old: &Content, new: &Content) -> Vec<String> {
-    let kept: Vec<_> = new
-        .media
-        .iter()
-        .map(|media| file_name(message, media))
-        .collect();
-    let old = old.media.iter().map(|media| file_name(message, media));
+    let kept: Vec<_> = new.files().map(|media| file_name(message, media)).collect();
+    let old = old.files().map(|media| file_name(message, media));
     old.filter(|name| !kept.contains(name)).collect()
 }
 
@@ -99,7 +96,7 @@ fn kind(mime: &str) -> MediaKind {
 }
 
 /// The type of a picture, if windows can show it.
-fn image_extension(image: &[u8]) -> Option<&'static str> {
+pub(super) fn image_extension(image: &[u8]) -> Option<&'static str> {
     match image {
         [0xff, 0xd8, 0xff, ..] => Some("jpg"),
         [0x89, b'P', b'N', b'G', ..] => Some("png"),
@@ -127,7 +124,7 @@ fn message_of(name: &str) -> Option<i64> {
 }
 
 impl ChatStore {
-    fn files_dir(&self) -> PathBuf {
+    pub(super) fn files_dir(&self) -> PathBuf {
         self.path().with_file_name("files")
     }
 
@@ -138,7 +135,7 @@ impl ChatStore {
             .collect()
     }
 
-    fn remove_file(&self, name: &str) {
+    pub(super) fn remove_file(&self, name: &str) {
         if let Err(err) = std::fs::remove_file(self.files_dir().join(name))
             && err.kind() != std::io::ErrorKind::NotFound
         {
@@ -239,8 +236,8 @@ impl ChatStore {
     fn is_named(&self, message: i64, name: &str) -> Result<bool> {
         let row = self.message(message)?;
         Ok(row.is_some_and(|row| {
-            let mut media = row.content.media.iter();
-            media.any(|media| file_name(message, media) == name)
+            let mut files = row.content.files();
+            files.any(|media| file_name(message, media) == name)
         }))
     }
 
@@ -289,18 +286,24 @@ impl ChatStore {
         Ok(self.known_picture()?.map(|(name, _)| name))
     }
 
+    /// Returns the name of its file, which begins with `kind`.
+    pub(super) fn write_picture(&self, kind: &str, image: &[u8]) -> Result<String> {
+        let extension = image_extension(image).context("not a picture Meron can show")?;
+        let name = format!("{kind}.{}.{extension}", uuid::Uuid::new_v4().simple());
+        std::fs::create_dir_all(self.files_dir())?;
+        let mut file = std::fs::File::create(self.files_dir().join(&name))?;
+        file.write_all(image)?;
+        file.sync_all()?;
+        Ok(name)
+    }
+
     /// Replace the account's own picture, or remove it. Under a new name each
     /// time, as windows remember what they were shown.
     pub fn set_picture(&self, new: Option<(&str, &[u8])>) -> Result<()> {
         let old = self.picture()?;
         let known = match new {
             Some((id, image)) => {
-                let extension = image_extension(image).context("not a picture Meron can show")?;
-                let name = format!("account.{}.{extension}", uuid::Uuid::new_v4().simple());
-                std::fs::create_dir_all(self.files_dir())?;
-                let mut file = std::fs::File::create(self.files_dir().join(&name))?;
-                file.write_all(image)?;
-                file.sync_all()?;
+                let name = self.write_picture("account", image)?;
                 format!("{name} {id}")
             }
             None => String::new(),
@@ -315,11 +318,12 @@ impl ChatStore {
 
     /// Remove what a crash left behind. Before anything is fetched or sent.
     pub fn sweep_files(&self) -> Result<()> {
-        let picture = self.picture()?;
+        let mut pictures: HashSet<_> = self.picture_files()?.into_iter().collect();
+        pictures.extend(self.picture()?);
         for name in self.file_names() {
             let known = match message_of(&name) {
                 Some(message) => self.is_named(message, &name)?,
-                None => picture.as_ref() == Some(&name),
+                None => pictures.contains(&name),
             };
             if !known {
                 self.remove_file(&name);

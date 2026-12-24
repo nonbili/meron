@@ -60,6 +60,10 @@ pub struct State {
     pub backed_up: BTreeMap<(String, String), Value>,
     pub media: BTreeMap<String, Vec<u8>>,
     pub avatar: Option<String>,
+    /// Of others.
+    pub avatars: BTreeMap<String, String>,
+    /// What the server finds behind links.
+    pub pages: BTreeMap<String, Value>,
     /// What was asked, but for syncs.
     pub requests: Vec<(String, Value)>,
     pub signed_out: bool,
@@ -540,7 +544,17 @@ impl Server {
                 }
                 ok(json!({ "displayname": "Me" }))
             }
-            ("GET", ["profile", _, "avatar_url"]) => ok(json!({ "avatar_url": state.avatar })),
+            ("GET", ["profile", user, "avatar_url"]) => {
+                let avatar = match *user {
+                    ME => state.avatar.clone(),
+                    user => state.avatars.get(user).cloned(),
+                };
+                ok(json!({ "avatar_url": avatar }))
+            }
+            ("GET", ["media", "preview_url"]) => match state.pages.get(&query["url"]) {
+                Some(page) => ok(page.clone()),
+                None => error(404, "M_NOT_FOUND"),
+            },
             ("GET", ["user", _, "account_data", kind]) => match state.account_data.get(*kind) {
                 Some((_, content)) => ok(content.clone()),
                 None => error(404, "M_NOT_FOUND"),

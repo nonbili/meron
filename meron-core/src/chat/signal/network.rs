@@ -10,10 +10,13 @@ use libsignal_service::cipher::ServiceCipher;
 use libsignal_service::configuration::{ServiceConfiguration, SignalServers};
 use libsignal_service::content::ContentBody;
 use libsignal_service::envelope::Envelope;
-use libsignal_service::groups_v2::{GroupsManager, InMemoryCredentialsCache, decrypt_group};
+use libsignal_service::groups_v2::{
+    GroupOperations, GroupsManager, InMemoryCredentialsCache, decrypt_group,
+};
 use libsignal_service::messagepipe::{Incoming as PipeIncoming, MessagePipe};
 use libsignal_service::prelude::{
-    MessageSender, MessageSenderError, ProfileKey, PushService, ServiceError, StorageServiceKey,
+    GroupMasterKey, GroupSecretParams, MessageSender, MessageSenderError, ProfileKey, PushService,
+    ServiceError, StorageServiceKey,
 };
 use libsignal_service::profile_cipher::ProfileCipher;
 use libsignal_service::proto::manifest_record::identifier::Type as RecordType;
@@ -23,7 +26,7 @@ use libsignal_service::provisioning::{SecondaryDeviceProvisioning, link_device};
 use libsignal_service::sender::{AttachmentSpec, AttachmentUploadError};
 use libsignal_service::unidentified_access::UnidentifiedAccess;
 use libsignal_service::websocket::{Identified, SignalWebSocket, Unidentified};
-use libsignal_service::{AccountManager, ServiceIdExt, StorageService};
+use libsignal_service::{AccountManager, ProfileManagerError, ServiceIdExt, StorageService};
 use rand_09::distr::{Alphanumeric, SampleString};
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -173,8 +176,11 @@ pub(super) trait Link: Send + Sync {
 
     async fn name(&self, aci: Aci, key: ProfileKey) -> Result<Option<String>>;
 
-    /// The account's own picture, if it isn't the one called `known`.
-    async fn own_picture(&self, account: &Account, known: &str) -> Result<Picture>;
+    /// The picture in somebody's profile, if it isn't the one called `known`.
+    async fn profile_picture(&self, aci: Aci, key: ProfileKey, known: &str) -> Result<Picture>;
+
+    /// A group's.
+    async fn group_picture(&self, master_key: &[u8], known: &str) -> Result<Picture>;
 
     /// Give the server new keys for others to start sessions with, as needed.
     async fn refresh_keys(&self, aci: Keys, pni: Keys) -> Result<()>;
@@ -374,6 +380,77 @@ impl ServerLink {
         *held = Some(fresh.clone());
         Ok(fresh)
     }
+
+    /// `None` when the account isn't in it.
+    async fn fetch_group(
+        &self,
+        master_key: &[u8],
+    ) -> Result<Option<libsignal_service::groups_v2::Group>> {
+        if master_key.len() != 32 {
+            bail!("a group key has 32 bytes, not {}", master_key.len());
+        }
+        let params = ServiceConfiguration::from(self.account.servers).zkgroup_server_public_params;
+        let mut credentials = self.group_credentials.lock().await;
+        let mut groups = GroupsManager::new(
+            self.account.ids(),
+            self.service.clone(),
+            self.unidentified.clone(),
+            &mut *credentials,
+            params.clone(),
+        );
+        let encrypted = match groups
+            .fetch_encrypted_group(&mut rand_09::rng(), master_key)
+            .await
+        {
+            Ok(group) => group,
+            // The server answers alike when the day's credentials are stale
+            // and when the account isn't in the group: only fresh ones tell.
+            Err(ServiceError::Unauthorized) => {
+                *credentials = InMemoryCredentialsCache::default();
+                let mut groups = GroupsManager::new(
+                    self.account.ids(),
+                    self.service.clone(),
+                    self.unidentified.clone(),
+                    &mut *credentials,
+                    params,
+                );
+                match groups
+                    .fetch_encrypted_group(&mut rand_09::rng(), master_key)
+                    .await
+                {
+                    Ok(group) => group,
+                    Err(ServiceError::Unauthorized) => return Ok(None),
+                    Err(err) => return Err(err.into()),
+                }
+            }
+            Err(ServiceError::NotFoundError) => return Ok(None),
+            Err(err) => return Err(err.into()),
+        };
+        Ok(Some(decrypt_group(master_key, encrypted)?))
+    }
+
+    /// Still encrypted.
+    async fn fetch_picture(&self, path: &str) -> Result<Vec<u8>> {
+        let encrypted = self
+            .unidentified
+            .clone()
+            .retrieve_profile_avatar(path)
+            .await
+            .map_err(|err| match err {
+                // Where the picture is stays out of the log.
+                ServiceError::Http(err) => ServiceError::Http(err.without_url()),
+                err => err,
+            })?;
+        let mut bytes = Vec::new();
+        encrypted
+            .take(LARGEST_PICTURE + 1)
+            .read_to_end(&mut bytes)
+            .await?;
+        if bytes.len() as u64 > LARGEST_PICTURE {
+            bail!("the picture is too large");
+        }
+        Ok(bytes)
+    }
 }
 
 #[async_trait(?Send)]
@@ -497,47 +574,9 @@ impl Link for ServerLink {
     }
 
     async fn group(&self, master_key: &[u8]) -> Result<Option<(Group, Vec<(String, ProfileKey)>)>> {
-        if master_key.len() != 32 {
-            bail!("a group key has 32 bytes, not {}", master_key.len());
-        }
-        let params = ServiceConfiguration::from(self.account.servers).zkgroup_server_public_params;
-        let mut credentials = self.group_credentials.lock().await;
-        let mut groups = GroupsManager::new(
-            self.account.ids(),
-            self.service.clone(),
-            self.unidentified.clone(),
-            &mut *credentials,
-            params.clone(),
-        );
-        let encrypted = match groups
-            .fetch_encrypted_group(&mut rand_09::rng(), master_key)
-            .await
-        {
-            Ok(group) => group,
-            // The server answers alike when the day's credentials are stale
-            // and when the account isn't in the group: only fresh ones tell.
-            Err(ServiceError::Unauthorized) => {
-                *credentials = InMemoryCredentialsCache::default();
-                let mut groups = GroupsManager::new(
-                    self.account.ids(),
-                    self.service.clone(),
-                    self.unidentified.clone(),
-                    &mut *credentials,
-                    params,
-                );
-                match groups
-                    .fetch_encrypted_group(&mut rand_09::rng(), master_key)
-                    .await
-                {
-                    Ok(group) => group,
-                    Err(ServiceError::Unauthorized) => return Ok(None),
-                    Err(err) => return Err(err.into()),
-                }
-            }
-            Err(ServiceError::NotFoundError) => return Ok(None),
-            Err(err) => return Err(err.into()),
+        let Some(group) = self.fetch_group(master_key).await? else {
+            return Ok(None);
         };
-        let group = decrypt_group(master_key, encrypted)?;
         use libsignal_service::groups_v2::Role;
         let keys = group
             .members
@@ -575,11 +614,18 @@ impl Link for ServerLink {
         Ok(profile.name.map(|name| name.to_string()))
     }
 
-    async fn own_picture(&self, account: &Account, known: &str) -> Result<Picture> {
-        let key = ProfileKey::create(account.profile_key);
+    async fn profile_picture(&self, aci: Aci, key: ProfileKey, known: &str) -> Result<Picture> {
         let profile = AccountManager::new(self.service.clone(), self.identified.clone(), Some(key))
-            .retrieve_profile(account.aci())
-            .await?;
+            .retrieve_profile(aci)
+            .await;
+        let profile = match profile {
+            Ok(profile) => profile,
+            // No longer on Signal.
+            Err(ProfileManagerError::ServiceError(ServiceError::NotFoundError)) => {
+                return Ok(Picture::Without);
+            }
+            Err(err) => return Err(err.into()),
+        };
         // A new picture gets a new path.
         let Some(path) = profile.avatar.filter(|path| !path.is_empty()) else {
             return Ok(Picture::Without);
@@ -587,25 +633,26 @@ impl Link for ServerLink {
         if path == known {
             return Ok(Picture::Same);
         }
-        let encrypted = self
-            .unidentified
-            .clone()
-            .retrieve_profile_avatar(&path)
-            .await
-            .map_err(|err| match err {
-                // Where the picture is stays out of the log.
-                ServiceError::Http(err) => ServiceError::Http(err.without_url()),
-                err => err,
-            })?;
-        let mut bytes = Vec::new();
-        encrypted
-            .take(LARGEST_PICTURE + 1)
-            .read_to_end(&mut bytes)
-            .await?;
-        if bytes.len() as u64 > LARGEST_PICTURE {
-            bail!("the account's picture is too large");
+        let encrypted = self.fetch_picture(&path).await?;
+        let image = ProfileCipher::new(key).decrypt_avatar(&encrypted)?;
+        Ok(Picture::New { id: path, image })
+    }
+
+    async fn group_picture(&self, master_key: &[u8], known: &str) -> Result<Picture> {
+        let group = self.fetch_group(master_key).await?;
+        let path = group.map(|group| group.avatar).unwrap_or_default();
+        if path.is_empty() {
+            return Ok(Picture::Without);
         }
-        let image = ProfileCipher::new(key).decrypt_avatar(&bytes)?;
+        if path == known {
+            return Ok(Picture::Same);
+        }
+        let encrypted = self.fetch_picture(&path).await?;
+        let key = GroupMasterKey::new(master_key.try_into()?);
+        let params = GroupSecretParams::derive_from_master_key(key);
+        let image = GroupOperations::new(params).decrypt_avatar(&encrypted);
+        // What can't be opened now can't be later.
+        let image = image.unwrap_or_default();
         Ok(Picture::New { id: path, image })
     }
 

@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use std::path::Path;
 use std::sync::Arc;
 
-use super::model::{Change, Command, Media, RemoteRef};
+use super::model::{Change, Command, LinkPreview, Media, RemoteRef};
 use super::store::{ChatStore, PrivateWrite};
 
 /// Who remembers how far syncing got.
@@ -462,6 +462,33 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// The picture this account has there, if it isn't the one called `known`.
     async fn picture(&self, _known: &str) -> Result<Picture> {
         Ok(Picture::Same)
+    }
+
+    /// The picture of a person or conversation, if it isn't the one called
+    /// `known`: the one called `source`, or without that whichever it has.
+    async fn picture_of(
+        &self,
+        _name: &str,
+        _source: Option<&str>,
+        _known: &str,
+    ) -> Result<Picture> {
+        Ok(Picture::Without)
+    }
+
+    /// Whether [`ChatAdapter::preview`] can tell more than came with a message.
+    fn looks_up_links(&self) -> bool {
+        false
+    }
+
+    /// What a link in a message leads to, if that can be told. An error is to
+    /// ask again later.
+    async fn preview(
+        &self,
+        _conversation: &str,
+        _message: &RemoteRef,
+        _url: &str,
+    ) -> Result<Option<LinkPreview>> {
+        Ok(None)
     }
 
     /// Fix the identity `command` will be sent under. Sends nothing.

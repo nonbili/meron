@@ -931,3 +931,165 @@ async fn what_is_written_has_formatting_and_mentions() {
     let message = messages.iter().find(|message| message["id"] == id).unwrap();
     assert_eq!((text(message), &message["source"]), ("**a**", &json!("")));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn people_and_chats_have_their_pictures() {
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 1];
+    const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 1];
+    let f = Fixture::new().await;
+    let put = |f: &Fixture, of: &str, id: &str, image: &[u8]| {
+        let face = (id.to_string(), image.to_vec());
+        f.server.faces.lock().unwrap().insert(of.into(), face);
+    };
+    let account = f.sign_in().await;
+    put(&f, "room", "r1", JPEG);
+    put(&f, "grace", "g1", PNG);
+    // Only there one needs to see who writes.
+    f.server.push(Change::Conversation(ConversationPatch {
+        kind: Some(ConversationKind::Group),
+        ..ConversationPatch::new("room")
+    }));
+    f.server.say("room", "hello");
+    let folder = f.dir.join("chat").join(&account).join("files");
+    let read = |shown: &Value| {
+        let name = shown.as_str().unwrap();
+        let name = name.strip_prefix(&format!("chats/{account}/")).unwrap();
+        std::fs::read(folder.join(name)).unwrap()
+    };
+    let chat = f.chat(|chat| chat["avatar"] != "").await;
+    assert_eq!(read(&chat["avatar"]), JPEG);
+    let sender = async |f: &Fixture, check: &dyn Fn(&str) -> bool| {
+        for _ in 0..500 {
+            let shown = f.messages(&chat).await.remove(0)["sender_avatar"].clone();
+            if check(shown.as_str().unwrap()) {
+                return shown;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the picture never came");
+    };
+    let first = sender(&f, &|shown| !shown.is_empty()).await;
+    assert_eq!(read(&first), PNG);
+    // Asked once, however often it is shown.
+    f.messages(&chat).await;
+    f.ask("chat.list", json!({})).await;
+    let asked = std::mem::take(&mut *f.server.asked.lock().unwrap());
+    assert_eq!(asked.iter().filter(|name| *name == "room").count(), 1);
+    assert_eq!(asked.iter().filter(|name| *name == "grace").count(), 1);
+
+    // It stays until the new one is here, and goes when there is none.
+    put(&f, "grace", "g2", JPEG);
+    f.server.push(Change::Picture {
+        of: "grace".into(),
+        source: Some("g2".into()),
+    });
+    let second = sender(&f, &|shown| shown != first.as_str().unwrap()).await;
+    assert_eq!(read(&second), JPEG);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 2);
+
+    // One that is said to be there while another is fetched comes by itself.
+    let says = |id: &str| Change::Picture {
+        of: "grace".into(),
+        source: Some(id.into()),
+    };
+    let store = f.chats.store(&account).unwrap();
+    let is = |id: &str, here: &str| {
+        store.picture_source("grace").unwrap() == (Some(id.into()), here.into())
+    };
+    put(&f, "grace", "g4", PNG);
+    f.server.push(says("g3"));
+    eventually("it is said", || is("g3", "g2")).await;
+    *f.server.meanwhile.lock().unwrap() = Some(says("g4"));
+    f.messages(&chat).await;
+    eventually("the newest is here", || is("g4", "g4")).await;
+    drop(store);
+
+    f.server.push(Change::Picture {
+        of: "grace".into(),
+        source: Some(String::new()),
+    });
+    sender(&f, &str::is_empty).await;
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+
+    // One that got lost is fetched again. Otherwise it is kept for next time.
+    std::fs::remove_dir_all(&folder).unwrap();
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let again = f.chat(|chat| chat["avatar"] != "").await;
+    assert_eq!(read(&again["avatar"]), JPEG);
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    server.asked.lock().unwrap().clear();
+    let f = start(dir, server).await;
+    let kept = f.chat(|_| true).await;
+    assert_eq!(kept["avatar"], again["avatar"]);
+    assert!(f.server.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_shows_what_its_link_leads_to() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let picture = Media {
+        kind: MediaKind::Photo,
+        source: "a garden".into(),
+        name: String::new(),
+        mime: "image/jpeg".into(),
+        size: 8,
+        width: 30,
+        height: 20,
+        duration_ms: 0,
+        spoiler: false,
+    };
+    let page = LinkPreview {
+        title: "Garden".into(),
+        picture: Some(picture),
+        ..LinkPreview::nothing("https://example.org/garden")
+    };
+    let url = page.url.clone();
+    f.server.pages.lock().unwrap().insert(url.clone(), page);
+    f.server.say("room", "see https://example.org/garden.");
+    f.server.say("room", "or https://example.org/empty");
+    let chat = f.chat(|chat| chat["unread"] == 2).await;
+    let asked = |f: &Fixture, url: &str| {
+        let asked = f.server.asked.lock().unwrap();
+        asked.iter().filter(|link| *link == url).count()
+    };
+    let mut shown = f.messages(&chat).await;
+    for _ in 0..500 {
+        if !shown[1]["preview"].is_null() && asked(&f, "https://example.org/empty") > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        shown = f.messages(&chat).await;
+    }
+    assert_eq!(shown[1]["preview"]["title"], "Garden");
+    assert_eq!(shown[0]["preview"], Value::Null);
+    let file = &shown[1]["preview"]["picture"]["id"];
+    let get =
+        json!({ "account_id": account, "message_id": shown[1]["id"], "index": 0, "id": file });
+    let key = f.ask("chat.download", get).await["file"].clone();
+    let shown = f.messages(&chat).await;
+    assert_eq!(shown[1]["preview"]["picture"]["file"], key);
+
+    // The same message again, as when history is loaded, changes nothing.
+    f.server.say("room", "that is all");
+    let store = f.chats.store(&account).unwrap();
+    let id = chat["id"].as_i64().unwrap();
+    let rows = || store.timeline(id, None, 10).unwrap();
+    eventually("nothing is left to look up", || {
+        rows()
+            .iter()
+            .skip(1)
+            .all(|row| row.content.preview.is_some())
+    })
+    .await;
+    f.messages(&chat).await;
+    assert_eq!(asked(&f, &url), 1);
+    assert_eq!(asked(&f, "https://example.org/empty"), 1);
+}

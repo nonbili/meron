@@ -26,7 +26,7 @@ use super::library;
 use crate::chat::adapter::{ChangeBatch, Ephemeral, RecoveryJob};
 use crate::chat::model::*;
 use crate::chat::store::{ChatStore, PrivateWrite};
-use crate::chat::text::{to_utf16, utf16_range};
+use crate::chat::text::{has_link, to_utf16, utf16_range};
 
 /// The newest message format Meron reads. Senders mark messages that older
 /// clients would misunderstand.
@@ -479,6 +479,10 @@ impl<'a> Converter<'a> {
             && key.as_ref() != Some(new)
         {
             key = Some(new.clone());
+            self.batch.changes.push(Change::Picture {
+                of: sender.clone(),
+                source: None,
+            });
             self.write(PrivateWrite {
                 space: PROFILE_KEYS.into(),
                 key: sender.clone(),
@@ -528,6 +532,21 @@ impl<'a> Converter<'a> {
                 ..media(data)
             });
         }
+        content.preview = message
+            .preview
+            .first()
+            .filter(|preview| {
+                // The sender's word: it has to be about what is there to see.
+                preview.url().starts_with("https://") && has_link(&content, preview.url())
+            })
+            .map(|preview| LinkPreview {
+                url: preview.url().into(),
+                site: String::new(),
+                title: preview.title().into(),
+                description: preview.description().into(),
+                picture: preview.image.as_ref().map(media),
+                pending: false,
+            });
         Ok(content)
     }
 

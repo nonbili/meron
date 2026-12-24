@@ -24,7 +24,7 @@ function duration(ms: number) {
 }
 
 /** Whether the webview can show it as a picture. */
-const isPicture = ({ kind, mime }: Media) =>
+export const isPicture = ({ kind, mime }: Media) =>
   ['photo', 'sticker', 'animation'].includes(kind) && /^image\/(jpeg|png|webp|gif)$/.test(mime)
 
 /** What to call it when saved; many have no name of their own. */

@@ -1272,3 +1272,104 @@ fn a_chat_that_was_left_comes_back_with_its_messages() {
     assert_eq!(fixture.room().id, id);
     assert_eq!(fixture.store.search("before", None, 5).unwrap().len(), 1);
 }
+
+/// Fetching takes a while, and the service may go on to say something else.
+#[test]
+fn a_picture_does_not_replace_what_is_said_of_a_newer_one() {
+    use crate::chat::adapter::Picture;
+    let f = fixture();
+    let says = |source: &str| {
+        f.commit(vec![Change::Picture {
+            of: "grace".into(),
+            source: Some(source.into()),
+        }]);
+    };
+    let new = |id: &str| Picture::New {
+        id: id.into(),
+        image: vec![0xff, 0xd8, 0xff, 1],
+    };
+    let source = || f.store.picture_source("grace").unwrap();
+    let version = |of: &str| f.store.picture_version(of).unwrap();
+    says("two");
+    assert!(
+        f.store
+            .keep_picture("grace", Some("one"), 0, new("one"))
+            .unwrap()
+    );
+    assert_eq!(source(), (Some("two".into()), "one".into()));
+    assert!(f.store.keep_picture("grace", None, 0, new("one")).unwrap());
+    assert_eq!(source(), (Some("two".into()), "one".into()));
+    f.store
+        .keep_picture("grace", Some("two"), version("grace"), new("two"))
+        .unwrap();
+    assert_eq!(source(), (Some("two".into()), "two".into()));
+
+    // It is announced wherever it shows, and still holds if the file is lost.
+    f.commit(vec![Change::Message(message(1, "hello"))]);
+    let room = f.room().id;
+    let mut news = f.store.subscribe();
+    says("three");
+    let ChatEvent::Changed(chats) = news.try_recv().unwrap() else {
+        panic!("no change");
+    };
+    assert_eq!(chats, [room]);
+    let file = f.store.show_picture("grace", room, false).unwrap().unwrap();
+    f.store.remove_file(&file);
+    f.store.sweep_files().unwrap();
+    assert_eq!(source(), (Some("three".into()), "".into()));
+
+    // What nobody announced is good until it is asked for again.
+    let keep = |version, id| {
+        f.store
+            .keep_picture("alan", None, version, new(id))
+            .unwrap()
+    };
+    keep(version("alan"), "one");
+    keep(version("alan"), "two");
+    let asked = f.store.picture_source("alan").unwrap();
+    assert_eq!(asked, (Some("two".into()), "two".into()));
+
+    // That it is another one can be all that is said, more than once.
+    let another = || {
+        f.commit(vec![Change::Picture {
+            of: "alan".into(),
+            source: None,
+        }]);
+    };
+    another();
+    let before = version("alan");
+    another();
+    keep(before, "three");
+    assert_eq!(f.store.picture_source("alan").unwrap().0, None);
+    keep(version("alan"), "four");
+    let asked = f.store.picture_source("alan").unwrap();
+    assert_eq!(asked, (Some("four".into()), "four".into()));
+}
+
+/// Two edits of the same second have the same revision.
+#[test]
+fn a_preview_does_not_outlive_the_link_it_is_of() {
+    let f = fixture();
+    let url = "https://example.org/pears";
+    let says = |entities: Vec<Entity>| {
+        let mut message = message(1, url);
+        message.content.entities = entities;
+        f.commit(vec![Change::Message(message)]);
+    };
+    let preview = || f.messages().remove(0).content.preview;
+    says(Vec::new());
+    let page = LinkPreview {
+        title: "Pears".into(),
+        ..LinkPreview::nothing(url)
+    };
+    let id = f.messages().remove(0).id;
+    f.store.keep_preview(id, url, page.clone()).unwrap();
+    says(Vec::new());
+    assert_eq!(preview(), Some(page));
+    says(vec![Entity {
+        start: 0,
+        end: url.len(),
+        kind: EntityKind::Spoiler,
+    }]);
+    assert_eq!(preview(), None);
+}

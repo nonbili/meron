@@ -8,8 +8,10 @@ use std::collections::BTreeSet;
 
 use super::markup;
 use super::model::*;
-use super::store::{ChatStore, ConversationRow, MessageRow, TimelineCursor, file_name, source_id};
-use super::text::masked;
+use super::store::{
+    ChatStore, ConversationRow, MessageRow, TimelineCursor, Want, file_name, source_id,
+};
+use super::text::{link_to_look_up, masked};
 
 /// The chat accounts, and the services another can be added on.
 #[derive(Debug, Default, Serialize)]
@@ -151,6 +153,9 @@ pub struct Chat {
     /// `direct`, `group` or `channel`.
     pub kind: String,
     pub title: String,
+    /// Where its picture is, as with [`ChatMedia::file`], or empty. That of the
+    /// other person in a chat with one.
+    pub avatar: String,
     pub unread: i64,
     pub muted: bool,
     /// Whether only mentions of this account are announced.
@@ -215,6 +220,8 @@ pub struct ChatMessage {
     /// Tells senders apart; empty when unknown.
     pub sender_id: String,
     pub sender_name: String,
+    /// Where the sender's picture is, as with [`ChatMedia::file`], or empty.
+    pub sender_avatar: String,
     pub outgoing: bool,
     /// In milliseconds.
     pub date: i64,
@@ -231,6 +238,8 @@ pub struct ChatMessage {
     /// account's own. Empty where only the words themselves can be changed.
     pub source: String,
     pub media: Vec<ChatMedia>,
+    /// What a link in it leads to.
+    pub preview: Option<ChatLinkPreview>,
     pub notice: Option<ChatNotice>,
     /// A kind of message Meron can't show, or empty.
     pub unsupported: String,
@@ -246,6 +255,18 @@ pub struct ChatMessage {
     /// Whether the service has messages right before this one that aren't
     /// here.
     pub missing_before: bool,
+}
+
+/// What a link leads to. Any of the words can be empty.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatLinkPreview {
+    pub url: String,
+    pub site: String,
+    pub title: String,
+    pub description: String,
+    /// `chat.download` has it after the message's attachments.
+    pub picture: Option<ChatMedia>,
 }
 
 /// A piece of a message's text with one look.
@@ -341,12 +362,18 @@ pub struct ChatHit {
 
 pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) -> Result<Chat> {
     let last = store.timeline_rows(row.id, None, 1)?.pop();
+    // An invitation can be from anybody, with any picture.
+    let avatar = match row.invited_by {
+        Some(_) => String::new(),
+        None => avatar(store, account, &row.remote_id, row.id, false)?,
+    };
     let can = &row.capabilities;
     Ok(Chat {
         account_id: account.into(),
         id: row.id,
         kind: row.kind.as_str().into(),
         title: row.title,
+        avatar,
         unread: row.unread,
         muted: row.muted_until > now,
         mentions_only: row.mentions_only,
@@ -419,8 +446,13 @@ pub fn page(
     limit: u32,
     now: i64,
     blocks: bool,
+    look_up_links: bool,
 ) -> Result<ChatPage> {
     let row = store.conversation(id)?;
+    // Elsewhere it is clear who writes.
+    let faces = row
+        .as_ref()
+        .is_some_and(|row| row.kind == ConversationKind::Group);
     let info = row.map(|row| chat(store, account, row, now)).transpose()?;
     let before = read_cursor(cursor);
     // One more than asked for, to know what comes before the last.
@@ -461,7 +493,14 @@ pub fn page(
             (true, Some(own)) => own.id,
             _ => String::new(),
         };
-        let mut message = message(store, account, row, seen, missing_before, blocks)?;
+        if look_up_links
+            && row.state == MessageState::Ok
+            && let Some(url) = link_to_look_up(&row.content)
+        {
+            let message = row.id;
+            store.want(Want::Preview { message, url }, chat, true);
+        }
+        let mut message = message(store, account, row, seen, missing_before, blocks, faces)?;
         if !in_thread && !thread.is_empty() {
             message.replies = store.thread_size(chat, &thread)?;
         }
@@ -483,6 +522,13 @@ pub fn picture_key(store: &ChatStore, account: &str) -> Result<String> {
     Ok(name.map_or(String::new(), |name| format!("chats/{account}/{name}")))
 }
 
+/// Where a window finds the picture of a person or conversation. Empty until it
+/// is here, which `chat` is told.
+fn avatar(store: &ChatStore, account: &str, name: &str, chat: i64, soon: bool) -> Result<String> {
+    let file = store.show_picture(name, chat, soon)?;
+    Ok(file.map_or(String::new(), |file| format!("chats/{account}/{file}")))
+}
+
 /// Where a window finds a message's file, if it is here.
 pub fn file_key(store: &ChatStore, account: &str, message: i64, media: &Media) -> String {
     match store.file(message, media) {
@@ -498,6 +544,7 @@ fn message(
     seen: bool,
     missing_before: bool,
     blocks: bool,
+    faces: bool,
 ) -> Result<ChatMessage> {
     let reply_to = match &row.reply_to {
         Some(target) => Some(match store.message_id(target)? {
@@ -532,7 +579,27 @@ fn message(
         MessageState::Failed => store.send_error(row.id)?.unwrap_or_default(),
         _ => String::new(),
     };
-    let content = row.content;
+    let sender_avatar = match &row.sender {
+        // Nobody needs to see themselves.
+        Some(sender) if faces && !row.outgoing && row.content.notice.is_none() => {
+            avatar(store, account, sender, row.conversation_id, true)?
+        }
+        _ => String::new(),
+    };
+    let shown = |media: Media| ChatMedia {
+        id: source_id(&media),
+        kind: media_kind(media.kind).into(),
+        file: file_key(store, account, row.id, &media),
+        name: media.name,
+        mime: media.mime,
+        size: media.size,
+        width: media.width,
+        height: media.height,
+        duration_ms: media.duration_ms,
+        spoiler: media.spoiler,
+    };
+    let mut content = row.content;
+    let preview = content.preview.take().filter(LinkPreview::says_any);
     let source = match row.outgoing {
         true => markup::write(&content, blocks).map(|(typed, _)| typed),
         false => None,
@@ -555,6 +622,7 @@ fn message(
         id: row.id,
         sender_id: row.sender.unwrap_or_default(),
         sender_name: row.sender_name,
+        sender_avatar,
         outgoing: row.outgoing,
         date: row.date,
         edited: row.edited,
@@ -563,22 +631,14 @@ fn message(
         seen,
         runs: runs(&content.text, &content.entities),
         source: source.unwrap_or_default(),
-        media: content
-            .media
-            .into_iter()
-            .map(|media| ChatMedia {
-                id: source_id(&media),
-                kind: media_kind(media.kind).into(),
-                file: file_key(store, account, row.id, &media),
-                name: media.name,
-                mime: media.mime,
-                size: media.size,
-                width: media.width,
-                height: media.height,
-                duration_ms: media.duration_ms,
-                spoiler: media.spoiler,
-            })
-            .collect(),
+        media: content.media.into_iter().map(shown).collect(),
+        preview: preview.map(|preview| ChatLinkPreview {
+            url: preview.url,
+            site: preview.site,
+            title: preview.title,
+            description: preview.description,
+            picture: preview.picture.map(shown),
+        }),
         notice,
         unsupported: content.unsupported.unwrap_or_default(),
         reply_to,

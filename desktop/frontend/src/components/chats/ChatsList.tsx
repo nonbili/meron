@@ -3,6 +3,7 @@ import { AlertCircle, Archive, ArrowLeft, AtSign, BellOff, MessageCircle, Pin, P
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEventHandler } from 'react'
 import type { Chat, ChatFolder, ChatHit } from '../../generated/protocol'
+import { mediaUrl } from '../../lib/composerMedia'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
@@ -53,7 +54,7 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
       title={[title, service].filter(Boolean).join('\n')}
       className={rowClass(active)}
     >
-      <Avatar name={title} size={38} />
+      <Avatar name={title} src={chat.avatar ? mediaUrl(chat.avatar) : undefined} size={38} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className={clsx('min-w-0 truncate text-[0.8125rem]', chat.unread ? 'font-semibold' : 'font-medium')}>
