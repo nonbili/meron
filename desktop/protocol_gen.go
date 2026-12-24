@@ -614,6 +614,8 @@ type ChatAccount struct {
 	Problem string `json:"problem"`
 	// Whether it needs signing in to again.
 	SignedOut bool `json:"signed_out"`
+	// Whether its messages come without notifications.
+	Muted bool `json:"muted"`
 	// Whether Meron can get attachments from this service.
 	CanDownload bool `json:"can_download"`
 	// Whether `chat.join` works for it.
@@ -967,6 +969,14 @@ type ChatSendParams struct {
 	Markup *bool `json:"markup,omitempty"`
 	// Who the names in the text are.
 	Mentions []ChatMention `json:"mentions,omitempty"`
+}
+
+// `chat.setAccount`: change how Meron treats an account, on this computer only.
+// What is left out stays.
+type ChatSetAccountParams struct {
+	AccountID string `json:"account_id"`
+	// Whether to leave out notifications.
+	Muted *bool `json:"muted,omitempty"`
 }
 
 // `chat.set`: change where a chat is listed and whether it is announced, on

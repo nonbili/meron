@@ -660,6 +660,65 @@ async fn unread_messages_are_announced_until_they_are_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_muted_account_is_quiet() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say_now("room", "hello");
+    eventually("hello is announced", || arrivals(&f).len() == 1).await;
+    let mute = async |f: &Fixture, muted: bool| {
+        let params = json!({ "account_id": account, "muted": muted });
+        f.ask("chat.setAccount", params).await;
+        f.ask("chat.accounts", json!({})).await["accounts"][0]["muted"].clone()
+    };
+    assert_eq!(mute(&f, true).await, true);
+    // What is on screen goes.
+    let settled = News::Settled {
+        account: account.clone(),
+        chat: 0,
+        left: Vec::new(),
+    };
+    eventually("the notification goes", || {
+        f.news.lock().unwrap().contains(&settled)
+    })
+    .await;
+    f.server.say_now("room", "psst");
+    // It is there, and counts.
+    f.chat(|chat| chat["unread"] == 2).await;
+    tokio::time::sleep(ANNOUNCE_AFTER + Duration::from_millis(500)).await;
+    assert_eq!(arrivals(&f).len(), 1);
+
+    // Those left out aren't counted with what comes later, not even one that
+    // came just now.
+    f.server.say_now("room", "quick");
+    f.chat(|chat| chat["unread"] == 3).await;
+    assert_eq!(mute(&f, false).await, false);
+    tokio::time::sleep(ANNOUNCE_AFTER + Duration::from_millis(500)).await;
+    assert_eq!(arrivals(&f).len(), 1);
+    f.server.say_now("room", "now then");
+    eventually("the next is announced", || arrivals(&f).len() == 2).await;
+    assert_eq!(arrivals(&f)[1], (1, "now then".to_string()));
+    assert_eq!(mute(&f, true).await, true);
+
+    // It stays so the next time.
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let accounts = f.ask("chat.accounts", json!({})).await;
+    assert_eq!(accounts["accounts"][0]["muted"], true);
+    assert_eq!(mute(&f, false).await, false);
+    f.server.say_now("room", "are you there?");
+    eventually("it is announced again", || {
+        arrivals(&f)
+            .iter()
+            .any(|(_, text)| text == "are you there?")
+    })
+    .await;
+    assert!(arrivals(&f).iter().all(|(_, text)| text != "psst"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn attachments_are_fetched_and_sent() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;

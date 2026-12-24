@@ -711,6 +711,8 @@ export type ChatAccount = {
   problem: string
   /** Whether it needs signing in to again. */
   signed_out: boolean
+  /** Whether its messages come without notifications. */
+  muted: boolean
   /** Whether Meron can get attachments from this service. */
   can_download: boolean
   /** Whether `chat.join` works for it. */
@@ -1090,6 +1092,16 @@ export type ChatSendParams = {
   markup?: boolean
   /** Who the names in the text are. */
   mentions?: ChatMention[]
+}
+
+/**
+ * `chat.setAccount`: change how Meron treats an account, on this computer only.
+ * What is left out stays.
+ */
+export type ChatSetAccountParams = {
+  account_id: string
+  /** Whether to leave out notifications. */
+  muted?: boolean | null
 }
 
 /**

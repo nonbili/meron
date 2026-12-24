@@ -1,8 +1,8 @@
 import { useValue } from '@legendapp/state/react'
-import { Eye, LogOut, Plus, ShieldCheck } from 'lucide-react'
+import { BellOff, Eye, LogOut, Plus, ShieldCheck } from 'lucide-react'
 import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
-import { addChatAccount, canCompare, chats$, confirmSignOutOfChat } from '../../states/chats'
+import { addChatAccount, canCompare, chats$, confirmSignOutOfChat, setChatAccount } from '../../states/chats'
 import { setAccountSideNavHidden, settings$ } from '../../states/settings'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
@@ -82,6 +82,13 @@ export function ChatAccountsPanel() {
                 hint={t('settings.account.showInSideNavHint')}
                 checked={!hidden.includes(account.id)}
                 onChange={() => setAccountSideNavHidden(account.id, !hidden.includes(account.id))}
+              />
+              <ToggleRow
+                icon={<BellOff size={15} />}
+                title={t('settings.account.muteNotifications')}
+                hint={t('settings.account.muteNotificationsHint')}
+                checked={account.muted}
+                onChange={() => void setChatAccount(account.id, { muted: !account.muted })}
               />
             </li>
           ))}

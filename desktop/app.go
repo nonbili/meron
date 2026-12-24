@@ -354,6 +354,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"chat.members":          waitsForCore,
 	"chat.typing":           waitsForCore,
 	"chat.set":              waitsForCore,
+	"chat.setAccount":       waitsForCore,
 	"chat.leave":            waitsForCore,
 	"chat.verify":           waitsForCore,
 	// The outbox is the core's: nothing to show or change without it.

@@ -1660,6 +1660,21 @@ impl Params for ChatSetParams {
     const STRICT: &'static [&'static str] = &["muted", "pinned", "archived"];
 }
 
+/// `chat.setAccount`: change how Meron treats an account, on this computer only.
+/// What is left out stays.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSetAccountParams {
+    pub account_id: String,
+    /// Whether to leave out notifications.
+    #[serde(default)]
+    pub muted: Option<bool>,
+}
+
+impl Params for ChatSetAccountParams {
+    const STRICT: &'static [&'static str] = &["muted"];
+}
+
 /// `chat.leave`: leave a chat, which goes from the list.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
