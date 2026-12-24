@@ -107,8 +107,11 @@ export function ChatComposer({
       element.setRangeText(words, start, end, 'end')
       change(element.value)
     }
-    // Once the new text is shown.
-    requestAnimationFrame(() => element.setSelectionRange(...select))
+    // Once the new text is shown, unless more was typed by then.
+    const changed = element.value
+    requestAnimationFrame(() => {
+      if (element.value === changed) element.setSelectionRange(...select)
+    })
   }
 
   const mentions = useMentions(chat, (start, end, member) => {

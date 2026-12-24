@@ -7,6 +7,10 @@ integration tests, in Docker), seeds it from `seed.ts`, starts `meron-web` on an
 empty profile, and connects it to the mail server's `alice@mail.test` account.
 It also starts `meron-server` for that mail server, and signs in as Alice.
 
+The tests of chats (`tests/chat.spec.ts`) start a throwaway Matrix server
+(Synapse, in Docker) and a `meron-web` of their own. `bun run test:matrix` at
+the repository root runs the core's tests that need a Matrix server on one too.
+
 ## Run
 
 ```sh

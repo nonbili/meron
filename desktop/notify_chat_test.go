@@ -42,9 +42,6 @@ func TestChatNotificationsAreReplacedAndWithdrawn(t *testing.T) {
 		show:  func(notification) string { shown++; return fmt.Sprint(shown) },
 		hide:  func(handle string) { log = append(log, handle) },
 	}
-	quiet := arrival(3, 1, "", "at night", "")
-	quiet["quiet"] = true
-	c.arrived(quiet, nativeLabels{})
 	c.arrived(arrival(3, 1, "", "one", ""), nativeLabels{})
 	c.arrived(arrival(3, 2, "", "two", ""), nativeLabels{})
 	c.arrived(arrival(4, 1, "", "elsewhere", ""), nativeLabels{})
@@ -61,5 +58,21 @@ func TestChatNotificationsAreReplacedAndWithdrawn(t *testing.T) {
 	c.settled(map[string]any{"account_id": "a1", "chat_id": float64(0)})
 	if want := []string{"1", "2", "3"}; !reflect.DeepEqual(log, want) || shown != 3 {
 		t.Fatalf("withdrew %v of %d, want %v", log, shown, want)
+	}
+}
+
+// Quiet hours are for the desktop's own notifications, not the web version's.
+func TestChatNotificationInQuietHours(t *testing.T) {
+	shown := false
+	c := &chatNotifications{
+		shown: map[chatRef]shownChat{},
+		show:  func(notification) string { shown = true; return "1" },
+		hide:  func(string) {},
+	}
+	quiet := arrival(3, 1, "", "at night", "")
+	quiet["quiet"] = true
+	c.arrived(quiet, nativeLabels{})
+	if shown != serverMode {
+		t.Fatalf("shown = %v in the web version = %v", shown, serverMode)
 	}
 }

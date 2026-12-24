@@ -3,7 +3,6 @@
 //!
 //! ```sh
 //! # Telegram, on its test servers
-//! export MERON_TELEGRAM_API_ID=... MERON_TELEGRAM_API_HASH=...
 //! export MERON_TELEGRAM_TEST_SERVERS=1
 //! # Signal, on its staging servers, which need the staging app to link to
 //! export MERON_SIGNAL_STAGING=1

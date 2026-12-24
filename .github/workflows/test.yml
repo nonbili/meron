@@ -168,6 +168,9 @@ jobs:
         with:
           go-version-file: desktop/go.mod
           cache: false
+      # In Docker; the other chat tests run against stand-ins of the services.
+      - name: Test Matrix chats on a real server
+        run: bun run test:matrix
       - name: Test the protocol type generator
         run: bun run test:protocol
       - name: Check that the generated protocol types match meron-core
@@ -230,6 +233,7 @@ jobs:
         # vendored OpenSSL.
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl protobuf-compiler
       - run: docker pull ghcr.io/docker-mailserver/docker-mailserver:16.0.1
+      - run: docker pull matrixdotorg/synapse:v1.167.1
       - run: cargo build --manifest-path meron-core/Cargo.toml
       - run: bun run build:web
       - run: bun run build:server

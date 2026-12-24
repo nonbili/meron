@@ -61,18 +61,8 @@ func randomBase64URL(length int) string {
 	return base64.RawURLEncoding.EncodeToString(buf)
 }
 
-// loadDotEnvLocal sets what .env.local in the working directory does and the
-// environment doesn't. From the directory above, where the repository's is when
-// Meron runs in desktop/ (`wails3 dev`), it takes only Telegram's API ID: that
-// file could be anybody's, and other variables name programs to run.
 func loadDotEnvLocal() {
-	loadDotEnv(".env.local", nil)
-	loadDotEnv(filepath.Join("..", ".env.local"), []string{"MERON_TELEGRAM_API_ID", "MERON_TELEGRAM_API_HASH"})
-}
-
-// loadDotEnv reads the variables a file sets, or just those in only.
-func loadDotEnv(path string, only []string) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(".env.local")
 	if err != nil {
 		return
 	}
@@ -83,12 +73,11 @@ func loadDotEnv(path string, only []string) {
 		}
 		line = strings.TrimPrefix(line, "export ")
 		key, value, ok := strings.Cut(line, "=")
-		key = strings.TrimSpace(key)
-		if !ok || os.Getenv(key) != "" || only != nil && !slices.Contains(only, key) {
+		if !ok || os.Getenv(strings.TrimSpace(key)) != "" {
 			continue
 		}
 		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		_ = os.Setenv(key, value)
+		_ = os.Setenv(strings.TrimSpace(key), value)
 	}
 }
 

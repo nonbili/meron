@@ -40,9 +40,9 @@ interface AppOptions {
   healthURL: string
 }
 
-/** Starts an app and waits until it answers. It stops before its profile is removed. */
-export async function startApp({ name, binary, profile, env, healthURL }: AppOptions) {
-  const output = createWriteStream(path.join(profile, `${name}.log`))
+/** Starts an app, waits until it answers, and returns what stops it. It stops before its profile is removed anyway. */
+export async function startApp({ name, binary, profile, env, healthURL }: AppOptions): Promise<() => Promise<void>> {
+  const output = createWriteStream(path.join(profile, `${name}.log`), { flags: 'a' })
   const child = spawn(binary, [], {
     cwd: profile,
     env,
@@ -62,16 +62,22 @@ export async function startApp({ name, binary, profile, env, healthURL }: AppOpt
   })
   // Registered after the profile, so it runs first: the app stops before its
   // files go.
-  onCleanup(
-    () => stopApp(child),
-    () => signalGroup(child, 'SIGKILL'),
-  )
+  let stopped = false
+  const stop = async () => {
+    if (stopped) return
+    await stopApp(child)
+    stopped = true
+  }
+  onCleanup(stop, () => {
+    if (!stopped) signalGroup(child, 'SIGKILL')
+  })
   try {
     await waitForHttp(name, healthURL, child)
   } catch (error) {
     if (spawnError) throw spawnError
     throw new Error(`${(error as Error).message}; rerun with MERON_E2E_KEEP=1 to keep its log`)
   }
+  return stop
 }
 
 /** Stops the app and the cores it started, killing them if they do not quit in time. */

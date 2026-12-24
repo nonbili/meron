@@ -1205,6 +1205,12 @@ it('formats what is written and mentions people', async () => {
   type('@')
   fireEvent.click((await view.findAllByRole('option'))[0])
   await waitFor(() => expect(input.value).toBe('@adam '))
+  // What is typed right after it stays in order.
+  type('@')
+  fireEvent.click((await view.findAllByRole('option'))[0])
+  type('@adam hey')
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  expect(input.selectionStart).toBe('@adam hey'.length)
   type('@zoe')
   await waitFor(() => expect(called('chat.members').at(-1).typed).toBe('zoe'))
   expect(view.queryByRole('listbox')).toBeNull()

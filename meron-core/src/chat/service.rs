@@ -61,13 +61,11 @@ pub struct BuiltIn;
 
 impl Services for BuiltIn {
     fn names(&self) -> Vec<&'static str> {
-        let mut names = Vec::new();
-        if ApiCredentials::from_env().is_some() {
-            names.push(telegram::SERVICE);
-        }
-        names.push(super::signal::SERVICE);
-        names.push(super::matrix::SERVICE);
-        names
+        vec![
+            telegram::SERVICE,
+            super::signal::SERVICE,
+            super::matrix::SERVICE,
+        ]
     }
 
     fn adapter(
@@ -77,9 +75,7 @@ impl Services for BuiltIn {
     ) -> Result<(Arc<dyn ChatAdapter>, bool)> {
         match service {
             telegram::SERVICE => {
-                let credentials = ApiCredentials::from_env()
-                    .context("this build of Meron has no Telegram API ID")?;
-                let adapter = TelegramAdapter::new(store.clone(), credentials)?;
+                let adapter = TelegramAdapter::new(store.clone(), ApiCredentials::from_env())?;
                 let signed_in = adapter.is_signed_in()?;
                 Ok((Arc::new(adapter), signed_in))
             }
