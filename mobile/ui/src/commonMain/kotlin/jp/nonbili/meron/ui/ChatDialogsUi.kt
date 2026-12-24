@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
@@ -65,6 +66,14 @@ internal sealed interface ChatDialog {
 
     data object Accounts : ChatDialog
 
+    data class Members(
+        val chat: Chat,
+    ) : ChatDialog
+
+    data class Person(
+        val person: ChatPerson,
+    ) : ChatDialog
+
     data class Verify(
         val accountId: String,
     ) : ChatDialog
@@ -111,6 +120,7 @@ internal fun chatActions(
     }
     val base = ChatSetParams(chat.accountId, chat.id)
     return buildList {
+        if (chats.hasMembers(chat)) add(ChatAction(Icons.Filled.Group, "members") { onDialog(ChatDialog.Members(chat)) })
         if (account.canMute) {
             val icon = if (chat.muted) Icons.Filled.Notifications else Icons.Filled.NotificationsOff
             add(ChatAction(icon, if (chat.muted) "unmute" else "mute") { set(base.copy(muted = !chat.muted)) })
@@ -166,6 +176,14 @@ internal fun ChatDialogs(
 
         ChatDialog.Accounts -> {
             AccountsSheet(state, show)
+        }
+
+        is ChatDialog.Members -> {
+            MembersSheet(chats, dialog.chat, show)
+        }
+
+        is ChatDialog.Person -> {
+            PersonDialog(chats, dialog.person, close)
         }
 
         is ChatDialog.Verify -> {

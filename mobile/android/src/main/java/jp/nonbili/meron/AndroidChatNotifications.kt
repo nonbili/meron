@@ -77,12 +77,14 @@ internal data class ChatSettlement(
     /** The messages that are still unread. */
     val left: List<Long>,
 ) {
-    /** Whether it takes away the notification that shows [messageId]. */
+    /** Whether it takes away the notification that shows [messageId]. One of no
+     *  message (0) says that a reply wasn't sent, and has its only copy: that is
+     *  for the user to dismiss. */
     fun covers(
         accountId: String,
         chatId: Long,
         messageId: Long,
-    ): Boolean = accountId == this.accountId && (this.chatId == 0L || (chatId == this.chatId && messageId !in left))
+    ): Boolean = messageId != 0L && accountId == this.accountId && (this.chatId == 0L || (chatId == this.chatId && messageId !in left))
 }
 
 private fun parseChatSettlement(detail: JSONObject): ChatSettlement {
@@ -149,6 +151,8 @@ object AndroidChatNotifications {
     ) = NotificationManagerCompat.from(context).cancel(tag(accountId, chatId), NOTIFICATION_ID)
 
     private class Shown(
+        val tag: String?,
+        val id: Int,
         val accountId: String,
         val chatId: Long,
         val messageId: Long,
@@ -161,7 +165,7 @@ object AndroidChatNotifications {
             .mapNotNull { row ->
                 val extras = row.notification.extras
                 val account = extras?.getString(EXTRA_CHAT_ACCOUNT) ?: return@mapNotNull null
-                Shown(account, extras.getLong(EXTRA_CHAT_ID), extras.getLong(EXTRA_CHAT_MESSAGE))
+                Shown(row.tag, row.id, account, extras.getLong(EXTRA_CHAT_ID), extras.getLong(EXTRA_CHAT_MESSAGE))
             }
 
     private fun arrived(
@@ -180,8 +184,13 @@ object AndroidChatNotifications {
         val settled = parseChatSettlement(detail)
         shown(context)
             .filter { settled.covers(it.accountId, it.chatId, it.messageId) }
-            .forEach { cancel(context, it.accountId, it.chatId) }
+            .forEach { cancel(context, it) }
     }
+
+    private fun cancel(
+        context: Context,
+        shown: Shown,
+    ) = NotificationManagerCompat.from(context).cancel(shown.tag, shown.id)
 
     /** The core only withdraws what it announced since it was started, and the
      *  shade outlives it. */
@@ -189,7 +198,7 @@ object AndroidChatNotifications {
         context: Context,
         accountId: String,
     ) {
-        val showing = shown(context).filter { accountId.isEmpty() || it.accountId == accountId }
+        val showing = shown(context).filter { it.messageId != 0L && (accountId.isEmpty() || it.accountId == accountId) }
         if (showing.isEmpty()) return
         val unread =
             listOf(false, true)
@@ -200,7 +209,7 @@ object AndroidChatNotifications {
                 }.filter { it.optLong("unread") > 0 }
                 .map { it.optString("account_id") to it.optLong("id") }
                 .toSet()
-        showing.filter { (it.accountId to it.chatId) !in unread }.forEach { cancel(context, it.accountId, it.chatId) }
+        showing.filter { (it.accountId to it.chatId) !in unread }.forEach { cancel(context, it) }
     }
 
     private fun ensureChannel(context: Context) {
@@ -266,13 +275,12 @@ object AndroidChatNotifications {
 
     private fun show(
         context: Context,
-        accountId: String,
-        chatId: Long,
+        tag: String,
         notification: android.app.Notification,
     ) {
         if (!AndroidNotificationService.canNotify(context)) return
         try {
-            NotificationManagerCompat.from(context).notify(tag(accountId, chatId), NOTIFICATION_ID, notification)
+            NotificationManagerCompat.from(context).notify(tag, NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
             // Notification permission can change after canNotify() checks it.
         }
@@ -297,7 +305,7 @@ object AndroidChatNotifications {
             context.getString(R.string.notification_action_mark_read),
             actionIntent(context, ACTION_CHAT_READ, arrival, PendingIntent.FLAG_IMMUTABLE),
         )
-        show(context, arrival.accountId, arrival.chatId, built.build())
+        show(context, tag(arrival.accountId, arrival.chatId), built.build())
     }
 
     /** Says that a reply may not have gone out, and what it was. */
@@ -312,12 +320,13 @@ object AndroidChatNotifications {
         val context = localizedAppContext(base)
         val words = "${context.getString(reason)}: $text"
         val built =
-            // Of no message, so it goes with whatever is read next.
+            // Of no message, so it stays when the chat is read: the words are nowhere else.
             builder(context, accountId, chatId, 0)
                 .setContentTitle(title)
                 .setContentText(words)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(words))
-        show(context, accountId, chatId, built.build())
+        // One of its own, or the chat's next message would take its place.
+        show(context, "${tag(accountId, chatId)}:unsent:${System.currentTimeMillis()}", built.build())
     }
 
     private fun replyAction(

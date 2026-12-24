@@ -43,5 +43,8 @@ class AndroidChatNotificationTest {
         // The whole account was muted, paused or removed.
         assertTrue(covers("a", 0))
         assertFalse(covers("b", 0))
+        // That a reply wasn't sent is for the user to dismiss.
+        assertFalse(ChatSettlement("a", 7, emptyList()).covers("a", 7, 0))
+        assertFalse(ChatSettlement("a", 0, emptyList()).covers("a", 7, 0))
     }
 }

@@ -2444,6 +2444,7 @@
   "chats.accountGone": "حساب الدردشة هذا غير موجود على هذا الجهاز",
   "chats.members": "الأعضاء",
   "chats.searchMembers": "البحث في الأعضاء",
+  "chats.membersPartial": "لا تعرض القائمة الجميع. ابحث للعثور على آخرين.",
   "chats.messagePerson": "إرسال رسالة",
   "chats.emptyArchived": "لا توجد دردشات مؤرشفة",
   "chats.select": "اختر دردشة لقراءتها",

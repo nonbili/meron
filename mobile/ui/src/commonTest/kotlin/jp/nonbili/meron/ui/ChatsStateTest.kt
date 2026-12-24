@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 private const val TOTAL = 400L
@@ -63,6 +64,10 @@ class ChatsStateTest {
 
                     "chat.download" -> {
                         """{"file":"chats/a/1.jpg"}"""
+                    }
+
+                    "chat.writeTo" -> {
+                        """{"chat_id":1}"""
                     }
 
                     "chat.search" -> {
@@ -140,6 +145,20 @@ class ChatsStateTest {
             assertEquals("a", core.last("chat.search")["account_id"]!!.jsonPrimitive.content)
             assertEquals("lunch", core.last("chat.search")["query"]!!.jsonPrimitive.content)
         }
+
+    @Test
+    fun writingToSomebodyOpensTheChatWithThem() =
+        test {
+            chats.writeTo(ChatPerson("a", "@grace:example.org", "Grace"))
+            assertEquals("@grace:example.org", core.last("chat.writeTo")["actor"]!!.jsonPrimitive.content)
+            assertEquals(ChatRef("a", 1), chats.timeline?.ref)
+        }
+
+    @Test
+    fun onlyPeopleCanBeWrittenTo() {
+        assertTrue(canWriteTo("telegram", "u5") && canWriteTo("telegram", "@ada_l") && canWriteTo("signal", "c5"))
+        assertFalse(canWriteTo("telegram", "c5") || canWriteTo("matrix", ""))
+    }
 
     @Test
     fun aChatOpensAtItsNewestMessagesAndLoadsOlderOnes() =

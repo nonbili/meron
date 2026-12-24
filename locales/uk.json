@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Цього облікового запису чату немає на цьому пристрої",
   "chats.members": "Учасники",
   "chats.searchMembers": "Пошук учасників",
+  "chats.membersPartial": "Показано не всіх. Скористайтеся пошуком, щоб знайти інших.",
   "chats.messagePerson": "Написати повідомлення",
   "chats.emptyArchived": "В архіві немає чатів",
   "chats.select": "Виберіть чат, щоб прочитати його",

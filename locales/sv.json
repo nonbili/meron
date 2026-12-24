@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Det här chattkontot finns inte på den här enheten",
   "chats.members": "Medlemmar",
   "chats.searchMembers": "Sök medlemmar",
+  "chats.membersPartial": "Alla visas inte. Sök för att hitta andra.",
   "chats.messagePerson": "Skicka ett meddelande",
   "chats.emptyArchived": "Inga arkiverade chattar",
   "chats.select": "Välj en chatt för att läsa den",

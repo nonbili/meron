@@ -2444,6 +2444,7 @@
   "chats.accountGone": "このチャットアカウントはこのデバイスにありません",
   "chats.members": "メンバー",
   "chats.searchMembers": "メンバーを検索",
+  "chats.membersPartial": "全員は表示されていません。ほかの人は検索して見つけてください。",
   "chats.messagePerson": "メッセージを送る",
   "chats.emptyArchived": "アーカイブしたチャットはありません",
   "chats.select": "チャットを選択すると、ここに表示されます",

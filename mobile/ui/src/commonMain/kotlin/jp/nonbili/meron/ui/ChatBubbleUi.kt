@@ -96,6 +96,7 @@ internal fun ChatBubble(
     }
     var menu by remember { mutableStateOf(false) }
     val showsSender = !message.outgoing && chat.kind == "group"
+    val service = chats.account(chat.accountId)?.service.orEmpty()
     Row(Modifier.fillMaxWidth().padding(top = if (startsTurn) 10.dp else 2.dp)) {
         if (showsSender) {
             Box(Modifier.width(36.dp)) { if (startsTurn) ChatAvatar(sender, message.senderAvatar, 28.dp) }
@@ -111,10 +112,15 @@ internal fun ChatBubble(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
+                    modifier =
+                        Modifier
+                            .clickable(enabled = canWriteTo(service, message.senderId)) {
+                                val person = ChatPerson(chat.accountId, message.senderId, sender, avatar = message.senderAvatar)
+                                onDialog(ChatDialog.Person(person))
+                            }.padding(start = 12.dp, bottom = 2.dp),
                 )
             }
-            BubbleBody(chats, chat, message, highlighted, onPicture, onMenu = { menu = true }, onQuote = { quote ->
+            BubbleBody(chats, chat, message, highlighted, onDialog, onPicture, onMenu = { menu = true }, onQuote = { quote ->
                 if (quote.chatId == chat.id) onShow(quote.messageId) else chats.open(ChatRef(chat.accountId, quote.chatId), quote.messageId)
             })
             BubbleFooter(chats, timeline, chat, message)
@@ -131,6 +137,7 @@ private fun BubbleBody(
     chat: Chat,
     message: ChatMessage,
     highlighted: Boolean,
+    onDialog: (ChatDialog) -> Unit,
     onPicture: (ChatPicture) -> Unit,
     onMenu: () -> Unit,
     onQuote: (ChatQuote) -> Unit,
@@ -166,7 +173,11 @@ private fun BubbleBody(
                 AsideText(if (kind.isEmpty()) note else "$kind. $note")
             }
             if (message.state == "undecryptable") AsideText(chatText("undecryptable"))
-            if (message.runs.isNotEmpty()) ChatRunsText(message, service, text)
+            if (message.runs.isNotEmpty()) {
+                ChatRunsText(message, service, text) { actor, name ->
+                    onDialog(ChatDialog.Person(ChatPerson(chat.accountId, actor, name)))
+                }
+            }
             message.preview?.let { LinkCard(chats, chat, message, it, text, onPicture, onMenu) }
             BubbleTime(message, text)
         }

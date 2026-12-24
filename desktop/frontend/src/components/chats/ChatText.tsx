@@ -29,21 +29,37 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
 
 const MENTION = 'font-medium text-accent'
 
+type OnPerson = (actor: string, name: string) => void
+
+function Mention({ actor, onPerson, children }: { actor: string; onPerson: OnPerson; children: ReactNode }) {
+  // A mention of everybody, or one from before Meron kept whose it is.
+  if (!actor) return <span className={MENTION}>{children}</span>
+  return (
+    <button
+      type="button"
+      onClick={(event) => onPerson(actor, event.currentTarget.textContent)}
+      className={`${MENTION} inline cursor-pointer text-left break-words hover:underline focus-visible:outline-2 focus-visible:outline-accent/50`}
+    >
+      {children}
+    </button>
+  )
+}
+
 // What Telegram takes for somebody's name. It isn't part of an address.
 const TELEGRAM_NAME = /(^|[^\p{L}\p{N}_@./])(@[a-z][a-z0-9_]{2,31})(?![\p{L}\p{N}_@])/giu
 
 /** Text with the @names in it told apart: Telegram's say whom they mean by
  *  themselves, so nothing else in a message does. */
-function withNames(text: string): ReactNode[] {
+function withNames(text: string, onPerson: OnPerson): ReactNode[] {
   const parts: ReactNode[] = []
   let at = 0
   for (const match of text.matchAll(TELEGRAM_NAME)) {
     const start = match.index + match[1].length
     parts.push(
       text.slice(at, start),
-      <span key={`@${start}`} className={MENTION}>
+      <Mention key={`@${start}`} actor={match[2]} onPerson={onPerson}>
         {match[2]}
-      </span>,
+      </Mention>,
     )
     at = start + match[2].length
   }
@@ -52,10 +68,10 @@ function withNames(text: string): ReactNode[] {
 }
 
 /** Text with the addresses in it as links, for services that don't mark them. */
-function withLinks(text: string, names: boolean): ReactNode {
+function withLinks(text: string, names: boolean, onPerson: OnPerson): ReactNode {
   const plain = (from: number, to?: number) => {
     const part = text.slice(from, to)
-    return names ? <Fragment key={`t${from}`}>{withNames(part)}</Fragment> : part
+    return names ? <Fragment key={`t${from}`}>{withNames(part, onPerson)}</Fragment> : part
   }
   const parts: ReactNode[] = []
   let at = 0
@@ -121,7 +137,7 @@ function CodeBlock({ text }: { text: string }) {
   )
 }
 
-function Run({ run, names }: { run: ChatTextRun; names: boolean }) {
+function Run({ run, names, onPerson }: { run: ChatTextRun; names: boolean; onPerson: OnPerson }) {
   const has = (style: string) => run.styles.includes(style)
   if (has('pre') && !has('spoiler')) return <CodeBlock text={run.text} />
   let node: ReactNode = run.url ? (
@@ -129,23 +145,37 @@ function Run({ run, names }: { run: ChatTextRun; names: boolean }) {
   ) : has('code') ? (
     <code className="rounded bg-black/[0.05] px-1 font-mono text-[0.8125rem] dark:bg-white/[0.07]">{run.text}</code>
   ) : (
-    withLinks(run.text, names && !has('mention'))
+    withLinks(run.text, names && !has('mention'), onPerson)
   )
   if (has('bold')) node = <strong className="font-semibold">{node}</strong>
   if (has('italic')) node = <em>{node}</em>
   if (has('underline')) node = <u>{node}</u>
   if (has('strikethrough')) node = <s>{node}</s>
-  if (has('mention')) node = <span className={MENTION}>{node}</span>
+  if (has('mention'))
+    node = (
+      <Mention actor={run.actor} onPerson={onPerson}>
+        {node}
+      </Mention>
+    )
   if (has('quote')) node = <span className="border-l-2 border-accent/50 pl-2 text-secondary">{node}</span>
   if (has('spoiler')) node = <Spoiler text={run.text}>{node}</Spoiler>
   return node
 }
 
-export function ChatText({ service, runs }: { service: string; runs: ChatTextRun[] }) {
+export function ChatText({
+  service,
+  runs,
+  onPerson,
+}: {
+  service: string
+  runs: ChatTextRun[]
+  /** Shows who a mention is of. */
+  onPerson: OnPerson
+}) {
   return (
     <div dir="auto" className="text-sm leading-relaxed break-words whitespace-pre-wrap">
       {runs.map((run, index) => (
-        <Run key={index} run={run} names={service === 'telegram'} />
+        <Run key={index} run={run} names={service === 'telegram'} onPerson={onPerson} />
       ))}
     </div>
   )

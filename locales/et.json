@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Seda vestluskontot selles seadmes pole",
   "chats.members": "Liikmed",
   "chats.searchMembers": "Otsi liikmeid",
+  "chats.membersPartial": "Loendis pole kõiki. Teiste leidmiseks otsi.",
   "chats.messagePerson": "Saada sõnum",
   "chats.emptyArchived": "Arhiveeritud vestlusi pole",
   "chats.select": "Vali vestlus, mida lugeda",

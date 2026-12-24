@@ -2444,6 +2444,7 @@
   "chats.accountGone": "이 채팅 계정이 이 기기에 없습니다",
   "chats.members": "멤버",
   "chats.searchMembers": "멤버 검색",
+  "chats.membersPartial": "모든 사람이 표시되지는 않습니다. 다른 사람은 검색해서 찾으세요.",
   "chats.messagePerson": "메시지 보내기",
   "chats.emptyArchived": "보관된 채팅이 없습니다",
   "chats.select": "읽을 채팅을 선택하세요",

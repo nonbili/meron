@@ -92,7 +92,7 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   state: 'ok',
   error: '',
   seen: false,
-  runs: text ? [{ text, styles: [], url: '' }] : [],
+  runs: text ? [{ text, styles: [], url: '', actor: '' }] : [],
   source: '',
   media: [],
   preview: null,
@@ -178,6 +178,8 @@ afterEach(() => {
     selected: '',
     account: '',
     adding: null,
+    person: null,
+    members: null,
     returning: false,
     leaving: {},
     changes: 0,
@@ -450,10 +452,10 @@ it('shows formatting, and links only to places it may open', async () => {
       message(11, 'See you there'),
       message(10, '', {
         runs: [
-          { text: 'bold', styles: ['bold'], url: '' },
-          { text: ' at https://example.org ', styles: [], url: '' },
-          { text: 'click me', styles: ['link'], url: 'javascript:alert(1)' },
-          { text: 'surprise', styles: ['spoiler'], url: 'https://example.org/hidden' },
+          { text: 'bold', styles: ['bold'], url: '', actor: '' },
+          { text: ' at https://example.org ', styles: [], url: '', actor: '' },
+          { text: 'click me', styles: ['link'], url: 'javascript:alert(1)', actor: '' },
+          { text: 'surprise', styles: ['spoiler'], url: 'https://example.org/hidden', actor: '' },
         ],
       }),
     ])
@@ -469,14 +471,95 @@ it('shows formatting, and links only to places it may open', async () => {
 })
 
 it('tells the @names in a Telegram message apart', async () => {
-  const run = (text: string, styles: string[] = []) => ({ text, styles, url: '' })
+  const run = (text: string, styles: string[] = []) => ({ text, styles, url: '', actor: '' })
   const text = 'ask @ada_l, @bob or ada@example.org, not @ada@example.org or https://t.me/@cleo'
   const runs = [run(text), run(' @code', ['code']), run('@Ada L', ['mention'])]
   answers['chat.messages'] = () => page([message(11, 'See you there'), message(10, '', { runs })])
   const view = await openBob()
-  const names = [...view.getByText('@ada_l').closest('article')!.querySelectorAll('span.font-medium')]
+  const names = [...view.getByText('@ada_l').closest('article')!.querySelectorAll('.font-medium')]
   expect(names.map((name) => name.textContent)).toEqual(['@ada_l', '@bob', '@Ada L'])
   expect(view.getByText('@ada_l').closest('article')!.textContent).toContain(`${text} @code@Ada L`)
+})
+
+it('writes to somebody who was mentioned, or wrote', async () => {
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, can_join: true }] })
+  stop = watchChats()
+  const garden = chat(2, 'Garden', { kind: 'group' })
+  const with9 = chat(9, 'Cleo')
+  let chats = [garden]
+  answers['chat.list'] = () => ({ chats })
+  const runs = [
+    { text: '@Cleo', styles: ['mention'], url: '', actor: 'u9' },
+    { text: ' see @dora_x', styles: [], url: '', actor: '' },
+  ]
+  answers['chat.messages'] = () => page([message(10, '', { runs })])
+  answers['chat.writeTo'] = ({ actor }) => {
+    if (actor !== 'u9') throw new Error('@dora_x is a group or channel, not a person.')
+    chats = [garden, with9]
+    return { chat_id: 9 }
+  }
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+      <ChatDialogs />
+    </>,
+  )
+  fireEvent.click(await view.findByText('Garden'))
+
+  fireEvent.click(await view.findByText('@dora_x'))
+  fireEvent.click(view.getByRole('button', { name: 'Send a message' }))
+  expect(await view.findByText(/not a person/)).toBeTruthy()
+  act(() => chats$.person.set(null))
+
+  // The sender's name says who that is as well.
+  fireEvent.click(view.getByRole('button', { name: 'Bob' }))
+  expect(chats$.person.peek()?.actor).toBe('u5')
+  act(() => chats$.person.set(null))
+
+  fireEvent.click(view.getByText('@Cleo'))
+  fireEvent.click(view.getByRole('button', { name: 'Send a message' }))
+  await waitFor(() => expect(chats$.selected.peek()).toBe('a1:9'))
+  expect(called('chat.writeTo').at(-1)).toEqual({ account_id: 'a1', actor: 'u9' })
+  expect(chats$.person.peek()).toBeNull()
+})
+
+it('lists who is in a group, and asks again where that is not everybody', async () => {
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, can_join: true }] })
+  stop = watchChats()
+  const member = (actor: string, name: string, more = {}) => ({
+    ...{ actor, name, id: '', handle: '', text: '', avatar: '', is_self: false },
+    ...more,
+  })
+  const few = [member('u1', 'Ada', { is_self: true }), member('u5', 'Bob', { handle: 'bob_b' })]
+  let complete = true
+  answers['chat.members'] = ({ typed }) => ({ members: typed === 'zoe' ? [member('u8', 'Zoe')] : few, complete })
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob'), chat(2, 'Garden', { kind: 'group' })] })
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+      <ChatDialogs />
+    </>,
+  )
+  fireEvent.click(await view.findByText('Garden'))
+  fireEvent.click(await view.findByTitle('Members'))
+  const names = () => view.queryAllByRole('listitem').map((row) => row.textContent)
+  await waitFor(() => expect(names().some((name) => name?.includes('bob_b'))).toBe(true))
+  expect(called('chat.members')).toEqual([{ account_id: 'a1', chat_id: 2, typed: '', all: true }])
+  const search = view.getByRole('searchbox', { name: 'Search members' })
+  fireEvent.change(search, { target: { value: 'BOB_' } })
+  expect(view.queryByText('Ada (You)')).toBeNull()
+  fireEvent.click(view.getByText('bob_b'))
+  expect(chats$.person.peek()).toMatchObject({ actor: 'u5', handle: 'bob_b' })
+  act(() => chats$.assign({ person: null, members: null }))
+  expect(called('chat.members')).toHaveLength(1)
+
+  complete = false
+  fireEvent.click(view.getByTitle('Members'))
+  expect(await view.findByText(/Not everyone/)).toBeTruthy()
+  fireEvent.change(view.getByRole('searchbox', { name: 'Search members' }), { target: { value: 'zoe' } })
+  expect(await view.findByText('Zoe')).toBeTruthy()
 })
 
 it('opens and copies a link from its menu', async () => {
@@ -510,7 +593,10 @@ it('copies a block of code', async () => {
   ;(window as any).runtime = { ...runtime, ClipboardSetText: async (text: string) => !!copied.push(text) }
   const code = 'let a = 1\nlet b = 2'
   answers['chat.messages'] = () =>
-    page([message(11, 'See you there'), message(10, '', { runs: [{ text: code, styles: ['pre'], url: '' }] })])
+    page([
+      message(11, 'See you there'),
+      message(10, '', { runs: [{ text: code, styles: ['pre'], url: '', actor: '' }] }),
+    ])
   const view = await openBob()
   fireEvent.click(view.getByRole('button', { name: 'Copy code' }))
   await waitFor(() => expect(copied).toEqual([code]))
@@ -629,7 +715,7 @@ it('keeps a reply with its draft', async () => {
   fireEvent.click(view.getByRole('button', { name: /Garden/ }))
   await view.findByRole('heading', { name: 'Garden' })
   expect(view.queryByText('Replying to Bob')).toBeNull()
-  fireEvent.click(view.getByRole('button', { name: /Bob/ }))
+  fireEvent.click(view.getByTitle('Bob'))
   expect(await view.findByText('Replying to Bob')).toBeTruthy()
   fireEvent.keyDown(view.getByRole('textbox', { name: 'Message' }), { key: 'Enter' })
   await waitFor(() => expect(called('chat.send')[0]?.reply_to).toBe(10))
@@ -742,7 +828,7 @@ it('sends a message once, even when its chat is left and opened again meanwhile'
   fireEvent.click(view.getByRole('button', { name: /Garden/ }))
   await view.findByRole('heading', { name: 'Garden' })
   expect(box().value).toBe('')
-  fireEvent.click(view.getByRole('button', { name: /Bob/ }))
+  fireEvent.click(view.getByTitle('Bob'))
   await view.findByRole('heading', { name: 'Bob' })
   fireEvent.keyDown(box(), { key: 'Enter' })
   expect(called('chat.send')).toHaveLength(1)
@@ -1455,8 +1541,8 @@ it('formats what is written and mentions people', async () => {
   const mine = message(11, 'big day', {
     outgoing: true,
     runs: [
-      { text: 'big', styles: ['bold'], url: '' },
-      { text: ' day', styles: [], url: '' },
+      { text: 'big', styles: ['bold'], url: '', actor: '' },
+      { text: ' day', styles: [], url: '', actor: '' },
     ],
     source: '**big** day',
   })

@@ -54,7 +54,6 @@ import { ContactsView } from './components/contacts/ContactsView'
 import { ScheduledList, ScheduledReader } from './components/scheduled/ScheduledView'
 import { ChatsList } from './components/chats/ChatsList'
 import { ChatPane } from './components/chats/ChatPane'
-import { chats$ } from './states/chats'
 import { useNarrowWindow } from './lib/useNarrowWindow'
 
 export default function App() {

@@ -1,45 +1,20 @@
 import { useValue } from '@legendapp/state/react'
 import { clsx } from '../../lib/utils'
-import { X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChatAccount, ChatVerifyStep } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
-import { canCompare, chats$, joinChat, listedAccount } from '../../states/chats'
+import { canCompare, chatKey, chats$, joinChat, listedAccount } from '../../states/chats'
 import { showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
-import { Dialog } from '../dialog/Dialog'
 import { Field, SelectInput } from '../field/Field'
 import { Form } from '../field/Form'
+import { MembersDialog, PersonDialog } from './ChatPeople'
+import { Problem, Shell } from './Shell'
 import { serviceName, useChatLabels } from './labels'
 
 const POLL_MS = 1_000
-
-function Shell({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  const label = useChatLabels()
-  return (
-    <Dialog
-      onClose={onClose}
-      aria-label={title}
-      backdropClassName="z-[100] bg-black/35"
-      className="flex max-w-sm flex-col gap-4 p-6"
-    >
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="text-[0.9375rem] font-bold">{title}</h2>
-        <IconButton icon={X} iconSize={15} size="sm" label={label('close')} onClick={onClose} />
-      </div>
-      {children}
-    </Dialog>
-  )
-}
-
-const Problem = ({ children }: { children: string }) =>
-  children && (
-    <p role="alert" className="text-xs break-words text-rose-500">
-      {children}
-    </p>
-  )
 
 function JoinDialog() {
   const label = useChatLabels()
@@ -248,14 +223,18 @@ function VerifyDialog({ account }: { account: ChatAccount }) {
   )
 }
 
-/** The dialogs about chat accounts that any screen can open. */
+/** The dialogs about chats that any screen can open. */
 export function ChatDialogs() {
   const joining = useValue(chats$.joining)
   const verifying = useValue(chats$.verifying)
+  const members = useValue(chats$.members)
+  const person = useValue(chats$.person)
   const account = useValue(chats$.accounts).find(({ id }) => id === verifying)
   return (
     <>
       {joining && <JoinDialog />}
+      {members && <MembersDialog key={chatKey(members)} chat={members} />}
+      {person && <PersonDialog key={`${person.account_id}:${person.actor}`} person={person} />}
       {account && <VerifyDialog key={account.id} account={account} />}
     </>
   )

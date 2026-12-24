@@ -2444,6 +2444,7 @@
   "chats.accountGone": "此裝置上沒有這個聊天帳號",
   "chats.members": "成員",
   "chats.searchMembers": "搜尋成員",
+  "chats.membersPartial": "未列出所有人。可透過搜尋尋找其他人。",
   "chats.messagePerson": "傳送訊息",
   "chats.emptyArchived": "沒有已封存的聊天",
   "chats.select": "選擇聊天即可閱讀",

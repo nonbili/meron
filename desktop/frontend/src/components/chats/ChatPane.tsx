@@ -9,6 +9,7 @@ import {
   chats$,
   closeChat,
   draftKey,
+  hasMembers,
   hasOlder,
   isPaused,
   loadMissing,
@@ -315,7 +316,20 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
         />
         <Avatar name={title} src={chat?.avatar ? mediaUrl(chat.avatar) : undefined} size={28} />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold">{title}</h2>
+          <h2 className="truncate text-sm font-semibold">
+            {chat && hasMembers(chat) ? (
+              <button
+                type="button"
+                title={label('members')}
+                onClick={() => chats$.members.set(chat)}
+                className="max-w-full cursor-pointer truncate align-bottom hover:underline focus-visible:outline-2 focus-visible:outline-accent/50"
+              >
+                {title}
+              </button>
+            ) : (
+              title
+            )}
+          </h2>
           <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">
             {thread
               ? label('thread')

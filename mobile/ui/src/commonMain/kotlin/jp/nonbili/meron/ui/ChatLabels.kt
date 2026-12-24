@@ -32,6 +32,12 @@ internal fun serviceName(service: String): String =
         else -> service
     }
 
+/** Whether that is a person. On Telegram, groups and channels write as well. */
+internal fun canWriteTo(
+    service: String,
+    actor: String,
+): Boolean = actor.isNotEmpty() && (service != "telegram" || actor[0] in "u@")
+
 /** What a chat is called: the one with oneself as its service calls it. */
 @Composable
 @ReadOnlyComposable

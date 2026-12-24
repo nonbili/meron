@@ -27,6 +27,9 @@ const SERVICES: Record<string, string> = { telegram: 'Telegram', signal: 'Signal
 /** A service by its own name, the same in every language. */
 export const serviceName = (service: string) => SERVICES[service] ?? service
 
+/** Whether that is a person. On Telegram, groups and channels write as well. */
+export const canWriteTo = (service: string, actor: string) => !!actor && (service !== 'telegram' || /^[u@]/.test(actor))
+
 const NOTICES: Record<string, ChatLabel> = {
   created: 'noticeCreated',
   renamed: 'noticeRenamed',

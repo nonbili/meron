@@ -18,7 +18,7 @@ import { useTranslation } from '../../lib/i18n'
 import { mediaUrl } from '../../lib/composerMedia'
 import { copyText, openExternal } from '../../lib/native'
 import { clsx } from '../../lib/utils'
-import { chatCommand } from '../../states/chats'
+import { chatCommand, chats$ } from '../../states/chats'
 import { REACTION_EMOJI } from '../../states/reactions'
 import { confirmAction } from '../../states/ui'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
@@ -27,7 +27,7 @@ import { Avatar } from '../avatar/Avatar'
 import { ChatLinkCard } from './ChatLinkCard'
 import { ChatMedia, saveChatMedia } from './ChatMedia'
 import { ChatText, SAFE_LINK } from './ChatText'
-import { kindText, noticeText, serviceName, useChatLabels } from './labels'
+import { canWriteTo, kindText, noticeText, serviceName, useChatLabels } from './labels'
 
 export const messageText = (message: ChatMessage) => message.runs.map((run) => run.text).join('')
 
@@ -140,7 +140,21 @@ export function ChatBubble({
           <span aria-hidden="true" className="absolute top-0 left-0">
             <Avatar name={sender} src={message.sender_avatar ? mediaUrl(message.sender_avatar) : undefined} size={28} />
           </span>
-          <span className="mb-0.5 ml-3 text-[0.6875rem] font-semibold text-secondary">{sender}</span>
+          <button
+            type="button"
+            disabled={!canWriteTo(service, message.sender_id)}
+            onClick={() =>
+              chats$.person.set({
+                account_id: chat.account_id,
+                actor: message.sender_id,
+                name: sender,
+                avatar: message.sender_avatar,
+              })
+            }
+            className="mb-0.5 ml-3 cursor-pointer text-[0.6875rem] font-semibold text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-accent/50 disabled:pointer-events-none"
+          >
+            {sender}
+          </button>
         </>
       )}
       <article
@@ -199,7 +213,13 @@ export function ChatBubble({
           </p>
         )}
         {message.state === 'undecryptable' && <p className="text-xs text-secondary italic">{label('undecryptable')}</p>}
-        {message.runs.length > 0 && <ChatText service={service} runs={message.runs} />}
+        {message.runs.length > 0 && (
+          <ChatText
+            service={service}
+            runs={message.runs}
+            onPerson={(actor, name) => chats$.person.set({ account_id: chat.account_id, actor, name })}
+          />
+        )}
         {message.preview && (
           <ChatLinkCard
             accountId={chat.account_id}

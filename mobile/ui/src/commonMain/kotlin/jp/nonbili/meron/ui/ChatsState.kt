@@ -23,6 +23,7 @@ import jp.nonbili.meron.shared.protocol.ChatSetParams
 import jp.nonbili.meron.shared.protocol.ChatSignInParams
 import jp.nonbili.meron.shared.protocol.ChatSignInStep
 import jp.nonbili.meron.shared.protocol.ChatSignOutParams
+import jp.nonbili.meron.shared.protocol.ChatWriteToParams
 import jp.nonbili.meron.shared.protocol.CoreCommand
 import jp.nonbili.meron.shared.protocol.CoreCommands
 import jp.nonbili.meron.shared.protocol.NoParams
@@ -336,6 +337,16 @@ internal class ChatsState(
         if (joined != 0L) open(ChatRef(accountId, joined))
         return joined != 0L
     }
+
+    /** Show the chat with somebody, and begin it if there is none. */
+    suspend fun writeTo(person: ChatPerson) {
+        val found = run(CoreCommands.chatWriteTo, ChatWriteToParams(person.accountId, person.actor)).chatId
+        loadList()
+        open(ChatRef(person.accountId, found))
+    }
+
+    /** Whether a chat has members to list: those of a channel only its admins see. */
+    fun hasMembers(chat: Chat): Boolean = chat.kind == "group" && chat.joined && !chat.invited && !paused(chat.accountId)
 
     /** Change how Meron treats an account, on this device only. */
     suspend fun setAccount(params: ChatSetAccountParams) {

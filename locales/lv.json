@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Šī tērzēšanas konta šajā ierīcē nav",
   "chats.members": "Dalībnieki",
   "chats.searchMembers": "Meklēt dalībniekus",
+  "chats.membersPartial": "Sarakstā nav visu. Meklējiet, lai atrastu citus.",
   "chats.messagePerson": "Sūtīt ziņu",
   "chats.emptyArchived": "Nav arhivētu tērzēšanu",
   "chats.select": "Izvēlieties tērzēšanu, lai to lasītu",

@@ -13,11 +13,15 @@ import type {
 } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
+import { t } from '../lib/i18n'
 import { chatText, serviceName, type ChatLabel } from '../components/chats/labels'
-import { chatsIn, type ChatSource } from '../lib/chatSources'
+import { chatsIn, isChatSource, type ChatSource } from '../lib/chatSources'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
 import { confirmAction, showToast, ui$ } from './ui'
+
+/** Somebody on a chat service. `actor` is as `chat.writeTo` takes it. */
+export type Person = { account_id: string; actor: string; name: string; handle?: string; avatar?: string }
 
 export type ChatRef = { account_id: string; id: number }
 
@@ -56,6 +60,10 @@ export const chats$ = observable({
   joining: false,
   /** The accounts being signed out of. */
   leaving: {} as Record<string, boolean>,
+  /** Whom the user asked about, in a dialog. */
+  person: null as Person | null,
+  /** The chat whose members a dialog lists. */
+  members: null as Chat | null,
   /** Who is typing in each chat. */
   typing: {} as Record<string, string>,
   // An id is one account's own, and isn't told apart by itself.
@@ -100,13 +108,15 @@ export function newsIn(chat: Chat): number {
   return chat.mentions_only ? Math.min(chat.unread, chat.unread_mentions) : chat.unread
 }
 
-/** What is new in the chats that columns or a smart folder list, each once. */
-export function chatsUnread(sources: ChatSource[]): number {
+/** The chats that columns or a smart folder list, each once. */
+export function chatsOf(sources: ChatSource[]): Chat[] {
   // Only the archived ones are known while those are shown.
   const chats = chats$.archived.get() ? [] : (chats$.list.get() ?? [])
-  const listed = new Set(sources.flatMap((source) => chatsIn(source, chats, chats$.folders.get())))
-  return [...listed].reduce((sum, chat) => sum + newsIn(chat), 0)
+  return [...new Set(sources.flatMap((source) => chatsIn(source, chats, chats$.folders.get())))]
 }
+
+/** What is new in them. */
+export const chatsUnread = (sources: ChatSource[]) => chatsOf(sources).reduce((sum, chat) => sum + newsIn(chat), 0)
 
 /** The commands' parameters for the chat a key names. */
 function chatOf(key: string) {
@@ -401,13 +411,52 @@ export function loadMissing(before: number) {
   return whileLoading((key) => fetchMissing(key, before))
 }
 
+/** The newest message a chat can be read up to: one still being sent has no
+ *  place in it yet. */
+const newestOf = (messages: ChatMessage[]) => messages.find(({ state }) => state === 'ok' || state === 'undecryptable')
+
+/** Mark what columns or a smart folder list read, without opening it. */
+export async function markChatsRead(sources: ChatSource[]) {
+  if (!sources.some(({ accountId }) => isChatSource(accountId))) return
+  let failed = false
+  let chats = chatsOf(sources)
+  if (chats$.archived.peek() || !chats$.list.peek()) {
+    // Only the archived ones are at hand then, or none yet.
+    try {
+      const { chats: list, folders } = await invoke<ChatList>('chat.list', { archived: false })
+      chats = [...new Set(sources.flatMap((source) => chatsIn(source, list, folders ?? [])))]
+    } catch (error) {
+      console.error(error)
+      failed = true
+    }
+  }
+  // One by one: a service may turn away who asks for much at once.
+  for (const chat of chats) {
+    if (!chat.unread || chat.invited || isPaused(chat.account_id)) continue
+    const key = chatKey(chat)
+    const read = () => readPage(key, '', '', PAGE)
+    try {
+      let page = await read()
+      if (page.missing_newest) {
+        await invoke('chat.fetch', { ...chatOf(key), before: 0 })
+        page = await read()
+      }
+      const newest = newestOf(page.messages)
+      if (newest) await invoke('chat.markRead', { account_id: chat.account_id, message_id: newest.id })
+    } catch (error) {
+      console.error(error)
+      failed = true
+    }
+  }
+  if (failed) showToast(t('notification.markReadFailed'), 'error')
+}
+
 /** Tell the service that the open chat is read up to its newest message. */
 export function markOpenChatRead() {
   const chat = timeline$.chat.peek()
   // A thread isn't all there is to read.
   if (!chat?.unread || timeline$.thread.peek() || isPaused(chat.account_id)) return
-  // One still being sent has no place in the chat yet.
-  const newest = timeline$.messages.peek().find(({ state }) => state === 'ok' || state === 'undecryptable')
+  const newest = newestOf(timeline$.messages.peek())
   if (newest) void invoke('chat.markRead', { account_id: chat.account_id, message_id: newest.id }).catch(console.error)
 }
 
@@ -456,6 +505,17 @@ export async function joinChat(account_id: string, address: string): Promise<boo
   await loadChats()
   if (chat_id) void openChat({ account_id, id: chat_id })
   return !!chat_id
+}
+
+/** Whether a chat has members to list: those of a channel only its admins see. */
+export const hasMembers = (chat: Chat) =>
+  chat.kind === 'group' && chat.joined && !chat.invited && !isPaused(chat.account_id)
+
+/** Show the chat with somebody, and begin it if there is none. */
+export async function writeToPerson({ account_id, actor }: Person): Promise<void> {
+  const { chat_id } = await invoke<ChatJoined>('chat.writeTo', { account_id, actor })
+  await loadChats()
+  void openChat({ account_id, id: chat_id })
 }
 
 /** Join a chat this account was invited to, or turn it down. */

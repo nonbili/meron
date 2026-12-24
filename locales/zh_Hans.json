@@ -2444,6 +2444,7 @@
   "chats.accountGone": "此设备上没有这个聊天账号",
   "chats.members": "成员",
   "chats.searchMembers": "搜索成员",
+  "chats.membersPartial": "未列出所有人。可通过搜索查找其他人。",
   "chats.messagePerson": "发消息",
   "chats.emptyArchived": "没有已归档的聊天",
   "chats.select": "选择一个聊天开始阅读",

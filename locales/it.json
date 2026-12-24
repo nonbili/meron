@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Questo account di chat non è su questo dispositivo",
   "chats.members": "Membri",
   "chats.searchMembers": "Cerca membri",
+  "chats.membersPartial": "Non sono elencati tutti. Cerca per trovare gli altri.",
   "chats.messagePerson": "Invia un messaggio",
   "chats.emptyArchived": "Nessuna chat archiviata",
   "chats.select": "Seleziona una chat per leggerla",

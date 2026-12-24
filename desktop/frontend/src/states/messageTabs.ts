@@ -291,6 +291,7 @@ function readerTab(message: Message): MessageTab {
 
 export function openMessageTab(message: Message) {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
+  ui$.chatBeside.set(false)
   const existing = compose$.tabs.get().find((tab) => tab.messageId === message.id)
   if (existing) {
     compose$.activeTab.set(existing.id)

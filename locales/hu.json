@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Ez a csevegőfiók nincs ezen az eszközön",
   "chats.members": "Tagok",
   "chats.searchMembers": "Tagok keresése",
+  "chats.membersPartial": "A lista nem teljes. Mások megtalálásához használd a keresést.",
   "chats.messagePerson": "Üzenet küldése",
   "chats.emptyArchived": "Nincsenek archivált csevegések",
   "chats.select": "Válasszon egy csevegést az olvasáshoz",

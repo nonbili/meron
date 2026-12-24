@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
-import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatAccount } from '../../generated/protocol'
 import { chatsIn, chatSourceAccount } from '../../lib/chatSources'
 import { KANBAN_DROP_REASONS, resolveKanbanMove } from '../../lib/kanbanData'
 import { accounts$ } from '../../states/accounts'
 import { chats$, chatsUnread, closeChat } from '../../states/chats'
-import { getKanbanColumns, kanban$ } from '../../states/kanban'
-import { showPickedThread } from '../../states/messageTabs'
+import { compose$ } from '../../states/composeState'
+import { getKanbanColumns, kanban$, markBoardAllRead } from '../../states/kanban'
+import { openMessageTab, showPickedThread } from '../../states/messageTabs'
 import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
-import type { Account } from '../../types'
+import type { Account, Message } from '../../types'
 import { KanbanView } from '../kanban/KanbanView'
 
 const chat = (account_id: string, id: number, title: string, more: Partial<Chat> = {}) =>
@@ -18,15 +19,29 @@ const chat = (account_id: string, id: number, title: string, more: Partial<Chat>
 const all = { accountId: chatSourceAccount('a1'), folderId: 'all' }
 const space = { accountId: chatSourceAccount('a1'), folderId: 'space-7' }
 const calls: string[] = []
+const marked: unknown[] = []
 const previousGo = (window as any).go
 
 beforeEach(() => {
   calls.length = 0
+  marked.length = 0
   ;(window as any).go = {
     main: {
       App: {
-        Invoke: async (command: string) => {
+        Invoke: async (command: string, payload: unknown) => {
           calls.push(command)
+          if (command === 'chat.markRead') marked.push(payload)
+          if (command === 'chat.list') return { chats: [chat('a1', 1, 'Grace', { unread: 2 })], folders: [] }
+          if (command === 'chat.messages')
+            return {
+              messages: [
+                { id: 32, state: 'sending' },
+                { id: 31, state: 'ok' },
+              ],
+              next: '',
+              missing_newest: false,
+              chat: null,
+            }
           return { threads: [], folders: [], messages: [], next: '', missing_newest: false, chat: null }
         },
       },
@@ -91,4 +106,25 @@ it('counts each chat once, however many sources list it', () => {
   const hike = { ...all, folderId: 'chat-1' }
   expect(chatsIn(hike, chats$.list.peek()!, []).map((one) => one.title)).toEqual(['Grace'])
   expect(chatsUnread([all, hike])).toBe(2)
+})
+
+it('gives way to a message opened in a tab', () => {
+  ui$.chatBeside.set(true)
+  act(() => openMessageTab({ id: 'm1', account_id: 'acc-1', from_addr: 'ada@example.com' } as Message))
+  expect(ui$.chatBeside.peek()).toBe(false)
+  compose$.tabs.set([])
+  compose$.activeTab.set('')
+})
+
+it('is marked read with the rest of the board', async () => {
+  await markBoardAllRead('b')
+  await waitFor(() => expect(marked).toHaveLength(1))
+  expect(JSON.stringify(marked[0])).toContain('31')
+  expect(calls).not.toContain('mail.markAllRead')
+})
+
+it('is marked read though the archived chats are the ones shown', async () => {
+  chats$.assign({ archived: true, list: [] })
+  await markBoardAllRead('b')
+  await waitFor(() => expect(marked).toHaveLength(1))
 })

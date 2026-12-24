@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Bu sohbet hesabı bu cihazda yok",
   "chats.members": "Üyeler",
   "chats.searchMembers": "Üye ara",
+  "chats.membersPartial": "Herkes listelenmiyor. Diğerlerini bulmak için arama yapın.",
   "chats.messagePerson": "Mesaj gönder",
   "chats.emptyArchived": "Arşivlenmiş sohbet yok",
   "chats.select": "Okumak için bir sohbet seçin",

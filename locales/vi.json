@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Tài khoản trò chuyện này không có trên thiết bị này",
   "chats.members": "Thành viên",
   "chats.searchMembers": "Tìm thành viên",
+  "chats.membersPartial": "Danh sách chưa đầy đủ. Hãy tìm kiếm để thấy những người khác.",
   "chats.messagePerson": "Gửi tin nhắn",
   "chats.emptyArchived": "Không có cuộc trò chuyện lưu trữ",
   "chats.select": "Chọn một cuộc trò chuyện để đọc",

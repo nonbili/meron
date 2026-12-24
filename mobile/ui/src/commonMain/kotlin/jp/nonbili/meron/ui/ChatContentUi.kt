@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -98,19 +99,30 @@ private fun AnnotatedString.Builder.appendPlain(
     names: Boolean,
     styles: RunStyles,
     onOpen: (String) -> Unit,
+    onPerson: (actor: String, name: String) -> Unit,
 ) {
     var at = 0
     for ((start, end, url) in chatTextMarks(text, names)) {
         append(text.substring(at, start))
         val words = text.substring(start, end)
         if (url.isEmpty()) {
-            withStyle(styles.mention) { append(words) }
+            appendMention(words, words, styles, onPerson)
         } else {
             withLink(LinkAnnotation.Url(url, styles.link) { onOpen(url) }) { append(words) }
         }
         at = end
     }
     append(text.substring(at))
+}
+
+private fun AnnotatedString.Builder.appendMention(
+    words: String,
+    actor: String,
+    styles: RunStyles,
+    onPerson: (actor: String, name: String) -> Unit,
+) {
+    val look = TextLinkStyles(styles.mention)
+    withLink(LinkAnnotation.Clickable("person", look) { onPerson(actor, words) }) { append(words) }
 }
 
 private fun spanOf(
@@ -142,10 +154,13 @@ internal fun ChatRunsText(
     message: ChatMessage,
     service: String,
     color: Color,
+    /** Shows who a mention is of. */
+    onPerson: (actor: String, name: String) -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
     val accent = if (message.outgoing) color else MaterialTheme.colorScheme.primary
     // What is hidden isn't there until it is uncovered: a link would open.
+    val showPerson by rememberUpdatedState(onPerson)
     var uncovered by rememberSaveable(message.id) { mutableStateOf(false) }
     val styles =
         remember(color, accent) {
@@ -180,8 +195,14 @@ internal fun ChatRunsText(
                                 append(run.text)
                             }
 
+                            // One of everybody has nobody to show.
+                            "mention" in run.styles && run.actor.isNotEmpty() -> {
+                                appendMention(run.text, run.actor, styles) { actor, name -> showPerson(actor, name) }
+                            }
+
                             else -> {
-                                appendPlain(run.text, service == "telegram" && "mention" !in run.styles, styles, onOpen)
+                                val names = service == "telegram" && "mention" !in run.styles
+                                appendPlain(run.text, names, styles, onOpen) { actor, name -> showPerson(actor, name) }
                             }
                         }
                     }

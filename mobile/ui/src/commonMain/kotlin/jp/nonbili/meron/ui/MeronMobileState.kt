@@ -55,9 +55,9 @@ internal data class ComposeDraftOwner(
     val threadId: String = "",
 )
 
-@OptIn(ExperimentalUuidApi::class)
 private val topScreens = setOf(Screen.Mail, Screen.Kanban, Screen.Tasks, Screen.Calendar, Screen.Contacts, Screen.Chats)
 
+@OptIn(ExperimentalUuidApi::class)
 internal class MeronMobileState(
     val scope: CoroutineScope,
     val core: MeronCore,

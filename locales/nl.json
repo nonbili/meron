@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Dit chataccount staat niet op dit apparaat",
   "chats.members": "Leden",
   "chats.searchMembers": "Leden zoeken",
+  "chats.membersPartial": "Niet iedereen staat in de lijst. Zoek om anderen te vinden.",
   "chats.messagePerson": "Bericht sturen",
   "chats.emptyArchived": "Geen gearchiveerde chats",
   "chats.select": "Selecteer een chat om die te lezen",

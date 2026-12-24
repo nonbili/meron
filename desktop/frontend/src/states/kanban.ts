@@ -23,6 +23,8 @@ import {
 } from './mailFolders'
 import { accounts$, unifiedAccounts } from './accounts'
 import { afterPendingInboxReads, refreshFeedCards } from './mailFlags'
+import { markChatsRead } from './chats'
+import { isChatSource } from '../lib/chatSources'
 import { filterThreads, isRssAccount } from '../lib/threadActions'
 import { isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
 import { accountFolderForRole, unifiedFolderRole } from '../lib/unifiedFolders'
@@ -839,9 +841,9 @@ function refreshBoardFeedCards() {
 }
 
 export function markBoardAllRead(boardId: string) {
-  const columns = Array.from(
-    new Map(getKanbanColumns(boardId).map((column) => [kanbanColumnKey(column), column])).values(),
-  )
+  const all = Array.from(new Map(getKanbanColumns(boardId).map((column) => [kanbanColumnKey(column), column])).values())
+  void markChatsRead(all)
+  const columns = all.filter((column) => !isChatSource(column.accountId))
   return afterPendingInboxReads(columnReadAccounts(columns), () => writeBoardAllRead(columns))
 }
 

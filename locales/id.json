@@ -2444,6 +2444,7 @@
   "chats.accountGone": "Akun obrolan ini tidak ada di perangkat ini",
   "chats.members": "Anggota",
   "chats.searchMembers": "Cari anggota",
+  "chats.membersPartial": "Tidak semua orang ditampilkan. Cari untuk menemukan yang lain.",
   "chats.messagePerson": "Kirim pesan",
   "chats.emptyArchived": "Tidak ada obrolan yang diarsipkan",
   "chats.select": "Pilih obrolan untuk membacanya",

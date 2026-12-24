@@ -211,9 +211,12 @@ internal fun ChatSignInPanel(state: MeronMobileState) {
                         ChatSignIn(chats, chats.scope, service) { account ->
                             chats.loadAccounts()
                             chats.loadList()
-                            chats.showAccount(account)
-                            state.chatSignInService = ""
-                            state.screen = Screen.Chats
+                            // Whoever has gone on to something else stays there.
+                            if (state.screen == Screen.AddAccount && state.chatSignInService == service) {
+                                chats.showAccount(account)
+                                state.chatSignInService = ""
+                                state.screen = Screen.Chats
+                            }
                         }
                     }
                 DisposableEffect(signIn) {

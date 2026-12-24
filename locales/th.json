@@ -2444,6 +2444,7 @@
   "chats.accountGone": "ไม่มีบัญชีแชตนี้ในอุปกรณ์นี้",
   "chats.members": "สมาชิก",
   "chats.searchMembers": "ค้นหาสมาชิก",
+  "chats.membersPartial": "รายชื่อนี้ไม่ครบทุกคน ค้นหาเพื่อดูคนอื่น",
   "chats.messagePerson": "ส่งข้อความ",
   "chats.emptyArchived": "ไม่มีแชตที่เก็บถาวร",
   "chats.select": "เลือกแชตเพื่ออ่าน",

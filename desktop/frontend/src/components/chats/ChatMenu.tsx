@@ -1,8 +1,8 @@
 import { useValue } from '@legendapp/state/react'
-import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Pin, PinOff, type LucideIcon } from 'lucide-react'
+import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Pin, PinOff, Users, type LucideIcon } from 'lucide-react'
 import { useState, type MouseEvent } from 'react'
 import type { Chat } from '../../generated/protocol'
-import { chats$, confirmLeaveChat, setChat } from '../../states/chats'
+import { chats$, confirmLeaveChat, hasMembers, setChat } from '../../states/chats'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { useChatLabels } from './labels'
@@ -16,6 +16,7 @@ export function useChatMenu(chat: Chat | undefined) {
   if (!chat || !account || chat.invited) return { open: undefined, menu: null }
 
   const items: [LucideIcon, string, () => void, boolean?][] = []
+  if (hasMembers(chat)) items.push([Users, label('members'), () => chats$.members.set(chat)])
   // Who left hears no more of it.
   if (account.can_mute && chat.joined)
     items.push(
