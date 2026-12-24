@@ -14,7 +14,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use super::adapter::{
-    Action, ChatAdapter, Delivery, Outcome, Prepared, Sink, VerifyInput, VerifyStep,
+    Action, ChatAdapter, Delivery, Member, Outcome, Prepared, Sink, VerifyInput, VerifyStep,
 };
 use super::store::{ChatEvent, ChatStore, OutboxEntry};
 use crate::log::Level;
@@ -101,6 +101,11 @@ impl AccountRuntime {
 
     pub async fn act(&self, action: Action) -> Result<Option<String>> {
         self.adapter.act(action, self.sink.clone()).await
+    }
+
+    pub async fn members(&self, conversation: &str, typed: &str) -> Result<(Vec<Member>, bool)> {
+        let sink = self.sink.clone();
+        self.adapter.members(conversation, typed, sink).await
     }
 
     pub async fn verify(&self, input: VerifyInput) -> Result<VerifyStep> {

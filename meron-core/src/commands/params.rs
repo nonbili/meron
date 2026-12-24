@@ -1715,10 +1715,40 @@ pub struct ChatSendParams {
     /// What to send with it, each file in a message of its own.
     #[serde(default)]
     pub files: Vec<ChatSendFile>,
+    /// Whether marks in the text, as in `**bold**`, are formatting.
+    #[serde(default)]
+    pub markup: bool,
+    /// Who the names in the text are.
+    #[serde(default)]
+    pub mentions: Vec<ChatMention>,
 }
 
 impl Params for ChatSendParams {
-    const STRICT: &'static [&'static str] = &["reply_to", "thread", "files"];
+    const STRICT: &'static [&'static str] = &["reply_to", "thread", "files", "markup", "mentions"];
+}
+
+/// Somebody named in a text.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMention {
+    /// As it is in the text, wherever it is.
+    pub text: String,
+    /// As `chat.members` has it.
+    pub id: String,
+}
+
+/// `chat.members`: whom to mention, for what was typed of a name.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMembersParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    #[serde(default)]
+    pub typed: String,
+}
+
+impl Params for ChatMembersParams {
+    const STRICT: &'static [&'static str] = &["typed"];
 }
 
 /// A file on this machine, which is copied.
@@ -1756,10 +1786,17 @@ pub struct ChatEditParams {
     pub account_id: String,
     pub message_id: i64,
     pub text: String,
+    /// Whether the text is what the message's `source` was made into, and not
+    /// its words alone.
+    #[serde(default)]
+    pub markup: bool,
+    /// Who the names put in are.
+    #[serde(default)]
+    pub mentions: Vec<ChatMention>,
 }
 
 impl Params for ChatEditParams {
-    const STRICT: &'static [&'static str] = &[];
+    const STRICT: &'static [&'static str] = &["markup", "mentions"];
 }
 
 /// `chat.delete`: delete a message, here or for everyone in the chat.

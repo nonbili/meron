@@ -267,6 +267,20 @@ pub struct Offers {
     pub leave: bool,
     /// Chats with one person as well.
     pub leave_direct: bool,
+    /// Messages can have links under other words, and quotes, in them.
+    pub blocks: bool,
+}
+
+/// Somebody in a conversation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Member {
+    /// As an actor.
+    pub id: String,
+    pub name: String,
+    /// What tells them from others of that name, if anything does.
+    pub handle: String,
+    /// Whether `@` and the handle are a mention, with no need to say whose.
+    pub handle_is_enough: bool,
 }
 
 /// What the sign-in screen shows next.
@@ -395,6 +409,17 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// one to show.
     async fn act(&self, _action: Action, _sink: Sink) -> Result<Option<String>> {
         bail!("Meron can't do this here yet");
+    }
+
+    /// Who is in a conversation, and whether that is everybody or only those
+    /// that `typed` may mean.
+    async fn members(
+        &self,
+        _conversation: &str,
+        _typed: &str,
+        _sink: Sink,
+    ) -> Result<(Vec<Member>, bool)> {
+        bail!("nobody knows who is in it");
     }
 
     /// Windows look again on [`super::store::ChatEvent::Status`].

@@ -36,7 +36,8 @@ gains something.
 | Delete for everyone | ✅ others' too, in direct chats or as admin | 🟡 own only | ✅ others' too, as moderator |
 | React | ✅ eight preset emoji, or join an existing reaction | ✅ same | ✅ same |
 | Show formatting | ✅ | ✅ | ✅ |
-| Add formatting or mentions | ❌ | ❌ | ❌ |
+| Add formatting | ✅ as typed (below), or from the formatting menu | ✅ same, without links and quotes, which Signal doesn't have | ✅ |
+| Mention people | ✅ | ✅ | ✅ |
 | Read receipts, both ways | ✅ | ✅ follows the account setting | ✅ always sent |
 | Typing indicator | 🟡 receive only | 🟡 receive only | 🟡 receive only |
 | Disappearing messages | 🟡 honoured, can't set the timer | 🟡 honoured, can't set the timer | — |
@@ -53,6 +54,27 @@ gains something.
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
 | Desktop | 🟡 needs API credentials | ✅ | ✅ |
 | Android | ❌ only generated protocol types | ❌ same | ❌ same |
+
+## Formatting
+
+Marks become formatting when a message is sent, and are there again when it is
+edited:
+
+| Typed | Becomes |
+|---|---|
+| `**words**` | bold |
+| `_words_` | italic |
+| `~~words~~` | struck through |
+| `\|\|words\|\|` | hidden until clicked |
+| `` `words` `` | code |
+| lines between two of ` ``` ` | a block of code |
+| `[words](https://example.org)` | a link |
+| lines that begin with `> ` | a quote |
+
+Marks inside words, as in `snake_case`, are only characters. The parser is
+`meron-core/src/chat/markup.rs`. A message with formatting that can't be typed
+this way, such as bold inside a word, is edited as plain text and keeps its looks
+where the words stay.
 
 ## Known limits
 
@@ -73,6 +95,8 @@ gains something.
   on this computer until the account is signed out, and show again on rejoining.
 - Unread messages in threads count with the chat, so reading its main timeline
   in another Matrix app marks them read as well.
+- Two people of the same name in a Telegram or Signal group, neither with a
+  username, can't both be mentioned in one message.
 - In a Matrix room that notifies about mentions only, a mention added by an edit,
   or in a message whose key comes late, isn't announced.
 - Matrix devices are verified against the account's own other devices. Other

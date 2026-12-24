@@ -6,6 +6,7 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeSet;
 
+use super::markup;
 use super::model::*;
 use super::store::{ChatStore, ConversationRow, MessageRow, TimelineCursor, file_name, source_id};
 use super::text::masked;
@@ -44,6 +45,8 @@ pub struct ChatAccount {
     /// one person.
     pub can_leave: bool,
     pub can_leave_direct: bool,
+    /// Whether messages can have links under other words, and quotes, in them.
+    pub can_quote: bool,
     /// Whether others can know that this device is the account's: `verified`,
     /// `unverified`, `asked` while another device of the account asks to
     /// compare, or empty where there is no such thing. See `chat.verify`.
@@ -70,6 +73,25 @@ pub struct ChatSignInStep {
     /// Whether signing in on a web page is another way, for a `username` or
     /// `password`.
     pub browser: bool,
+}
+
+/// Whom to mention.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMembers {
+    pub members: Vec<ChatMember>,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMember {
+    /// As `mentions` takes it, or empty where the text is enough.
+    pub id: String,
+    pub name: String,
+    /// What tells them from others of that name, or empty.
+    pub handle: String,
+    /// What to put in the message.
+    pub text: String,
 }
 
 /// How far having this device trusted has come.
@@ -205,6 +227,9 @@ pub struct ChatMessage {
     /// Whether anybody else has read it, for this account's own.
     pub seen: bool,
     pub runs: Vec<ChatTextRun>,
+    /// What one would type for this text with its formatting, for this
+    /// account's own. Empty where only the words themselves can be changed.
+    pub source: String,
     pub media: Vec<ChatMedia>,
     pub notice: Option<ChatNotice>,
     /// A kind of message Meron can't show, or empty.
@@ -384,6 +409,7 @@ fn read_cursor(cursor: &str) -> Option<TimelineCursor> {
 }
 
 /// Up to `limit` messages older than `cursor`, of one thread or of all.
+#[allow(clippy::too_many_arguments)]
 pub fn page(
     store: &ChatStore,
     account: &str,
@@ -392,6 +418,7 @@ pub fn page(
     cursor: &str,
     limit: u32,
     now: i64,
+    blocks: bool,
 ) -> Result<ChatPage> {
     let row = store.conversation(id)?;
     let info = row.map(|row| chat(store, account, row, now)).transpose()?;
@@ -434,7 +461,7 @@ pub fn page(
             (true, Some(own)) => own.id,
             _ => String::new(),
         };
-        let mut message = message(store, account, row, seen, missing_before)?;
+        let mut message = message(store, account, row, seen, missing_before, blocks)?;
         if !in_thread && !thread.is_empty() {
             message.replies = store.thread_size(chat, &thread)?;
         }
@@ -470,6 +497,7 @@ fn message(
     row: MessageRow,
     seen: bool,
     missing_before: bool,
+    blocks: bool,
 ) -> Result<ChatMessage> {
     let reply_to = match &row.reply_to {
         Some(target) => Some(match store.message_id(target)? {
@@ -505,6 +533,10 @@ fn message(
         _ => String::new(),
     };
     let content = row.content;
+    let source = match row.outgoing {
+        true => markup::write(&content, blocks).map(|(typed, _)| typed),
+        false => None,
+    };
     let notice = match content.notice {
         Some(notice) => {
             let mut names = Vec::new();
@@ -530,6 +562,7 @@ fn message(
         error,
         seen,
         runs: runs(&content.text, &content.entities),
+        source: source.unwrap_or_default(),
         media: content
             .media
             .into_iter()

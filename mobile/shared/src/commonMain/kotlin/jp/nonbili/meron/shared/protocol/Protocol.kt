@@ -892,6 +892,9 @@ data class ChatAccount(
     val canLeave: Boolean = false,
     @SerialName("can_leave_direct")
     val canLeaveDirect: Boolean = false,
+    /** Whether messages can have links under other words, and quotes, in them. */
+    @SerialName("can_quote")
+    val canQuote: Boolean = false,
     /**
      * Whether others can know that this device is the account's: `verified`,
      * `unverified`, `asked` while another device of the account asks to
@@ -957,6 +960,13 @@ data class ChatEditParams(
     @SerialName("message_id")
     val messageId: Long,
     val text: String,
+    /**
+     * Whether the text is what the message's `source` was made into, and not
+     * its words alone.
+     */
+    val markup: Boolean = false,
+    /** Who the names put in are. */
+    val mentions: List<ChatMention> = emptyList(),
 )
 
 @Serializable
@@ -1087,6 +1097,42 @@ data class ChatMedia(
 )
 
 @Serializable
+data class ChatMember(
+    /** As `mentions` takes it, or empty where the text is enough. */
+    val id: String = "",
+    val name: String = "",
+    /** What tells them from others of that name, or empty. */
+    val handle: String = "",
+    /** What to put in the message. */
+    val text: String = "",
+)
+
+/** Whom to mention. */
+@Serializable
+data class ChatMembers(
+    val members: List<ChatMember> = emptyList(),
+)
+
+/** `chat.members`: whom to mention, for what was typed of a name. */
+@Serializable
+data class ChatMembersParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val typed: String = "",
+)
+
+/** Somebody named in a text. */
+@Serializable
+data class ChatMention(
+    /** As it is in the text, wherever it is. */
+    val text: String,
+    /** As `chat.members` has it. */
+    val id: String,
+)
+
+@Serializable
 data class ChatMessage(
     val id: Long = 0L,
     /** Tells senders apart; empty when unknown. */
@@ -1108,6 +1154,11 @@ data class ChatMessage(
     /** Whether anybody else has read it, for this account's own. */
     val seen: Boolean = false,
     val runs: List<ChatTextRun> = emptyList(),
+    /**
+     * What one would type for this text with its formatting, for this
+     * account's own. Empty where only the words themselves can be changed.
+     */
+    val source: String = "",
     val media: List<ChatMedia> = emptyList(),
     val notice: ChatNotice? = null,
     /** A kind of message Meron can't show, or empty. */
@@ -1268,6 +1319,10 @@ data class ChatSendParams(
     val thread: String = "",
     /** What to send with it, each file in a message of its own. */
     val files: List<ChatSendFile> = emptyList(),
+    /** Whether marks in the text, as in `**bold**`, are formatting. */
+    val markup: Boolean = false,
+    /** Who the names in the text are. */
+    val mentions: List<ChatMention> = emptyList(),
 )
 
 /**

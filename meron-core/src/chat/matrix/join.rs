@@ -199,19 +199,19 @@ impl Shared {
             }
             Action::Archive { .. } => bail!("Matrix has no archive"),
             Action::Leave { conversation } => {
+                // Before the server says so to whatever syncs meanwhile.
+                let leaving = |leaving: Option<&bool>| write(LEAVING, &conversation, leaving);
+                self.store.write_private(&[leaving(Some(&true))?])?;
                 let to = path(&["rooms", &conversation, "leave"]);
                 if let Err(err) = client.post(&to, &json!({})).await
                     // It was left elsewhere, or the server doesn't have it any more.
                     && !refused(&err).is_some_and(|refused| matches!(refused.status, 403 | 404))
                 {
+                    self.store.write_private(&[leaving(None)?])?;
                     return Err(err);
                 }
-                let mut batch = ChangeBatch::default();
-                batch
-                    .private
-                    .push(write(LEAVING, &conversation, Some(&true))?);
-                batch.changes = vec![Change::ConversationLeft(conversation)];
-                sink.commit(batch).await?;
+                let left = Change::ConversationLeft(conversation);
+                sink.commit(ChangeBatch::new(vec![left])).await?;
                 Ok(None)
             }
         }
@@ -237,16 +237,10 @@ impl Shared {
             if room.is_some_and(|room| room.left || room.members > 2) {
                 continue;
             }
-            let member = path(&["rooms", id, "state", "m.room.member", user]);
-            let member = match client.get(&member).await {
-                Ok(member) => member,
-                // This account isn't in it, or they never were.
-                Err(err) if refused(&err).is_some_and(|r| matches!(r.status, 403 | 404)) => {
-                    continue;
-                }
-                Err(err) => return Err(err),
-            };
-            if matches!(member["membership"].as_str(), Some("join" | "invite")) {
+            // One that was left still says who was in it then.
+            if is_in(client, id, me, &["join"]).await?
+                && is_in(client, id, user, &["join", "invite"]).await?
+            {
                 self.appears(id, None, sink).await?;
                 return Ok(Some(id.into()));
             }
@@ -344,6 +338,19 @@ impl Shared {
         }
         turn.done();
         Ok(())
+    }
+}
+
+/// Whether somebody's membership of a room is one of these.
+async fn is_in(client: &Client, room: &str, user: &str, how: &[&str]) -> Result<bool> {
+    let member = path(&["rooms", room, "state", "m.room.member", user]);
+    match client.get(&member).await {
+        Ok(member) => Ok(member["membership"]
+            .as_str()
+            .is_some_and(|is| how.contains(&is))),
+        // This account isn't in it, or they never were.
+        Err(err) if refused(&err).is_some_and(|r| matches!(r.status, 403 | 404)) => Ok(false),
+        Err(err) => Err(err),
     }
 }
 

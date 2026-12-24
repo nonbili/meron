@@ -1360,3 +1360,61 @@ async fn chats_begin_with_an_address() {
     let nobody = join("@nobody").await.unwrap_err();
     assert!(nobody.to_string().contains("Nobody"), "{nobody}");
 }
+
+#[tokio::test]
+async fn those_in_a_group_can_be_mentioned() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "c100").await;
+    let adapter = server.connect(&store, QUEUE);
+    let mut ada = user(71, "Ada");
+    ada.last_name = Some("L".into());
+    let mut bob = user(72, "Bob");
+    bob.username = Some("bob_b".into());
+    let mut gone = user(73, "");
+    gone.deleted = true;
+    let users = || [&ada, &bob, &gone].map(|user| user.clone().into()).to_vec();
+    let found = tl::types::channels::ChannelParticipants {
+        count: 3,
+        participants: Vec::new(),
+        chats: Vec::new(),
+        users: users(),
+    };
+    let found = tl::enums::channels::ChannelParticipants::from(found);
+    server.answer::<f::channels::GetParticipants>(Ok(found.to_bytes()));
+    let answer = adapter.members("c100", "b", sink(&store)).await.unwrap();
+    let member = |id: &str, name: &str, handle: &str| Member {
+        id: id.into(),
+        name: name.into(),
+        handle: handle.into(),
+        handle_is_enough: !handle.is_empty(),
+    };
+    let both = vec![member("u71", "Ada L", ""), member("u72", "Bob", "bob_b")];
+    assert_eq!(answer, (both, false));
+    let asked = server.requests::<f::channels::GetParticipants>();
+    let tl::enums::ChannelParticipantsFilter::ChannelParticipantsMentions(filter) =
+        &asked[0].filter
+    else {
+        panic!("another filter");
+    };
+    assert_eq!(filter.q.as_deref(), Some("b"));
+
+    // They can be named in a message now.
+    let content = Content {
+        entities: vec![Entity {
+            start: 3,
+            end: 9,
+            kind: EntityKind::Mention {
+                actor: "u71".into(),
+            },
+        }],
+        ..Content::text("hi @Ada L")
+    };
+    let sent = super::convert::entities(&content, &adapter.peers);
+    let [tl::enums::MessageEntity::InputMessageEntityMentionName(mention)] = &*sent else {
+        panic!("{sent:?}");
+    };
+    let tl::enums::InputUser::User(to) = &mention.user_id else {
+        panic!("{mention:?}");
+    };
+    assert_eq!((to.user_id, to.access_hash), (71, 71_000));
+}

@@ -240,11 +240,21 @@ impl ChatAdapter for TelegramAdapter {
             archive: true,
             leave: true,
             leave_direct: false,
+            blocks: true,
         }
     }
 
     async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
         self.do_action(action, sink).await
+    }
+
+    async fn members(
+        &self,
+        conversation: &str,
+        typed: &str,
+        sink: Sink,
+    ) -> Result<(Vec<Member>, bool)> {
+        self.find_members(conversation, typed, sink).await
     }
 
     fn can_download(&self) -> bool {

@@ -720,6 +720,8 @@ export type ChatAccount = {
    */
   can_leave: boolean
   can_leave_direct: boolean
+  /** Whether messages can have links under other words, and quotes, in them. */
+  can_quote: boolean
   /**
    * Whether others can know that this device is the account's: `verified`,
    * `unverified`, `asked` while another device of the account asks to
@@ -771,6 +773,13 @@ export type ChatEditParams = {
   account_id: string
   message_id: number
   text: string
+  /**
+   * Whether the text is what the message's `source` was made into, and not
+   * its words alone.
+   */
+  markup?: boolean
+  /** Who the names put in are. */
+  mentions?: ChatMention[]
 }
 
 export type ChatEmoji = {
@@ -873,6 +882,36 @@ export type ChatMedia = {
   file: string
 }
 
+export type ChatMember = {
+  /** As `mentions` takes it, or empty where the text is enough. */
+  id: string
+  name: string
+  /** What tells them from others of that name, or empty. */
+  handle: string
+  /** What to put in the message. */
+  text: string
+}
+
+/** Whom to mention. */
+export type ChatMembers = {
+  members: ChatMember[]
+}
+
+/** `chat.members`: whom to mention, for what was typed of a name. */
+export type ChatMembersParams = {
+  account_id: string
+  chat_id: number
+  typed?: string
+}
+
+/** Somebody named in a text. */
+export type ChatMention = {
+  /** As it is in the text, wherever it is. */
+  text: string
+  /** As `chat.members` has it. */
+  id: string
+}
+
 export type ChatMessage = {
   id: number
   /** Tells senders apart; empty when unknown. */
@@ -892,6 +931,11 @@ export type ChatMessage = {
   /** Whether anybody else has read it, for this account's own. */
   seen: boolean
   runs: ChatTextRun[]
+  /**
+   * What one would type for this text with its formatting, for this
+   * account's own. Empty where only the words themselves can be changed.
+   */
+  source: string
   media: ChatMedia[]
   notice: ChatNotice | null
   /** A kind of message Meron can't show, or empty. */
@@ -1023,6 +1067,10 @@ export type ChatSendParams = {
   thread?: string
   /** What to send with it, each file in a message of its own. */
   files?: ChatSendFile[]
+  /** Whether marks in the text, as in `**bold**`, are formatting. */
+  markup?: boolean
+  /** Who the names in the text are. */
+  mentions?: ChatMention[]
 }
 
 /**

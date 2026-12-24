@@ -833,3 +833,101 @@ async fn a_chat_is_muted_and_left() {
     }
     panic!("the chat is still there");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_written_has_formatting_and_mentions() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.push(Change::Actor(ActorPatch {
+        name: Some("Cleo".into()),
+        ..ActorPatch::new("cleo")
+    }));
+    f.server.push(Change::Message(RemoteMessage {
+        refs: vec![RemoteRef::new("other", "o1")],
+        sender: Some("cleo".into()),
+        ..RemoteMessage::new("other", 1, 1000, Content::text("I'm here"))
+    }));
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["last_message"]["text"] == "hello").await;
+    let members = async |chat: &Value, typed: &str| {
+        let params = json!({ "account_id": account, "chat_id": chat["id"], "typed": typed });
+        let found = f.ask("chat.members", params).await;
+        let found = found["members"].as_array().unwrap().clone();
+        let found = found
+            .iter()
+            .map(|one| (one["id"].clone(), one["text"].clone()));
+        found.collect::<Vec<_>>()
+    };
+    let bob = (json!("bob"), json!("@Bob B"));
+    assert_eq!(
+        members(&chat, "bo").await,
+        [(json!("u3"), json!("@Bo_b_")), bob.clone()]
+    );
+    assert_eq!(members(&chat, "bob").await, [bob]);
+    assert_eq!(members(&chat, "ada").await, []);
+    // Where the service doesn't say, those who wrote will do.
+    let list = f.ask("chat.list", json!({})).await;
+    let list = list["chats"].as_array().unwrap();
+    let other = list.iter().find(|other| other["id"] != chat["id"]).unwrap();
+    assert_eq!(members(other, "c").await, [(json!("cleo"), json!("@Cleo"))]);
+
+    let send = json!({
+        "account_id": account, "chat_id": chat["id"], "markup": true,
+        "text": "**hi @Bo_b_**, see [this](https://x.org)",
+        "mentions": [{ "text": "@Bo_b_", "id": "u3" }],
+    });
+    let sent = f.ask("chat.send", send.clone()).await["message_id"].clone();
+    let look = async |done: &dyn Fn(&Value) -> bool| {
+        for _ in 0..500 {
+            let messages = f.messages(&chat).await;
+            let found = messages
+                .into_iter()
+                .find(|message| message["id"] == sent)
+                .unwrap();
+            if done(&found) {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("it never got there");
+    };
+    let message = look(&|message| message["state"] == "ok").await;
+    assert_eq!(message["source"], send["text"]);
+    let runs = |message: &Value| -> Vec<(String, String)> {
+        let runs = message["runs"].as_array().unwrap().iter();
+        let runs = runs.map(|run| {
+            let styles = run["styles"].as_array().unwrap().iter();
+            let styles: Vec<_> = styles.map(|style| style.as_str().unwrap()).collect();
+            (run["text"].as_str().unwrap().to_string(), styles.join(" "))
+        });
+        runs.collect()
+    };
+    let run = |text: &str, styles: &str| (text.to_string(), styles.to_string());
+    assert_eq!(
+        runs(&message),
+        [
+            run("hi ", "bold"),
+            run("@Bo_b_", "bold mention"),
+            run(", see ", ""),
+            run("this", "link")
+        ]
+    );
+
+    // Whom it mentioned already needn't be said again.
+    let edit = json!({
+        "account_id": account, "message_id": sent, "markup": true,
+        "text": "hi @Bo_b_ and @Bob B, _see_ [this](https://x.org)",
+        "mentions": [{ "text": "@Bob B", "id": "bob" }],
+    });
+    f.ask("chat.edit", edit.clone()).await;
+    let message = look(&|message| message["source"] == edit["text"]).await;
+    let mentions = runs(&message).into_iter().filter(|run| run.1 == "mention");
+    assert_eq!(mentions.count(), 2);
+
+    // As it is, for those who don't ask for more.
+    let plain = json!({ "account_id": account, "chat_id": chat["id"], "text": "**a**" });
+    let id = f.ask("chat.send", plain).await["message_id"].clone();
+    let messages = f.messages(&chat).await;
+    let message = messages.iter().find(|message| message["id"] == id).unwrap();
+    assert_eq!((text(message), &message["source"]), ("**a**", &json!("")));
+}

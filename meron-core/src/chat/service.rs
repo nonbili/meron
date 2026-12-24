@@ -10,9 +10,10 @@ use tokio::sync::{RwLock, broadcast, watch};
 
 use super::accounts::Accounts;
 use super::adapter::{
-    Action, AuthInput, AuthStep, ChatAdapter, Ephemeral, Offers, Picture, Trust, VerifyInput,
-    VerifyStep,
+    Action, AuthInput, AuthStep, ChatAdapter, Ephemeral, Member, Offers, Picture, Trust,
+    VerifyInput, VerifyStep,
 };
+use super::members;
 use super::model::ConversationKind;
 use super::runtime::{AccountRuntime, expire, now_ms};
 use super::store::{ChatEvent, ChatStore, MessageRow, source_id};
@@ -226,6 +227,8 @@ pub struct Chats {
     adding: tokio::sync::Mutex<()>,
     /// How many files may be fetched at once.
     downloads: tokio::sync::Semaphore,
+    /// Held while asking who is in a chat.
+    members: tokio::sync::Mutex<members::Known>,
 }
 
 /// A file being fetched, removed unless it was moved to its place.
@@ -251,6 +254,7 @@ impl Chats {
             listener,
             running: Mutex::default(),
             sign_ins: Mutex::default(),
+            members: tokio::sync::Mutex::default(),
             adding: Default::default(),
             downloads: tokio::sync::Semaphore::new(DOWNLOADS),
         });
@@ -575,6 +579,71 @@ impl Chats {
             Some(conversation) => self.store(account)?.conversation_id(&conversation),
             None => Ok(None),
         }
+    }
+
+    /// Whether messages there can have links and quotes in them.
+    pub fn has_blocks(&self, account: &str) -> Result<bool> {
+        let account = self.account(account)?;
+        Ok(account
+            .adapter
+            .as_ref()
+            .is_some_and(|adapter| adapter.offers().blocks))
+    }
+
+    /// Whom to mention in a chat for what was typed so far, each with what to
+    /// type for them.
+    pub async fn members(
+        &self,
+        id: &str,
+        chat: i64,
+        typed: &str,
+    ) -> Result<Vec<(Member, String, bool)>> {
+        let account = self.account(id)?;
+        let store = account.store.clone();
+        let (conversation, recent) = tokio::task::spawn_blocking(move || {
+            let row = store.conversation(chat)?.context("The chat is gone")?;
+            anyhow::Ok((row.remote_id, members::from_senders(&store, chat)?))
+        })
+        .await??;
+        let me = match &account.adapter {
+            Some(adapter) => adapter.identity()?,
+            None => None,
+        };
+        let suggest = |all: &[Member]| {
+            let found = members::matching(all, &recent, typed, me.as_deref()).into_iter();
+            found
+                .map(|member| {
+                    let (text, enough) = members::written(&member, all);
+                    (member, text, enough)
+                })
+                .collect()
+        };
+        let mut known = self.members.lock().await;
+        if let Some(all) = known.get(id, &conversation) {
+            return Ok(suggest(all));
+        }
+        let ask = self.while_running(id, async |runtime| {
+            runtime.members(&conversation, typed).await
+        });
+        let answer = tokio::time::timeout(members::PATIENCE, ask).await;
+        Ok(match answer.map_err(anyhow::Error::from).flatten() {
+            Ok((all, true)) => {
+                let found = suggest(&all);
+                known.put(id, &conversation, all, false);
+                found
+            }
+            Ok((some, false)) => suggest(&some),
+            Err(err) => {
+                crate::mlog!(
+                    crate::log::Level::Warn,
+                    "chat",
+                    "asking who is in a chat: {err:#}"
+                );
+                let found = suggest(&recent);
+                known.put(id, &conversation, recent.clone(), true);
+                found
+            }
+        })
     }
 
     pub async fn verify(&self, account: &str, input: VerifyInput) -> Result<VerifyStep> {

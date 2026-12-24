@@ -623,6 +623,8 @@ type ChatAccount struct {
 	// one person.
 	CanLeave       bool `json:"can_leave"`
 	CanLeaveDirect bool `json:"can_leave_direct"`
+	// Whether messages can have links under other words, and quotes, in them.
+	CanQuote bool `json:"can_quote"`
 	// Whether others can know that this device is the account's: `verified`,
 	// `unverified`, `asked` while another device of the account asks to
 	// compare, or empty where there is no such thing. See `chat.verify`.
@@ -670,6 +672,11 @@ type ChatEditParams struct {
 	AccountID string `json:"account_id"`
 	MessageID int64  `json:"message_id"`
 	Text      string `json:"text"`
+	// Whether the text is what the message's `source` was made into, and not
+	// its words alone.
+	Markup *bool `json:"markup,omitempty"`
+	// Who the names put in are.
+	Mentions []ChatMention `json:"mentions,omitempty"`
 }
 
 type ChatEmoji struct {
@@ -768,6 +775,36 @@ type ChatMedia struct {
 	File string `json:"file"`
 }
 
+type ChatMember struct {
+	// As `mentions` takes it, or empty where the text is enough.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// What tells them from others of that name, or empty.
+	Handle string `json:"handle"`
+	// What to put in the message.
+	Text string `json:"text"`
+}
+
+// Whom to mention.
+type ChatMembers struct {
+	Members []ChatMember `json:"members"`
+}
+
+// `chat.members`: whom to mention, for what was typed of a name.
+type ChatMembersParams struct {
+	AccountID string  `json:"account_id"`
+	ChatID    int64   `json:"chat_id"`
+	Typed     *string `json:"typed,omitempty"`
+}
+
+// Somebody named in a text.
+type ChatMention struct {
+	// As it is in the text, wherever it is.
+	Text string `json:"text"`
+	// As `chat.members` has it.
+	ID string `json:"id"`
+}
+
 type ChatMessage struct {
 	ID int64 `json:"id"`
 	// Tells senders apart; empty when unknown.
@@ -783,10 +820,13 @@ type ChatMessage struct {
 	// Why sending failed, or empty.
 	Error string `json:"error"`
 	// Whether anybody else has read it, for this account's own.
-	Seen   bool          `json:"seen"`
-	Runs   []ChatTextRun `json:"runs"`
-	Media  []ChatMedia   `json:"media"`
-	Notice *ChatNotice   `json:"notice"`
+	Seen bool          `json:"seen"`
+	Runs []ChatTextRun `json:"runs"`
+	// What one would type for this text with its formatting, for this
+	// account's own. Empty where only the words themselves can be changed.
+	Source string      `json:"source"`
+	Media  []ChatMedia `json:"media"`
+	Notice *ChatNotice `json:"notice"`
 	// A kind of message Meron can't show, or empty.
 	Unsupported string         `json:"unsupported"`
 	ReplyTo     *ChatQuote     `json:"reply_to"`
@@ -906,6 +946,10 @@ type ChatSendParams struct {
 	Thread *string `json:"thread,omitempty"`
 	// What to send with it, each file in a message of its own.
 	Files []ChatSendFile `json:"files,omitempty"`
+	// Whether marks in the text, as in `**bold**`, are formatting.
+	Markup *bool `json:"markup,omitempty"`
+	// Who the names in the text are.
+	Mentions []ChatMention `json:"mentions,omitempty"`
 }
 
 // `chat.set`: change where a chat is listed and whether it is announced, on
