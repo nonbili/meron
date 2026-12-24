@@ -386,6 +386,7 @@ private class DocumentPickerDelegate(
 private class IosPlatformServices(
     override val mailTranslator: MailTranslator?,
 ) : PlatformServices {
+    override val deviceContacts = IosDeviceContacts()
     private val authPresentationContext = IosAuthPresentationContext()
     private var authSession: ASWebAuthenticationSession? = null
 

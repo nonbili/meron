@@ -108,6 +108,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "mobile.app.show_unified_inbox_v1",
     "mobile.app.show_unread_badges_v1",
     "mobile.app.suggest_contacts_from_v1",
+    // The system grants contacts access per device.
+    "mobile.app.suggest_device_contacts_v1",
     "mobile.kanban.active_kanban_board_id_v1",
     "mobile.kanban.kanban_search_folder_scope_v1",
     "openpgp_refetch_encrypted_cached_without_openpgp",

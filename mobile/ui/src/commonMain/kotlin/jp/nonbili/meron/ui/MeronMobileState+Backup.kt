@@ -373,6 +373,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 suggestContactsFrom = prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone")
             }
 
+            settingKeyFor(SUGGEST_DEVICE_CONTACTS_PREF) -> {
+                suggestDeviceContacts = loadAppBoolean(prefs, SUGGEST_DEVICE_CONTACTS_PREF, false)
+            }
+
             settingKeyFor(LIVE_MAIL_PUSH_PREF) -> {
                 liveMailPushEnabled = loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false)
                 mobileHost.syncLiveMailPush(liveMailPushEnabled)

@@ -122,6 +122,8 @@ class AndroidPlatformServices(
             }
         }
 
+    override val deviceContacts = AndroidDeviceContacts(activity)
+
     override fun openUrl(url: String) {
         if (!tryOpenUrl(url)) Toast.makeText(activity, R.string.mobile_android_link_open_failed, Toast.LENGTH_SHORT).show()
     }

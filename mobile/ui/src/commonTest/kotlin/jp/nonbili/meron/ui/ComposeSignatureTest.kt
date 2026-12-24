@@ -92,6 +92,50 @@ class ComposeSignatureTest {
         }
 
     @Test
+    fun deviceContactsAreSuggestedOnceTheUserAllowsThem() =
+        runBlocking {
+            val contacts = FakeDeviceContacts()
+            val state = composeState(this, services = FakePlatformServices(contacts))
+            state.openCompose()
+
+            state.loadRecipientSuggestions("to", "da")
+            state.recipientSuggestionJob?.join()
+            assertTrue(state.recipientSuggestions.isEmpty())
+
+            state.changeSuggestDeviceContacts(true)
+            assertFalse(state.suggestDeviceContacts)
+            assertTrue(state.deviceContactsRefused)
+
+            contacts.answer = true
+            state.changeSuggestDeviceContacts(true)
+            assertTrue(state.suggestDeviceContacts)
+            assertFalse(state.deviceContactsRefused)
+            state.loadRecipientSuggestions("to", "da")
+            state.recipientSuggestionJob?.join()
+            assertEquals(listOf(ContactSuggestion("Dan", "dan@example.com")), state.recipientSuggestions)
+
+            // Taken back in the system settings.
+            contacts.granted = false
+            state.loadRecipientSuggestions("to", "da")
+            state.recipientSuggestionJob?.join()
+            assertTrue(state.recipientSuggestions.isEmpty())
+        }
+
+    @Test
+    fun aRefusalIsForgottenOnceAccessIsAllowedInTheSystemSettings() {
+        val contacts = FakeDeviceContacts()
+        val state = composeState(services = FakePlatformServices(contacts))
+        state.changeSuggestDeviceContacts(true)
+        assertTrue(state.deviceContactsRefused)
+
+        contacts.granted = true
+        state.changeSuggestDeviceContacts(true)
+        state.changeSuggestDeviceContacts(false)
+
+        assertFalse(state.deviceContactsRefused)
+    }
+
+    @Test
     fun anEmptyTokenClearsTheListWithoutALookup() =
         runBlocking {
             val lookups = Channel<String>(Channel.UNLIMITED)
@@ -549,8 +593,9 @@ class ComposeSignatureTest {
     private fun composeState(
         scope: CoroutineScope = CoroutineScope(EmptyCoroutineContext),
         core: MeronCore = FakeCore(),
+        services: PlatformServices = FakePlatformServices(),
     ): MeronMobileState {
-        val state = testState(scope, core)
+        val state = testState(scope, core, services)
         state.coreAccounts =
             listOf(
                 account("a", SignatureSpec("custom", "<p>From A</p>")),
@@ -570,6 +615,7 @@ class ComposeSignatureTest {
     private fun testState(
         scope: CoroutineScope,
         core: MeronCore = FakeCore(),
+        services: PlatformServices = FakePlatformServices(),
     ): MeronMobileState =
         MeronMobileState(
             scope = scope,
@@ -577,13 +623,32 @@ class ComposeSignatureTest {
             coreLoaded = true,
             prefs = FakePreferences(),
             kanbanPrefs = FakePreferences(),
-            services = FakePlatformServices(),
+            services = services,
             locale = FakeLocaleController(),
             mobileHost = DefaultMobileHost(),
             settingsMirror = SettingsMirror(FakeCore(), FakePreferences()) { true },
         )
 
-    private class FakePlatformServices : PlatformServices {
+    private class FakeDeviceContacts : DeviceContacts {
+        var answer = false
+        var granted = false
+
+        override fun allowed(): Boolean = granted
+
+        override fun requestAccess(onResult: (Boolean) -> Unit) {
+            granted = answer
+            onResult(answer)
+        }
+
+        override fun search(
+            query: String,
+            limit: Int,
+        ): List<ContactSuggestion> = listOf(ContactSuggestion("Dan", "dan@example.com"))
+    }
+
+    private class FakePlatformServices(
+        override val deviceContacts: DeviceContacts? = null,
+    ) : PlatformServices {
         override fun openUrl(url: String) {}
 
         override fun openOAuthUrl(

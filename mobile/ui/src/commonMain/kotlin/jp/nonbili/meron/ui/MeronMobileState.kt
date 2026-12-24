@@ -542,6 +542,10 @@ internal class MeronMobileState(
     var pullToClose by mutableStateOf(loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true))
     var quoteReplies by mutableStateOf(loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false))
     var suggestContactsFrom by mutableStateOf(prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone"))
+    var suggestDeviceContacts by mutableStateOf(loadAppBoolean(prefs, SUGGEST_DEVICE_CONTACTS_PREF, false))
+
+    /** The user just refused access to them, which only the system settings may undo. */
+    var deviceContactsRefused by mutableStateOf(false)
     var liveMailPushEnabled by mutableStateOf(loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false))
     var backgroundSyncEnabled by mutableStateOf(loadAppBoolean(prefs, BACKGROUND_SYNC_ENABLED_PREF, true))
     var notificationActions by mutableStateOf(loadNotificationActions(prefs))

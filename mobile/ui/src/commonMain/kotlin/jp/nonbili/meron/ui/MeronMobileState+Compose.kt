@@ -59,6 +59,7 @@ import jp.nonbili.meron.shared.toSaveDraftParams
 import jp.nonbili.meron.shared.toSendMailParams
 import jp.nonbili.meron.shared.untrustedCertificateProtocol
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -289,17 +290,84 @@ internal fun MeronMobileState.loadRecipientSuggestions(
     recipientSuggestionJob =
         scope.launch {
             delay(RECIPIENT_SUGGESTION_DEBOUNCE_MS)
-            val result =
+            val from = suggestContactsFrom
+            val deviceContacts = services.deviceContacts.takeIf { suggestDeviceContacts }
+            // Asked together, so the device's contacts don't wait for a slow server.
+            val onDevice =
+                async(ioDispatcher) {
+                    runCatching {
+                        deviceContacts
+                            ?.takeIf { it.allowed() }
+                            ?.search(query, RECIPIENT_SUGGESTION_LIMIT)
+                            .orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+            val known =
                 runCatching {
                     withContext(ioDispatcher) {
-                        MobileMailCommandClient(core).suggestContacts(
-                            ContactSuggestParams(accountId = accountId, query = query, limit = 6, from = suggestContactsFrom),
+                        parseContactSuggestResponse(
+                            MobileMailCommandClient(core).suggestContacts(
+                                ContactSuggestParams(
+                                    accountId = accountId,
+                                    query = query,
+                                    limit = RECIPIENT_SUGGESTION_LIMIT,
+                                    from = from,
+                                ),
+                            ),
                         )
                     }
-                }
+                }.getOrDefault(emptyList())
+            val merged = mergeRecipientSuggestions(known, onDevice.await())
             if (generation != recipientSuggestionGeneration || !recipientSuggestionsCurrent(field, accountId)) return@launch
-            recipientSuggestions = result.map { parseContactSuggestResponse(it) }.getOrDefault(emptyList())
+            recipientSuggestions = merged
         }
+}
+
+private const val RECIPIENT_SUGGESTION_LIMIT = 6
+
+/** Places in a full list kept for the device's contacts. */
+private const val DEVICE_SUGGESTION_PLACES = 2
+
+/**
+ * Meron's own suggestions first, as it ranks them by the user's mail, then the
+ * [device] contacts it doesn't already list. Those keep a few places, or a
+ * short query that much of the mail matches would never show one.
+ */
+internal fun mergeRecipientSuggestions(
+    known: List<ContactSuggestion>,
+    device: List<ContactSuggestion>,
+): List<ContactSuggestion> {
+    val listed = known.map { it.addr.lowercase() }.toSet()
+    val added = device.filter { it.addr.lowercase() !in listed }.distinctBy { it.addr.lowercase() }
+    val kept = known.take(RECIPIENT_SUGGESTION_LIMIT - minOf(added.size, DEVICE_SUGGESTION_PLACES))
+    return kept + added.take(RECIPIENT_SUGGESTION_LIMIT - kept.size)
+}
+
+/** Turns device contacts in autocomplete on or off, asking for access first. */
+internal fun MeronMobileState.changeSuggestDeviceContacts(enabled: Boolean) {
+    fun save(value: Boolean) {
+        suggestDeviceContacts = value
+        deviceContactsRefused = false
+        saveAppBoolean(prefs, SUGGEST_DEVICE_CONTACTS_PREF, value)
+    }
+
+    val contacts = services.deviceContacts
+    when {
+        !enabled || contacts == null -> {
+            save(false)
+        }
+
+        contacts.allowed() -> {
+            save(true)
+        }
+
+        else -> {
+            contacts.requestAccess { allowed ->
+                save(allowed)
+                deviceContactsRefused = !allowed
+            }
+        }
+    }
 }
 
 /** Long enough to skip the lookups a burst of typing would start, as on desktop. */

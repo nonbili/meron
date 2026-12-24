@@ -1,6 +1,7 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import jp.nonbili.meron.shared.ContactSuggestion
 
 /** Platform services for the current composition, provided by the root. */
 val LocalPlatformServices = staticCompositionLocalOf<PlatformServices> { error("PlatformServices not provided") }
@@ -31,6 +32,24 @@ enum class AttachmentOpenResult {
     Blocked,
 }
 
+/** The contacts kept on the device, which the user has to let the app read. */
+interface DeviceContacts {
+    /** Whether the user lets the app read them now; they may take it back in
+     *  the system settings at any time. */
+    fun allowed(): Boolean
+
+    /** Asks the user, and hands [onResult] the answer on the main thread. The
+     *  system answers no by itself once the user has refused for good. */
+    fun requestAccess(onResult: (Boolean) -> Unit)
+
+    /** Up to [limit] addresses whose contact's name or address matches
+     *  [query]. Blocks, so never call it on the main thread. */
+    fun search(
+        query: String,
+        limit: Int,
+    ): List<ContactSuggestion>
+}
+
 /** Platform actions the shared UI triggers but cannot perform itself. Provided by
  *  each host (Android Activity, iOS UIViewController). */
 interface PlatformServices {
@@ -39,6 +58,9 @@ interface PlatformServices {
     fun tryOpenUrl(url: String): Boolean = runCatching { openUrl(url) }.isSuccess
 
     val mailTranslator: MailTranslator? get() = null
+
+    /** Null where the host has no contacts to read. */
+    val deviceContacts: DeviceContacts? get() = null
 
     fun openOAuthUrl(
         url: String,

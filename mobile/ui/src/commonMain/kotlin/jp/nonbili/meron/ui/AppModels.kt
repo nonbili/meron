@@ -238,6 +238,9 @@ internal const val QUOTE_REPLIES_PREF = "quote_replies_v1"
 
 // Which addresses from mail recipient autocomplete offers: everyone, written, none.
 internal const val SUGGEST_CONTACTS_FROM_PREF = "suggest_contacts_from_v1"
+
+// Whether recipient autocomplete also searches the device's own contacts.
+internal const val SUGGEST_DEVICE_CONTACTS_PREF = "suggest_device_contacts_v1"
 internal const val NOTIFICATION_BANNER_DISMISSED_PREF = "notification_banner_dismissed_v1"
 internal const val LIVE_MAIL_PUSH_PREF = "live_mail_push_v1"
 internal const val BACKGROUND_SYNC_ENABLED_PREF = "background_sync_enabled_v1"

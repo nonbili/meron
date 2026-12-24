@@ -220,6 +220,10 @@ internal fun SettingsRouteContent(
                 suggestContactsFrom = from
                 prefs.putString(SUGGEST_CONTACTS_FROM_PREF, from)
             },
+            // Off when the user took the access back, so turning it on asks again.
+            suggestDeviceContacts = services.deviceContacts?.let { suggestDeviceContacts && it.allowed() },
+            deviceContactsRefused = deviceContactsRefused,
+            onSuggestDeviceContactsChange = { changeSuggestDeviceContacts(it) },
             markAsReadAfter = markAsReadAfter,
             onMarkAsReadAfterChange = { seconds ->
                 markAsReadAfter = seconds
