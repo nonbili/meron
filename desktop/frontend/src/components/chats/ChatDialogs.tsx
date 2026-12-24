@@ -48,7 +48,13 @@ function JoinDialog() {
   const [address, setAddress] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const chosen = (accounts.find(({ id }) => id === account) ?? accounts[0])?.id
+  const one = accounts.find(({ id }) => id === account) ?? accounts[0]
+  const chosen = one?.id
+  const hint = {
+    telegram: label('hintTelegram'),
+    signal: label('hintSignal'),
+    matrix: label('hintMatrix'),
+  }[one?.service ?? '']
   const close = () => chats$.joining.set(false)
 
   const join = async () => {
@@ -74,7 +80,6 @@ function JoinDialog() {
         }}
       >
         <p className="text-xs leading-relaxed text-secondary">{label('joinHint')}</p>
-        <Field label={label('address')} value={address} onChange={setAddress} disabled={busy} />
         {accounts.length > 1 && (
           <SelectInput
             aria-label={label('account')}
@@ -89,6 +94,8 @@ function JoinDialog() {
             ))}
           </SelectInput>
         )}
+        <Field label={label('address')} value={address} onChange={setAddress} disabled={busy} />
+        {hint && <p className="text-[0.6875rem] leading-relaxed text-secondary">{hint}</p>}
         <Problem>{error}</Problem>
         <Button type="submit" disabled={busy || !address.trim()}>
           {label('join')}

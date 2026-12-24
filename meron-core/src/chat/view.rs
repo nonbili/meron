@@ -36,6 +36,14 @@ pub struct ChatAccount {
     pub can_download: bool,
     /// Whether `chat.join` works for it.
     pub can_join: bool,
+    /// What `chat.set` can change.
+    pub can_mute: bool,
+    pub can_pin: bool,
+    pub can_archive: bool,
+    /// Whether `chat.leave` works for groups and channels, and for chats with
+    /// one person.
+    pub can_leave: bool,
+    pub can_leave_direct: bool,
     /// Whether others can know that this device is the account's: `verified`,
     /// `unverified`, `asked` while another device of the account asks to
     /// compare, or empty where there is no such thing. See `chat.verify`.
@@ -147,6 +155,8 @@ pub struct Chat {
     pub can_delete_for_me: bool,
     /// Whether any message can begin a thread, for those who may write.
     pub can_start_threads: bool,
+    /// Whether this account is in it, and not only was.
+    pub joined: bool,
 }
 
 /// A chat's newest message, in a line.
@@ -331,6 +341,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
         can_delete_others: can.delete_others,
         can_delete_for_me: can.delete_for_me,
         can_start_threads: can.start_threads,
+        joined: row.joined,
     })
 }
 

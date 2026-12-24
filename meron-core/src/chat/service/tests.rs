@@ -793,3 +793,43 @@ async fn an_account_has_the_picture_it_has_on_the_service() {
     assert_eq!(shown(&f).await, "");
     assert_eq!(std::fs::read_dir(folder(&f)).unwrap().count(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_is_muted_and_left() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let accounts = f.ask("chat.accounts", json!({})).await;
+    let offers = &accounts["accounts"][0];
+    assert_eq!(
+        [&offers["can_mute"], &offers["can_pin"]],
+        [&json!(true), &json!(false)]
+    );
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    assert_eq!(chat["joined"], true);
+    let of = |more: Value| {
+        let mut params = json!({ "account_id": account, "chat_id": chat["id"] });
+        for (key, value) in more.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        params
+    };
+    f.ask("chat.set", of(json!({ "muted": true }))).await;
+    f.chat(|chat| chat["muted"] == true).await;
+    assert!(
+        f.run("chat.set", of(json!({ "muted": "yes" })))
+            .await
+            .is_err()
+    );
+    let pin = f.run("chat.set", of(json!({ "pinned": true }))).await;
+    assert_eq!(pin.unwrap_err().to_string(), "not here");
+    f.ask("chat.leave", of(json!({}))).await;
+    for _ in 0..500 {
+        let list = f.ask("chat.list", json!({})).await;
+        if list["chats"] == json!([]) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the chat is still there");
+}

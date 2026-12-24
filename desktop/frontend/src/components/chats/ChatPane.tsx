@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { ArrowLeft, MessageCircle } from 'lucide-react'
+import { ArrowLeft, Ellipsis, MessageCircle } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
@@ -28,6 +28,7 @@ import { DropOverlay } from '../chat/DropOverlay'
 import { EmptyState } from '../empty-state/EmptyState'
 import { ChatBubble } from './ChatBubble'
 import { ChatComposer, drafts$, type Composing } from './ChatComposer'
+import { useChatMenu } from './ChatMenu'
 import { chatText, serviceName, useChatLabels } from './labels'
 
 /** How close to the oldest message, in pixels, to get the ones before it. */
@@ -209,6 +210,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
   }, [unread, atBottom, newest, seeking, target])
 
   const title = chat?.title || label('unknown')
+  const { open: openMenu, menu } = useChatMenu(chat)
   const gap = (before: number) => (
     <div className="my-3 flex justify-center">
       <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadMissing(before)}>
@@ -247,7 +249,9 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
                   : label('someoneTyping')}
           </p>
         </div>
+        {openMenu && !thread && <IconButton icon={Ellipsis} size="sm" label={label('more')} onClick={openMenu} />}
       </header>
+      {menu}
       {error && (
         <p role="alert" className="shrink-0 px-4 py-2 text-xs text-rose-500">
           {error}

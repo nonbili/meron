@@ -480,7 +480,7 @@ impl<'a> Converter<'a> {
                 value: key.clone(),
             });
         }
-        if key.is_some() && self.store.actor_name(sender)?.is_none() {
+        if key.is_some() && account::is_nameless(self.store, sender)? {
             self.batch.jobs.push(library::profile_job(sender));
         }
         Ok(())

@@ -15,6 +15,7 @@ import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { EmptyState } from '../empty-state/EmptyState'
 import { TextInput } from '../field/Field'
+import { useChatMenu } from './ChatMenu'
 import { kindText, serviceName, useChatLabels, type ChatLabels } from './labels'
 
 const SEARCH_DELAY_MS = 250
@@ -42,11 +43,13 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
   const typing = useValue(chats$.typing[chatKey(chat)])
   const title = chat.title || label('unknown')
   const failed = chat.last_message?.state === 'failed'
-  return (
+  const { open, menu } = useChatMenu(chat)
+  const row = (
     <button
       type="button"
       aria-current={active ? 'true' : undefined}
       onClick={() => void openChat(chat)}
+      onContextMenu={open}
       title={[title, service].filter(Boolean).join('\n')}
       className={rowClass(active)}
     >
@@ -95,6 +98,12 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
         </span>
       </span>
     </button>
+  )
+  return (
+    <>
+      {row}
+      {menu}
+    </>
   )
 }
 

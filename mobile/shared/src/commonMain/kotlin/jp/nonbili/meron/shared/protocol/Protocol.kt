@@ -854,6 +854,8 @@ data class Chat(
     /** Whether any message can begin a thread, for those who may write. */
     @SerialName("can_start_threads")
     val canStartThreads: Boolean = false,
+    /** Whether this account is in it, and not only was. */
+    val joined: Boolean = false,
 )
 
 @Serializable
@@ -875,6 +877,21 @@ data class ChatAccount(
     /** Whether `chat.join` works for it. */
     @SerialName("can_join")
     val canJoin: Boolean = false,
+    /** What `chat.set` can change. */
+    @SerialName("can_mute")
+    val canMute: Boolean = false,
+    @SerialName("can_pin")
+    val canPin: Boolean = false,
+    @SerialName("can_archive")
+    val canArchive: Boolean = false,
+    /**
+     * Whether `chat.leave` works for groups and channels, and for chats with
+     * one person.
+     */
+    @SerialName("can_leave")
+    val canLeave: Boolean = false,
+    @SerialName("can_leave_direct")
+    val canLeaveDirect: Boolean = false,
     /**
      * Whether others can know that this device is the account's: `verified`,
      * `unverified`, `asked` while another device of the account asks to
@@ -1003,7 +1020,10 @@ data class ChatHits(
     val hits: List<ChatHit> = emptyList(),
 )
 
-/** `chat.join`: join a chat by its address, or a link to it. */
+/**
+ * `chat.join`: join a chat by its address, or a link to it, or begin one with
+ * somebody by theirs.
+ */
 @Serializable
 data class ChatJoinParams(
     @SerialName("account_id")
@@ -1017,6 +1037,15 @@ data class ChatJoined(
     /** 0 if there is nothing to show, as for a space. */
     @SerialName("chat_id")
     val chatId: Long = 0L,
+)
+
+/** `chat.leave`: leave a chat, which goes from the list. */
+@Serializable
+data class ChatLeaveParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
 )
 
 @Serializable
@@ -1239,6 +1268,21 @@ data class ChatSendParams(
     val thread: String = "",
     /** What to send with it, each file in a message of its own. */
     val files: List<ChatSendFile> = emptyList(),
+)
+
+/**
+ * `chat.set`: change where a chat is listed and whether it is announced, on
+ * all of the account's devices. What is left out stays.
+ */
+@Serializable
+data class ChatSetParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val muted: Boolean? = null,
+    val pinned: Boolean? = null,
+    val archived: Boolean? = null,
 )
 
 /**

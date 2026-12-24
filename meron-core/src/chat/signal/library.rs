@@ -113,8 +113,10 @@ impl Shared {
                 let id = Aci::parse_from_service_id_string(name).context("not an account id")?;
                 if let Some(key) = account::profile_key(&self.store, name)?
                     && let Some(name_) = link.name(id, key).await?
-                    && self.store.actor_name(name)?.is_none()
+                    && account::is_nameless(&self.store, name)?
                 {
+                    let found = account::write::<()>(account::LOOKED_UP, name, None)?;
+                    batch.private.push(found);
                     batch.changes.push(Change::Actor(ActorPatch {
                         name: Some(name_),
                         ..ActorPatch::new(name)
@@ -361,7 +363,7 @@ fn apply_records(
                 let name = contact_name(&contact);
                 if name.is_none()
                     && contact.profile_key.len() == 32
-                    && store.actor_name(&id)?.is_none()
+                    && account::is_nameless(store, &id)?
                 {
                     batch.jobs.push(profile_job(&id));
                 }

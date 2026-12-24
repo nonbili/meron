@@ -38,6 +38,7 @@ import type {
   ChatHits,
   ChatJoinParams,
   ChatJoined,
+  ChatLeaveParams,
   ChatList,
   ChatListParams,
   ChatMessageParams,
@@ -46,6 +47,7 @@ import type {
   ChatReactParams,
   ChatSearchParams,
   ChatSendParams,
+  ChatSetParams,
   ChatSignInParams,
   ChatSignInStep,
   ChatSignOutParams,
@@ -201,6 +203,8 @@ export const coreCommands = [
   'chat.fetch',
   'chat.join',
   'chat.answerInvitation',
+  'chat.set',
+  'chat.leave',
   'chat.verify',
   'chat.search',
   'chat.download',
@@ -407,6 +411,8 @@ export type CoreCommandParams = {
   'chat.fetch': ChatFetchParams
   'chat.join': ChatJoinParams
   'chat.answerInvitation': ChatAnswerParams
+  'chat.set': ChatSetParams
+  'chat.leave': ChatLeaveParams
   'chat.verify': ChatVerifyParams
   'chat.search': ChatSearchParams
   'chat.download': ChatDownloadParams

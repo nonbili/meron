@@ -17,6 +17,7 @@
 //! No Signal type leaves this module.
 
 mod account;
+mod contact;
 mod convert;
 mod files;
 mod keys;
@@ -193,6 +194,28 @@ impl ChatAdapter for SignalAdapter {
         _sink: Sink,
     ) -> Result<()> {
         Ok(())
+    }
+
+    /// The rest belongs to the phone: it is kept in records of which Meron
+    /// knows only a part, and would lose the others by changing one.
+    fn offers(&self) -> Offers {
+        Offers {
+            join: true,
+            ..Offers::default()
+        }
+    }
+
+    async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
+        let Action::Join { address } = action else {
+            bail!("Meron can't do this here yet");
+        };
+        let shared = self.shared.clone();
+        on_thread(move || async move {
+            tokio::time::timeout(RECOVER_TIMEOUT, shared.write_to(&address, sink))
+                .await
+                .context("Signal took too long to answer")?
+        })
+        .await
     }
 
     fn can_download(&self) -> bool {

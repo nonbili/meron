@@ -38,6 +38,9 @@ CREATE TABLE conversations (
   pinned       INTEGER NOT NULL DEFAULT 0,
   archived     INTEGER NOT NULL DEFAULT 0,
   joined       INTEGER NOT NULL DEFAULT 1,
+  -- Whether this account left it from here: it isn't shown until the account is
+  -- in it again.
+  hidden       INTEGER NOT NULL DEFAULT 0,
   -- Who invited this account while it isn't in it; '' = nobody.
   invited_by   TEXT NOT NULL DEFAULT '',
   -- Whether only messages that mention this account are to be announced.

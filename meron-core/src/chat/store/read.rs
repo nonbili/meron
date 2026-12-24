@@ -183,9 +183,10 @@ fn add_details(conn: &Connection, row: &mut MessageRow) -> Result<()> {
     Ok(())
 }
 
-/// All but invitations that were turned down or taken back. Those stay, so that
-/// no other chat gets their id while a window still has it.
-const SHOWN: &str = "(joined = 1 OR invited_by <> ''
+/// All but those that were left, and invitations that were turned down or taken
+/// back. Those stay, so that no other chat gets their id while a window still
+/// has it.
+const SHOWN: &str = "hidden = 0 AND (joined = 1 OR invited_by <> ''
     OR EXISTS (SELECT 1 FROM messages WHERE conversation_id = conversations.id))";
 
 impl ChatStore {
@@ -599,7 +600,7 @@ impl ChatStore {
                     COALESCE(a.name, ''), m.date, m.text, m.content
              FROM messages m JOIN conversations c ON c.id = m.conversation_id
              LEFT JOIN actors a ON a.id = m.sender_id
-             WHERE (m.date, m.id) < (?1, ?2) AND m.text <> ''{filter}
+             WHERE c.hidden = 0 AND (m.date, m.id) < (?1, ?2) AND m.text <> ''{filter}
              ORDER BY m.date DESC, m.id DESC"
         ))?;
         let mut rows = stmt.query(params_from_iter(args))?;

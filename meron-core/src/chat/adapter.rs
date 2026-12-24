@@ -227,7 +227,7 @@ pub enum VerifyStep {
 /// What the user does about a conversation as a whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
-    /// By an address or a link.
+    /// By an address or a link, of a group or of a person to write to.
     Join {
         address: String,
     },
@@ -238,6 +238,35 @@ pub enum Action {
     Decline {
         conversation: String,
     },
+    /// Until it is undone.
+    Mute {
+        conversation: String,
+        muted: bool,
+    },
+    Pin {
+        conversation: String,
+        pinned: bool,
+    },
+    Archive {
+        conversation: String,
+        archived: bool,
+    },
+    Leave {
+        conversation: String,
+    },
+}
+
+/// What [`ChatAdapter::act`] does, besides answering invitations.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Offers {
+    pub join: bool,
+    pub mute: bool,
+    pub pin: bool,
+    pub archive: bool,
+    /// Groups and channels.
+    pub leave: bool,
+    /// Chats with one person as well.
+    pub leave_direct: bool,
 }
 
 /// What the sign-in screen shows next.
@@ -358,9 +387,8 @@ pub trait ChatAdapter: Send + Sync + 'static {
         Ok(())
     }
 
-    /// Whether the account can join conversations by their address.
-    fn can_join(&self) -> bool {
-        false
+    fn offers(&self) -> Offers {
+        Offers::default()
     }
 
     /// Do it now, or fail. Returns the conversation it is about, if there is

@@ -203,7 +203,7 @@ func TestCoreCommandsWithoutCore(t *testing.T) {
 		// So are the folders.
 		"mail.folderCreate", "mail.folderDelete", "mail.folderRename", "mail.folderSetNotify",
 		// So is chat.
-		"chat.signIn", "chat.signOut", "chat.list", "chat.messages", "chat.fetch", "chat.search", "chat.download", "chat.edit", "chat.delete", "chat.react", "chat.markRead", "chat.resend", "chat.discard", "chat.join", "chat.answerInvitation", "chat.verify",
+		"chat.signIn", "chat.signOut", "chat.list", "chat.messages", "chat.fetch", "chat.search", "chat.download", "chat.edit", "chat.delete", "chat.react", "chat.markRead", "chat.resend", "chat.discard", "chat.join", "chat.answerInvitation", "chat.set", "chat.leave", "chat.verify",
 		// So are the boards.
 		"tasks.lists", "tasks.items", "tasks.forThread", "tasks.listCreate", "tasks.listRename", "tasks.listDelete", "tasks.listReorder", "tasks.create", "tasks.update", "tasks.setDone", "tasks.delete", "tasks.reorder", "tasks.clearCompleted", "tasks.restore"}
 	if len(want)+len(unavailable)+len(refused) != len(coreCommands) {

@@ -380,8 +380,27 @@ export async function searchChats(query: string, account_id: string): Promise<Ch
   return (await invoke<ChatHits>('chat.search', { query, account_id })).hits
 }
 
-/** Join a chat by its address or a link to it, and open it. False for a space,
- *  which isn't one. */
+/** Change where a chat is listed, or whether it is announced. */
+export function setChat(chat: Chat, change: { muted?: boolean; pinned?: boolean; archived?: boolean }) {
+  void chatCommand('chat.set', { account_id: chat.account_id, chat_id: chat.id, ...change }).then(loadChats)
+}
+
+/** Leave a chat once the user agrees. */
+export async function confirmLeaveChat(chat: Chat) {
+  const confirmed = await confirmAction({
+    title: chatText('leave'),
+    message: chatText('confirmLeave', { name: chat.title || chatText('unknown') }),
+    confirmLabel: chatText('leave'),
+    tone: 'danger',
+  })
+  if (!confirmed) return
+  if (!(await chatCommand('chat.leave', { account_id: chat.account_id, chat_id: chat.id }))) return
+  if (chats$.selected.peek() === chatKey(chat)) closeChat()
+  await loadChats()
+}
+
+/** Join a chat by its address or a link to it, or begin one with a person by
+ *  theirs, and open it. False for a space, which isn't one. */
 export async function joinChat(account_id: string, address: string): Promise<boolean> {
   const { chat_id } = await invoke<ChatJoined>('chat.join', { account_id, address })
   await loadChats()

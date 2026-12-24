@@ -10,7 +10,8 @@ use tokio::sync::{RwLock, broadcast, watch};
 
 use super::accounts::Accounts;
 use super::adapter::{
-    Action, AuthInput, AuthStep, ChatAdapter, Ephemeral, Picture, Trust, VerifyInput, VerifyStep,
+    Action, AuthInput, AuthStep, ChatAdapter, Ephemeral, Offers, Picture, Trust, VerifyInput,
+    VerifyStep,
 };
 use super::model::ConversationKind;
 use super::runtime::{AccountRuntime, expire, now_ms};
@@ -206,7 +207,7 @@ pub struct AccountInfo {
     /// again.
     pub signed_out: bool,
     pub can_download: bool,
-    pub can_join: bool,
+    pub offers: Offers,
     pub trust: Trust,
     pub locked: bool,
     /// Where windows find its picture, or empty.
@@ -492,7 +493,7 @@ impl Chats {
         for (id, account) in accounts {
             let adapter = account.adapter.as_ref();
             let can_download = adapter.is_some_and(|adapter| adapter.can_download());
-            let can_join = adapter.is_some_and(|adapter| adapter.can_join());
+            let offers = adapter.map(|adapter| adapter.offers()).unwrap_or_default();
             let trust = adapter.map_or(Trust::None, |adapter| adapter.trust());
             let locked = adapter.is_some_and(|adapter| adapter.is_locked());
             let (problem, signed_out) = match &*account.runtime.read().await {
@@ -514,7 +515,7 @@ impl Chats {
                 problem,
                 signed_out,
                 can_download,
-                can_join,
+                offers,
                 trust,
                 locked,
                 avatar,

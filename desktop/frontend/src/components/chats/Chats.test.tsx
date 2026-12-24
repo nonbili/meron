@@ -36,6 +36,11 @@ const account = {
   signed_out: false,
   can_download: true,
   can_join: false,
+  can_mute: false,
+  can_pin: false,
+  can_archive: false,
+  can_leave: false,
+  can_leave_direct: false,
   trust: '',
   locked: false,
   avatar: '',
@@ -65,6 +70,7 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   can_delete_others: false,
   can_delete_for_me: true,
   can_start_threads: false,
+  joined: true,
   ...more,
 })
 
@@ -1077,15 +1083,61 @@ it('joins a chat by its address', async () => {
       <ChatDialogs />
     </>,
   )
-  fireEvent.click(await view.findByRole('button', { name: 'Join a chat' }))
+  fireEvent.click(await view.findByRole('button', { name: 'New chat' }))
   const field = view.getByLabelText('Address or link')
   fireEvent.change(field, { target: { value: 'nonsense' } })
-  fireEvent.click(view.getByRole('button', { name: 'Join' }))
+  fireEvent.click(view.getByRole('button', { name: 'Go on' }))
   expect((await view.findByRole('alert')).textContent).toContain('No such room')
   fireEvent.change(field, { target: { value: '#garden:example.org' } })
-  fireEvent.click(view.getByRole('button', { name: 'Join' }))
+  fireEvent.click(view.getByRole('button', { name: 'Go on' }))
   await waitFor(() => expect(chats$.selected.peek()).toBe('a1:2'))
   expect(view.queryByRole('dialog')).toBeNull()
+})
+
+it('mutes, pins, archives and leaves chats, where the service has that', async () => {
+  const offers = { can_mute: true, can_pin: true, can_archive: true, can_leave: true }
+  const quiet = { ...account, id: 'a2', service: 'signal', name: 'Ada too' }
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, ...offers }, quiet] })
+  let garden = chat(2, 'Garden', { kind: 'group', pinned: true })
+  let list = [garden, chat(1, 'Bob'), chat(3, 'Cleo', { account_id: 'a2' })]
+  answers['chat.list'] = () => ({ chats: list })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+      <AppConfirm />
+    </>,
+  )
+  const menu = async (row: RegExp, item: string) => {
+    fireEvent.contextMenu(await view.findByRole('button', { name: row }))
+    fireEvent.click(await view.findByRole('button', { name: item }))
+  }
+  await waitFor(() => expect(chats$.accounts.peek().length).toBe(2))
+  await menu(/Garden/, 'Mute')
+  expect(called('chat.set').at(-1)).toEqual({ account_id: 'a1', chat_id: 2, muted: true })
+  await menu(/Garden/, 'Unpin')
+  expect(called('chat.set').at(-1)).toEqual({ account_id: 'a1', chat_id: 2, pinned: false })
+  await menu(/Garden/, 'Archive')
+  expect(called('chat.set').at(-1)).toEqual({ account_id: 'a1', chat_id: 2, archived: true })
+  // One with a person can't be left there.
+  fireEvent.contextMenu(view.getByRole('button', { name: /Bob/ }))
+  expect(view.queryByRole('button', { name: 'Leave' })).toBeNull()
+  fireEvent.keyDown(window, { key: 'Escape' })
+  // Nor can anything be done here.
+  fireEvent.contextMenu(view.getByRole('button', { name: /Cleo/ }))
+  expect(view.queryByRole('button', { name: 'Mute' })).toBeNull()
+
+  fireEvent.click(view.getByRole('button', { name: /Garden/ }))
+  fireEvent.click(await view.findByRole('button', { name: 'More' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Leave' }))
+  const dialog = await view.findByRole('alertdialog')
+  expect(dialog.textContent).toContain('Leave “Garden”?')
+  list = list.slice(1)
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Leave' }))
+  await waitFor(() => expect(chats$.selected.peek()).toBe(''))
+  expect(called('chat.leave')).toEqual([{ account_id: 'a1', chat_id: 2 }])
+  await waitFor(() => expect(view.queryByText('Garden')).toBeNull())
 })
 
 it('narrows the list to a space', async () => {

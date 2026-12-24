@@ -1,0 +1,71 @@
+import { useValue } from '@legendapp/state/react'
+import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Pin, PinOff, type LucideIcon } from 'lucide-react'
+import { useState, type MouseEvent } from 'react'
+import type { Chat } from '../../generated/protocol'
+import { chats$, confirmLeaveChat, setChat } from '../../states/chats'
+import { FloatingContextMenu } from '../menu/FloatingContextMenu'
+import { MenuItem } from '../menu/MenuItem'
+import { useChatLabels } from './labels'
+
+/** What can be done with a chat as a whole: `open` shows it at an event, and
+ *  is missing where there is nothing to do. */
+export function useChatMenu(chat: Chat | undefined) {
+  const label = useChatLabels()
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const account = useValue(() => chats$.accounts.get().find(({ id }) => id === chat?.account_id))
+  if (!chat || !account || chat.invited) return { open: undefined, menu: null }
+
+  const items: [LucideIcon, string, () => void, boolean?][] = []
+  // Who left hears no more of it.
+  if (account.can_mute && chat.joined)
+    items.push(
+      chat.muted
+        ? [Bell, label('unmute'), () => setChat(chat, { muted: false })]
+        : [BellOff, label('mute'), () => setChat(chat, { muted: true })],
+    )
+  if (account.can_pin && chat.joined)
+    items.push(
+      chat.pinned
+        ? [PinOff, label('unpin'), () => setChat(chat, { pinned: false })]
+        : [Pin, label('pin'), () => setChat(chat, { pinned: true })],
+    )
+  if (account.can_archive && chat.joined)
+    items.push(
+      chat.archived
+        ? [ArchiveRestore, label('unarchive'), () => setChat(chat, { archived: false })]
+        : [Archive, label('archive'), () => setChat(chat, { archived: true })],
+    )
+  if (chat.joined && (chat.kind === 'direct' ? account.can_leave_direct : account.can_leave))
+    items.push([LogOut, label('leave'), () => void confirmLeaveChat(chat), true])
+  if (!items.length) return { open: undefined, menu: null }
+
+  const open = (event: MouseEvent<HTMLElement>) => {
+    event.preventDefault()
+    // From the keyboard there is no pointer to open it at.
+    const box = event.currentTarget.getBoundingClientRect()
+    setAt({ x: event.clientX || box.left, y: event.clientY || box.bottom })
+  }
+  const menu = at && (
+    <FloatingContextMenu
+      x={at.x}
+      y={at.y}
+      onClose={() => setAt(null)}
+      overlay
+      className="fixed z-50 min-w-44 shadow-xl"
+    >
+      {items.map(([Icon, text, run, danger]) => (
+        <MenuItem
+          key={text}
+          icon={<Icon size={13} className={danger ? undefined : 'text-secondary'} />}
+          label={text}
+          danger={danger}
+          onClick={() => {
+            setAt(null)
+            run()
+          }}
+        />
+      ))}
+    </FloatingContextMenu>
+  )
+  return { open, menu }
+}
