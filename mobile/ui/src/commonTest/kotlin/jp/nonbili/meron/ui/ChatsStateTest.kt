@@ -35,6 +35,7 @@ class ChatsStateTest {
         var fails = ""
         var paused = false
         var gate: CompletableDeferred<Unit>? = null
+        var draft = "null"
 
         fun count(command: String) = calls.count { it.first == command }
 
@@ -101,7 +102,7 @@ class ChatsStateTest {
             val ids = (before - 1 downTo maxOf(1, before - limit)).toList()
             val messages = ids.joinToString(",") { """{"id":$it,"date":${it * 1000},"state":"ok"}""" }
             val next = if (ids.last() > 1) "${ids.last()}" else ""
-            return """{"messages":[$messages],"next":"$next","chat":$chat}"""
+            return """{"messages":[$messages],"next":"$next","chat":$chat,"draft":$draft}"""
         }
 
         override suspend fun protocolVersion() = 1
@@ -264,6 +265,31 @@ class ChatsStateTest {
             chats.back()
             assertEquals(null, chats.timeline)
             assertEquals("later", opened().draft.text.text)
+        }
+
+    @Test
+    fun aDraftIsSavedAndComesBackWithItsChat() =
+        test {
+            core.draft = """{"text":"Hi @Bob","mentions":[{"text":"@Bob","id":"u5"}],"reply_to":{"id":399}}"""
+            val draft = opened().draft
+            assertEquals("Hi @Bob", draft.text.text)
+            assertEquals(399, draft.reply?.id)
+            draft.write(TextFieldValue("Hi @Bob!"))
+            draft.write(TextFieldValue("Hi @Bob!!"))
+            until { core.count("chat.saveDraft") > 0 }
+            assertEquals(1, core.count("chat.saveDraft"))
+            val saved = core.last("chat.saveDraft")
+            assertEquals("Hi @Bob!!", saved["text"]!!.jsonPrimitive.content)
+            assertEquals(399, saved["reply_to"]!!.jsonPrimitive.long)
+            assertTrue("u5" in saved["mentions"].toString())
+
+            // The old one still comes with each reading.
+            draft.write(TextFieldValue(""))
+            draft.reply = null
+            assertEquals("", opened().draft.text.text)
+            assertEquals(null, opened().draft.reply)
+            until { core.count("chat.saveDraft") > 1 }
+            assertEquals("", core.last("chat.saveDraft")["text"]!!.jsonPrimitive.content)
         }
 
     @Test

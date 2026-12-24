@@ -1489,3 +1489,41 @@ fn a_preview_does_not_outlive_the_link_it_is_of() {
     }]);
     assert_eq!(preview(), None);
 }
+
+#[test]
+fn a_draft_is_kept_for_its_chat_or_thread() {
+    let f = fixture();
+    f.commit(vec![Change::Message(message(1, "Coming?"))]);
+    let (chat, answered) = (f.room().id, f.messages()[0].id);
+    let draft = |text: &str, reply_to| Draft {
+        text: text.into(),
+        mentions: "[]".into(),
+        reply_to,
+    };
+    let kept = |thread| f.store.draft(chat, thread).unwrap();
+    f.store
+        .save_draft(chat, "", &draft("Ye", Some(answered)))
+        .unwrap();
+    f.store
+        .save_draft(chat, "", &draft("Yes", Some(answered)))
+        .unwrap();
+    f.store.save_draft(chat, "7", &draft("No", None)).unwrap();
+    assert_eq!(kept(""), Some(draft("Yes", Some(answered))));
+    assert_eq!(kept("7"), Some(draft("No", None)));
+
+    // The words outlive what they answer.
+    f.commit(vec![Change::Deleted(vec![target(1)])]);
+    assert_eq!(kept(""), Some(draft("Yes", None)));
+    f.store
+        .save_draft(chat, "", &draft("Yes", Some(answered)))
+        .unwrap();
+    assert_eq!(kept(""), Some(draft("Yes", None)));
+
+    f.store.save_draft(chat, "", &Draft::default()).unwrap();
+    assert_eq!(kept(""), None);
+    assert_eq!(kept("7"), Some(draft("No", None)));
+    // Not an error either: the chat may just have gone.
+    f.store
+        .save_draft(chat + 1, "", &draft("Yes", None))
+        .unwrap();
+}

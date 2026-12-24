@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import jp.nonbili.meron.shared.protocol.ChatDraft as KeptDraft
 
 private const val PAGE = 50
 private const val MAX_PAGE = 200
@@ -118,6 +119,7 @@ internal class ChatTimeline(
             before = page.next
         } while (before.isNotEmpty() && (found.size < depth || found.none(reached)))
         if (oldest == null) floor = depth to found.lastOrNull()
+        first.draft?.let(draft::restore)
         chat = first.chat ?: chat
         messages = found
         next = before
@@ -314,7 +316,9 @@ internal class ChatDraftFile(
 internal val ChatMessage.canRetype get() = source.isNotEmpty() || words.isEmpty()
 
 /** What is being written in a chat or a thread. */
-internal class ChatDraft {
+internal class ChatDraft(
+    private val onChange: () -> Unit = {},
+) {
     var text by mutableStateOf(TextFieldValue())
         private set
 
@@ -322,13 +326,38 @@ internal class ChatDraft {
     var edit by mutableStateOf(TextFieldValue())
         private set
 
+    private var answered by mutableStateOf<ChatMessage?>(null)
+
     /** The message it is a reply to. */
-    var reply by mutableStateOf<ChatMessage?>(null)
+    var reply: ChatMessage?
+        get() = answered
+        set(message) {
+            if (message === answered) return
+            answered = message
+            changed()
+        }
     var files by mutableStateOf(emptyList<ChatDraftFile>())
     var sending by mutableStateOf(false)
 
     /** Whom the names in the text mean. */
     private var mentions = emptyList<ChatMention>()
+
+    /** Whether it is newer here than what the core has. */
+    private var known = false
+
+    private fun changed() {
+        known = true
+        onChange()
+    }
+
+    /** Take up what the core kept, unless something was written here since. */
+    fun restore(kept: KeptDraft) {
+        if (known) return
+        known = true
+        text = TextFieldValue(kept.text, TextRange(kept.text.length))
+        mentions = kept.mentions
+        answered = kept.replyTo
+    }
 
     private var edited by mutableStateOf<ChatMessage?>(null)
     var editing: ChatMessage?
@@ -345,9 +374,12 @@ internal class ChatDraft {
         get() = !sending && (shown.text.isNotBlank() || (editing == null && files.isNotEmpty()))
 
     fun write(value: TextFieldValue) {
+        val before = text.text
         if (editing == null) text = value else edit = value
         // A name that was taken out again doesn't mean anybody when typed later.
         mentions = mentions.filter { it.text in text.text || it.text in edit.text }
+        // The caret alone is nothing to keep.
+        if (text.text != before) changed()
     }
 
     /** Take out what was sent; more may have been typed meanwhile. */
@@ -355,6 +387,7 @@ internal class ChatDraft {
         val rest = text.text.removePrefix(words)
         if (rest != text.text || words.isEmpty()) text = TextFieldValue(rest, TextRange(rest.length))
         mentions = mentions.filter { it.text in edit.text }
+        changed()
     }
 
     /** Put a member's name where it was being typed, from [start] on. */

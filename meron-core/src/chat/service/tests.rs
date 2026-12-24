@@ -429,6 +429,34 @@ async fn a_refused_message_says_why_and_can_go_again_or_away() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_draft_comes_with_its_chat_until_it_is_sent() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    let hello = f.messages(&chat).await.remove(0);
+    let about = json!({
+        "account_id": account,
+        "chat_id": chat["id"],
+        "text": "hi @Grace",
+        "reply_to": hello["id"],
+        "mentions": [{ "text": "@Grace", "id": "grace" }],
+    });
+    let page = async || {
+        let which = json!({ "account_id": account, "chat_id": chat["id"] });
+        f.ask("chat.messages", which).await
+    };
+    assert_eq!(page().await["draft"], Value::Null);
+    f.ask("chat.saveDraft", about.clone()).await;
+    let draft = page().await["draft"].clone();
+    assert_eq!(draft["text"], about["text"]);
+    assert_eq!(draft["mentions"], about["mentions"]);
+    assert_eq!(draft["reply_to"]["id"], hello["id"]);
+    f.ask("chat.send", about).await;
+    assert_eq!(page().await["draft"], Value::Null);
+}
+
 /// The session was ended on another device, say.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn signing_in_again_brings_the_account_back_with_everything_in_it() {

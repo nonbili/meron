@@ -49,6 +49,7 @@ gains something.
 | Disappearing messages | 🟡 honoured, can't set the timer | 🟡 honoured, can't set the timer | — |
 | Polls, contacts, view-once | 🟡 placeholder | 🟡 placeholder | 🟡 placeholder for polls |
 | Locations | 🟡 placeholder | — | 🟡 placeholder |
+| Keep unsent text for the next start | ✅ on this device only, without attachments | ✅ same | ✅ same |
 | **Attachments** | | | |
 | View and download | ✅ | ✅ | ✅ |
 | Send files | ✅ up to 2 GB | ✅ up to 100 MB | ✅ up to the server's limit |

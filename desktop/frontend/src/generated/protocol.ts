@@ -798,6 +798,15 @@ export type ChatDownloadParams = {
   id: string
 }
 
+/** What was written and not sent: see `chat.saveDraft`. */
+export type ChatDraft = {
+  text: string
+  /** Who the names in the text are. */
+  mentions: ChatMention[]
+  /** The message it answers. */
+  reply_to: ChatMessage | null
+}
+
 /** `chat.edit`: change a message this account sent. */
 export type ChatEditParams = {
   account_id: string
@@ -1057,6 +1066,8 @@ export type ChatPage = {
   next: string
   /** Whether the service has newer messages than the newest one here. */
   missing_newest: boolean
+  /** What was being written here, with the newest messages only. */
+  draft: ChatDraft | null
 }
 
 /** A chat's newest message, in a line. */
@@ -1096,6 +1107,23 @@ export type ChatReaction = {
   key: string
   count: number
   mine: boolean
+}
+
+/**
+ * `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
+ * back. It takes the place of the one before, and `chat.send` removes it.
+ */
+export type ChatSaveDraftParams = {
+  account_id: string
+  chat_id: number
+  /** The thread it is for, as a message names it, or empty. */
+  thread?: string
+  /** Without text or a message it answers, there is no draft. */
+  text: string
+  /** The message it answers, or 0. */
+  reply_to?: number
+  /** Who the names in the text are. */
+  mentions?: ChatMention[]
 }
 
 /**

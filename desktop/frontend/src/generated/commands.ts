@@ -47,6 +47,7 @@ import type {
   ChatMessagesParams,
   ChatPage,
   ChatReactParams,
+  ChatSaveDraftParams,
   ChatSearchParams,
   ChatSendParams,
   ChatSetAccountParams,
@@ -218,6 +219,7 @@ export const coreCommands = [
   'chat.search',
   'chat.download',
   'chat.send',
+  'chat.saveDraft',
   'chat.edit',
   'chat.delete',
   'chat.react',
@@ -430,6 +432,7 @@ export type CoreCommandParams = {
   'chat.search': ChatSearchParams
   'chat.download': ChatDownloadParams
   'chat.send': ChatSendParams
+  'chat.saveDraft': ChatSaveDraftParams
   'chat.edit': ChatEditParams
   'chat.delete': ChatDeleteParams
   'chat.react': ChatReactParams

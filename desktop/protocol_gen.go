@@ -685,6 +685,15 @@ type ChatDownloadParams struct {
 	ID string `json:"id"`
 }
 
+// What was written and not sent: see `chat.saveDraft`.
+type ChatDraft struct {
+	Text string `json:"text"`
+	// Who the names in the text are.
+	Mentions []ChatMention `json:"mentions"`
+	// The message it answers.
+	ReplyTo *ChatMessage `json:"reply_to"`
+}
+
 // `chat.edit`: change a message this account sent.
 type ChatEditParams struct {
 	AccountID string `json:"account_id"`
@@ -924,6 +933,8 @@ type ChatPage struct {
 	Next string `json:"next"`
 	// Whether the service has newer messages than the newest one here.
 	MissingNewest bool `json:"missing_newest"`
+	// What was being written here, with the newest messages only.
+	Draft *ChatDraft `json:"draft"`
 }
 
 // A chat's newest message, in a line.
@@ -961,6 +972,21 @@ type ChatReaction struct {
 	Key   string `json:"key"`
 	Count int64  `json:"count"`
 	Mine  bool   `json:"mine"`
+}
+
+// `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
+// back. It takes the place of the one before, and `chat.send` removes it.
+type ChatSaveDraftParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	// The thread it is for, as a message names it, or empty.
+	Thread *string `json:"thread,omitempty"`
+	// Without text or a message it answers, there is no draft.
+	Text string `json:"text"`
+	// The message it answers, or 0.
+	ReplyTo *int64 `json:"reply_to,omitempty"`
+	// Who the names in the text are.
+	Mentions []ChatMention `json:"mentions,omitempty"`
 }
 
 // `chat.search`: messages with these words, in the chats of one account, or

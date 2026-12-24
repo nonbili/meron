@@ -8,13 +8,14 @@ use std::sync::Arc;
 use super::{
     ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
     ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams, ChatMention,
-    ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
-    ChatSetAccountParams, ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatTypingParams,
-    ChatVerifyParams, ChatWriteToParams, NoParams, parse,
+    ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSaveDraftParams, ChatSearchParams,
+    ChatSendParams, ChatSetAccountParams, ChatSetParams, ChatSignInParams, ChatSignOutParams,
+    ChatTypingParams, ChatVerifyParams, ChatWriteToParams, NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::markup;
 use crate::chat::service::Chats;
+use crate::chat::store::Draft;
 use crate::chat::text::keep_entities;
 use crate::chat::view::{
     self, ChatAccount, ChatAccounts, ChatEmoji, ChatFile, ChatFolder, ChatHit, ChatHits,
@@ -25,6 +26,7 @@ use crate::chat::{
     RemoteRef,
 };
 use crate::engine::Engine;
+use crate::log::Level;
 
 /// How many messages to ask the service for at a time.
 const FETCH: u32 = 50;
@@ -189,6 +191,16 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             let id = on(chats, &account, move |store| send(store, p, blocks));
             return Ok(json!({ "ok": true, "message_id": id.await? }));
         }
+        "chat.saveDraft" => {
+            let p: ChatSaveDraftParams = parse(command, params)?;
+            let draft = Draft {
+                text: p.text,
+                mentions: serde_json::to_string(&p.mentions)?,
+                reply_to: Some(p.reply_to).filter(|id| *id != 0),
+            };
+            let save = move |store: &ChatStore| store.save_draft(p.chat_id, &p.thread, &draft);
+            on(chats, &p.account_id, save).await?;
+        }
         "chat.download" => {
             let p: ChatDownloadParams = parse(command, params)?;
             let download = chats.download(&p.account_id, p.message_id, p.index, &p.id);
@@ -322,6 +334,7 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
         bail!("There is nothing to send");
     }
     let conversation = conversation(store, p.chat_id)?;
+    let written_in = p.thread.clone();
     let mut thread = Some(p.thread).filter(|thread| !thread.is_empty());
     let mut reply_to = None;
     if p.reply_to != 0 {
@@ -370,6 +383,11 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
         thread: thread.clone(),
     });
     let ids = store.enqueue_all(commands.collect(), now_ms())?;
+    // It is on its way, whatever becomes of the draft: an error here would have
+    // it sent twice.
+    if let Err(err) = store.save_draft(p.chat_id, &written_in, &Draft::default()) {
+        crate::mlog!(Level::Warn, "chat", "a sent draft stays: {err:#}");
+    }
     Ok(ids.into_iter().flatten().next().unwrap_or(0))
 }
 

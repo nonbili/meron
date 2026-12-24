@@ -1,10 +1,10 @@
 import { Paperclip, SendHorizontal, X } from 'lucide-react'
-import { observable } from '@legendapp/state'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
-import type { Chat, ChatMessage } from '../../generated/protocol'
+import type { Chat, ChatMention, ChatMessage } from '../../generated/protocol'
 import { chatCommand, chatKey, chats$, draftKey } from '../../states/chats'
 import { addAttachments, attached$, attachToChat, detachFromChat } from '../../states/chatFiles'
+import { drafts$, keepDraft } from '../../states/chatDrafts'
 import { showToast } from '../../states/ui'
 import { errorMessage } from '../../lib/errors'
 import { isMac } from '../../lib/shortcuts'
@@ -24,20 +24,6 @@ import { useTyping } from './useTyping'
 
 /** What the next message is about. */
 export type Composing = { kind: 'reply' | 'edit'; message: ChatMessage } | null
-
-/** Whom a name in the text means. */
-type Mention = { text: string; id: string }
-
-/** Unsent text by chat, for as long as the app runs, and the chats whose text
- *  is being sent: one can be left and opened again meanwhile. */
-export const drafts$ = observable({
-  text: {} as Record<string, string>,
-  /** Whom the names in each mean. */
-  mentions: {} as Record<string, Mention[]>,
-  /** The message each is a reply to. */
-  replies: {} as Record<string, ChatMessage>,
-  sending: {} as Record<string, boolean>,
-})
 
 const NONE: ComposerAttachment[] = []
 const LOOKS: Record<string, Look | undefined> = { b: 'bold', i: 'italic', 'shift+x': 'strikethrough' }
@@ -64,7 +50,7 @@ export function ChatComposer({
   const draft = useValue(() => drafts$.text[key].get() ?? '')
   const [edited, setEdited] = useState('')
   /** Those put in while changing a message. */
-  const added = useRef<Mention[]>([])
+  const added = useRef<ChatMention[]>([])
   const busy = useValue(() => !!drafts$.sending[key].get())
   const editing = composing?.kind === 'edit' ? composing.message : null
   const text = editing ? edited : draft
@@ -84,7 +70,7 @@ export function ChatComposer({
   const typing = useTyping(chat)
   const change = (value: string) => {
     // A name that was taken out again doesn't mean anybody when typed later.
-    const named = (all: Mention[]) => all.filter((mention) => value.includes(mention.text))
+    const named = (all: ChatMention[]) => all.filter((mention) => value.includes(mention.text))
     if (editing) {
       added.current = named(added.current)
       return setEdited(value)
@@ -94,6 +80,7 @@ export function ChatComposer({
     if (known) drafts$.mentions[key].set(named(known))
     if (value) drafts$.text[key].set(value)
     else drafts$.text[key].delete()
+    keepDraft(key)
   }
 
   /** Change a part of the text so that it can be undone like typing. */
@@ -117,7 +104,7 @@ export function ChatComposer({
   const mentions = useMentions(chat, (start, end, member) => {
     if (member.id) {
       const mention = { text: member.text, id: member.id }
-      const others = (all: Mention[] = []) => [...all.filter(({ text }) => text !== mention.text), mention]
+      const others = (all: ChatMention[] = []) => [...all.filter(({ text }) => text !== mention.text), mention]
       if (editing) added.current = others(added.current)
       else drafts$.mentions[key].set(others)
     }

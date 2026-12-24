@@ -12,6 +12,7 @@ use super::store::{
     ChatStore, ConversationRow, MessageRow, TimelineCursor, Want, file_name, source_id,
 };
 use super::text::{link_to_look_up, masked};
+use crate::commands::ChatMention;
 
 /// The chat accounts, and the services another can be added on.
 #[derive(Debug, Default, Serialize)]
@@ -230,6 +231,19 @@ pub struct ChatPage {
     pub next: String,
     /// Whether the service has newer messages than the newest one here.
     pub missing_newest: bool,
+    /// What was being written here, with the newest messages only.
+    pub draft: Option<ChatDraft>,
+}
+
+/// What was written and not sent: see `chat.saveDraft`.
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatDraft {
+    pub text: String,
+    /// Who the names in the text are.
+    pub mentions: Vec<ChatMention>,
+    /// The message it answers.
+    pub reply_to: Option<ChatMessage>,
 }
 
 #[derive(Debug, Serialize)]
@@ -476,6 +490,7 @@ pub fn page(
     blocks: bool,
     look_up_links: bool,
 ) -> Result<ChatPage> {
+    let opened = thread;
     let row = store.conversation(id)?;
     let request = row.as_ref().is_some_and(|row| row.requested);
     // Elsewhere it is clear who writes.
@@ -545,12 +560,42 @@ pub fn page(
         message.thread = thread;
         messages.push(message);
     }
+    let draft = match before {
+        None => draft(store, account, id, opened, blocks, faces)?,
+        Some(_) => None,
+    };
     Ok(ChatPage {
         chat: info,
         messages,
         next,
         missing_newest,
+        draft,
     })
+}
+
+fn draft(
+    store: &ChatStore,
+    account: &str,
+    chat: i64,
+    thread: &str,
+    blocks: bool,
+    faces: bool,
+) -> Result<Option<ChatDraft>> {
+    let Some(draft) = store.draft(chat, thread)? else {
+        return Ok(None);
+    };
+    let answered = match draft.reply_to {
+        Some(id) => store.message(id)?,
+        None => None,
+    };
+    let reply_to = answered
+        .map(|row| message(store, account, row, false, false, blocks, faces))
+        .transpose()?;
+    Ok(Some(ChatDraft {
+        text: draft.text,
+        mentions: serde_json::from_str(&draft.mentions).unwrap_or_default(),
+        reply_to,
+    }))
 }
 
 /// Where a window finds the account's own picture, or empty.

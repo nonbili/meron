@@ -17,6 +17,7 @@ import jp.nonbili.meron.shared.protocol.ChatLeaveParams
 import jp.nonbili.meron.shared.protocol.ChatListParams
 import jp.nonbili.meron.shared.protocol.ChatMedia
 import jp.nonbili.meron.shared.protocol.ChatMessage
+import jp.nonbili.meron.shared.protocol.ChatSaveDraftParams
 import jp.nonbili.meron.shared.protocol.ChatSearchParams
 import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
 import jp.nonbili.meron.shared.protocol.ChatSetParams
@@ -37,6 +38,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -67,6 +70,9 @@ internal val Chat.news: Long
 internal val ChatAccount.canCompare get() = trust == "unverified" || trust == "asked"
 
 private const val TYPING_MS = 6_000L
+
+/** How long after the last change a draft is saved. */
+private const val SAVE_AFTER_MS = 500L
 
 @Serializable
 private data class ChatEventDetail(
@@ -167,8 +173,15 @@ internal class ChatsState(
     val typing = mutableStateMapOf<ChatRef, String>()
     private val typingEnds = mutableMapOf<ChatRef, Job>()
 
-    /** What is being written in each chat, for as long as the app runs. */
+    /** What is being written in each chat. The core keeps it for the next start,
+     *  except for files. */
     private val drafts = mutableMapOf<String, ChatDraft>()
+
+    /** The drafts about to be saved. */
+    private val saves = mutableMapOf<String, Job>()
+
+    /** One after the other, so that an older text never replaces a newer one. */
+    private val saving = Mutex()
 
     val downloads = mutableStateMapOf<String, ChatDownload>()
     private val running = mutableMapOf<String, CompletableDeferred<String>>()
@@ -253,7 +266,38 @@ internal class ChatsState(
     fun draft(
         chat: ChatRef,
         thread: String,
-    ): ChatDraft = drafts.getOrPut("${chat.accountId}:${chat.id}#$thread") { ChatDraft() }
+    ): ChatDraft {
+        val key = "${chat.accountId}:${chat.id}#$thread"
+        return drafts.getOrPut(key) { ChatDraft { save(key, chat, thread) } }
+    }
+
+    /** Save a draft that was changed, in a moment. */
+    private fun save(
+        key: String,
+        chat: ChatRef,
+        thread: String,
+    ) {
+        saves[key]?.cancel()
+        saves[key] =
+            scope.launch {
+                delay(SAVE_AFTER_MS)
+                // Once begun it is finished: a later one waits for it.
+                saves.remove(key)
+                saving.withLock {
+                    val draft = drafts[key] ?: return@withLock
+                    val text = draft.text.text
+                    val params = ChatSaveDraftParams(chat.accountId, chat.id, thread, text, draft.reply?.id ?: 0, draft.mentionsIn(text))
+                    try {
+                        run(CoreCommands.chatSaveDraft, params)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        // It is still here, and saved again with the next change.
+                        Log.w("MeronChats", "couldn't save a draft", error)
+                    }
+                }
+            }
+    }
 
     /** Open a chat, at its newest message or at [target], or only the thread
      *  that a message is in or begins. */

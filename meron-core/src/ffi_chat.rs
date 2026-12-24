@@ -198,11 +198,16 @@ pub(crate) async fn run(data_dir: &str, command: &str, params: &Value) -> Result
         }
         return Ok(json!({ "ok": true }));
     }
-    // What is only read needs no connection, and mustn't keep one either. A
+    // What is only read or kept here needs no connection, and mustn't keep one either. A
     // sign-in has its own, and asks every second while it waits.
     let connects = !matches!(
         command,
-        "chat.accounts" | "chat.list" | "chat.messages" | "chat.search" | "chat.signIn"
+        "chat.accounts"
+            | "chat.list"
+            | "chat.messages"
+            | "chat.search"
+            | "chat.saveDraft"
+            | "chat.signIn"
     );
     let visit = connects.then(Visit::new);
     let chats = match chats(data_dir).await {

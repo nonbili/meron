@@ -8,6 +8,7 @@
 //! The rules in `store::db::migrations` apply to the migrations here too.
 
 mod apply;
+mod drafts;
 mod files;
 mod outbox;
 mod pictures;
@@ -16,6 +17,7 @@ mod read;
 mod tests;
 mod wants;
 
+pub use drafts::Draft;
 pub use files::{file_name, source_id};
 pub use outbox::{OutboxEntry, OutboxState};
 pub use read::{
@@ -50,6 +52,12 @@ const MIGRATIONS: &[Migration] = &[
         name: "0003_requests",
         step: Step::Sql(include_str!("migrations/0003_requests.sql")),
         source: include_str!("migrations/0003_requests.sql"),
+    },
+    Migration {
+        version: 4,
+        name: "0004_drafts",
+        step: Step::Sql(include_str!("migrations/0004_drafts.sql")),
+        source: include_str!("migrations/0004_drafts.sql"),
     },
 ];
 

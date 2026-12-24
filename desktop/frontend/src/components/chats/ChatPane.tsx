@@ -22,6 +22,7 @@ import {
   stopSeeking,
   timeline$,
 } from '../../states/chats'
+import { drafts$, keepDraft } from '../../states/chatDrafts'
 import { attachToChat } from '../../states/chatFiles'
 import { showToast, ui$ } from '../../states/ui'
 import { mediaUrl } from '../../lib/composerMedia'
@@ -33,7 +34,7 @@ import { IconButton } from '../button/IconButton'
 import { DropOverlay } from '../chat/DropOverlay'
 import { EmptyState } from '../empty-state/EmptyState'
 import { ChatBubble } from './ChatBubble'
-import { ChatComposer, drafts$, type Composing } from './ChatComposer'
+import { ChatComposer, type Composing } from './ChatComposer'
 import { useChatMenu } from './ChatMenu'
 import { chatText, chatTitle, serviceName, useChatLabels } from './labels'
 
@@ -193,6 +194,11 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   // Everything below is of what is being written.
   const key = draftKey(useValue(timeline$.key), thread)
   const replyTo = useValue(() => drafts$.replies[key].get())
+  const setReply = (message: ChatMessage | null) => {
+    if (message) drafts$.replies[key].set(message)
+    else drafts$.replies[key].delete()
+    keepDraft(key)
+  }
   // As it is now, if it is among those loaded.
   const reply = messages.find((message) => message.id === replyTo?.id) ?? replyTo
   useEffect(() => {
@@ -201,7 +207,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     if (!replyTo || loading || error || !loaded || (next && oldest && oldest.date >= replyTo.date)) return
     if (messages.some((message) => message.id === replyTo.id)) return
     // Deleted, or its time ran out.
-    drafts$.replies[key].delete()
+    setReply(null)
     showToast(chatText('replyGone'), 'error')
   }, [messages, next, loading, error, loaded, replyTo])
   const composing = useMemo<Composing>(
@@ -388,7 +394,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
                   onThread={thread || !message.thread ? undefined : () => void openThread(chat, message)}
                   onReply={() => {
                     setEditing(null)
-                    drafts$.replies[key].set(message)
+                    setReply(message)
                   }}
                   onEdit={() => setEditing(message)}
                   onQuote={({ chat_id, message_id }) =>
@@ -427,7 +433,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
           onDone={(done) => {
             // Another may have been picked while this one was being sent.
             if (done.kind === 'edit') setEditing((now) => (now === done.message ? null : now))
-            else if (drafts$.replies[key].peek()?.id === done.message.id) drafts$.replies[key].delete()
+            else if (drafts$.replies[key].peek()?.id === done.message.id) setReply(null)
           }}
           onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
         />

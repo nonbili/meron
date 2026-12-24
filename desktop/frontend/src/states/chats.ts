@@ -17,6 +17,7 @@ import { t } from '../lib/i18n'
 import { chatText, serviceName, type ChatLabel } from '../components/chats/labels'
 import { chatsIn, isChatSource, type ChatSource } from '../lib/chatSources'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
+import { forgetDrafts, restoreDraft, saveDrafts } from './chatDrafts'
 import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
 import { confirmAction, showToast, ui$ } from './ui'
 
@@ -253,6 +254,7 @@ async function readTimeline(current: Session) {
     next = page.next
   } while (next && (messages.length < depth || !messages.some(reached)))
   if (!oldest) current.floor = { depth, oldest: messages.at(-1) }
+  restoreDraft(draftKey(key, thread), first.draft)
   timeline$.assign({ chat: first.chat, messages, next, missingNewest: first.missing_newest, error: '' })
 }
 
@@ -599,6 +601,7 @@ export async function signOutOfChat(accountId: string, anyway: boolean) {
   await invoke('chat.signOut', { account_id: accountId, anyway })
   if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()
   forgetAttachments(accountId)
+  forgetDrafts(accountId)
   await Promise.all([loadChatAccounts(), loadChats()])
   if (!chats$.accounts.peek().length) ui$.chatsOpen.set(false)
 }
@@ -666,7 +669,9 @@ export function watchChats() {
   )
   const offReady = eventsOn?.('ready', reload)
   reload()
+  window.addEventListener('pagehide', saveDrafts)
   return () => {
+    window.removeEventListener('pagehide', saveDrafts)
     offChanged?.()
     offTyping?.()
     offRefused?.()

@@ -191,6 +191,7 @@ manifest! {
     "chat.search" => Refused, ChatSearchParams -> ChatHits;
     "chat.download" => Refused, ChatDownloadParams -> ChatFile;
     "chat.send" => Refused, ChatSendParams -> _;
+    "chat.saveDraft" => Refused, ChatSaveDraftParams -> _;
     "chat.edit" => Refused, ChatEditParams -> _;
     "chat.delete" => Refused, ChatDeleteParams -> _;
     "chat.react" => Refused, ChatReactParams -> _;

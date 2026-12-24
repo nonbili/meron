@@ -13,6 +13,7 @@ import {
   timeline$,
   watchChats,
 } from '../../states/chats'
+import { drafts$, forgetDrafts, SAVE_AFTER_MS } from '../../states/chatDrafts'
 import { attached$, detachFromChat, downloads$, fileKey } from '../../states/chatFiles'
 import { accounts$ } from '../../states/accounts'
 import { moveRailAccount, railAccounts, railItems } from '../../states/rail'
@@ -23,7 +24,6 @@ import { SideNav } from '../sidenav/SideNav'
 import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
 import { ChatAccountsPanel } from './ChatAccountsPanel'
-import { drafts$ } from './ChatComposer'
 import { ChatDialogs } from './ChatDialogs'
 import { ChatPane } from './ChatPane'
 import { ChatsList } from './ChatsList'
@@ -185,7 +185,7 @@ afterEach(() => {
     changes: 0,
     typing: {},
   })
-  drafts$.set({ text: {}, mentions: {}, replies: {}, sending: {} })
+  forgetDrafts('a1')
   attached$.set({ files: {}, reading: {} })
   downloads$.set({})
   ui$.chatsOpen.set(false)
@@ -720,6 +720,37 @@ it('keeps a reply with its draft', async () => {
   fireEvent.keyDown(view.getByRole('textbox', { name: 'Message' }), { key: 'Enter' })
   await waitFor(() => expect(called('chat.send')[0]?.reply_to).toBe(10))
   await waitFor(() => expect(view.queryByText('Replying to Bob')).toBeNull())
+})
+
+it('saves what is being written, and brings it back in a new window', async () => {
+  const bob = { text: '@Bob Adams', id: 'u5' }
+  const kept = message(10, 'Hello')
+  answers['chat.messages'] = () =>
+    page([message(11, 'See you there'), kept], { draft: { text: 'Hi @Bob Adams', mentions: [bob], reply_to: kept } })
+  const view = await openBob()
+  const input = view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  await waitFor(() => expect(input.value).toBe('Hi @Bob Adams'))
+  expect(view.getByText('Replying to Bob')).toBeTruthy()
+  // Only what is written here is saved.
+  await new Promise((done) => setTimeout(done, SAVE_AFTER_MS + 50))
+  expect(called('chat.saveDraft')).toEqual([])
+
+  const where = { account_id: 'a1', chat_id: 1, thread: '' }
+  fireEvent.change(input, { target: { value: 'Hi @Bob Adams!' } })
+  fireEvent.change(input, { target: { value: 'Hi @Bob Adams!!' } })
+  await waitFor(() => expect(called('chat.saveDraft').length).toBe(1))
+  expect(called('chat.saveDraft')).toEqual([{ ...where, text: 'Hi @Bob Adams!!', reply_to: 10, mentions: [bob] }])
+
+  // The old one still comes with each reading.
+  fireEvent.change(input, { target: { value: '' } })
+  fireEvent.click(view.getByRole('button', { name: 'Cancel' }))
+  window.dispatchEvent(new Event('pagehide'))
+  await waitFor(() => expect(called('chat.saveDraft').length).toBe(2))
+  expect(called('chat.saveDraft')[1]).toEqual({ ...where, text: '', reply_to: 0, mentions: [] })
+  const read = called('chat.messages').length
+  events['chat.changed']?.({ account_id: 'a1', chat_ids: [1] })
+  await waitFor(() => expect(called('chat.messages').length).toBeGreaterThan(read))
+  expect(input.value).toBe('')
 })
 
 it('forgets what a reply was to once that is deleted, and keeps the draft', async () => {

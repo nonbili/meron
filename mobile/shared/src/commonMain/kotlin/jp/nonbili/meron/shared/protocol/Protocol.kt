@@ -983,6 +983,17 @@ data class ChatDownloadParams(
     val id: String,
 )
 
+/** What was written and not sent: see `chat.saveDraft`. */
+@Serializable
+data class ChatDraft(
+    val text: String = "",
+    /** Who the names in the text are. */
+    val mentions: List<ChatMention> = emptyList(),
+    /** The message it answers. */
+    @SerialName("reply_to")
+    val replyTo: ChatMessage? = null,
+)
+
 /** `chat.edit`: change a message this account sent. */
 @Serializable
 data class ChatEditParams(
@@ -1188,9 +1199,9 @@ data class ChatMembersParams(
 @Serializable
 data class ChatMention(
     /** As it is in the text, wherever it is. */
-    val text: String,
+    val text: String = "",
     /** As `chat.members` has it. */
-    val id: String,
+    val id: String = "",
 )
 
 @Serializable
@@ -1297,6 +1308,8 @@ data class ChatPage(
     /** Whether the service has newer messages than the newest one here. */
     @SerialName("missing_newest")
     val missingNewest: Boolean = false,
+    /** What was being written here, with the newest messages only. */
+    val draft: ChatDraft? = null,
 )
 
 /** A chat's newest message, in a line. */
@@ -1346,6 +1359,27 @@ data class ChatReaction(
     val key: String = "",
     val count: Long = 0L,
     val mine: Boolean = false,
+)
+
+/**
+ * `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
+ * back. It takes the place of the one before, and `chat.send` removes it.
+ */
+@Serializable
+data class ChatSaveDraftParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    /** The thread it is for, as a message names it, or empty. */
+    val thread: String = "",
+    /** Without text or a message it answers, there is no draft. */
+    val text: String,
+    /** The message it answers, or 0. */
+    @SerialName("reply_to")
+    val replyTo: Long = 0L,
+    /** Who the names in the text are. */
+    val mentions: List<ChatMention> = emptyList(),
 )
 
 /**

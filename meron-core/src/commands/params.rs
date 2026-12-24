@@ -3,8 +3,8 @@
 //! TypeScript, Kotlin and Go twins. A field the frontend may leave out has a
 //! default, the one the command has always taken in its place.
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Read `command`'s params. A key set to null counts as left out, as it
@@ -1762,8 +1762,32 @@ impl Params for ChatSendParams {
     const STRICT: &'static [&'static str] = &["reply_to", "thread", "files", "markup", "mentions"];
 }
 
-/// Somebody named in a text.
+/// `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
+/// back. It takes the place of the one before, and `chat.send` removes it.
 #[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSaveDraftParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    /// The thread it is for, as a message names it, or empty.
+    #[serde(default)]
+    pub thread: String,
+    /// Without text or a message it answers, there is no draft.
+    pub text: String,
+    /// The message it answers, or 0.
+    #[serde(default)]
+    pub reply_to: i64,
+    /// Who the names in the text are.
+    #[serde(default)]
+    pub mentions: Vec<ChatMention>,
+}
+
+impl Params for ChatSaveDraftParams {
+    const STRICT: &'static [&'static str] = &["thread", "reply_to", "mentions"];
+}
+
+/// Somebody named in a text.
+#[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatMention {
     /// As it is in the text, wherever it is.
