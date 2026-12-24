@@ -1,0 +1,372 @@
+package jp.nonbili.meron.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import jp.nonbili.meron.shared.protocol.ChatSignInStep
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private const val POLL_MS = 1_000L
+
+/** The chat page among those for adding an account (`addSection`). */
+internal const val CHAT_SECTION = 2
+
+/** Chats are for profiles kept on this device. Untried on iOS. */
+internal val MeronMobileState.chatsAvailable get() = platformName == "android" && core.remote == null
+
+/** What an answer is called, and what to say if the service asks for it again. */
+private enum class SignInField(
+    val label: String,
+    val wrong: String,
+    val secret: Boolean = false,
+    val keyboard: KeyboardType = KeyboardType.Unspecified,
+) {
+    Server("server", "wrongServer", keyboard = KeyboardType.Uri),
+    Username("username", "wrongUsername"),
+    Browser("callback", "wrongCallback", keyboard = KeyboardType.Uri),
+    Phone("phone", "wrongPhone", keyboard = KeyboardType.Phone),
+    Code("code", "wrongCode", keyboard = KeyboardType.Number),
+    Password("password", "wrongPassword", secret = true),
+
+    /** Asked for as a code, which it isn't to the user. It may be left out. */
+    Recovery("recovery", "wrongRecovery", secret = true),
+}
+
+private val ChatSignInStep.field: SignInField?
+    get() =
+        when (kind) {
+            "server" -> SignInField.Server
+            "username" -> SignInField.Username
+            "browser" -> SignInField.Browser
+            "phone" -> SignInField.Phone
+            "code" -> if (detail == "recovery") SignInField.Recovery else SignInField.Code
+            "password" -> SignInField.Password
+            else -> null
+        }
+
+/** One attempt to sign in to an account on [service]. */
+internal class ChatSignIn(
+    private val chats: ChatsState,
+    private val scope: CoroutineScope,
+    val service: String,
+    private val onDone: suspend (String) -> Unit,
+) {
+    var step by mutableStateOf<ChatSignInStep?>(null)
+        private set
+    var value by mutableStateOf("")
+    var error by mutableStateOf("")
+        private set
+
+    /** Whether the error is more than a wrong answer, and may stay. */
+    var broken by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    private var attempt = ""
+    private var closed = false
+
+    /** What the service may do by itself: the code on screen is scanned or
+     *  replaced, or the page is done with. */
+    val waits get() = !busy && !broken && (step?.kind == "qr" || step?.kind == "browser")
+
+    private suspend fun advance(next: ChatSignInStep) {
+        if (next.kind == "done") {
+            attempt = ""
+            onDone(next.attempt)
+            return
+        }
+        attempt = next.attempt
+        step = next
+    }
+
+    fun start() {
+        // Not with the screen: what it began has to be given up if that is left.
+        scope.launch {
+            try {
+                val next = chats.signIn("start", service = service)
+                if (closed) chats.abandon(next.attempt) else advance(next)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                error = failure.message.orEmpty()
+                broken = true
+            }
+        }
+    }
+
+    suspend fun poll() {
+        val from = step ?: return
+        try {
+            val next = chats.signIn("poll", attempt = from.attempt)
+            if (closed || step !== from || busy) return
+            // What was typed was for this step.
+            if (next.kind != from.kind) {
+                value = ""
+                error = ""
+            }
+            advance(next)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            if (closed || step !== from || busy) return
+            error = failure.message.orEmpty()
+            broken = true
+        }
+    }
+
+    fun answer(
+        input: String,
+        typed: String,
+    ) {
+        val current = step ?: return
+        if (busy) return
+        val from = attempt
+        busy = true
+        error = ""
+        broken = false
+        scope.launch {
+            try {
+                val next = chats.signIn(input, attempt = from, value = typed)
+                // Left meanwhile, though the account is there if that was all.
+                if (closed && next.kind != "done") return@launch
+                if (next.kind == current.kind && next.field == current.field) {
+                    error = chats.words(next.field?.wrong ?: "unsupportedStep")
+                } else {
+                    value = ""
+                }
+                advance(next)
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: Exception) {
+                error = failure.message.orEmpty()
+                broken = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun close() {
+        closed = true
+        chats.abandon(attempt)
+        attempt = ""
+    }
+}
+
+/** Open the page that signs in to a chat account. */
+internal fun MeronMobileState.openChatSignIn(service: String) {
+    chatSignInService = service
+    addSection = CHAT_SECTION
+    previousTopScreen = Screen.Chats
+    screen = Screen.AddAccount
+}
+
+/** The add-account page for chats: a service, and then its questions. */
+@Composable
+internal fun ChatSignInPanel(state: MeronMobileState) {
+    val chats = state.chats
+    var round by remember { mutableStateOf(0) }
+    val service = state.chatSignInService
+    SetupCard(title = "") {
+        Text(chatText("pickService"), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            chats.services.forEach { one ->
+                FilterChip(
+                    selected = one == service,
+                    onClick = { state.chatSignInService = one },
+                    label = { Text(serviceName(one)) },
+                    leadingIcon = { ServiceIcon(one, 18.dp) },
+                )
+            }
+        }
+        if (service in chats.services) {
+            key(service, round) {
+                val signIn =
+                    remember {
+                        ChatSignIn(chats, chats.scope, service) { account ->
+                            chats.loadAccounts()
+                            chats.loadList()
+                            chats.showAccount(account)
+                            state.chatSignInService = ""
+                            state.screen = Screen.Chats
+                        }
+                    }
+                DisposableEffect(signIn) {
+                    signIn.start()
+                    onDispose { signIn.close() }
+                }
+                SignInSteps(state, signIn) { round++ }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignInNote(
+    signIn: ChatSignIn,
+    step: ChatSignInStep,
+) {
+    val name = serviceName(signIn.service)
+    val note =
+        when (step.kind) {
+            "phone" -> {
+                chatText("phoneHint")
+            }
+
+            "server" -> {
+                chatText("serverHint")
+            }
+
+            "username" -> {
+                chatText("usernameHint")
+            }
+
+            "browser" -> {
+                chatText("callbackHint")
+            }
+
+            "code" -> {
+                chatText(
+                    when (step.detail) {
+                        "app" -> "codeApp"
+                        "sms" -> "codeSms"
+                        "call" -> "codeCall"
+                        "email" -> "codeEmail"
+                        "recovery" -> "recoveryHint"
+                        else -> "codeOther"
+                    },
+                )
+            }
+
+            "password" -> {
+                val words = chatText(if (signIn.service == "matrix") "plainPassword" else "passwordNote", "service" to name)
+                if (step.detail.isEmpty()) words else "$words ${chatText("passwordHint", "hint" to step.detail)}"
+            }
+
+            else -> {
+                ""
+            }
+        }
+    if (note.isNotEmpty()) {
+        Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SignInSteps(
+    state: MeronMobileState,
+    signIn: ChatSignIn,
+    onAgain: () -> Unit,
+) {
+    val step = signIn.step
+    val field = step?.field
+    LaunchedEffect(signIn.waits) {
+        while (signIn.waits) {
+            delay(POLL_MS)
+            signIn.poll()
+        }
+    }
+    // The page to sign in on opens by itself, once.
+    val page = if (step?.kind == "browser") step.detail else ""
+    LaunchedEffect(page) { if (page.isNotEmpty()) state.services.openUrl(page) }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        when {
+            step == null -> {
+                if (signIn.error.isEmpty()) {
+                    CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                    Text(
+                        chatText("connecting", "service" to serviceName(signIn.service)),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                }
+            }
+
+            step.kind == "qr" -> {
+                Text(chatText(if (signIn.service == "signal") "qrSignal" else "qrTelegram"), style = MaterialTheme.typography.bodyMedium)
+                Box(Modifier.align(Alignment.CenterHorizontally)) { SyncQrImage(step.detail, chatText("useQr")) }
+            }
+
+            field == null -> {
+                Text(chatText("unsupportedStep"), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (page.isNotEmpty()) {
+            Text(chatText("browserNote"), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = { state.services.openUrl(page) }) { Text(chatText("openBrowser")) }
+        }
+        if (step != null && field != null) {
+            SignInNote(signIn, step)
+            key(field) {
+                SetupField(
+                    signIn.value,
+                    { signIn.value = it },
+                    chatText(field.label),
+                    isPassword = field.secret,
+                    keyboardType = field.keyboard,
+                )
+            }
+            Button(
+                onClick = { signIn.answer(if (step.kind == "browser") "callback" else step.kind, signIn.value) },
+                enabled = !signIn.busy && signIn.value.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(chatText("next")) }
+        }
+        ChatProblem(signIn.error)
+        SignInOthers(signIn, step, field, onAgain)
+    }
+}
+
+/** The other ways on from a step. */
+@Composable
+private fun SignInOthers(
+    signIn: ChatSignIn,
+    step: ChatSignInStep?,
+    field: SignInField?,
+    onAgain: () -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (field == SignInField.Recovery) {
+            TextButton(onClick = { signIn.answer("code", "") }, enabled = !signIn.busy) { Text(chatText("skipRecovery")) }
+        }
+        if (step?.browser == true) {
+            TextButton(onClick = { signIn.answer("browser", "") }, enabled = !signIn.busy) { Text(chatText("useBrowser")) }
+        }
+        if (step?.kind == "phone") {
+            TextButton(onClick = { signIn.answer("qr", "") }, enabled = !signIn.busy) { Text(chatText("useQr")) }
+        }
+        if (step?.kind == "qr" && signIn.service == "telegram" && signIn.error.isEmpty()) {
+            TextButton(onClick = onAgain) { Text(chatText("usePhone")) }
+        }
+        if (signIn.broken) {
+            val fresh = step == null || step.kind == "qr"
+            OutlinedButton(onClick = onAgain, enabled = !signIn.busy) { Text(chatText(if (fresh) "retry" else "startOver")) }
+        }
+    }
+}

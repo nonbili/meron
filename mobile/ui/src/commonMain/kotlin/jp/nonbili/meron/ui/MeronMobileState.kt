@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -55,6 +56,8 @@ internal data class ComposeDraftOwner(
 )
 
 @OptIn(ExperimentalUuidApi::class)
+private val topScreens = setOf(Screen.Mail, Screen.Kanban, Screen.Tasks, Screen.Calendar, Screen.Contacts, Screen.Chats)
+
 internal class MeronMobileState(
     val scope: CoroutineScope,
     val core: MeronCore,
@@ -74,6 +77,10 @@ internal class MeronMobileState(
 
     val snackbarHost = SnackbarHostState()
     val deviceSync = DeviceSyncState(core)
+    val chats = ChatsState(core, scope, text = { key, args -> trs(key, args) }, say = { scope.launch { snackbarHost.showSnackbar(it) } })
+
+    /** The service picked to sign in to for chats, or empty. */
+    var chatSignInService by mutableStateOf("")
     var syncedSettingsRevision by mutableStateOf(0)
 
     /** A server's settings reload waits for its turn: news of more writes
@@ -614,7 +621,7 @@ internal class MeronMobileState(
         get() = screenState
         set(value) {
             screenState = value
-            if (value == Screen.Mail || value == Screen.Kanban || value == Screen.Tasks || value == Screen.Calendar || value == Screen.Contacts) {
+            if (value in topScreens) {
                 saveLastTopScreen(prefs, value)
             }
         }

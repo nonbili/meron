@@ -569,6 +569,7 @@ internal fun ViewsDrawer(
                 scope.launch { drawerState.close() }
             },
             onOpenScheduled = scheduledMailDrawerAction(drawerState),
+            chats = drawerChats(drawerState),
             scheduledBadge = scheduledMailBadge(),
             onOpenContacts = {
                 previousTopScreen = screen

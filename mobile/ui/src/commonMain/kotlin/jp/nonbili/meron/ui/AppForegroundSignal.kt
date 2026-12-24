@@ -62,3 +62,23 @@ object MailOnScreen {
         if (shows === predicate) shows = null
     }
 }
+
+/** The chat whose newest messages the user is looking at, in the app in front:
+ *  what comes in there gets no notification. */
+object ChatOnScreen {
+    @kotlin.concurrent.Volatile
+    private var shown: ChatRef? = null
+
+    fun shows(
+        accountId: String,
+        chatId: Long,
+    ): Boolean = shown == ChatRef(accountId, chatId)
+
+    internal fun publish(chat: ChatRef) {
+        shown = chat
+    }
+
+    internal fun withdraw(chat: ChatRef) {
+        if (shown == chat) shown = null
+    }
+}

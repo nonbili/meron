@@ -376,6 +376,7 @@ private fun MeronMobileScreenContent(
                 }
             }
             CoreEventSubscription(state)
+            ChatEventSubscription(state)
             CoreSyncEffects(state)
             val importOpml: (PickedFile?) -> Unit = { importOpmlFile(it) }
             installFileSaveLaunchers()
@@ -553,6 +554,14 @@ private fun MeronMobileScreenContent(
                             mobile = this@with,
                             drawerState = drawerState,
                             drawerContent = { ViewsDrawer(state, drawerState, drawerFolders) },
+                        )
+                    }
+
+                    composable(AppRoutes.Chats) {
+                        ChatsRouteContent(
+                            state = state,
+                            drawerState = drawerState,
+                            drawerFolders = drawerFolders,
                         )
                     }
 

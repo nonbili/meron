@@ -615,6 +615,10 @@ private fun Intent.notificationTargetIn(
 ): jp.nonbili.meron.ui.NotificationThreadTarget? = toNotificationThreadTarget()?.takeIf { notificationProfileId(context) == profileId }
 
 private fun Intent.toNotificationThreadTarget(): jp.nonbili.meron.ui.NotificationThreadTarget? {
+    AndroidChatNotifications.targetOf(this)?.let { (account, chat) ->
+        return jp.nonbili.meron.ui
+            .NotificationThreadTarget(accountId = account, folder = "", chatId = chat)
+    }
     val account = getStringExtra(AndroidNotificationService.EXTRA_ACCOUNT_ID).orEmpty()
     val folder = getStringExtra(AndroidNotificationService.EXTRA_FOLDER).orEmpty()
     val threadKey = getStringExtra(AndroidNotificationService.EXTRA_THREAD_KEY).orEmpty()

@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 
 private const val KEY_MANUAL_RUN = "jp.nonbili.meron.background_sync.MANUAL_RUN"
 private const val TAG = "MeronBgSync"
+private const val CHAT_CATCH_UP_SECONDS = 30
 
 /** Redacted label for an account — a masked email, or the bare account id
  *  when there's no email. Never a secret (token/password). */
@@ -135,6 +136,11 @@ class AndroidBackgroundSyncWorker(
         }
 
         syncCalendarsAndTasks()
+        // Their notifications come of the events this raises.
+        val chats = invokeChat("chat.catchUp", JSONObject().put("seconds", CHAT_CATCH_UP_SECONDS))
+        chats.optJSONObject("error")?.let {
+            logEvent(applicationContext, "chat.catchUp failed: ${redactMessage(it.optString("message"))}", warning = true)
+        }
 
         logEvent(
             applicationContext,

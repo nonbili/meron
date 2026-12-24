@@ -295,6 +295,7 @@ internal fun MailDrawer(
     googleReauthAccountId: String? = null,
     onReconnectGoogle: (AccountSummary) -> Unit = {},
     onOpenScheduled: (() -> Unit)? = null,
+    chats: DrawerChats? = null,
     scheduledBadge: ScheduledBadge? = null,
 ) {
     val chat = LocalChatColors.current
@@ -396,6 +397,7 @@ internal fun MailDrawer(
                         )
                     }
                 }
+                chats?.let { item { DrawerChatsRow(it, currentScreen == Screen.Chats, showUnreadBadges, chat) } }
                 onOpenScheduled?.let { open ->
                     item {
                         SidebarRow(

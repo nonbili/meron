@@ -113,6 +113,16 @@ class KanbanBoardPersistenceTest {
     }
 
     @Test
+    fun aDesktopsColumnOfChatsIsKeptInItsPlaceButNotShown() {
+        val raw =
+            """[{"id":"kb-1","name":"Board","columns":[{"accountId":"a","folderId":"INBOX"},""" +
+                """{"accountId":"chat:b","folderId":"all"},{"accountId":"a","folderId":"Sent"}]}]"""
+        val board = parseKanbanBoards(raw).single()
+        assertEquals(listOf("INBOX", "Sent"), board.columns.map { it.folderId })
+        assertEquals(raw, serializeKanbanBoards(listOf(board)))
+    }
+
+    @Test
     fun aColumnKeyStillNamesItsFolderWhenAQueryFollows() {
         val saved = KanbanColumnSpec(UNIFIED_ACCOUNT_ID, STARRED_FOLDER, "invoice")
         assertEquals(UNIFIED_ACCOUNT_ID to STARRED_FOLDER, kanbanKeyAccountFolder(kanbanColumnKey(saved)))

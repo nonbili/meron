@@ -767,6 +767,12 @@ internal fun MeronMobileState.openNotificationThread(target: NotificationThreadT
         status = coreUnavailableMessage
         return
     }
+    if (target.chatId != 0L) {
+        selectedCoreThread = null
+        chats.open(ChatRef(target.accountId, target.chatId))
+        screen = Screen.Chats
+        return
+    }
     if (target.threadKey.isBlank()) {
         openNotificationMailbox(target)
         return

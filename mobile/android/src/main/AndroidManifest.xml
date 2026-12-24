@@ -51,6 +51,11 @@
             android:name=".AndroidNotificationActionReceiver"
             android:exported="false" />
 
+        <!-- Reply and Mark as read on a chat's notification. -->
+        <receiver
+            android:name=".AndroidChatActionReceiver"
+            android:exported="false" />
+
         <!-- Unread-mail home-screen widget. -->
         <receiver
             android:name=".AndroidUnreadWidgetProvider"

@@ -50,6 +50,7 @@ internal fun loadLastTopScreen(prefs: AppPreferences): Screen =
         "tasks" -> Screen.Tasks
         "calendar" -> Screen.Calendar
         "contacts" -> Screen.Contacts
+        "chats" -> Screen.Chats
         else -> Screen.Mail
     }
 
@@ -63,6 +64,7 @@ internal fun saveLastTopScreen(
         Screen.Tasks -> "tasks"
         Screen.Calendar -> "calendar"
         Screen.Contacts -> "contacts"
+        Screen.Chats -> "chats"
         else -> "mail"
     },
 )

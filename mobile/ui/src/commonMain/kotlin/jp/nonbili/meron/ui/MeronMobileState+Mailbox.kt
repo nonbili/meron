@@ -479,7 +479,10 @@ internal fun MeronMobileState.syncCoreThreads(
     // The core answers for a view with no folders here: an empty list.
     if (selectedAccounts.isEmpty() && !unifiedStarred && !isView) {
         Log.w("MailLoad", "syncCoreThreads no selected accounts account=$accountId folder=$requestedFolder")
-        status = trs(if (accountId == UNIFIED_ACCOUNT_ID) "mobile.status.noAccountsInUnified" else "mobile.status.noAccountSelected")
+        // Someone who only chats has no mail to be told about.
+        if (coreAccounts.isNotEmpty()) {
+            status = trs(if (accountId == UNIFIED_ACCOUNT_ID) "mobile.status.noAccountsInUnified" else "mobile.status.noAccountSelected")
+        }
         initialThreadsLoaded = true
         return
     }

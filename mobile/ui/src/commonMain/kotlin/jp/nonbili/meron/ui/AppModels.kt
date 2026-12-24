@@ -6,7 +6,7 @@ import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.ThreadReadPage
 import jp.nonbili.meron.shared.ThreadSummary
 
-internal enum class Screen { Mail, Kanban, Tasks, Calendar, Contacts, Thread, Compose, AddAccount, Settings }
+internal enum class Screen { Mail, Kanban, Tasks, Calendar, Contacts, Chats, Thread, Compose, AddAccount, Settings }
 
 internal object AppRoutes {
     const val Mail = "mail"
@@ -14,6 +14,7 @@ internal object AppRoutes {
     const val Tasks = "tasks"
     const val Calendar = "calendar"
     const val Contacts = "contacts"
+    const val Chats = "chats"
     const val Compose = "compose"
     const val AddAccount = "add-account"
     const val Settings = "settings"
@@ -28,6 +29,7 @@ internal fun Screen.route(): String =
         Screen.Tasks -> AppRoutes.Tasks
         Screen.Calendar -> AppRoutes.Calendar
         Screen.Contacts -> AppRoutes.Contacts
+        Screen.Chats -> AppRoutes.Chats
         Screen.Thread -> AppRoutes.Mail
         Screen.Compose -> AppRoutes.Compose
         Screen.AddAccount -> AppRoutes.AddAccount
@@ -41,6 +43,7 @@ internal fun appRouteToScreen(route: String?): Screen? =
         AppRoutes.Tasks -> Screen.Tasks
         AppRoutes.Calendar -> Screen.Calendar
         AppRoutes.Contacts -> Screen.Contacts
+        AppRoutes.Chats -> Screen.Chats
         AppRoutes.Compose -> Screen.Compose
         AppRoutes.AddAccount -> Screen.AddAccount
         AppRoutes.Settings -> Screen.Settings
@@ -107,6 +110,8 @@ data class NotificationThreadTarget(
     val accountId: String,
     val folder: String,
     val threadKey: String = "",
+    /** The chat to open on a chat account, instead of any mail. */
+    val chatId: Long = 0,
     val nonce: Long = currentTimeMillis(),
 )
 
@@ -446,6 +451,8 @@ internal data class KanbanBoardSpec(
     val avatarUrl: String = "",
     val wallpaperPresetId: String = "",
     val wallpaperUrl: String = "",
+    /** The columns of chats, with their places among all. */
+    val chatColumns: List<IndexedValue<KanbanColumnSpec>> = emptyList(),
 )
 
 internal data class KanbanColumnState(

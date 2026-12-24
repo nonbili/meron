@@ -28,6 +28,7 @@ actual suspend fun loadImageBytes(ref: String): ByteArray? =
                     val ctx = androidImageContext ?: return@withContext null
                     val relative = ref.removePrefix("/media/").trimStart('/')
                     if (relative.isBlank() || relative.split('/').any { it == ".." || it.isBlank() }) return@withContext null
+                    if (relative.startsWith("chats/")) return@withContext androidChatFile(ctx, relative)?.readBytes()
                     val root = androidMediaRoot(ctx, relative)
                     val file = File(root, relative).canonicalFile
                     if (!file.startsWith(root)) return@withContext null
@@ -49,6 +50,17 @@ actual suspend fun loadImageBytes(ref: String): ByteArray? =
             }
         }.getOrNull()
     }
+
+private val chatFileRef = Regex("^chats/([0-9a-f-]{32,36})/([0-9a-z][0-9a-z.]*)$")
+
+/** A file from a chat, which the core keeps with the chat's account. */
+private fun androidChatFile(
+    ctx: Context,
+    relative: String,
+): File? {
+    val (account, name) = chatFileRef.find(relative)?.destructured ?: return null
+    return File(ctx.filesDir, "chat/$account/files/$name")
+}
 
 internal fun androidMediaRoot(
     ctx: Context,
