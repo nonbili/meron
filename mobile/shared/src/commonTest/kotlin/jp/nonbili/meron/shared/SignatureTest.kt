@@ -207,4 +207,41 @@ class SignatureTest {
         assertEquals("", parse("\"\""))
         assertEquals(null, parse("null"))
     }
+
+    @Test
+    fun aQuickReplysSignatureComesOffItsDraftAndGoesBackOn() {
+        val signature = "Ping\nMeron"
+        for (typed in listOf("Hello", "Hello\n\n  indented", "Ping\n\nHello")) {
+            val saved = textWithTrailingSignature(typed, signature)
+            assertEquals(typed to QuickReplySignature.On, quickReplyDraftSignature(saved, signature))
+        }
+        assertEquals(signature, textWithTrailingSignature(" ", signature))
+        assertEquals("Hello", textWithTrailingSignature("Hello\n", ""))
+    }
+
+    @Test
+    fun aTrailingSignatureIsFoundWithBlankLinesInIt() {
+        val signature = "Ping\nMeron"
+        // As the desktop composer writes its paragraphs into a plain body.
+        assertEquals(7, trailingSignatureStart("Hello\n\nPing\n\nMeron\n\n", signature))
+        assertEquals(9, trailingSignatureStart("Hello\r\n\r\nPing\r\nMeron", signature))
+    }
+
+    @Test
+    fun onlyAWholeTrailingSignatureCounts() {
+        val signature = "Ping\nMeron"
+        for (body in listOf("", signature, "\n\n$signature", "Hello\n$signature", "Hello\n\n$signature\nPS", "Hello\n\nMeron", "Hello Ping\nMeron")) {
+            assertNull(trailingSignatureStart(body, signature), body)
+        }
+        assertNull(trailingSignatureStart("Hello\n\n", ""))
+    }
+
+    @Test
+    fun aDraftWithoutACleanSignatureIsLeftAsSaved() {
+        val signature = "Ping\nMeron"
+        assertEquals("Hello Ping" to QuickReplySignature.Off, quickReplyDraftSignature("Hello Ping", signature))
+        for (saved in listOf("Hello\n\nPing\nElsewhere", "Hello\n\n$signature\n\nOn Mon, Jane wrote:\n> Hi", signature)) {
+            assertEquals(saved to QuickReplySignature.Unmanaged, quickReplyDraftSignature(saved, signature))
+        }
+    }
 }

@@ -70,11 +70,11 @@ internal class QuickReplyBar(
     val onChange: (String) -> Unit,
     val attachments: List<DraftAttachment>,
     val failure: String,
-    // See ReplyBar's `hasContent`: a bar holding only its seeded signature has
-    // nothing to send.
     val hasContent: Boolean,
     val sending: Boolean,
     val sendShortcutMode: SendShortcutMode,
+    /** Null when the replying account sends no signature. */
+    val signature: ReplySignature?,
     val onAttach: () -> Unit,
     val onRemoveAttachment: (DraftAttachment) -> Unit,
     val onOpenFullEditor: () -> Unit,
@@ -424,7 +424,7 @@ internal fun MeronMobileState.threadMessageActions(popAppBack: () -> Unit): Thre
         onAddInviteToCalendar = { message -> scope.launch { addInviteToCalendar(message) } },
     )
 
-/** The quick reply of [pageThread]: the open one's, or a preview's seeded body
+/** The quick reply of [pageThread]: the open one's, or a preview's empty one
  *  beside it. */
 internal fun MeronMobileState.quickReplyBar(
     pageThread: ThreadSummary?,
@@ -433,13 +433,19 @@ internal fun MeronMobileState.quickReplyBar(
     pickAttachmentInto: ((DraftAttachment) -> Unit) -> Unit,
 ): QuickReplyBar =
     QuickReplyBar(
-        body = if (active) quickReplyBody else pageThread?.let(::seededQuickReplyBody).orEmpty(),
+        body = if (active) quickReplyBody else "",
         onChange = ::onQuickReplyBodyChange,
         attachments = if (active) quickReplyAttachments else emptyList(),
         failure = if (active) quickReplyFailure else "",
-        hasContent = active && !quickReplyIsBlank(),
+        hasContent = active && !quickReplyIsBlank() && quickReplyAttachmentsLoad == null,
         sending = active && quickReplySendInFlight,
         sendShortcutMode = sendShortcutMode,
+        signature =
+            if (active) {
+                quickReplySignatureText().takeIf { it.isNotBlank() }?.let { ReplySignature(it, quickReplySignature, ::toggleQuickReplySignature) }
+            } else {
+                null
+            },
         onAttach = {
             pickAttachmentInto { picked ->
                 quickReplyAttachments = quickReplyAttachments + picked

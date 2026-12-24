@@ -390,7 +390,7 @@ class ComposeSaveLifecycleTest {
 
             state.sendQuickReply(4_000_000_000)
             assertTrue(state.quickReplyIsBlank())
-            assertTrue(state.messages.none { it.body == "Later" })
+            assertTrue(state.messages.none { it.body.startsWith("Later") })
             awaitState { core.schedulePayloads.isNotEmpty() && !state.quickReplySendInFlight }
 
             val payload = core.schedulePayloads.single()
@@ -442,10 +442,10 @@ class ComposeSaveLifecycleTest {
             core.holdSchedule?.complete(Unit)
             awaitState { core.savedPayloads.isNotEmpty() && state.locallyDraftedThreadIds.isNotEmpty() }
 
-            assertTrue(core.savedPayloads.single().contains("\"body\":\"Later\""))
+            assertTrue(core.savedPayloads.single().contains("\"body\":\"Later\\n\\nFrom A\""))
             assertEquals("Next", state.quickReplyBody)
             assertEquals("", state.quickReplyFailure)
-            assertTrue(state.messages.none { it.body == "Later" })
+            assertTrue(state.messages.none { it.body.startsWith("Later") })
         }
 
     @Test
@@ -471,11 +471,11 @@ class ComposeSaveLifecycleTest {
             state.onQuickReplyBodyChange("Next")
             state.quickReplyAutosaveJob?.cancel()
             core.holdSchedule?.complete(Unit)
-            awaitState { core.savedPayloads.size == 1 && state.messages.any { it.body == "Later" } }
+            awaitState { core.savedPayloads.size == 1 && state.messages.any { it.body.startsWith("Later") } }
             // Nothing to retry by hand while the rescue goes on.
             assertEquals(null, state.pendingQuickReplySend)
             state.quickReplyDraftId = ""
-            awaitState { core.savedPayloads.size == 2 && state.messages.none { it.body == "Later" } }
+            awaitState { core.savedPayloads.size == 2 && state.messages.none { it.body.startsWith("Later") } }
 
             assertTrue(core.savedPayloads.none { it.contains("reply-draft@example.com") })
         }
@@ -941,7 +941,7 @@ class ComposeSaveLifecycleTest {
             assertEquals(0, core.allocationCalls)
             assertTrue(state.quickReplyIsBlank())
             assertEquals(SendStatus.Sending, state.messages.last().sendStatus)
-            assertEquals("Reply", state.messages.last().body)
+            assertEquals("Reply\n\nFrom A", state.messages.last().body)
             // The draft stays claimed: a failure falls back on it, and edits
             // made after one have to write into that same copy.
             assertEquals("reply-draft@example.com", state.quickReplyDraftId)

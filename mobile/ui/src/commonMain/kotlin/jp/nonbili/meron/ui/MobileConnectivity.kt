@@ -5,10 +5,10 @@ import jp.nonbili.meron.shared.AddPasswordAccountParams
 import jp.nonbili.meron.shared.CertificateProtocol
 import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.SaveDraftParams
 import jp.nonbili.meron.shared.SendMailParams
 import jp.nonbili.meron.shared.ServerCertificate
-import jp.nonbili.meron.shared.SignatureMark
 import kotlinx.coroutines.CancellationException
 
 internal data class MobileSyncError(
@@ -54,7 +54,8 @@ internal data class PendingQuickReplySend(
 internal data class QuickReplySchedule(
     val sendAt: Long,
     val barBody: String,
-    val barSignature: SignatureMark?,
+    val barSignature: QuickReplySignature,
+    val barQuote: String,
     val barAttachments: List<DraftAttachment>,
     val bubble: MessageBody,
     /** The reply as its draft holds it, without a draft id. */

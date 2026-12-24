@@ -111,6 +111,8 @@ internal fun HtmlMessageBody(
     // What remembers whether this body's quote was opened (see QuoteFoldMemory):
     // the message id, so the bubble and the reader agree.
     quoteKey: String = html.hashCode().toString(),
+    // Our signature as plain text, in a message we sent: it folds with the quote.
+    ownSignature: String = "",
     // Whether this message's remote content may load. The mail is spliced into
     // the document below, so its own baked CSP meta ends up outside that
     // document's head, where a meta policy is ignored: the head built here is
@@ -173,6 +175,8 @@ internal fun HtmlMessageBody(
     val scriptNonce = remember(html, allowRemote) { randomScriptNonce() }
     val showQuotedLabel = tr("chat.showQuotedText")
     val hideQuotedLabel = tr("chat.hideQuotedText")
+    val showSignatureLabel = tr("chat.showSignature")
+    val hideSignatureLabel = tr("chat.hideSignature")
     val darkBody = LocalDarkMailBodies.current
     val mobileHtml =
         remember(
@@ -187,6 +191,9 @@ internal fun HtmlMessageBody(
             bodyFontSize,
             showQuotedLabel,
             hideQuotedLabel,
+            showSignatureLabel,
+            hideSignatureLabel,
+            ownSignature,
             initialOverflow,
         ) {
             val body = applyRemoteContentPolicy(html, allowRemote)
@@ -196,6 +203,12 @@ internal fun HtmlMessageBody(
             // is folded from the first paint — the class is on the root before
             // the body parses, and the script below only places the toggle.
             val quoteOpen = QuoteFoldMemory.isOpen(quoteKey)
+            val ownSignatureLines =
+                ownSignature
+                    .lines()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .joinToString(",", "[", "]") { jsStringLiteral(it) }
             val quoteClass = if (html.contains(HTML_QUOTE_ATTR) && !quoteOpen) "meron-quote-folded" else ""
             val rootClass = listOfNotNull(quoteClass.ifEmpty { null }, "meron-dark".takeIf { darkBody }).joinToString(" ")
             // Inline for the same reason as the height override below: a
@@ -738,6 +751,87 @@ internal fun HtmlMessageBody(
                     ) {
                       window.webkit.messageHandlers.meronQuote.postMessage(open);
                     }
+                  }
+                  // Marks our signature like the quote, so it folds with it (the
+                  // desktop's ownSignatureMark.ts): only as the last block of
+                  // the message or above its quote, with something else over
+                  // it. Compared by its lines, blank ones aside.
+                  function markOwnSignature(wanted) {
+                    if (!wanted.length) return false;
+                    var blockTags = /^(P|DIV|LI|TR|H[1-6]|BLOCKQUOTE|PRE)$/;
+                    var quoted = '[data-meron-quote]';
+                    function rawText(node) {
+                      if (node.nodeType === 3) return node.textContent.replace(/\s+/g, ' ');
+                      if (node.nodeType !== 1 || /^(SCRIPT|STYLE|META|TITLE)$/.test(node.tagName)) return '';
+                      if (node.tagName === 'BR' || node.tagName === 'HR') return '\n';
+                      var inner = Array.prototype.map.call(node.childNodes, rawText).join('');
+                      return blockTags.test(node.tagName) ? '\n' + inner + '\n' : inner;
+                    }
+                    function linesOf(nodes) {
+                      return nodes.map(rawText).join('').split('\n').map(function (line) {
+                        return line.trim();
+                      }).filter(Boolean);
+                    }
+                    function hasImage(node) {
+                      return node.nodeType === 1 && (node.matches('img') || !!node.querySelector('img'));
+                    }
+                    function isBlank(node) {
+                      return !linesOf([node]).length && !hasImage(node);
+                    }
+                    function isFilled(node) {
+                      return !isBlank(node);
+                    }
+                    // What sits above the quote, inside whatever single element
+                    // a client wrapped the message, or the reply, in.
+                    var container = document.body;
+                    var above;
+                    for (;;) {
+                      above = Array.prototype.slice.call(container.childNodes);
+                      var inner = null;
+                      for (var i = 0; i < above.length; i++) {
+                        if (above[i].nodeType === 1 && (above[i].matches(quoted) || above[i].querySelector(quoted))) {
+                          if (!above[i].matches(quoted)) inner = above[i];
+                          above = above.slice(0, i);
+                          break;
+                        }
+                      }
+                      var filled = above.filter(isFilled);
+                      if (filled.length === 1 && filled[0].nodeType === 1) inner = filled[0];
+                      else if (filled.length) break;
+                      if (!inner || !inner.children.length) break;
+                      container = inner;
+                    }
+                    var end = above.length;
+                    while (end > 0 && isBlank(above[end - 1])) end--;
+                    for (var start = end - 1; start >= 0; start--) {
+                      var nodes = above.slice(start, end);
+                      var lines = linesOf(nodes);
+                      if (lines.length > wanted.length) return false;
+                      if (lines.join('\n') !== wanted.join('\n')) continue;
+                      // A picture might be the message's own, and a signature
+                      // that is the whole message stays in view.
+                      if (nodes.some(hasImage) || above.slice(0, start).every(isBlank)) return false;
+                      // It has to start a line of its own, not end one.
+                      if (linesOf(above.slice(0, start)).length + lines.length !== linesOf(above.slice(0, end)).length) return false;
+                      while (start > 0 && isBlank(above[start - 1])) start--;
+                      above.slice(start).forEach(function (node) {
+                        if (node.nodeType === 1) {
+                          if (node.tagName !== 'SCRIPT') node.setAttribute('data-meron-quote', '');
+                        } else if (node.nodeType === 3 && node.textContent.trim()) {
+                          var span = document.createElement('span');
+                          span.setAttribute('data-meron-quote', '');
+                          node.parentNode.replaceChild(span, node);
+                          span.appendChild(node);
+                        }
+                      });
+                      return true;
+                    }
+                    return false;
+                  }
+                  var hasQuote = !!document.querySelector('[data-meron-quote]');
+                  if (markOwnSignature($ownSignatureLines) && !hasQuote) {
+                    showQuotedLabel = ${jsStringLiteral(showSignatureLabel)};
+                    hideQuotedLabel = ${jsStringLiteral(hideSignatureLabel)};
                   }
                   function installQuoteFold() {
                     var first = document.querySelector('[data-meron-quote]');

@@ -1466,6 +1466,7 @@ internal fun BoxScope.ThreadFooter(
                 attachments = quickReply.attachments,
                 failureMessage = quickReply.failure,
                 sendShortcutMode = quickReply.sendShortcutMode,
+                signature = quickReply.signature,
                 onAttach = quickReply.onAttach,
                 onRemoveAttachment = quickReply.onRemoveAttachment,
                 onOpenFullEditor = quickReply.onOpenFullEditor,

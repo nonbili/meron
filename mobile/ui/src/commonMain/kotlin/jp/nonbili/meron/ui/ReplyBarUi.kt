@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Schedule
@@ -56,6 +57,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -68,6 +71,7 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import jp.nonbili.meron.shared.DraftAttachment
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.ReplyRecipients
 import jp.nonbili.meron.shared.SendIdentity
 import jp.nonbili.meron.shared.formatSendIdentity
@@ -181,6 +185,13 @@ internal fun FrostedBand(
     )
 }
 
+/** The signature the reply goes out with, which the bar doesn't show in its box. */
+internal class ReplySignature(
+    val text: String,
+    val state: QuickReplySignature,
+    val onToggle: () -> Unit,
+)
+
 @Composable
 internal fun ReplyBar(
     value: String,
@@ -195,11 +206,10 @@ internal fun ReplyBar(
     onSend: () -> Unit,
     onSchedule: ((Long) -> Unit)? = null,
     onRetry: () -> Unit = onSend,
-    // Whether the bar holds anything worth sending. Passed in rather than read
-    // off `value`, because a bar seeded with the account's signature is not
-    // blank yet holds nothing the user wrote.
+    // Whether the bar holds anything worth sending.
     hasContent: Boolean = value.isNotBlank() || attachments.isNotEmpty(),
     sending: Boolean = false,
+    signature: ReplySignature? = null,
     fromIdentities: List<SendIdentity> = emptyList(),
     recipients: ReplyRecipients = ReplyRecipients("", ""),
     selectedFrom: SendIdentity? = null,
@@ -334,7 +344,7 @@ internal fun ReplyBar(
                 },
             )
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                ReplyActionsMenu(canSend = canSend, onAttach = onAttach, onSchedule = onSchedule, onOpenFullEditor = onOpenFullEditor)
+                ReplyActionsMenu(canSend = canSend, signature = signature, onAttach = onAttach, onSchedule = onSchedule, onOpenFullEditor = onOpenFullEditor)
                 // The recipients sit against the send button and are measured
                 // first — they change from thread to thread — so the send-as
                 // address after the buttons is the one that truncates, down to
@@ -374,10 +384,11 @@ internal fun ReplyBar(
     }
 }
 
-// The bar's + menu: attach files, send later, open the full editor.
+// The bar's + menu: attach files, sign or not, send later, open the full editor.
 @Composable
 private fun ReplyActionsMenu(
     canSend: Boolean,
+    signature: ReplySignature?,
     onAttach: () -> Unit,
     onSchedule: ((Long) -> Unit)?,
     onOpenFullEditor: () -> Unit,
@@ -402,6 +413,31 @@ private fun ReplyActionsMenu(
                     onAttach()
                 },
             )
+            // An edited copy is in the box, to be changed there.
+            if (signature != null && signature.state != QuickReplySignature.Unmanaged) {
+                val on = signature.state == QuickReplySignature.On
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(tr("composer.signature.menu"))
+                            // What it adds, as the box doesn't show it.
+                            Text(
+                                if (on) signature.text else tr("composer.signature.none"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp),
+                            )
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Filled.Draw, contentDescription = null) },
+                    trailingIcon = { if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.semantics { selected = on },
+                    // The menu stays open, to show what the tap changed.
+                    onClick = signature.onToggle,
+                )
+            }
             if (onSchedule != null) {
                 DropdownMenuItem(
                     text = { Text(scheduledText("sendLater")) },

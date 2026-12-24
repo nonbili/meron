@@ -15,8 +15,8 @@ import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MessageAttachment
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.ProxySpec
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.QuietRange
-import jp.nonbili.meron.shared.SignatureMark
 import jp.nonbili.meron.shared.SignatureTracking
 import jp.nonbili.meron.shared.StarredItemSummary
 import jp.nonbili.meron.shared.StorageUsage
@@ -386,16 +386,22 @@ internal class MeronMobileState(
     // leaks into the next conversation.
     var quickReplyFrom by mutableStateOf("")
 
-    // The signature this app seeded into the reply bar, or null when there is
-    // none to account for — the account sends none, or the body was hydrated
-    // from a saved draft that already carries its own.
-    //
-    // Unlike [composeSignature] this needs no third "inserted nothing, but
-    // managed" state: a quick reply cannot change sending account, since its
-    // From row only offers aliases of the one account and those share a
-    // signature. With nothing to swap, the only question ever asked of this is
-    // which part of the box is the user's.
-    var quickReplySignature by mutableStateOf<SignatureMark?>(null)
+    // Where the reply bar's signature stands. The box holds only what the user
+    // writes: the signature is added on save and send (quickReplyOutgoingText).
+    // Which one needs no tracking, unlike [composeSignature]: the bar's From row
+    // only offers aliases of the one account, and those share a signature.
+    var quickReplySignature by mutableStateOf(QuickReplySignature.On)
+
+    // The quote the draft loaded into the bar ended in, which the signature goes
+    // above while the box still ends in it.
+    var quickReplyQuote = ""
+
+    // The box as the draft's text was put in it, to tell what has been written since.
+    var quickReplyLoadedText = ""
+
+    // The attachments of the draft in the bar, while they are being read back;
+    // it gives null when they can't be.
+    var quickReplyAttachmentsLoad by mutableStateOf<Deferred<List<DraftAttachment>?>?>(null)
 
     // Same double-send/autosave-race gate as composeSendInFlight, for the
     // inline reply bar.

@@ -6,10 +6,13 @@ import jp.nonbili.meron.shared.ComposeDraft
 import jp.nonbili.meron.shared.ContactSuggestion
 import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
+import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.ThreadSummary
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -312,79 +315,278 @@ class ComposeSignatureTest {
     }
 
     @Test
-    fun theReplyBarIsSeededWithTheSendingAccountsSignature() {
+    fun theReplyBarKeepsTheSignatureOutOfItsBoxAndSendsIt() {
         val state = quickReplyState()
-
-        state.seedQuickReplySignature()
-
-        assertEquals("\n\nFrom A", state.quickReplyBody)
-        assertEquals("From A", state.quickReplySignature?.text)
-    }
-
-    @Test
-    fun anAccountThatSendsNoneLeavesTheReplyBarEmpty() {
-        val state = quickReplyState(accountId = "c")
-
-        state.seedQuickReplySignature()
+        state.clearQuickReplyText()
 
         assertEquals("", state.quickReplyBody)
-        assertNull(state.quickReplySignature)
-    }
-
-    @Test
-    fun aReplyBarHoldingOnlyItsSignatureCountsAsBlank() {
-        val state = quickReplyState()
-
-        state.seedQuickReplySignature()
         assertTrue(state.quickReplyIsBlank())
 
-        state.quickReplyBody = "t2\n\nFrom A"
+        state.quickReplyBody = "t2"
+        assertEquals("t2\n\nFrom A", state.quickReplyOutgoingText())
+    }
+
+    @Test
+    fun anAccountThatSendsNoneSendsTheReplyAsTyped() {
+        val state = quickReplyState(accountId = "c")
+        state.quickReplyBody = "t2"
+
+        assertEquals("t2", state.quickReplyOutgoingText())
+    }
+
+    @Test
+    fun theSignatureCanBeLeftOffOneReply() {
+        val state = quickReplyState()
+        state.quickReplyBody = "t2"
+
+        state.toggleQuickReplySignature()
+        assertEquals("t2", state.quickReplyOutgoingText())
+
+        state.toggleQuickReplySignature()
+        assertEquals("t2\n\nFrom A", state.quickReplyOutgoingText())
+
+        state.toggleQuickReplySignature()
+        state.clearQuickReplyText()
+        assertEquals(QuickReplySignature.On, state.quickReplySignature)
+    }
+
+    @Test
+    fun aSavedDraftComesBackWithoutItsSignatureAndGoesOutWithOne() {
+        val state = quickReplyState()
+
+        // From the full composer, left unsent (#149).
+        state.hydrateFrom("t2\n\nFrom A")
+
+        assertEquals("t2", state.quickReplyBody)
+        assertEquals("draft-1", state.quickReplyDraftId)
+        assertEquals("t2\n\nFrom A", state.quickReplyOutgoingText())
+    }
+
+    @Test
+    fun aDraftSavedWithoutTheSignatureStaysWithoutIt() {
+        val state = quickReplyState()
+
+        state.hydrateFrom("t2")
+
+        assertEquals(QuickReplySignature.Off, state.quickReplySignature)
+        assertEquals("t2", state.quickReplyOutgoingText())
+    }
+
+    @Test
+    fun aDraftWithAnEditedSignatureGoesOutAsWritten() {
+        val state = quickReplyState()
+        val saved = "t2\n\nFrom A\nbut mine now"
+
+        state.hydrateFrom(saved)
+        state.toggleQuickReplySignature()
+
+        assertEquals(QuickReplySignature.Unmanaged, state.quickReplySignature)
+        assertEquals(saved, state.quickReplyOutgoingText())
+    }
+
+    @Test
+    fun deletingAnEditedSignatureHandsItBackToTheSwitch() {
+        val state = quickReplyState()
+        state.hydrateFrom("t2\n\nFrom A\nbut mine now")
+
+        state.onQuickReplyBodyChange("t2")
+        assertEquals(QuickReplySignature.Off, state.quickReplySignature)
+
+        state.hydrateFrom("t2\n\nFrom A\nbut mine now")
+        state.onQuickReplyBodyChange("")
+        assertEquals(QuickReplySignature.On, state.quickReplySignature)
+    }
+
+    @Test
+    fun emptyingAnUnsignedDraftStartsAFreshSignedReply() {
+        val state = quickReplyState()
+        state.hydrateFrom("t2")
+
+        state.quickReplyBody = ""
+        state.discardQuickReplyDraftIfEmpty()
+
+        assertEquals("", state.quickReplyDraftId)
+        assertEquals(QuickReplySignature.On, state.quickReplySignature)
+    }
+
+    @Test
+    fun theSignatureGoesAboveAQuoteTheDraftHolds() {
+        val quote = "${attribution()}\n> Original message"
+        val state = quickReplyState()
+
+        state.hydrateFrom("t2\n\n$quote", quoteStart = 4)
+        assertEquals(QuickReplySignature.Off, state.quickReplySignature)
+        state.toggleQuickReplySignature()
+        assertEquals("t2\n\nFrom A\n\n$quote", state.quickReplyOutgoingText())
+
+        state.hydrateFrom("t2\n\nFrom A\n\n$quote", quoteStart = 12)
+        assertEquals("t2\n\n$quote", state.quickReplyBody)
+        assertEquals("t2\n\nFrom A\n\n$quote", state.quickReplyOutgoingText())
+
+        state.openQuickReplyInFullEditor()
+        assertEquals("t2\n\nFrom A\n\n$quote", state.body)
+    }
+
+    @Test
+    fun aReplySavedBeforeItsSignatureIsKnownWaitsForIt() =
+        runBlocking {
+            val saves = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, accountId = "d", core = FakeCore { command, payload -> if (command == "mail.saveDraft") saves.trySend(payload) })
+            state.appSignatureLoaded = false
+            state.quickReplyBody = "t2"
+            state.quickReplyDraftId = "draft-1"
+            state.autoSaveQuickReplyDraft()
+            yield()
+            assertTrue(saves.tryReceive().isFailure)
+
+            // Moved on to another conversation meanwhile.
+            state.clearQuickReplyText()
+            state.selectedCoreThread = null
+            state.landAppSignature("<p>App wide</p>")
+
+            assertTrue("t2\\n\\nApp wide" in withTimeout(5_000) { saves.receive() })
+        }
+
+    @Test
+    fun aDraftWhoseAttachmentsAreLoadingIsNotBlank() {
+        val state = quickReplyState()
+        state.hydrateFrom("", attachments = true)
+        state.quickReplyAttachmentsLoad = CompletableDeferred()
+
+        state.discardQuickReplyDraftIfEmpty()
+
         assertFalse(state.quickReplyIsBlank())
+        assertEquals("draft-1", state.quickReplyDraftId)
     }
 
     @Test
-    fun escalatingHandsTheComposerAStrippedBodyToSeedItsOwn() {
+    fun aDraftDoesNotLeaveTheBarBeforeItsAttachmentsLoad() {
         val state = quickReplyState()
-        state.seedQuickReplySignature()
-        state.quickReplyBody = "t2\n\nFrom A"
+        state.hydrateFrom("t2")
+        state.quickReplyAttachmentsLoad = CompletableDeferred()
 
+        state.sendQuickReply()
         state.openQuickReplyInFullEditor()
 
-        // Same text, but inserted and tracked by the composer, so a later change
-        // of identity can swap it.
-        assertEquals("t2\n\nFrom A", state.body)
-        assertEquals("From A", state.composeSignature?.text)
-        // And the bar behind the composer is a fresh quick reply, not an empty one.
-        assertEquals("\n\nFrom A", state.quickReplyBody)
+        assertFalse(state.quickReplySendInFlight)
+        assertEquals("t2", state.quickReplyBody)
+        assertEquals("draft-1", state.quickReplyDraftId)
     }
 
     @Test
-    fun escalatingAnEditedSignatureDoesNotProduceASecond() {
-        val state = quickReplyState()
-        state.seedQuickReplySignature()
-        state.quickReplyBody = "t2\n\nFrom A, but mine now"
+    fun aDraftWhoseAttachmentsCannotBeReadIsLeftAlone() =
+        runBlocking {
+            val saves = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, core = FakeCore { command, payload -> if (command == "mail.saveDraft") saves.trySend(payload) })
+            state.hydrateFrom("t2")
+            state.quickReplyAttachmentsLoad = CompletableDeferred<List<DraftAttachment>?>().apply { complete(null) }
+            state.toggleQuickReplySignature()
+            repeat(5) { yield() }
+            assertTrue(saves.tryReceive().isFailure)
 
-        state.openQuickReplyInFullEditor()
+            state.quickReplyAttachmentsLoad = null
+            state.releaseQuickReplyDraft()
 
-        assertEquals("t2\n\nFrom A, but mine now", state.body)
-        assertNull(state.composeSignature)
-    }
+            assertEquals("", state.quickReplyDraftId)
+            assertTrue(state.quickReplyIsBlank())
+        }
 
     @Test
-    fun aReplyBarSeededBeforeTheAppSignatureLandsIsSeededAgain() =
+    fun editsLeftBehindBeforeAFailedAttachmentLoadAreSavedApart() =
+        runBlocking {
+            val saves = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, core = FakeCore { command, payload -> if (command == "mail.saveDraft") saves.trySend(payload) })
+            state.hydrateFrom("t2")
+            val load = CompletableDeferred<List<DraftAttachment>?>()
+            state.quickReplyAttachmentsLoad = load
+            state.onQuickReplyBodyChange("t2 edited")
+            state.flushQuickReplyAutosave()
+            yield()
+
+            // Moved on to another conversation meanwhile.
+            state.clearQuickReplyText()
+            state.quickReplyThreadId = ""
+            state.quickReplyDraftId = ""
+            state.selectedCoreThread = null
+            load.complete(null)
+
+            val saved = withTimeout(5_000) { saves.receive() }
+            assertTrue("t2 edited" in saved)
+            assertFalse("draft-1" in saved)
+        }
+
+    @Test
+    fun aLateSignatureIsNotTakenForAnEditWhenTheAttachmentsFail() =
         runBlocking {
             val state = quickReplyState(this, accountId = "d")
             state.appSignatureLoaded = false
+            state.hydrateFrom("t2\n\nFrom App")
+            state.landAppSignature("<p>From App</p>")
+            withTimeout(5_000) { while (state.quickReplyBody != "t2") delay(5) }
 
-            state.seedQuickReplySignature()
-            assertEquals("", state.quickReplyBody)
+            state.releaseQuickReplyDraft()
 
-            state.appSignatureHtml = "<p>App wide</p>"
-            state.appSignatureLoaded = true
-            state.appSignatureLoadCompletion.complete(Unit)
+            assertTrue(state.quickReplyIsBlank())
+        }
+
+    @Test
+    fun theSwitchOnAnEmptyBarStartsNoNewReply() {
+        val state = quickReplyState()
+        val generation = state.quickReplyGeneration
+
+        state.toggleQuickReplySignature()
+
+        assertEquals(QuickReplySignature.Off, state.quickReplySignature)
+        assertEquals(generation, state.quickReplyGeneration)
+    }
+
+    @Test
+    fun aDraftSavedWhileItsAttachmentsLoadKeepsThem() =
+        runBlocking {
+            val saves = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, core = FakeCore { command, payload -> if (command == "mail.saveDraft") saves.trySend(payload) })
+            state.hydrateFrom("t2", attachments = true)
+            val load = CompletableDeferred<List<DraftAttachment>?>()
+            state.quickReplyAttachmentsLoad = load
+            state.toggleQuickReplySignature()
+            yield()
+            assertTrue(saves.tryReceive().isFailure)
+
+            // Moved on to another conversation meanwhile.
+            state.clearQuickReplyText()
+            state.selectedCoreThread = null
+            load.complete(listOf(DraftAttachment(id = "1", displayName = "plan.pdf", mimeType = "application/pdf", sizeBytes = 1, dataBase64 = "AA==")))
+
+            val saved = withTimeout(5_000) { saves.receive() }
+            assertTrue("t2\\n\\nFrom A" in saved)
+            assertTrue("plan.pdf" in saved)
+        }
+
+    @Test
+    fun aDraftHoldingOnlyASignatureIsNotTakenForAnEmptyBar() {
+        val state = quickReplyState()
+
+        // An attachment-only reply: blank, leaving the thread would discard it
+        // before its attachment has loaded.
+        state.hydrateFrom("From A")
+
+        assertFalse(state.quickReplyIsBlank())
+        assertEquals("From A", state.quickReplyOutgoingText())
+    }
+
+    @Test
+    fun aDraftLoadedBeforeTheAppSignatureLandsIsLookedAtAgain() =
+        runBlocking {
+            val state = quickReplyState(this, accountId = "d")
+            state.appSignatureLoaded = false
+            state.hydrateFrom("t2\n\nApp wide")
+            assertEquals("t2\n\nApp wide", state.quickReplyBody)
+
+            state.landAppSignature("<p>App wide</p>")
             yield()
 
-            assertEquals("\n\nApp wide", state.quickReplyBody)
+            assertEquals("t2", state.quickReplyBody)
+            assertEquals("t2\n\nApp wide", state.quickReplyOutgoingText())
         }
 
     @Test
@@ -392,72 +594,76 @@ class ComposeSignatureTest {
         runBlocking {
             val state = quickReplyState(this, accountId = "d")
             state.appSignatureLoaded = false
-            state.seedQuickReplySignature()
+            state.hydrateFrom("t2\n\nApp wide")
             state.quickReplyBody = "already typing"
 
-            state.appSignatureHtml = "<p>App wide</p>"
-            state.appSignatureLoaded = true
-            state.appSignatureLoadCompletion.complete(Unit)
+            state.landAppSignature("<p>App wide</p>")
             yield()
 
             assertEquals("already typing", state.quickReplyBody)
         }
 
     @Test
-    fun rewritingTheAppSignatureUpdatesAnUntouchedReplyBar() {
+    fun aReplyIsNotSentBeforeItsSignatureIsKnown() {
+        val state = quickReplyState(accountId = "d")
+        state.appSignatureLoaded = false
+        state.quickReplyBody = "t2"
+
+        state.sendQuickReply()
+
+        assertFalse(state.quickReplySendInFlight)
+        assertEquals("t2", state.quickReplyBody)
+    }
+
+    @Test
+    fun rewritingTheSignatureChangesWhatAnOpenReplySends() {
         // Account "d" follows the app-wide signature rather than its own.
         val state = quickReplyState(accountId = "d")
         state.appSignatureHtml = "<p>App wide</p>"
-        state.seedQuickReplySignature()
-        assertEquals("\n\nApp wide", state.quickReplyBody)
+        state.quickReplyBody = "half typed"
 
         state.appSignatureHtml = "<p>Rewritten</p>"
-        state.reseedUntouchedQuickReply()
 
-        assertEquals("\n\nRewritten", state.quickReplyBody)
+        assertEquals("half typed\n\nRewritten", state.quickReplyOutgoingText())
     }
 
     @Test
-    fun rewritingAnAccountSignatureUpdatesAnUntouchedReplyBar() {
+    fun escalatingLeavesTheSignatureToTheComposer() {
         val state = quickReplyState()
-        state.seedQuickReplySignature()
-        assertEquals("\n\nFrom A", state.quickReplyBody)
+        state.quickReplyBody = "t2"
 
-        state.coreAccounts =
-            state.coreAccounts.map {
-                if (it.id == "a") it.copy(signature = SignatureSpec("custom", "<p>From A, revised</p>")) else it
-            }
-        state.reseedUntouchedQuickReply()
+        state.openQuickReplyInFullEditor()
 
-        assertEquals("\n\nFrom A, revised", state.quickReplyBody)
+        // Inserted and tracked by the composer, so a later change of identity
+        // can swap it.
+        assertEquals("t2\n\nFrom A", state.body)
+        assertEquals("From A", state.composeSignature?.text)
+        assertEquals("", state.quickReplyBody)
     }
 
     @Test
-    fun rewritingASignatureLeavesAReplyBarInProgressAlone() {
+    fun escalatingWithTheSignatureOffLeavesItOff() {
         val state = quickReplyState()
-        state.seedQuickReplySignature()
-        state.quickReplyBody = "half typed\n\nFrom A"
+        state.quickReplyBody = "t2"
+        state.toggleQuickReplySignature()
 
-        state.appSignatureHtml = "<p>Rewritten</p>"
-        state.reseedUntouchedQuickReply()
+        state.openQuickReplyInFullEditor()
+        assertEquals("t2", state.body)
 
-        assertEquals("half typed\n\nFrom A", state.quickReplyBody)
+        state.changeComposeIdentity("b", "b@example.com")
+        assertEquals("t2", state.body)
+        assertEquals(QuickReplySignature.On, state.quickReplySignature)
     }
 
     @Test
-    fun rewritingASignatureLeavesAHydratedDraftAlone() {
+    fun escalatingAnEditedSignatureDoesNotProduceASecond() {
         val state = quickReplyState()
-        // What hydrateQuickReplyFromTailDraft leaves behind: an unmanaged body
-        // that already carries whatever signature it was written with.
-        state.quickReplyBody = "saved draft body"
-        state.quickReplySignature = null
-        state.quickReplyDraftId = "draft-1"
-        state.quickReplyDraftSaved = true
+        state.hydrateFrom("t2\n\nFrom A\nbut mine now")
 
-        state.appSignatureHtml = "<p>Rewritten</p>"
-        state.reseedUntouchedQuickReply()
+        state.openQuickReplyInFullEditor()
 
-        assertEquals("saved draft body", state.quickReplyBody)
+        assertEquals("t2\n\nFrom A\nbut mine now", state.body)
+        assertNull(state.composeSignature)
     }
 
     @Test
@@ -512,8 +718,7 @@ class ComposeSignatureTest {
         runBlocking {
             val state = quickReplyState(this)
             state.quoteReplies = true
-            state.seedQuickReplySignature()
-            state.quickReplyBody = "t2\n\nFrom A"
+            state.quickReplyBody = "t2"
 
             state.openQuickReplyInFullEditor()
             yield()
@@ -529,8 +734,7 @@ class ComposeSignatureTest {
             val state = quickReplyState(this)
             state.quoteReplies = true
             // A saved quoted reply, hydrated into the bar.
-            state.quickReplyBody = "t2\n\nFrom A\n\n${attribution()}\n> Original message"
-            state.quickReplySignature = null
+            state.hydrateFrom("t2\n\nFrom A\n\n${attribution()}\n> Original message")
 
             state.openQuickReplyInFullEditor()
             yield()
@@ -545,24 +749,53 @@ class ComposeSignatureTest {
         runBlocking {
             val state = quickReplyState(this)
             state.quoteReplies = true
-            state.seedQuickReplySignature()
-            state.quickReplyBody = "t2\n\nFrom A"
+            state.quickReplyBody = "t2"
 
             state.openQuickReplyInFullEditor()
             // Still loading the quote: the bar takes another keystroke.
-            state.quickReplyBody = "t2 and more\n\nFrom A"
+            state.quickReplyBody = "t2 and more"
             yield()
 
             assertEquals("t2 and more\n\nFrom A", state.body)
         }
+
+    /** A draft reply at the tail of the conversation, loaded into the bar. */
+    private fun MeronMobileState.hydrateFrom(
+        saved: String,
+        quoteStart: Int? = null,
+        attachments: Boolean = false,
+    ) {
+        clearQuickReplyText()
+        quickReplyDraftId = ""
+        val draft =
+            MessageBody(
+                id = "draft-row",
+                folderId = "Drafts",
+                from = "Me",
+                to = "them@example.com",
+                subject = "Re: Subject",
+                body = saved,
+                messageId = "draft-1",
+                bodyQuoteStart = quoteStart,
+                hasAttachments = attachments,
+            )
+        hydrateQuickReplyFromTailDraft(quickReplyThreadId, messages + draft)
+    }
+
+    private fun MeronMobileState.landAppSignature(html: String) {
+        appSignatureHtml = html
+        appSignatureLoaded = true
+        appSignatureLoadCompletion.complete(Unit)
+    }
 
     private fun attribution() = "On ${formatMessageFullTimestamp(0)}, Them <them@example.com> wrote:"
 
     private fun quickReplyState(
         scope: CoroutineScope = CoroutineScope(EmptyCoroutineContext),
         accountId: String = "a",
+        core: MeronCore = FakeCore(),
     ): MeronMobileState {
-        val state = composeState(scope)
+        val state = composeState(scope, core)
         state.coreAccounts = state.coreAccounts + account("d", SignatureSpec("global", ""))
         val thread =
             ThreadSummary(
@@ -769,7 +1002,7 @@ class ComposeSignatureTest {
             payloadJson: String,
         ): String {
             onInvoke(command, payloadJson)
-            return "{}"
+            return if (command == "mail.allocateIdentity") """{"message_id":"allocated-1"}""" else "{}"
         }
 
         override fun events(): CoreEventStream =

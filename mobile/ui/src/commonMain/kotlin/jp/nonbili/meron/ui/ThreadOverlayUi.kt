@@ -81,6 +81,8 @@ internal fun OpenThreadPager(
                     MessageTranslationScope {
                         val active = slot == 0
                         val pageAccount = pageThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
+                        val ownSignature =
+                            remember(pageAccount?.signature, appSignatureHtml) { pageAccount?.let { signatureTextFor(it.id) }.orEmpty() }
                         val pagePreferHtml = pageThread?.let { conversationHtmlOverrides[it.id] } ?: pageAccount?.conversationHtml ?: true
                         val preview = pageThread?.let { threadPreviews[it.id]?.page }
                         // Whether the feed's "Move to" dialog is open.
@@ -95,6 +97,7 @@ internal fun OpenThreadPager(
                                     ?.takeIf { active && !threadIdIsRss(it.id) }
                                     ?.let { SelectionQuoter { message, selection, fromReader -> quoteSelectionInReply(message, selection, fromReader) } },
                             LocalQuickReplyFocusRequest provides quickReplyFocusRequest.takeIf { active },
+                            LocalOwnSignature provides ownSignature,
                         ) {
                             ThreadScreen(
                                 active = active,
