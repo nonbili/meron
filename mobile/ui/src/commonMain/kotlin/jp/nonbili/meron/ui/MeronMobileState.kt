@@ -660,6 +660,9 @@ internal class MeronMobileState(
     var showScheduledMail by mutableStateOf(false)
     var scheduledMailRevision by mutableStateOf(0)
 
+    // Whether the open profile's core keeps mail to send later.
+    var sendLaterOffered by mutableStateOf(false)
+
     // The queue, read again on each scheduled.changed: the drawer shows its row
     // only while this holds something, and the Scheduled screen lists it.
     var scheduledMessages by mutableStateOf<List<jp.nonbili.meron.shared.ScheduledMessage>?>(null)

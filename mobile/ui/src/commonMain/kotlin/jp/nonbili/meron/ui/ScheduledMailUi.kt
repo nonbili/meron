@@ -136,8 +136,8 @@ internal fun MeronMobileState.scheduledMailBadge(): ScheduledBadge? {
 }
 
 /** Whether mail can be kept to send later: on Android, with the core on the
- *  device. Meron Server runs no scheduler and refuses it. */
-internal fun MeronMobileState.canScheduleMail(): Boolean = platformName == "android" && coreLoaded && core.remote == null
+ *  device or on a Meron server that sends it for its users ([sendLaterOffered]). */
+internal fun MeronMobileState.canScheduleMail(): Boolean = platformName == "android" && coreLoaded && sendLaterOffered
 
 /** Whether a message is stuck until the user acts on it. */
 internal fun scheduledNeedsAttention(item: ScheduledMessage): Boolean =
@@ -169,7 +169,8 @@ internal fun ScheduledTimeDialog(
                 TextButton(onClick = { pickingDate = true }) { Text(formatDate(time * 1000, DateStyle.MonthDayYear)) }
                 TextButton(onClick = { pickingTime = true }) { Text(formatDate(time * 1000, DateStyle.Time)) }
                 if (invalidTime) Text(scheduledText("invalidTime"), color = MaterialTheme.colorScheme.error)
-                Text(scheduledText("timing"))
+                // A server sends it on time, whatever this device is doing.
+                if (LocalCryptoState.current?.core?.remote == null) Text(scheduledText("timing"))
             }
         },
         confirmButton = {

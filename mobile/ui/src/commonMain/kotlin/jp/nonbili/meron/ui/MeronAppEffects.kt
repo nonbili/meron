@@ -9,6 +9,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import jp.nonbili.meron.shared.ComposeDraft
+import jp.nonbili.meron.shared.MobileCommand
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.CancellationException
@@ -17,17 +18,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.io.encoding.ExperimentalEncodingApi
 
-/** Core events: refresh whatever on screen they touch, and route core logs to the platform logger. */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class)
+/** Whether mail can be kept to send later, and what waits. */
 @Composable
-internal fun CoreEventSubscription(
-    state: MeronMobileState,
-) {
+private fun ScheduledMailEffects(state: MeronMobileState) {
     with(state) {
+        LaunchedEffect(core, coreLoaded) {
+            sendLaterOffered = false
+            if (coreLoaded) sendLaterOffered = withContext(ioDispatcher) { core.offers(MobileCommand.ScheduledCreate) }
+        }
+
         // Android only: iOS has no scheduled sending yet.
         LaunchedEffect(core, coreLoaded, scheduledMailRevision) {
             if (!coreLoaded || platformName != "android") return@LaunchedEffect
             try {
+                // A server from before it sent mail later has no queue to list.
+                if (!withContext(ioDispatcher) { core.offers(MobileCommand.ScheduledList) }) {
+                    scheduledMessages = emptyList()
+                    scheduledLoadError = null
+                    return@LaunchedEffect
+                }
                 scheduledMessages = withContext(ioDispatcher) { MobileMailCommandClient(core).scheduledMessages() }
                 scheduledLoadError = null
             } catch (failure: Exception) {
@@ -35,7 +44,17 @@ internal fun CoreEventSubscription(
                 scheduledLoadError = failure.message
             }
         }
+    }
+}
 
+/** Core events: refresh whatever on screen they touch, and route core logs to the platform logger. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class)
+@Composable
+internal fun CoreEventSubscription(
+    state: MeronMobileState,
+) {
+    ScheduledMailEffects(state)
+    with(state) {
         // A server sign-in's redirect, finished once its server session is
         // open: the activity that began it may since have been recreated.
         LaunchedEffect(core, coreLoaded) {
