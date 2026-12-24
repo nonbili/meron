@@ -9,8 +9,8 @@ use super::{
     ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
     ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams, ChatMention,
     ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
-    ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatTypingParams, ChatVerifyParams,
-    NoParams, parse,
+    ChatSetAccountParams, ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatTypingParams,
+    ChatVerifyParams, NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::markup;
@@ -136,6 +136,12 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             ];
             for action in actions.into_iter().flatten() {
                 chats.act(&p.account_id, action).await?;
+            }
+        }
+        "chat.setAccount" => {
+            let p: ChatSetAccountParams = parse(command, params)?;
+            if let Some(muted) = p.muted {
+                chats.set_muted(&p.account_id, muted).await?;
             }
         }
         "chat.leave" => {
@@ -399,6 +405,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 unread: info.unread,
                 problem: info.problem,
                 signed_out: info.signed_out,
+                muted: info.muted,
                 can_download: info.can_download,
                 can_join: info.offers.join,
                 can_mute: info.offers.mute,

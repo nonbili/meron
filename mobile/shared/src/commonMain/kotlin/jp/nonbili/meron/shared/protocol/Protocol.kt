@@ -876,6 +876,8 @@ data class ChatAccount(
     /** Whether it needs signing in to again. */
     @SerialName("signed_out")
     val signedOut: Boolean = false,
+    /** Whether its messages come without notifications. */
+    val muted: Boolean = false,
     /** Whether Meron can get attachments from this service. */
     @SerialName("can_download")
     val canDownload: Boolean = false,
@@ -1344,6 +1346,18 @@ data class ChatSendParams(
     val markup: Boolean = false,
     /** Who the names in the text are. */
     val mentions: List<ChatMention> = emptyList(),
+)
+
+/**
+ * `chat.setAccount`: change how Meron treats an account, on this computer only.
+ * What is left out stays.
+ */
+@Serializable
+data class ChatSetAccountParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /** Whether to leave out notifications. */
+    val muted: Boolean? = null,
 )
 
 /**

@@ -171,6 +171,8 @@ object CoreCommands {
         CoreCommand("chat.typing", remote = false, ChatTypingParams.serializer(), JsonElement.serializer())
     val chatSet =
         CoreCommand("chat.set", remote = false, ChatSetParams.serializer(), JsonElement.serializer())
+    val chatSetAccount =
+        CoreCommand("chat.setAccount", remote = false, ChatSetAccountParams.serializer(), JsonElement.serializer())
     val chatLeave =
         CoreCommand("chat.leave", remote = false, ChatLeaveParams.serializer(), JsonElement.serializer())
     val chatVerify =
@@ -346,6 +348,7 @@ object CoreCommands {
             chatMembers,
             chatTyping,
             chatSet,
+            chatSetAccount,
             chatLeave,
             chatVerify,
             chatSearch,

@@ -54,6 +54,7 @@ gains something.
 | **App** | | | |
 | Search downloaded messages | ✅ | ✅ | ✅ |
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
+| Mute an account, on this computer only | ✅ | ✅ | ✅ |
 | Desktop | ✅ | ✅ | ✅ |
 | Android | ❌ only generated protocol types | ❌ same | ❌ same |
 

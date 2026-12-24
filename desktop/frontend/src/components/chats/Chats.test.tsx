@@ -35,6 +35,7 @@ const account = {
   unread: 1,
   problem: '',
   signed_out: false,
+  muted: false,
   can_download: true,
   can_join: false,
   can_mute: false,
@@ -960,6 +961,29 @@ it('has a tab for each kind of account', async () => {
   expect(view.getByText('Choose a service to sign in to.')).toBeTruthy()
   fireEvent.click(tab('Mail'))
   expect(ui$.setupMode.peek()).toBe('custom')
+})
+
+it('mutes an account from its tile or Settings', async () => {
+  let muted = false
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, muted }] })
+  answers['chat.setAccount'] = (params) => void (muted = params.muted)
+  stop = watchChats()
+  const view = render(
+    <>
+      <SideNav />
+      <ChatAccountsPanel />
+    </>,
+  )
+  const tile = await view.findByRole('button', { name: 'Ada (Telegram)' })
+  fireEvent.contextMenu(tile)
+  fireEvent.click(view.getByRole('button', { name: 'Mute notifications' }))
+  await waitFor(() => expect(tile.title).toContain(' — Muted'))
+  fireEvent.click(view.getByRole('switch', { name: 'Mute notifications' }))
+  await waitFor(() => expect(tile.title).not.toContain('Muted'))
+  expect(called('chat.setAccount')).toEqual([
+    { account_id: 'a1', muted: true },
+    { account_id: 'a1', muted: false },
+  ])
 })
 
 it('adds an account from Settings in the same dialog', async () => {

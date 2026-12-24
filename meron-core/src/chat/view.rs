@@ -35,6 +35,8 @@ pub struct ChatAccount {
     pub problem: String,
     /// Whether it needs signing in to again.
     pub signed_out: bool,
+    /// Whether its messages come without notifications.
+    pub muted: bool,
     /// Whether Meron can get attachments from this service.
     pub can_download: bool,
     /// Whether `chat.join` works for it.

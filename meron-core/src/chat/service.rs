@@ -25,6 +25,8 @@ use crate::log::Level;
 
 /// What the user calls the account, or the service does.
 const NAME: &str = "name";
+/// Set while the user wants no notifications of the account.
+const MUTED: &str = "muted";
 /// The account whose session a finished sign-in is to replace.
 const JOINS: &str = "joins";
 /// Set in a new account's store until it is known whether it is a new account:
@@ -150,6 +152,8 @@ struct Account {
     runtime: RwLock<Option<AccountRuntime>>,
     adapter: Option<Arc<dyn ChatAdapter>>,
     problem: String,
+    /// Whether to leave out its notifications.
+    muted: watch::Sender<bool>,
     listening: tokio::task::AbortHandle,
     /// Keeps the account's own picture up to date, and fetches others.
     picture: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -207,6 +211,8 @@ pub struct AccountInfo {
     /// Whether that is because its session has ended: it needs signing in to
     /// again.
     pub signed_out: bool,
+    /// Whether its messages come without notifications.
+    pub muted: bool,
     pub can_download: bool,
     pub offers: Offers,
     pub trust: Trust,
@@ -423,6 +429,7 @@ impl Chats {
         store: Arc<ChatStore>,
         adapter: Result<Arc<dyn ChatAdapter>>,
     ) -> Result<()> {
+        let muted = watch::Sender::new(is_set(&store, MUTED)?);
         // Before it runs, to miss nothing.
         let listening = {
             let (id, listener) = (id.to_string(), self.listener.clone());
@@ -432,7 +439,13 @@ impl Chats {
                 store.subscribe(),
                 listener.clone(),
             );
-            let arrivals = announce(id, store.clone(), store.subscribe(), listener);
+            let arrivals = announce(
+                id,
+                store.clone(),
+                store.subscribe(),
+                muted.subscribe(),
+                listener,
+            );
             async { tokio::join!(changes, arrivals) }
         };
         let (adapter, runtime, problem) = match adapter {
@@ -464,6 +477,7 @@ impl Chats {
             runtime: RwLock::new(runtime),
             adapter,
             problem,
+            muted,
             listening,
             picture: Mutex::new(picture),
             expiring,
@@ -514,9 +528,10 @@ impl Chats {
             };
             let store = account.store.clone();
             let of = id.clone();
-            let (name, unread, avatar) = tokio::task::spawn_blocking(move || {
+            let (name, unread, avatar, muted) = tokio::task::spawn_blocking(move || {
                 let name = store.meta(NAME)?.unwrap_or_default();
-                anyhow::Ok((name, store.unread_chats()?, picture_key(&store, &of)?))
+                let avatar = picture_key(&store, &of)?;
+                anyhow::Ok((name, store.unread_chats()?, avatar, is_set(&store, MUTED)?))
             })
             .await??;
             infos.push(AccountInfo {
@@ -526,6 +541,7 @@ impl Chats {
                 unread,
                 problem,
                 signed_out,
+                muted,
                 can_download,
                 offers,
                 trust,
@@ -846,6 +862,28 @@ impl Chats {
         found.map(|(id, account)| (id.clone(), account.clone()))
     }
 
+    /// Whether to leave out notifications of an account. Muting also takes away
+    /// those that are there.
+    pub async fn set_muted(&self, id: &str, muted: bool) -> Result<()> {
+        let _adding = self.adding.lock().await;
+        let account = self.account(id)?;
+        set(&account.store, MUTED, muted)?;
+        account
+            .muted
+            .send_if_modified(|now| std::mem::replace(now, muted) != muted);
+        self.changed(id);
+        Ok(())
+    }
+
+    /// No notification of an account is worth showing any more.
+    fn settled(&self, account: &str) {
+        (self.listener)(News::Settled {
+            account: account.into(),
+            chat: 0,
+            left: Vec::new(),
+        });
+    }
+
     /// Give an account whose session has ended the one just signed in to, so
     /// that everything in it stays.
     async fn join(
@@ -864,11 +902,7 @@ impl Chats {
         new.set_meta(JOINS, known)?;
         account.closing.send_replace(true);
         // Whoever knew which messages were announced goes with the account.
-        (self.listener)(News::Settled {
-            account: known.into(),
-            chat: 0,
-            left: Vec::new(),
-        });
+        self.settled(known);
         account.stop_picture().await;
         let runtime = account.runtime.write().await.take();
         let store = account.store.clone();
@@ -941,13 +975,17 @@ impl Chats {
         drop(account);
         let removed = self.accounts.remove(id);
         self.changed(id);
-        (self.listener)(News::Settled {
-            account: id.into(),
-            chat: 0,
-            left: Vec::new(),
-        });
+        self.settled(id);
         removed
     }
+}
+
+fn is_set(store: &ChatStore, key: &str) -> Result<bool> {
+    Ok(store.meta(key)?.is_some_and(|value| !value.is_empty()))
+}
+
+fn set(store: &ChatStore, key: &str, on: bool) -> Result<()> {
+    store.set_meta(key, if on { "1" } else { "" })
 }
 
 /// Keep the account's own picture as it is on the service.
@@ -1070,6 +1108,7 @@ async fn announce(
     account: String,
     store: Arc<ChatStore>,
     mut events: broadcast::Receiver<ChatEvent>,
+    mut muted: watch::Receiver<bool>,
     listener: Listener,
 ) {
     use broadcast::error::RecvError;
@@ -1116,8 +1155,28 @@ async fn announce(
                     }
                 }
             }
+            changed = muted.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                // Those on screen go, and are not counted again later. Nor does
+                // unmuting bring up what came before. It may have been muted
+                // and unmuted since this last looked.
+                told.clear();
+                arrived.clear();
+                due = None;
+                listener(News::Settled {
+                    account: account.clone(),
+                    chat: 0,
+                    left: Vec::new(),
+                });
+            }
             () = wait => {
                 due = None;
+                if *muted.borrow() {
+                    arrived.clear();
+                    continue;
+                }
                 let mut chats = BTreeSet::new();
                 for id in std::mem::take(&mut arrived) {
                     let news = store.is_news(id).unwrap_or(false);

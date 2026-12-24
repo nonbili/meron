@@ -452,6 +452,12 @@ export function openNotifiedChat(threadId: string): boolean {
   return true
 }
 
+/** Change how Meron treats an account, on this computer only. */
+export async function setChatAccount(account_id: string, change: { muted?: boolean }) {
+  await chatCommand('chat.setAccount', { account_id, ...change })
+  await loadChatAccounts()
+}
+
 export async function signOutOfChat(accountId: string, anyway: boolean) {
   await invoke('chat.signOut', { account_id: accountId, anyway })
   if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()

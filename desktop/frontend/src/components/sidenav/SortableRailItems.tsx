@@ -247,10 +247,14 @@ export function SortableChatAccount({
   onSelect: () => void
   onContextMenu: (e: React.MouseEvent) => void
 }) {
+  const { t } = useTranslation()
   const label = useChatLabels()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: account.id })
   const showUnreadBadge = useValue(settings$.showUnreadAccountBadge)
-  const problem = account.signed_out ? label('signedOut') : account.problem
+  const muted = account.muted && !account.signed_out
+  const status = account.signed_out
+    ? label('signedOut')
+    : [account.problem, muted && t('settings.account.muted')].filter(Boolean).join(' — ')
   const name = `${account.name} (${serviceName(account.service)})`
   return (
     <div
@@ -262,7 +266,7 @@ export function SortableChatAccount({
       onClick={onSelect}
       onContextMenu={onContextMenu}
       className="relative w-full flex justify-center group cursor-pointer"
-      title={name + (problem ? ` — ${problem}` : '') + (shortcut ? ` (${shortcut})` : '')}
+      title={name + (status ? ` — ${status}` : '') + (shortcut ? ` (${shortcut})` : '')}
       aria-label={name}
       aria-current={active ? 'page' : undefined}
     >
@@ -287,6 +291,11 @@ export function SortableChatAccount({
         {account.signed_out && (
           <span className="absolute -bottom-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-amber-600 text-white/90 ring-2 ring-sidenav">
             <KeyRound size={10} />
+          </span>
+        )}
+        {muted && (
+          <span className="absolute -bottom-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-black/60 text-white/80 ring-2 ring-sidenav">
+            <BellOff size={9} />
           </span>
         )}
         <UnreadCountBadge count={showUnreadBadge ? account.unread : 0} />
