@@ -35,6 +35,9 @@ pub(super) const MUTED: &str = "muted";
 pub(super) const MENTIONS: &str = "mentions";
 /// Invitations that wait for an answer, by room.
 pub(super) const INVITES: &str = "invite";
+/// Rooms the user left from here, by id, until syncing knows. What it brings
+/// meanwhile may be from before.
+pub(super) const LEAVING: &str = "leaving";
 
 /// How many events that aren't messages to remember the places of. What
 /// somebody read last may be one.
@@ -261,31 +264,38 @@ pub(super) fn direct_rooms(content: &Value) -> Vec<(String, String)> {
     rooms
 }
 
+fn silent(rule: &Value) -> bool {
+    let actions = rule["actions"].as_array();
+    rule["enabled"] != Value::Bool(false)
+        && actions.is_some_and(|all| !all.iter().any(|action| action == "notify"))
+}
+
+/// The room that an override rule keeps silent. Only one that is about nothing
+/// but the room.
+pub(super) fn muted_by(rule: &Value) -> Option<&str> {
+    let [condition] = rule["conditions"].as_array()?.as_slice() else {
+        return None;
+    };
+    let is_room = condition["kind"] == "event_match" && condition["key"] == "room_id";
+    condition["pattern"]
+        .as_str()
+        .filter(|_| is_room && silent(rule))
+}
+
 /// The rooms whose messages aren't to be announced, and those where only
 /// mentions are, from the account's `m.push_rules`.
 pub(super) fn muted_rooms(content: &Value) -> (BTreeSet<String>, BTreeSet<String>) {
-    let silent = |rule: &Value| {
-        let actions = rule["actions"].as_array();
-        rule["enabled"] != Value::Bool(false)
-            && actions.is_some_and(|all| !all.iter().any(|action| action == "notify"))
-    };
     let rules = |kind: &str| {
         content["global"][kind]
             .as_array()
             .cloned()
             .unwrap_or_default()
     };
-    let mut muted = BTreeSet::new();
-    for rule in rules("override").iter().filter(|rule| silent(rule)) {
-        // Only one that is about nothing but the room.
-        if let Some([condition]) = rule["conditions"].as_array().map(Vec::as_slice)
-            && condition["kind"] == "event_match"
-            && condition["key"] == "room_id"
-            && let Some(room) = condition["pattern"].as_str()
-        {
-            muted.insert(room.to_string());
-        }
-    }
+    let muting = rules("override");
+    let muted: BTreeSet<String> = muting
+        .iter()
+        .filter_map(|rule| Some(muted_by(rule)?.to_string()))
+        .collect();
     // The rules about mentions come before these.
     let mut mentions = BTreeSet::new();
     for rule in rules("room").iter().filter(|rule| silent(rule)) {

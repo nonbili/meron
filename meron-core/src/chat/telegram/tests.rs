@@ -1227,3 +1227,136 @@ async fn the_accounts_own_picture_is_fetched_once() {
     assert_eq!(adapter.picture("8").await.unwrap(), Picture::Without);
     assert!(server.state().answers.is_empty());
 }
+
+fn row(store: &ChatStore, conversation: &str) -> Option<crate::chat::store::ConversationRow> {
+    let mut all = store.conversations(false).unwrap();
+    all.extend(store.conversations(true).unwrap());
+    all.into_iter().find(|row| row.remote_id == conversation)
+}
+
+#[tokio::test]
+async fn chats_are_muted_pinned_archived_and_left() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "c100").await;
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    let conversation = || "c100".to_string();
+    let yes = || Ok(true.to_bytes());
+
+    let settings = tl::types::PeerNotifySettings {
+        show_previews: Some(false),
+        silent: None,
+        mute_until: None,
+        ios_sound: None,
+        android_sound: None,
+        other_sound: Some(tl::enums::NotificationSound::None),
+        stories_muted: None,
+        stories_hide_sender: None,
+        stories_ios_sound: None,
+        stories_android_sound: None,
+        stories_other_sound: None,
+    };
+    let settings = tl::enums::PeerNotifySettings::from(settings);
+    server.answer::<f::account::GetNotifySettings>(Ok(settings.to_bytes()));
+    server.answer::<f::account::UpdateNotifySettings>(yes());
+    let mute = Action::Mute {
+        conversation: conversation(),
+        muted: true,
+    };
+    adapter.act(mute, sink.clone()).await.unwrap();
+    assert_eq!(row(&store, "c100").unwrap().muted_until, i64::MAX);
+    let asked = server.requests::<f::account::UpdateNotifySettings>();
+    let tl::enums::InputPeerNotifySettings::Settings(new) = &asked[0].settings;
+    // The rest stays as it was.
+    assert_eq!(new.mute_until, Some(i32::MAX));
+    assert_eq!(new.show_previews, Some(false));
+    assert_eq!(new.sound, Some(tl::enums::NotificationSound::None));
+
+    server.answer::<f::messages::ToggleDialogPin>(yes());
+    let pin = || Action::Pin {
+        conversation: conversation(),
+        pinned: true,
+    };
+    adapter.act(pin(), sink.clone()).await.unwrap();
+    assert!(row(&store, "c100").unwrap().pinned);
+    let full = Err(rpc_error(400, "PINNED_DIALOGS_TOO_MUCH"));
+    server.answer::<f::messages::ToggleDialogPin>(full);
+    let full = adapter.act(pin(), sink.clone()).await.unwrap_err();
+    assert!(full.to_string().contains("as many"), "{full}");
+
+    let updates = || Ok(tl::enums::Updates::TooLong.to_bytes());
+    server.answer::<f::folders::EditPeerFolders>(updates());
+    let archive = Action::Archive {
+        conversation: conversation(),
+        archived: true,
+    };
+    adapter.act(archive, sink.clone()).await.unwrap();
+    let chat = row(&store, "c100").unwrap();
+    assert!(chat.archived && !chat.pinned);
+
+    server.answer::<f::channels::LeaveChannel>(updates());
+    let leave = Action::Leave {
+        conversation: conversation(),
+    };
+    adapter.act(leave, sink.clone()).await.unwrap();
+    assert!(row(&store, "c100").is_none());
+    let direct = Action::Leave {
+        conversation: "u5".into(),
+    };
+    assert!(adapter.act(direct, sink).await.is_err());
+}
+
+#[tokio::test]
+async fn chats_begin_with_an_address() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    let join = async |address: &str| {
+        let address = address.to_string();
+        adapter.act(Action::Join { address }, sink.clone()).await
+    };
+    let resolved = |peer: tl::enums::Peer, chats, users| {
+        let found = tl::types::contacts::ResolvedPeer { peer, chats, users };
+        Ok(tl::enums::contacts::ResolvedPeer::from(found).to_bytes())
+    };
+
+    let mut grace = user(8, "Grace");
+    grace.access_hash = Some(8000);
+    let found = resolved(peer("u8"), vec![], vec![grace.into()]);
+    server.answer::<f::contacts::ResolveUsername>(found);
+    assert_eq!(join("@grace_h").await.unwrap().as_deref(), Some("u8"));
+    let chat = row(&store, "u8").unwrap();
+    assert!(chat.capabilities.send && chat.title == "Grace");
+    // There may be messages from before.
+    assert_eq!(store.gaps(chat.id).unwrap(), [(i64::MIN, i64::MAX)]);
+
+    let club = |left| {
+        let mut club = channel(300, "Book club");
+        club.left = left;
+        club.access_hash = Some(300_000);
+        tl::enums::Chat::from(club)
+    };
+    let found = resolved(peer("c300"), vec![club(true)], vec![]);
+    server.answer::<f::contacts::ResolveUsername>(found);
+    let updates = tl::types::Updates {
+        updates: vec![],
+        users: vec![],
+        chats: vec![club(false)],
+        date: 0,
+        seq: 0,
+    };
+    let joined = tl::types::messages::ChatInviteJoinResultOk {
+        updates: updates.into(),
+    };
+    let joined = tl::enums::messages::ChatInviteJoinResult::Ok(joined).to_bytes();
+    server.answer::<f::channels::JoinChannel>(Ok(joined));
+    let key = join("https://t.me/book_club").await.unwrap();
+    assert_eq!(key.as_deref(), Some("c300"));
+    assert!(row(&store, "c300").unwrap().joined);
+
+    let nobody = Err(rpc_error(400, "USERNAME_NOT_OCCUPIED"));
+    server.answer::<f::contacts::ResolveUsername>(nobody);
+    let nobody = join("@nobody").await.unwrap_err();
+    assert!(nobody.to_string().contains("Nobody"), "{nobody}");
+}

@@ -691,6 +691,8 @@ export type Chat = {
   can_delete_for_me: boolean
   /** Whether any message can begin a thread, for those who may write. */
   can_start_threads: boolean
+  /** Whether this account is in it, and not only was. */
+  joined: boolean
 }
 
 export type ChatAccount = {
@@ -708,6 +710,16 @@ export type ChatAccount = {
   can_download: boolean
   /** Whether `chat.join` works for it. */
   can_join: boolean
+  /** What `chat.set` can change. */
+  can_mute: boolean
+  can_pin: boolean
+  can_archive: boolean
+  /**
+   * Whether `chat.leave` works for groups and channels, and for chats with
+   * one person.
+   */
+  can_leave: boolean
+  can_leave_direct: boolean
   /**
    * Whether others can know that this device is the account's: `verified`,
    * `unverified`, `asked` while another device of the account asks to
@@ -807,7 +819,10 @@ export type ChatHits = {
   hits: ChatHit[]
 }
 
-/** `chat.join`: join a chat by its address, or a link to it. */
+/**
+ * `chat.join`: join a chat by its address, or a link to it, or begin one with
+ * somebody by theirs.
+ */
 export type ChatJoinParams = {
   account_id: string
   address: string
@@ -816,6 +831,12 @@ export type ChatJoinParams = {
 /** The chat an action led to. */
 export type ChatJoined = {
   /** 0 if there is nothing to show, as for a space. */
+  chat_id: number
+}
+
+/** `chat.leave`: leave a chat, which goes from the list. */
+export type ChatLeaveParams = {
+  account_id: string
   chat_id: number
 }
 
@@ -1002,6 +1023,18 @@ export type ChatSendParams = {
   thread?: string
   /** What to send with it, each file in a message of its own. */
   files?: ChatSendFile[]
+}
+
+/**
+ * `chat.set`: change where a chat is listed and whether it is announced, on
+ * all of the account's devices. What is left out stays.
+ */
+export type ChatSetParams = {
+  account_id: string
+  chat_id: number
+  muted?: boolean | null
+  pinned?: boolean | null
+  archived?: boolean | null
 }
 
 /**

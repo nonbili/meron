@@ -1615,7 +1615,8 @@ impl Params for ChatFetchParams {
     const STRICT: &'static [&'static str] = &["before", "thread"];
 }
 
-/// `chat.join`: join a chat by its address, or a link to it.
+/// `chat.join`: join a chat by its address, or a link to it, or begin one with
+/// somebody by theirs.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatJoinParams {
@@ -1637,6 +1638,37 @@ pub struct ChatAnswerParams {
 }
 
 impl Params for ChatAnswerParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.set`: change where a chat is listed and whether it is announced, on
+/// all of the account's devices. What is left out stays.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSetParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    #[serde(default)]
+    pub muted: Option<bool>,
+    #[serde(default)]
+    pub pinned: Option<bool>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+}
+
+impl Params for ChatSetParams {
+    const STRICT: &'static [&'static str] = &["muted", "pinned", "archived"];
+}
+
+/// `chat.leave`: leave a chat, which goes from the list.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatLeaveParams {
+    pub account_id: String,
+    pub chat_id: i64,
+}
+
+impl Params for ChatLeaveParams {
     const STRICT: &'static [&'static str] = &[];
 }
 

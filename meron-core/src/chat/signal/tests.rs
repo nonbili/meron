@@ -1492,3 +1492,37 @@ async fn an_edit_of_what_the_phone_sent_goes_to_those_who_got_it() {
     f.sent().await;
     assert_eq!(edited(), [ALICE]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_begins_with_a_username() {
+    let mut fixture = fixture().await;
+    let usernames = [("ada.42".to_string(), ALICE.to_string())];
+    fixture.server.state().usernames.extend(usernames);
+    let write_to = async |fixture: &Fixture, who: &str| {
+        let address = who.to_string();
+        let runtime = fixture.runtime.as_ref().unwrap();
+        runtime.act(Action::Join { address }).await
+    };
+    fixture.say(BOB, "hi");
+    eventually("it is connected", || fixture.chat(BOB).is_some()).await;
+    for wrong in ["ada", "+1 555 010 0100", "bob.42"] {
+        assert!(write_to(&fixture, wrong).await.is_err(), "{wrong}");
+    }
+    let made = write_to(&fixture, "@ada.42").await.unwrap();
+    assert_eq!(made.as_deref(), Some(ALICE));
+    let chat = fixture.chat(ALICE).unwrap();
+    assert!(chat.capabilities.send);
+    assert_eq!(chat.title, "ada.42");
+
+    // Their own name comes with their first message.
+    let names = [(ALICE.to_string(), "Ada".to_string())];
+    fixture.server.state().names.extend(names);
+    let mut hello = fixture.server.text(false, "hello");
+    hello.profile_key = Some(vec![7; 32]);
+    fixture.server.deliver(ALICE, hello);
+    eventually("it has their name", || {
+        fixture.chat(ALICE).unwrap().title == "Ada"
+    })
+    .await;
+    fixture.stop().await;
+}

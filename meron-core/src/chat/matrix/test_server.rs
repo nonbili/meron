@@ -25,6 +25,8 @@ use crate::chat::store::ChatStore;
 
 pub const ME: &str = "@me:example.org";
 pub const ALICE: &str = "@alice:example.org";
+/// Whom servers have never heard of.
+pub const NOBODY: &str = "@nobody:example.org";
 pub const DEVICE: &str = "MERON";
 pub const ROOM: &str = "!room:example.org";
 pub const LOBBY: &str = "!lobby:example.org";
@@ -529,6 +531,7 @@ impl Server {
                 state.signed_out = true;
                 ok(json!({}))
             }
+            ("GET", ["profile", NOBODY, _]) => error(404, "M_NOT_FOUND"),
             ("GET", ["profile", _, "displayname"]) => {
                 if std::mem::take(&mut state.profile_is_down) {
                     return error(502, "M_UNKNOWN");
@@ -544,6 +547,69 @@ impl Server {
                 drop(state);
                 self.account_data(kind, body);
                 ok(json!({}))
+            }
+            ("PUT", ["user", _, "rooms", id, "tags", tag]) => {
+                let tags = json!({ "tags": { *tag: body } });
+                drop(state);
+                self.room_data(id, "account_data", "m.tag", tags);
+                ok(json!({}))
+            }
+            ("DELETE", ["user", _, "rooms", id, "tags", _]) => {
+                drop(state);
+                self.room_data(id, "account_data", "m.tag", json!({ "tags": {} }));
+                ok(json!({}))
+            }
+            ("GET", ["pushrules", ""]) => {
+                let rules = state.account_data.get("m.push_rules");
+                ok(rules.map_or(json!({ "global": {} }), |(_, rules)| rules.clone()))
+            }
+            (_, ["pushrules", "global", "override", rule, rest @ ..]) => {
+                let rules = state.account_data.get("m.push_rules");
+                let rules = rules.and_then(|(_, rules)| rules["global"]["override"].as_array());
+                let mut rules = rules.cloned().unwrap_or_default();
+                let at = rules.iter().position(|one| one["rule_id"] == *rule);
+                match (method, rest, at) {
+                    ("PUT", ["enabled"], Some(at)) => {
+                        rules[at]["enabled"] = body["enabled"].clone()
+                    }
+                    ("PUT", [], _) => {
+                        let old = at.map(|at| rules.remove(at));
+                        let enabled = old.map_or(json!(true), |old| old["enabled"].clone());
+                        let mut new = body;
+                        new["rule_id"] = json!(rule);
+                        new["enabled"] = enabled;
+                        rules.insert(0, new);
+                    }
+                    ("DELETE", [], Some(at)) => drop(rules.remove(at)),
+                    _ => return error(404, "M_NOT_FOUND"),
+                }
+                drop(state);
+                self.account_data("m.push_rules", json!({ "global": { "override": rules } }));
+                ok(json!({}))
+            }
+            ("POST", ["createRoom"]) => {
+                let id = format!("!new{}:example.org", state.rooms.len());
+                state.rooms.insert(id.clone(), Vec::new());
+                drop(state);
+                self.set(
+                    &id,
+                    user,
+                    "m.room.create",
+                    "",
+                    json!({ "room_version": "11" }),
+                );
+                let content = json!({ "membership": "join", "displayname": "Me" });
+                self.set(&id, user, "m.room.member", user, content);
+                for event in body["initial_state"].as_array().into_iter().flatten() {
+                    let kind = event["type"].as_str().unwrap();
+                    self.set(&id, user, kind, "", event["content"].clone());
+                }
+                for guest in body["invite"].as_array().into_iter().flatten() {
+                    let guest = guest.as_str().unwrap();
+                    let content = json!({ "membership": "invite", "displayname": "Alice" });
+                    self.set(&id, user, "m.room.member", guest, content);
+                }
+                ok(json!({ "room_id": id }))
             }
             ("POST", ["join", room]) => {
                 let known = if *room == "#lobby:example.org" {
@@ -572,7 +638,7 @@ impl Server {
                 ok(json!({ "joined_rooms": joined }))
             }
             ("POST", ["rooms", id, "leave"]) => {
-                if state.invites.remove(*id).is_none() {
+                if state.invites.remove(*id).is_none() && !state.rooms.contains_key(*id) {
                     return error(403, "M_FORBIDDEN");
                 }
                 drop(state);

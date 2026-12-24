@@ -263,6 +263,30 @@ impl ChatAdapter for FakeAdapter {
         SyncMode::Checkpoint
     }
 
+    fn offers(&self) -> Offers {
+        Offers {
+            mute: true,
+            leave: true,
+            ..Offers::default()
+        }
+    }
+
+    async fn act(&self, action: Action, _sink: Sink) -> Result<Option<String>> {
+        let change = match action {
+            Action::Mute {
+                conversation,
+                muted,
+            } => Change::ConversationUpdated(ConversationPatch {
+                muted_until: Some(if muted { i64::MAX } else { 0 }),
+                ..ConversationPatch::new(conversation)
+            }),
+            Action::Leave { conversation } => Change::ConversationLeft(conversation),
+            _ => bail!("not here"),
+        };
+        self.server.push(change);
+        Ok(None)
+    }
+
     async fn authenticate(&self, input: AuthInput) -> Result<AuthStep> {
         self.server.hold_up().await;
         Ok(match input {

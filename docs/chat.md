@@ -18,14 +18,17 @@ gains something.
 | Create a new account | ❌ | ❌ | ❌ |
 | **Chats** | | | |
 | Direct chats and groups | ✅ | ✅ | ✅ encrypted or not |
-| Accept or decline invitations, join by address | — | — | ✅ also by `matrix.to` and `matrix:` link |
+| Write to somebody new | ✅ by username, phone number or `t.me` link | 🟡 by username only | ✅ by ID or link; encrypted if they have a device that can read it |
+| Join by address | ✅ by username, `t.me` or invitation link | ❌ | ✅ also by `matrix.to` and `matrix:` link |
+| Accept or decline invitations | — | — | ✅ |
+| Leave | ✅ groups and channels | ❌ | ✅ |
 | Channels | ✅ | — | — |
 | Forum topics | 🟡 messages show in one timeline; can't pick a topic | — | — |
 | Threads | — | — | ✅ in the timeline, and on their own |
 | Spaces | — | — | ✅ to narrow the list; only chats you are in |
 | Secret chats | ❌ | — | — (encrypted rooms are ordinary chats) |
 | Stories, calls | ❌ | ❌ | ❌ |
-| Pinned, archived, muted | 🟡 shown, can't be changed | 🟡 shown, can't be changed | 🟡 pinned, muted and mentions-only shown, can't be changed |
+| Pin, archive, mute | ✅ mutes until undone | 🟡 shown, can't be changed | ✅ pin and mute; mentions-only is shown, can't be changed; there is no archive |
 | Older history | ✅ fetched on demand | ❌ only from linking onwards | ✅ fetched on demand; encrypted messages need their key |
 | **Messages** | | | |
 | Send, reply, edit own | ✅ | ✅ (up to 2,048 bytes of text) | ✅ |
@@ -59,8 +62,15 @@ gains something.
 - Signal texts over 2,048 bytes can't be sent. The full text of a longer one
   that comes in is a `message.txt` attachment.
 - Joining, leaving and other changes to a Matrix room aren't shown in its
-  timeline. Rooms can't be created or left from Meron, and a space doesn't list
-  the rooms in it that you haven't joined.
+  timeline. Only chats with one person can be created from Meron, not groups,
+  and a space doesn't list the rooms in it that you haven't joined.
+- Signal keeps what is pinned, archived and muted in encrypted records that hold
+  more than Meron knows of. Changing one from here could lose the rest, so that
+  is left to the phone. So is leaving a group.
+- Signal phone numbers can't be looked up: what does that needs BoringSSL, which
+  clashes with the database's OpenSSL.
+- A chat left from Meron goes from the list and from search. Its messages stay
+  on this computer until the account is signed out, and show again on rejoining.
 - Unread messages in threads count with the chat, so reading its main timeline
   in another Matrix app marks them read as well.
 - In a Matrix room that notifies about mentions only, a mention added by an edit,

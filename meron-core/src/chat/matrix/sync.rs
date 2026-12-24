@@ -319,8 +319,15 @@ impl Shared {
                 capabilities: Some(Capabilities::default()),
                 ..ConversationPatch::new(id)
             };
-            let changes = &mut converter.batch.changes;
-            changes.push(Change::ConversationUpdated(left));
+            converter
+                .batch
+                .changes
+                .push(Change::ConversationUpdated(left));
+            if self.store.private(LEAVING, id)?.is_some() {
+                let batch = &mut converter.batch;
+                batch.changes.push(Change::ConversationLeft(id.into()));
+                batch.private.push(write::<bool>(LEAVING, id, None)?);
+            }
         }
         converter.tags(id, &data["account_data"]["events"]);
         if room.visibility != visibility {

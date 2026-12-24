@@ -596,6 +596,8 @@ type Chat struct {
 	CanDeleteForMe  bool         `json:"can_delete_for_me"`
 	// Whether any message can begin a thread, for those who may write.
 	CanStartThreads bool `json:"can_start_threads"`
+	// Whether this account is in it, and not only was.
+	Joined bool `json:"joined"`
 }
 
 type ChatAccount struct {
@@ -613,6 +615,14 @@ type ChatAccount struct {
 	CanDownload bool `json:"can_download"`
 	// Whether `chat.join` works for it.
 	CanJoin bool `json:"can_join"`
+	// What `chat.set` can change.
+	CanMute    bool `json:"can_mute"`
+	CanPin     bool `json:"can_pin"`
+	CanArchive bool `json:"can_archive"`
+	// Whether `chat.leave` works for groups and channels, and for chats with
+	// one person.
+	CanLeave       bool `json:"can_leave"`
+	CanLeaveDirect bool `json:"can_leave_direct"`
 	// Whether others can know that this device is the account's: `verified`,
 	// `unverified`, `asked` while another device of the account asks to
 	// compare, or empty where there is no such thing. See `chat.verify`.
@@ -708,7 +718,8 @@ type ChatHits struct {
 	Hits []ChatHit `json:"hits"`
 }
 
-// `chat.join`: join a chat by its address, or a link to it.
+// `chat.join`: join a chat by its address, or a link to it, or begin one with
+// somebody by theirs.
 type ChatJoinParams struct {
 	AccountID string `json:"account_id"`
 	Address   string `json:"address"`
@@ -718,6 +729,12 @@ type ChatJoinParams struct {
 type ChatJoined struct {
 	// 0 if there is nothing to show, as for a space.
 	ChatID int64 `json:"chat_id"`
+}
+
+// `chat.leave`: leave a chat, which goes from the list.
+type ChatLeaveParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
 }
 
 type ChatList struct {
@@ -889,6 +906,16 @@ type ChatSendParams struct {
 	Thread *string `json:"thread,omitempty"`
 	// What to send with it, each file in a message of its own.
 	Files []ChatSendFile `json:"files,omitempty"`
+}
+
+// `chat.set`: change where a chat is listed and whether it is announced, on
+// all of the account's devices. What is left out stays.
+type ChatSetParams struct {
+	AccountID string `json:"account_id"`
+	ChatID    int64  `json:"chat_id"`
+	Muted     *bool  `json:"muted,omitempty"`
+	Pinned    *bool  `json:"pinned,omitempty"`
+	Archived  *bool  `json:"archived,omitempty"`
 }
 
 // `chat.signIn`: the next step in adding a chat account. Not printable: `value`

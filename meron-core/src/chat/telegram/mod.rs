@@ -5,10 +5,11 @@
 //! - [`receiver`]: the update loop, which owns the account's place in
 //!   Telegram's update sequences.
 //! - [`convert`]: Telegram's types into Meron's.
-//! - [`sign_in`], [`history`] and [`send`]: the rest of the adapter.
+//! - [`sign_in`], [`history`], [`send`] and [`actions`]: the rest of the adapter.
 //!
 //! No grammers type leaves this module.
 
+mod actions;
 mod convert;
 mod files;
 mod history;
@@ -228,6 +229,22 @@ impl ChatAdapter for TelegramAdapter {
         sink: Sink,
     ) -> Result<()> {
         self.load_messages(conversation, before, limit, sink).await
+    }
+
+    /// A chat with one person can't be left, only deleted.
+    fn offers(&self) -> Offers {
+        Offers {
+            join: true,
+            mute: true,
+            pin: true,
+            archive: true,
+            leave: true,
+            leave_direct: false,
+        }
+    }
+
+    async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
+        self.do_action(action, sink).await
     }
 
     fn can_download(&self) -> bool {

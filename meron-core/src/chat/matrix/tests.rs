@@ -2553,3 +2553,175 @@ async fn two_devices_compare_on_a_real_server() {
         adapter.sign_out().await.unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rooms_are_muted_pinned_and_left() {
+    let mut fixture = fixture(false).await;
+    let act = async |fixture: &Fixture, action| fixture.runtime.as_ref().unwrap().act(action).await;
+    let conversation = || LOBBY.to_string();
+    let mute = |muted| Action::Mute {
+        conversation: conversation(),
+        muted,
+    };
+    // Made by another app, by its own name, and turned off here before.
+    let about = json!([{ "kind": "event_match", "key": "room_id", "pattern": LOBBY }]);
+    let rules = json!([
+        { "rule_id": LOBBY, "enabled": false, "actions": [], "conditions": about },
+        { "rule_id": "other", "enabled": true, "actions": [], "conditions": about },
+    ]);
+    fixture
+        .server
+        .account_data("m.push_rules", json!({ "global": { "override": rules } }));
+    let muted = |fixture: &Fixture| fixture.chat(LOBBY).unwrap().muted_until > now_ms();
+    eventually("it is muted", || muted(&fixture)).await;
+    act(&fixture, mute(false)).await.unwrap();
+    assert!(!muted(&fixture));
+    act(&fixture, mute(true)).await.unwrap();
+    assert!(muted(&fixture));
+    let rules = fixture.server.state().account_data["m.push_rules"]
+        .1
+        .clone();
+    let (muted_there, _) = muted_rooms(&rules);
+    assert!(muted_there.contains(LOBBY));
+    assert_eq!(rules["global"]["override"].as_array().unwrap().len(), 1);
+
+    for pinned in [true, false] {
+        let conversation = conversation();
+        let pin = Action::Pin {
+            conversation,
+            pinned,
+        };
+        act(&fixture, pin).await.unwrap();
+        assert_eq!(fixture.chat(LOBBY).unwrap().pinned, pinned);
+    }
+
+    // What syncing brings after it doesn't have it back.
+    fixture.say(LOBBY, words("before"));
+    fixture.shows(LOBBY, &["before"]).await;
+    let leave = Action::Leave {
+        conversation: conversation(),
+    };
+    act(&fixture, leave).await.unwrap();
+    assert!(fixture.chat(LOBBY).is_none());
+    fixture.say(ROOM, words("elsewhere"));
+    fixture.shows(ROOM, &["elsewhere"]).await;
+    assert!(fixture.chat(LOBBY).is_none());
+    assert!(fixture.store.search("before", None, 5).unwrap().is_empty());
+    assert_eq!(
+        fixture.store.private(super::room::LEAVING, LOBBY).unwrap(),
+        None
+    );
+
+    // Back in it, with what was there.
+    let address = "#lobby:example.org".into();
+    let joined = act(&fixture, Action::Join { address }).await.unwrap();
+    assert_eq!(joined.as_deref(), Some(LOBBY));
+    fixture.shows(LOBBY, &["before"]).await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_with_somebody_is_made_once() {
+    let mut fixture = fixture(false).await;
+    let write_to = async |fixture: &Fixture, who: &str| {
+        let address = who.to_string();
+        let runtime = fixture.runtime.as_ref().unwrap();
+        runtime.act(Action::Join { address }).await
+    };
+    let nobody = write_to(&fixture, NOBODY).await.unwrap_err();
+    assert!(nobody.to_string().contains("nobody called"), "{nobody}");
+    assert!(write_to(&fixture, ME).await.is_err());
+
+    let made = write_to(&fixture, ALICE).await.unwrap().unwrap();
+    let chat = fixture.chat(&made).unwrap();
+    assert!(chat.joined && chat.kind == ConversationKind::Direct);
+    let asked = fixture.requests("POST createRoom");
+    assert_eq!(asked[0].1["invite"], json!([ALICE]));
+    // Alice's phone can read encrypted messages.
+    assert_eq!(asked[0].1["initial_state"][0]["type"], "m.room.encryption");
+    let ready = || fixture.chat(&made).unwrap().capabilities.send;
+    eventually("it can be written in", ready).await;
+    let chat = fixture.chat(&made).unwrap();
+    assert_eq!(
+        (&*chat.title, chat.kind),
+        ("Alice", ConversationKind::Direct)
+    );
+
+    let again = write_to(&fixture, "https://matrix.to/#/@alice:example.org").await;
+    assert_eq!(again.unwrap(), Some(made));
+    assert_eq!(fixture.requests("POST createRoom").len(), 1);
+    fixture.stop().await;
+}
+
+/// Also over a real server: see `two_accounts_talk_over_a_real_server`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs a homeserver"]
+async fn chats_are_made_and_changed_on_a_real_server() {
+    let base = std::env::var("MERON_MATRIX_SERVER").unwrap();
+    let account = Account::new();
+    let store = account.open();
+    let adapter = Arc::new(MatrixAdapter::new(store.clone()));
+    let answer = async |input| adapter.authenticate(input).await.unwrap();
+    answer(AuthInput::Start).await;
+    answer(AuthInput::Server(base)).await;
+    answer(AuthInput::Username("bob".into())).await;
+    answer(AuthInput::Password("secret".into())).await;
+    let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+    let runtime = runtime.await.unwrap();
+    let server = adapter.shared.session().unwrap().user;
+    let server = server.split_once(':').unwrap().1.to_string();
+    let write_to = async |name: &str| {
+        let address = format!("@{name}:{server}");
+        runtime.act(Action::Join { address }).await
+    };
+    assert!(write_to("nobody").await.is_err());
+    let conversation = write_to("carol").await.unwrap().unwrap();
+    let chat = || {
+        let all = store.conversations(false).unwrap();
+        all.into_iter().find(|chat| chat.remote_id == conversation)
+    };
+    eventually("it can be written in", || {
+        chat().is_some_and(|chat| chat.capabilities.send)
+    })
+    .await;
+    assert_eq!(chat().unwrap().kind, ConversationKind::Direct);
+    let again = write_to("carol").await.unwrap();
+    assert_eq!(again.as_ref(), Some(&conversation));
+
+    // What the server says of it is the same, by the next sync.
+    let session = adapter.shared.session().unwrap();
+    let (_, client) = adapter.shared.client().unwrap();
+    for on in [true, false] {
+        for action in [
+            Action::Mute {
+                conversation: conversation.clone(),
+                muted: on,
+            },
+            Action::Pin {
+                conversation: conversation.clone(),
+                pinned: on,
+            },
+        ] {
+            runtime.act(action).await.unwrap();
+        }
+        let now = chat().unwrap();
+        assert_eq!((now.muted_until > now_ms(), now.pinned), (on, on));
+        let rules = client.get(&path(&["pushrules", ""])).await.unwrap();
+        assert_eq!(muted_rooms(&rules).0.contains(&conversation), on);
+        let tags = ["user", &session.user, "rooms", &conversation, "tags"];
+        let tags = client.get(&path(&tags)).await.unwrap();
+        assert_eq!(!tags["tags"]["m.favourite"].is_null(), on);
+    }
+    let leave = conversation.clone();
+    runtime
+        .act(Action::Leave {
+            conversation: leave,
+        })
+        .await
+        .unwrap();
+    assert!(chat().is_none());
+    let left = || store.private(super::room::LEAVING, &conversation).unwrap();
+    eventually("syncing knows", || left().is_none()).await;
+    assert!(chat().is_none());
+    runtime.stop().await.unwrap();
+}

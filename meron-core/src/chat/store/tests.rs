@@ -1247,3 +1247,24 @@ fn a_thread_is_a_part_of_its_conversation() {
     // Most messages are in none.
     assert_eq!(fixture.store.thread_size(room, "").unwrap(), 0);
 }
+
+#[test]
+fn a_chat_that_was_left_comes_back_with_its_messages() {
+    let fixture = fixture();
+    fixture.commit(vec![Change::Message(message(1, "before"))]);
+    assert!(fixture.store.search("before", None, 5).unwrap().len() == 1);
+    let id = fixture.room().id;
+    fixture.commit(vec![Change::ConversationLeft("room".into())]);
+    assert_eq!(fixture.store.conversation(id).unwrap(), None);
+    assert!(fixture.store.search("before", None, 5).unwrap().is_empty());
+    assert_eq!(fixture.store.unread_chats().unwrap(), 0);
+    let patch = |joined| ConversationPatch {
+        joined: Some(joined),
+        ..ConversationPatch::new("room")
+    };
+    fixture.commit(vec![Change::ConversationUpdated(patch(false))]);
+    assert_eq!(fixture.store.conversation(id).unwrap(), None);
+    fixture.commit(vec![Change::Conversation(patch(true))]);
+    assert_eq!(fixture.room().id, id);
+    assert_eq!(fixture.store.search("before", None, 5).unwrap().len(), 1);
+}

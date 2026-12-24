@@ -189,6 +189,20 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
                 touched.insert(id);
             }
         }
+        Change::ConversationLeft(remote_id) => {
+            let id: Option<i64> = tx
+                .query_row(
+                    "UPDATE conversations SET invited_by = '', joined = 0, unread = 0, pinned = 0,
+                            hidden = 1
+                     WHERE remote_id = ?1 RETURNING id",
+                    [remote_id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(id) = id {
+                touched.insert(id);
+            }
+        }
         Change::Actor(patch) => {
             let id = actor_id(tx, &patch.remote_id)?;
             tx.prepare_cached(
@@ -453,7 +467,8 @@ fn conversation(tx: &Connection, patch: &ConversationPatch) -> Result<i64> {
            muted_until = COALESCE(?5, muted_until), pinned = COALESCE(?6, pinned),
            archived = COALESCE(?7, archived), joined = COALESCE(?8, joined),
            capabilities = COALESCE(?9, capabilities),
-           mentions_only = COALESCE(?10, mentions_only), invited_by = COALESCE(?11, invited_by)
+           mentions_only = COALESCE(?10, mentions_only), invited_by = COALESCE(?11, invited_by),
+           hidden = CASE WHEN ?8 = 1 OR ?11 <> '' THEN 0 ELSE hidden END
          WHERE id = ?1",
     )?
     .execute(params![

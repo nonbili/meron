@@ -179,6 +179,9 @@ pub(super) trait Link: Send + Sync {
     /// Give the server new keys for others to start sessions with, as needed.
     async fn refresh_keys(&self, aci: Keys, pni: Keys) -> Result<()>;
 
+    /// Who has a username.
+    async fn find(&self, username: &Username) -> Result<Option<Aci>>;
+
     async fn unlink(&self) -> Result<()>;
 }
 
@@ -612,6 +615,11 @@ impl Link for ServerLink {
             .update_pre_key_bundle(&mut pni, ServiceIdKind::Pni)
             .await?;
         Ok(())
+    }
+
+    async fn find(&self, username: &Username) -> Result<Option<Aci>> {
+        let mut anonymous = self.unidentified.clone();
+        Ok(anonymous.look_up_username(username).await?)
     }
 
     async fn unlink(&self) -> Result<()> {

@@ -199,8 +199,16 @@ impl ChatAdapter for MatrixAdapter {
             .await
     }
 
-    fn can_join(&self) -> bool {
-        true
+    /// There is no such thing as an archive.
+    fn offers(&self) -> Offers {
+        Offers {
+            join: true,
+            mute: true,
+            pin: true,
+            archive: false,
+            leave: true,
+            leave_direct: true,
+        }
     }
 
     async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {

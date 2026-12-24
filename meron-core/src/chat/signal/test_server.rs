@@ -168,6 +168,8 @@ pub(super) struct State {
     pub group: Group,
     pub records: Option<Vec<StorageRecord>>,
     pub names: BTreeMap<String, String>,
+    /// Whose they are.
+    pub usernames: BTreeMap<String, String>,
     pub picture: Option<(String, Vec<u8>)>,
     pub key_refreshes: usize,
     pub read_receipts: bool,
@@ -230,6 +232,7 @@ impl Server {
                 },
                 records: None,
                 names: BTreeMap::new(),
+                usernames: BTreeMap::new(),
                 picture: None,
                 key_refreshes: 0,
                 read_receipts: true,
@@ -786,6 +789,11 @@ impl Link for FakeLink {
     async fn refresh_keys(&self, _aci: Keys, _pni: Keys) -> Result<()> {
         self.0.state().key_refreshes += 1;
         Ok(())
+    }
+
+    async fn find(&self, username: &Username) -> Result<Option<Aci>> {
+        let found = self.0.state().usernames.get(&username.to_string()).cloned();
+        Ok(found.map(|aci| id(&aci)))
     }
 
     async fn unlink(&self) -> Result<()> {

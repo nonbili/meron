@@ -355,6 +355,9 @@ pub enum Change {
     /// An invitation was turned down or taken back. The conversation goes,
     /// as one that isn't joined, unless it has messages from before.
     InvitationEnded(String),
+    /// The user left a conversation from here. It goes until the account is
+    /// in it again, or invited to it, and has its messages then.
+    ConversationLeft(String),
     Actor(ActorPatch),
     Container(Container),
     ContainerRemoved(String),

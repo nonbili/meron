@@ -165,6 +165,9 @@ pub(super) const ACCEPTED: &str = "accepted";
 /// By ACI: what opens their name, and lets Meron write without saying to
 /// Signal's servers who it is.
 pub(super) const PROFILE_KEYS: &str = "profile_keys";
+/// By ACI: people the user looked up, who have no name yet but how they were
+/// found.
+pub(super) const LOOKED_UP: &str = "looked_up";
 /// By transaction: which members of a group a message has reached.
 pub(super) const DELIVERED: &str = "delivered";
 /// By transaction: where the files of a message on its way were uploaded to,
@@ -208,6 +211,11 @@ pub(super) fn profile_key(store: &ChatStore, aci: &str) -> Result<Option<Profile
         .private(PROFILE_KEYS, aci)?
         .and_then(|key| key.try_into().ok())
         .map(ProfileKey::create))
+}
+
+/// Whether it isn't known what somebody calls themselves.
+pub(super) fn is_nameless(store: &ChatStore, aci: &str) -> Result<bool> {
+    Ok(store.actor_name(aci)?.is_none() || store.private(LOOKED_UP, aci)?.is_some())
 }
 
 pub(super) fn service_id(aci: &str) -> Result<ServiceId> {

@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use super::{
     ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
-    ChatJoinParams, ChatListParams, ChatMessageParams, ChatMessagesParams, ChatReactParams,
-    ChatSearchParams, ChatSendParams, ChatSignInParams, ChatSignOutParams, ChatVerifyParams,
-    NoParams, parse,
+    ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMessageParams, ChatMessagesParams,
+    ChatReactParams, ChatSearchParams, ChatSendParams, ChatSetParams, ChatSignInParams,
+    ChatSignOutParams, ChatVerifyParams, NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::service::Chats;
@@ -87,6 +87,37 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
                 false => Action::Decline { conversation },
             };
             chats.act(&p.account_id, action).await?;
+        }
+        "chat.set" => {
+            let p: ChatSetParams = parse(command, params)?;
+            let find = move |store: &ChatStore| conversation(store, p.chat_id);
+            let chat = on(chats, &p.account_id, find).await?;
+            let conversation = || chat.clone();
+            let actions = [
+                p.muted.map(|muted| Action::Mute {
+                    conversation: conversation(),
+                    muted,
+                }),
+                p.pinned.map(|pinned| Action::Pin {
+                    conversation: conversation(),
+                    pinned,
+                }),
+                p.archived.map(|archived| Action::Archive {
+                    conversation: conversation(),
+                    archived,
+                }),
+            ];
+            for action in actions.into_iter().flatten() {
+                chats.act(&p.account_id, action).await?;
+            }
+        }
+        "chat.leave" => {
+            let p: ChatLeaveParams = parse(command, params)?;
+            let find = move |store: &ChatStore| conversation(store, p.chat_id);
+            let conversation = on(chats, &p.account_id, find).await?;
+            chats
+                .act(&p.account_id, Action::Leave { conversation })
+                .await?;
         }
         "chat.verify" => {
             let step = verify(chats, parse(command, params)?).await?;
@@ -299,7 +330,12 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 problem: info.problem,
                 signed_out: info.signed_out,
                 can_download: info.can_download,
-                can_join: info.can_join,
+                can_join: info.offers.join,
+                can_mute: info.offers.mute,
+                can_pin: info.offers.pin,
+                can_archive: info.offers.archive,
+                can_leave: info.offers.leave,
+                can_leave_direct: info.offers.leave_direct,
                 trust: info.trust.as_str().into(),
                 locked: info.locked,
                 avatar: info.avatar,

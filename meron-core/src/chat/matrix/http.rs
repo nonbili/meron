@@ -271,6 +271,10 @@ impl Client {
         self.json(self.request("PUT", path, body)).await
     }
 
+    pub async fn delete(&self, path: &str) -> Result<Value> {
+        self.json(self.request("DELETE", path, Body::None)).await
+    }
+
     pub async fn upload(
         &self,
         path: &str,
