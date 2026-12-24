@@ -21,6 +21,11 @@ namespace inbox {
         special_use = \\Archive
     }
 }
+# Every test's connections to a mailbox count together: idle ones of the tests
+# before must not use up the default of 10.
+protocol imap {
+    mail_max_userip_connections = 100
+}
 `
 
 export interface MailServer {

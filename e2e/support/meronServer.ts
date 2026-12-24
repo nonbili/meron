@@ -13,13 +13,18 @@ export interface MeronServer {
   profile: string
 }
 
-export async function startMeronServer(mail: MailServer): Promise<MeronServer> {
+/** `settings` are added to the gateway's own, given its address; an undefined one is left out. */
+export async function startMeronServer(
+  mail: MailServer,
+  settings: (baseURL: string) => NodeJS.ProcessEnv = () => ({}),
+): Promise<MeronServer> {
   const binary = requireBuilt(process.env.MERON_E2E_SERVER_BINARY || SERVER_BINARY, 'build:server')
   const core = coreBinary()
   requireBuilt(path.join(STATIC, 'index.html'), 'build:web')
   const profile = makeProfile('meron-server')
   const port = await freePort()
   // None of the settings of a gateway the developer runs.
+  const baseURL = `http://127.0.0.1:${port}`
   const inherited = Object.entries(process.env).filter(([name]) => !name.startsWith('MERON_SERVER_'))
   const env = {
     ...Object.fromEntries(inherited),
@@ -34,8 +39,8 @@ export async function startMeronServer(mail: MailServer): Promise<MeronServer> {
     MERON_SERVER_SMTP: `127.0.0.1:${mail.smtpPort}:none`,
     // The run is over plain HTTP.
     MERON_SERVER_INSECURE_COOKIES: '1',
+    ...settings(baseURL),
   }
-  const baseURL = `http://127.0.0.1:${port}`
   await startApp({ name: 'meron-server', binary, profile, env, healthURL: `${baseURL}/healthz` })
   return { baseURL, profile }
 }

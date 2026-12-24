@@ -13,6 +13,7 @@ import { buildSeed } from './seed'
 import path from 'node:path'
 import { signInToServer, startMeronServer } from './support/meronServer'
 import { WEB_PASSWORD, startMeronWeb } from './support/meronWeb'
+import { OIDC_CLIENT, startOidcProvider } from './support/oidcProvider'
 import { projectSelected } from './support/projects'
 
 export default async function globalSetup(config: FullConfig) {
@@ -101,4 +102,21 @@ async function setUpServer(mail: MailServer) {
   const server = await startMeronServer(mail)
   process.env.MERON_E2E_SERVER_BASE_URL = server.baseURL
   process.env.MERON_E2E_SERVER_STORAGE_STATE = await signInToServer(server, ALICE)
+
+  // Another, as a hosted service runs it: users sign in at a provider, and
+  // bring mailboxes on whatever servers.
+  const issuer = await startOidcProvider()
+  const hosted = await startMeronServer(mail, (baseURL) => ({
+    MERON_SERVER_SIGNIN: 'oidc',
+    MERON_SERVER_PUBLIC_URL: baseURL,
+    MERON_SERVER_OIDC_ISSUER: issuer,
+    MERON_SERVER_OIDC_CLIENT_ID: OIDC_CLIENT.id,
+    MERON_SERVER_OIDC_CLIENT_SECRET: OIDC_CLIENT.secret,
+    MERON_SERVER_MAILBOX_HOSTS: 'any',
+    MERON_SERVER_ALLOW_PRIVATE_HOSTS: '1',
+    MERON_SERVER_IMAP: undefined,
+    MERON_SERVER_SMTP: undefined,
+  }))
+  process.env.MERON_E2E_OIDC_BASE_URL = hosted.baseURL
+  process.env.MERON_E2E_SMTP_PORT = String(mail.smtpPort)
 }
