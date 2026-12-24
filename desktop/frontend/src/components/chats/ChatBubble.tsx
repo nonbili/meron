@@ -5,6 +5,8 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
+  Link2,
   MessagesSquare,
   Pencil,
   Reply,
@@ -14,7 +16,7 @@ import { useState } from 'react'
 import type { Chat, ChatMessage, ChatQuote } from '../../generated/protocol'
 import { useTranslation } from '../../lib/i18n'
 import { mediaUrl } from '../../lib/composerMedia'
-import { copyText } from '../../lib/native'
+import { copyText, openExternal } from '../../lib/native'
 import { clsx } from '../../lib/utils'
 import { chatCommand } from '../../states/chats'
 import { REACTION_EMOJI } from '../../states/reactions'
@@ -24,7 +26,7 @@ import { MenuItem } from '../menu/MenuItem'
 import { Avatar } from '../avatar/Avatar'
 import { ChatLinkCard } from './ChatLinkCard'
 import { ChatMedia, saveChatMedia } from './ChatMedia'
-import { ChatText } from './ChatText'
+import { ChatText, SAFE_LINK } from './ChatText'
 import { kindText, noticeText, serviceName, useChatLabels } from './labels'
 
 export const messageText = (message: ChatMessage) => message.runs.map((run) => run.text).join('')
@@ -76,7 +78,7 @@ export function ChatBubble({
 }) {
   const { t } = useTranslation()
   const label = useChatLabels()
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; link?: string } | null>(null)
   const sender = message.outgoing ? label('you') : message.sender_name || label('unknown')
   const ids = { account_id: chat.account_id, message_id: message.id }
 
@@ -142,12 +144,11 @@ export function ChatBubble({
         aria-label={`${sender}, ${time(message.date)}`}
         tabIndex={0}
         onContextMenu={(event) => {
-          // A link keeps the webview's own menu.
-          if ((event.target as Element).closest('a')) return
           event.preventDefault()
+          const link = (event.target as Element).closest('a')?.getAttribute('href') ?? undefined
           // From the keyboard there is no pointer to open it at.
           const box = event.currentTarget.getBoundingClientRect()
-          setMenu({ x: event.clientX || box.left, y: event.clientY || box.bottom })
+          setMenu({ x: event.clientX || box.left, y: event.clientY || box.bottom, link })
         }}
         className={clsx(
           'max-w-[min(80%,36rem)] rounded-2xl px-3 py-1.5 text-primary transition-shadow focus-visible:outline-2 focus-visible:outline-accent/50',
@@ -194,7 +195,7 @@ export function ChatBubble({
           </p>
         )}
         {message.state === 'undecryptable' && <p className="text-xs text-secondary italic">{label('undecryptable')}</p>}
-        {message.runs.length > 0 && <ChatText runs={message.runs} />}
+        {message.runs.length > 0 && <ChatText service={service} runs={message.runs} />}
         {message.preview && (
           <ChatLinkCard
             accountId={chat.account_id}
@@ -275,6 +276,12 @@ export function ChatBubble({
           overlay
           className="fixed z-50 min-w-48 shadow-xl"
         >
+          {menu.link && SAFE_LINK.test(menu.link) && (
+            <div className="mb-1 border-b border-border/40 pb-1">
+              {item(ExternalLink, t('chat.actions.openLink'), () => openExternal(menu.link!))}
+              {item(Link2, t('chat.actions.copyLinkAddress'), () => void copyText(menu.link!))}
+            </div>
+          )}
           {chat.can_react && sent && (
             <div role="group" aria-label={label('react')} className="flex gap-1 px-1 pb-1">
               {REACTION_EMOJI.map((emoji) => (
