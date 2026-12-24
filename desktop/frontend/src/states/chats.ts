@@ -15,7 +15,7 @@ import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
 import { chatText, serviceName } from '../components/chats/labels'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
-import { forgetAttachments } from './chatFiles'
+import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
 import { confirmAction, showToast, ui$ } from './ui'
 
 /** Chats on other services (Telegram, Signal, Matrix). Mail shown as a conversation is
@@ -113,6 +113,10 @@ function oneAtATime(work: () => Promise<void>) {
 /** Whether having its device verified is still to be done. */
 export const canCompare = ({ trust }: ChatAccount) => trust === 'unverified' || trust === 'asked'
 
+/** Whether the user has disconnected an account: it can only be read. */
+export const isPaused = (account_id: string) =>
+  !!chats$.accounts.get().find((account) => account.id === account_id)?.paused
+
 /** The one account whose chats are listed, or null for several. */
 export function listedAccount(): ChatAccount | null {
   const accounts = chats$.accounts.get()
@@ -121,10 +125,23 @@ export function listedAccount(): ChatAccount | null {
   return accounts.find((account) => account.id === id) ?? null
 }
 
+/** Go on where pausing an account left off. */
+function resumed(account_id: string) {
+  forgetFailedDownloads(account_id)
+  const open = session
+  // The open chat was only what was here.
+  if (open && chatOf(open.key).account_id === account_id) void whileLoading(() => fillIn(open))
+}
+
 export const loadChatAccounts = oneAtATime(async () => {
   try {
     const { services, accounts } = await invoke<ChatAccounts>('chat.accounts')
+    const paused = chats$.accounts.peek().filter((account) => account.paused)
     chats$.assign({ services, accounts })
+    // Its device can't be verified now.
+    if (isPaused(chats$.verifying.peek())) chats$.verifying.set('')
+    // Perhaps from another window.
+    for (const { id } of accounts) if (!isPaused(id) && paused.some((account) => account.id === id)) resumed(id)
   } catch {
     // Startup and engine errors are handled by the app.
   }
@@ -220,6 +237,7 @@ export function setAtEnd(atEnd: boolean) {
 
 /** Get what is missing right before a message, or at the end, from the service. */
 async function fetchMissing(key: string, before: number) {
+  if (isPaused(chatOf(key).account_id)) return
   await invoke('chat.fetch', { ...chatOf(key), before })
   if (timeline$.key.peek() === key) await reloadTimeline(timeline$.messages.peek().length + PAGE)
 }
@@ -276,14 +294,7 @@ export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) 
   await whileLoading(async () => {
     await reloadTimeline()
     const open = () => session === opened
-    if (thread) {
-      // What is here is shown meanwhile. Some of it may be missing without a
-      // sign of it.
-      await invoke('chat.fetch', { ...chatOf(key), thread })
-      if (open()) await reloadTimeline()
-      return
-    }
-    if (target) {
+    if (target && !thread) {
       const isTarget = (message: ChatMessage) => message.id === target
       let at = timeline$.messages.peek().findIndex(isTarget)
       if (at < 0) {
@@ -305,12 +316,26 @@ export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) 
       else showToast(chatText('notFound'), 'error')
       return
     }
-    if (open() && timeline$.missingNewest.peek()) await fetchMissing(key, 0)
-    // A first sync brings each chat's last message only.
-    const messages = timeline$.messages.peek()
-    const oldest = messages.at(-1)
-    if (open() && messages.length < SCREENFUL && oldest?.missing_before) await fetchMissing(key, oldest.id)
+    await fillIn(opened)
   })
+}
+
+/** Get what an open chat should show at once and isn't here. */
+async function fillIn({ key, thread }: Session) {
+  if (isPaused(chatOf(key).account_id)) return
+  const open = () => session?.key === key && session.thread === thread
+  if (thread) {
+    // What is here is shown meanwhile. Some of it may be missing without a
+    // sign of it.
+    await invoke('chat.fetch', { ...chatOf(key), thread })
+    if (open()) await reloadTimeline()
+    return
+  }
+  if (open() && timeline$.missingNewest.peek()) await fetchMissing(key, 0)
+  // A first sync brings each chat's last message only.
+  const messages = timeline$.messages.peek()
+  const oldest = messages.at(-1)
+  if (open() && messages.length < SCREENFUL && oldest?.missing_before) await fetchMissing(key, oldest.id)
 }
 
 /** The user moved on from looking for a message that isn't there. */
@@ -355,7 +380,7 @@ export function loadMissing(before: number) {
 export function markOpenChatRead() {
   const chat = timeline$.chat.peek()
   // A thread isn't all there is to read.
-  if (!chat?.unread || timeline$.thread.peek()) return
+  if (!chat?.unread || timeline$.thread.peek() || isPaused(chat.account_id)) return
   // One still being sent has no place in the chat yet.
   const newest = timeline$.messages.peek().find(({ state }) => state === 'ok' || state === 'undecryptable')
   if (newest) void invoke('chat.markRead', { account_id: chat.account_id, message_id: newest.id }).catch(console.error)
@@ -453,7 +478,7 @@ export function openNotifiedChat(threadId: string): boolean {
 }
 
 /** Change how Meron treats an account, on this computer only. */
-export async function setChatAccount(account_id: string, change: { muted?: boolean }) {
+export async function setChatAccount(account_id: string, change: { muted?: boolean; paused?: boolean }) {
   await chatCommand('chat.setAccount', { account_id, ...change })
   await loadChatAccounts()
 }

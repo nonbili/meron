@@ -9,12 +9,14 @@ import {
   closeChat,
   draftKey,
   hasOlder,
+  isPaused,
   loadMissing,
   loadOlder,
   markOpenChatRead,
   openChat,
   openThread,
   setAtEnd,
+  setChatAccount,
   stopSeeking,
   timeline$,
 } from '../../states/chats'
@@ -105,8 +107,47 @@ function Invitation({ chat }: { chat: Chat }) {
   )
 }
 
-function OpenChat({ chat }: { chat: Chat | undefined }) {
+/** In the composer's place while the account is disconnected. What was being
+ *  written is still there afterwards. */
+function Paused({ accountId }: { accountId: string }) {
   const label = useChatLabels()
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex shrink-0 items-center justify-center gap-3 border-t border-border/60 px-4 py-3">
+      <p className="text-xs text-secondary">{label('paused')}</p>
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          await setChatAccount(accountId, { paused: false })
+          setBusy(false)
+        }}
+      >
+        {label('resume')}
+      </Button>
+    </div>
+  )
+}
+
+/** A chat in which nothing can be done but reading. */
+const onlyRead = (chat: Chat): Chat => ({
+  ...chat,
+  can_send: false,
+  can_send_files: false,
+  can_reply: false,
+  can_react: false,
+  can_edit: false,
+  can_delete: false,
+  can_delete_others: false,
+  can_delete_for_me: false,
+})
+
+function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
+  const label = useChatLabels()
+  const paused = useValue(() => isPaused(listed?.account_id ?? ''))
+  const chat = useMemo(() => (listed && paused ? onlyRead(listed) : listed), [listed, paused])
   const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking, thread } = useValue(timeline$)
   const account = useValue(() => chats$.accounts.get().find((account) => account.id === chat?.account_id))
   const service = account?.service ?? ''
@@ -181,7 +222,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
   const unread = chat?.unread ?? 0
   const newest = messages[0]?.id
   useEffect(() => {
-    if (thread || !unread || !atBottom || !newest || seeking || target) return
+    if (paused || thread || !unread || !atBottom || !newest || seeking || target) return
     let done = false
     const mark = () => {
       const element = scroller.current
@@ -208,17 +249,18 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
       clearTimeout(closing)
       window.removeEventListener('click', click)
     }
-  }, [unread, atBottom, newest, seeking, target])
+  }, [paused, unread, atBottom, newest, seeking, target])
 
   const title = chat?.title || label('unknown')
   const { open: openMenu, menu } = useChatMenu(chat)
-  const gap = (before: number) => (
-    <div className="my-3 flex justify-center">
-      <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadMissing(before)}>
-        {label('loadMissing')}
-      </Button>
-    </div>
-  )
+  const gap = (before: number) =>
+    !paused && (
+      <div className="my-3 flex justify-center">
+        <Button size="sm" variant="secondary" disabled={loading} onClick={() => void loadMissing(before)}>
+          {label('loadMissing')}
+        </Button>
+      </div>
+    )
 
   return (
     <section
@@ -269,7 +311,8 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
           setAtBottom(isAtBottom(event.currentTarget))
           setAtEnd(isAtBottom(event.currentTarget))
           remember()
-          if (scrollHeight - clientHeight - up < NEAR_TOP && !error && hasOlder(messages, next)) void loadOlder()
+          if (scrollHeight - clientHeight - up < NEAR_TOP && !error && (paused ? next : hasOlder(messages, next)))
+            void loadOlder()
         }}
       >
         {missingNewest && gap(0)}
@@ -289,6 +332,7 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
                   chat={chat}
                   service={service}
                   canDownload={!!account?.can_download}
+                  paused={paused}
                   message={message}
                   first={first}
                   highlighted={highlighted === message.id}
@@ -323,8 +367,9 @@ function OpenChat({ chat }: { chat: Chat | undefined }) {
           <EmptyState icon={MessageCircle} title={label('noMessages')} />
         )}
       </div>
-      {chat?.invited && <Invitation chat={chat} />}
-      {chat && !chat.invited && (
+      {chat && paused && <Paused accountId={chat.account_id} />}
+      {chat?.invited && !paused && <Invitation chat={chat} />}
+      {chat && !chat.invited && !paused && (
         <ChatComposer
           chat={chat}
           thread={thread}

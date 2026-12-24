@@ -45,6 +45,7 @@ export function ChatMedia({
   service,
   /** Whether attachments can be fetched from the service at all. */
   available,
+  paused = false,
   messageId,
   index,
   media,
@@ -52,6 +53,8 @@ export function ChatMedia({
   accountId: string
   service: string
   available: boolean
+  /** Whether they can't be just now. */
+  paused?: boolean
   messageId: number
   index: number
   media: Media
@@ -184,7 +187,9 @@ export function ChatMedia({
       title={
         available || file
           ? state?.error || media.name || undefined
-          : label('mediaElsewhere', { service: serviceName(service) })
+          : paused
+            ? label('pausedMedia')
+            : label('mediaElsewhere', { service: serviceName(service) })
       }
       onClick={async () => {
         const key = file || (await fetch())

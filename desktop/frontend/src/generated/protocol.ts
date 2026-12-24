@@ -713,6 +713,11 @@ export type ChatAccount = {
   signed_out: boolean
   /** Whether its messages come without notifications. */
   muted: boolean
+  /**
+   * Whether it is disconnected because the user wants that. Nothing can be
+   * done with it but reading.
+   */
+  paused: boolean
   /** Whether Meron can get attachments from this service. */
   can_download: boolean
   /** Whether `chat.join` works for it. */
@@ -1102,6 +1107,8 @@ export type ChatSetAccountParams = {
   account_id: string
   /** Whether to leave out notifications. */
   muted?: boolean | null
+  /** Whether to stay disconnected: nothing comes in and nothing goes out. */
+  paused?: boolean | null
 }
 
 /**

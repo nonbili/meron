@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { BellOff, Eye, LogOut, Plus, ShieldCheck } from 'lucide-react'
+import { BellOff, Eye, LogOut, Pause, Plus, ShieldCheck } from 'lucide-react'
 import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
 import { addChatAccount, canCompare, chats$, confirmSignOutOfChat, setChatAccount } from '../../states/chats'
@@ -89,6 +89,16 @@ export function ChatAccountsPanel() {
                 hint={t('settings.account.muteNotificationsHint')}
                 checked={account.muted}
                 onChange={() => void setChatAccount(account.id, { muted: !account.muted })}
+              />
+              <ToggleRow
+                icon={<Pause size={15} />}
+                title={t('settings.account.pauseAccount')}
+                hint={[t('settings.account.pauseAccountHint'), account.service === 'signal' && label('pauseHintSignal')]
+                  .filter(Boolean)
+                  .join(' ')}
+                checked={account.paused}
+                disabled={!!leaving[account.id]}
+                onChange={() => void setChatAccount(account.id, { paused: !account.paused })}
               />
             </li>
           ))}

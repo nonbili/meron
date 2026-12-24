@@ -143,6 +143,9 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             if let Some(muted) = p.muted {
                 chats.set_muted(&p.account_id, muted).await?;
             }
+            if let Some(paused) = p.paused {
+                chats.set_paused(&p.account_id, paused).await?;
+            }
         }
         "chat.leave" => {
             let p: ChatLeaveParams = parse(command, params)?;
@@ -163,6 +166,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         "chat.send" => {
             let p: ChatSendParams = parse(command, params)?;
             let account = p.account_id.clone();
+            chats.refuse_paused(&account)?;
             let blocks = chats.has_blocks(&account)?;
             let id = on(chats, &account, move |store| send(store, p, blocks));
             return Ok(json!({ "ok": true, "message_id": id.await? }));
@@ -242,6 +246,9 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         "chat.resend" | "chat.discard" => {
             let p: ChatMessageParams = parse(command, params)?;
             let again = command == "chat.resend";
+            if again {
+                chats.refuse_paused(&p.account_id)?;
+            }
             on(chats, &p.account_id, move |store| match again {
                 true => store.resend(p.message_id),
                 false => store.discard(p.message_id),
@@ -368,6 +375,7 @@ async fn change(
     id: i64,
     command: impl FnOnce(String, &MessageRow) -> Result<Command> + Send + 'static,
 ) -> Result<()> {
+    chats.refuse_paused(&account)?;
     on(chats, &account, move |store| {
         let row = message(store, id)?;
         let conversation = conversation(store, row.conversation_id)?;
@@ -406,6 +414,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 problem: info.problem,
                 signed_out: info.signed_out,
                 muted: info.muted,
+                paused: info.paused,
                 can_download: info.can_download,
                 can_join: info.offers.join,
                 can_mute: info.offers.mute,

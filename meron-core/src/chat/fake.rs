@@ -44,6 +44,8 @@ pub(super) struct FakeServer {
     /// How many are held up.
     pub(super) held_up: AtomicUsize,
     pub(super) signed_out: AtomicUsize,
+    /// Holds up the answer to signing out.
+    pub(super) slow_sign_out: tokio::sync::Mutex<()>,
     /// The session was ended from elsewhere.
     pub(super) ended: AtomicBool,
     /// The account's picture, and what it is called.
@@ -73,6 +75,7 @@ impl FakeServer {
             slow: tokio::sync::Mutex::default(),
             held_up: AtomicUsize::new(0),
             signed_out: AtomicUsize::new(0),
+            slow_sign_out: tokio::sync::Mutex::default(),
             ended: AtomicBool::new(false),
             picture: Mutex::default(),
             faces: Mutex::default(),
@@ -522,6 +525,7 @@ impl ChatAdapter for FakeAdapter {
 
     async fn sign_out(&self) -> Result<()> {
         self.server.signed_out.fetch_add(1, Ordering::SeqCst);
+        drop(self.server.slow_sign_out.lock().await);
         Ok(())
     }
 }

@@ -16,12 +16,14 @@ export function ChatLinkCard({
   accountId,
   service,
   available,
+  paused,
   message,
   preview,
 }: {
   accountId: string
   service: string
   available: boolean
+  paused: boolean
   message: ChatMessage
   preview: ChatLinkPreview
 }) {
@@ -53,6 +55,7 @@ export function ChatLinkCard({
           accountId={accountId}
           service={service}
           available={available}
+          paused={paused}
           messageId={message.id}
           index={message.media.length}
           media={picture}

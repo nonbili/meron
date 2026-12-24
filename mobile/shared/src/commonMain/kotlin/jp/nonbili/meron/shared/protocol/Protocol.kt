@@ -878,6 +878,11 @@ data class ChatAccount(
     val signedOut: Boolean = false,
     /** Whether its messages come without notifications. */
     val muted: Boolean = false,
+    /**
+     * Whether it is disconnected because the user wants that. Nothing can be
+     * done with it but reading.
+     */
+    val paused: Boolean = false,
     /** Whether Meron can get attachments from this service. */
     @SerialName("can_download")
     val canDownload: Boolean = false,
@@ -1358,6 +1363,8 @@ data class ChatSetAccountParams(
     val accountId: String,
     /** Whether to leave out notifications. */
     val muted: Boolean? = null,
+    /** Whether to stay disconnected: nothing comes in and nothing goes out. */
+    val paused: Boolean? = null,
 )
 
 /**
