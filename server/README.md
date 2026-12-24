@@ -96,8 +96,8 @@ blocks the workers' sandbox.
 ### Back up, restore and upgrade
 
 Mail stays on its mail server. What only the gateway has: mailboxes users
-added, their settings, notes, tasks and smart folders, and the passwords of
-`local` users. Back up with the gateway stopped, so that no file is copied
+added, their settings, notes, tasks and smart folders, mail waiting to be sent later,
+and the passwords of `local` users. Back up with the gateway stopped, so that no file is copied
 half written, and keep the key's copy somewhere else than the data's.
 
 As a service, with the key in `/etc/meron-server`:
@@ -277,7 +277,7 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_WORKER_MEMORY` | Bytes a worker may allocate (Linux): one that needs more ends, and its user's next request starts another. Default 1073741824 (1 GiB), at least 256 MiB; sending the most attachments a message takes (64 MiB) needs about 700 MiB. |
 | `MERON_SERVER_WORKER_SANDBOX` | `on` (default), `required` or `off`: see [The worker sandbox](#the-worker-sandbox). |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
-| `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices; `off` offers no push, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew. Needs `MERON_SERVER_MAX_WATCHERS` above 0. |
+| `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices and send mail they scheduled; `off` offers neither, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew, and mail still waiting goes once its user signs in. Push needs `MERON_SERVER_MAX_WATCHERS` above 0. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. |
 
 ## How it works
@@ -296,6 +296,19 @@ page of the user's is open, and tells the page, which then syncs. The page
 also asks for a sync every minute while it is shown, for servers without
 IDLE.
 
+### Send later
+
+A message to send later waits in its user's store, attachments and all: 200
+messages and 256 MiB a user at most. The gateway keeps when each user's next
+one is due, and starts their worker for it then, signed in or not, across
+restarts. For that it keeps a copy of their mailboxes' secrets, as for push,
+from when the first message is scheduled until the last has gone.
+
+Signing out doesn't take scheduled mail back; cancelling it does. A message
+due while the gateway was down goes as it starts again. One that fails stays
+in Scheduled, for the user to see when they next open the app: a connection
+that failed is tried again, a password that was refused isn't.
+
 ### What the gateway keeps
 
 Everything is sealed with keys derived from the master key, some also with a
@@ -307,7 +320,8 @@ secret only the user holds:
 | `signins/<key>` | Leads from a sign-in to a user, named by a keyed hash of the address or user name (which ignores case) | The master key |
 | `sessions/`, `devices/` | Each browser's and device's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie or the device holds |
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |
-| `users/<id>/background.json` | A copy of the mailboxes' secrets, for push while no session is around: written as a device registers, and as the user signs in or changes mailboxes; destroyed once their last device is gone | The master key alone |
+| `users/<id>/background.json` | A copy of the mailboxes' secrets, for push and [mail to send later](#send-later) while no session is around: written as a device registers or a message is scheduled, and as the user signs in or changes mailboxes; destroyed once their last device is gone and no mail waits | The master key alone |
+| `users/<id>/outbox.json` | When the user's next message to send later is due; the messages are in their store | The master key |
 
 Beside them, `format` holds the version of all this, in the clear. The gateway
 and the administrator's commands refuse a folder of a newer version than they
@@ -431,5 +445,4 @@ gateway offers it, `/api/info` carries
 
 ## Not yet
 
-- Send later: the gateway runs no scheduler, so the composer leaves it out.
 - Encrypting cached attachments: they are kept in the clear, in the cache.

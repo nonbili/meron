@@ -162,15 +162,15 @@ manifest! {
     "mail.move" => Allowed, MailMoveParams -> _;
     "mail.copy" => Allowed, MailMoveParams -> _;
     "mail.archive" => Allowed, MailArchiveParams -> _;
-    // The outbox: a worker runs no scheduler, so mail kept to send later
-    // would never go.
-    "scheduled.create" => Refused, ScheduledCreateParams -> _;
-    "scheduled.list" => Refused, NoParams -> ScheduledList;
-    "scheduled.read" => Refused, ScheduledIdParams -> ScheduledContent;
-    "scheduled.reschedule" => Refused, ScheduledRescheduleParams -> _;
-    "scheduled.sendNow" => Refused, ScheduledRescheduleParams -> _;
-    "scheduled.cancel" => Refused, ScheduledIdParams -> _;
-    "scheduled.dismiss" => Refused, ScheduledIdParams -> _;
+    // The outbox. A worker runs no scheduler: the server's has it send what
+    // is due (`worker.outboxRun`), and refuses to queue mail where it runs none.
+    "scheduled.create" => Allowed, ScheduledCreateParams -> _;
+    "scheduled.list" => Allowed, NoParams -> ScheduledList;
+    "scheduled.read" => Allowed, ScheduledIdParams -> ScheduledContent;
+    "scheduled.reschedule" => Allowed, ScheduledRescheduleParams -> _;
+    "scheduled.sendNow" => Allowed, ScheduledRescheduleParams -> _;
+    "scheduled.cancel" => Allowed, ScheduledIdParams -> _;
+    "scheduled.dismiss" => Allowed, ScheduledIdParams -> _;
     // Chat accounts run on the user's own machine: a worker comes and goes,
     // and would hold the keys to their chats on the server.
     "chat.accounts" => Refused, NoParams -> ChatAccounts;

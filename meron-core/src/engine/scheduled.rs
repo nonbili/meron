@@ -224,73 +224,84 @@ pub async fn send_due<F: Future<Output = ()>>(
     mut on_sent: impl FnMut(ScheduledSent),
     mut on_change: impl FnMut() -> F,
 ) -> Result<()> {
+    while send_next_due(engine, accounts, &mut on_sent, &mut on_change).await? {}
+    Ok(())
+}
+
+/// Process the message that is due first, if any is, and report whether one
+/// was. For a host that may close between messages.
+pub async fn send_next_due<F: Future<Output = ()>>(
+    engine: &Arc<Engine>,
+    accounts: Option<&[String]>,
+    on_sent: &mut impl FnMut(ScheduledSent),
+    on_change: &mut impl FnMut() -> F,
+) -> Result<bool> {
     let accounts = accounts.map(serde_json::to_string).transpose()?;
-    loop {
-        let claimed = claim_due(&engine.db.lock().unwrap(), now(), accounts.as_deref())?;
-        let Some((id, payload, retry_count)) = claimed else {
-            return Ok(());
-        };
-        let mut claim = ClaimGuard::new(&engine.db, &id, "sending", "uncertain");
-        let payload: Value = match serde_json::from_str(&payload) {
-            Ok(payload) => payload,
-            Err(err) => {
-                finish(
-                    &engine.db.lock().unwrap(),
-                    &id,
-                    "failed",
-                    &err.to_string(),
-                    0,
-                )?;
-                claim.finish();
-                on_change().await;
-                continue;
-            }
-        };
-        let result = send_message(engine, &payload).await;
-        match result {
-            Ok(sent) => {
-                // Kept, at the time it actually went out, until the host files
-                // it in Sent (see `filed`): a missing copy is the user's to know.
-                let sent_at = now();
-                let detail = partial_detail(&sent.undelivered, &sent.unconfirmed);
-                let status = if detail.is_empty() {
-                    "filing"
-                } else {
-                    "partial"
-                };
-                engine.db.lock().unwrap().execute(
-                    "UPDATE scheduled_mail SET status = ?2, detail = ?3, send_at = ?4, retry_at = 0
-                     WHERE id = ?1",
-                    params![id, status, detail, sent_at],
-                )?;
-                on_sent(ScheduledSent {
-                    id: id.clone(),
-                    subject: payload["subject"].as_str().unwrap_or_default().to_owned(),
-                    to: payload["to"].as_str().unwrap_or_default().to_owned(),
-                    sent_at,
-                    message: sent,
-                });
-            }
-            Err(err) => {
-                let db = engine.db.lock().unwrap();
-                let (status, retry_at) = if err.is::<smtp::UnconfirmedDelivery>() {
-                    ("uncertain", 0)
-                } else if retryable(&err, retry_count) {
-                    ("queued", now() + retry_delay(retry_count))
-                } else {
-                    ("failed", 0)
-                };
-                db.execute(
-                    "UPDATE scheduled_mail SET status = ?2, detail = ?3, retry_at = ?4,
-                             retry_count = min(retry_count + 1, 5)
-                         WHERE id = ?1 AND status = 'sending'",
-                    params![id, status, format!("{err:#}"), retry_at],
-                )?;
-            }
+    let claimed = claim_due(&engine.db.lock().unwrap(), now(), accounts.as_deref())?;
+    let Some((id, payload, retry_count)) = claimed else {
+        return Ok(false);
+    };
+    let mut claim = ClaimGuard::new(&engine.db, &id, "sending", "uncertain");
+    let payload: Value = match serde_json::from_str(&payload) {
+        Ok(payload) => payload,
+        Err(err) => {
+            finish(
+                &engine.db.lock().unwrap(),
+                &id,
+                "failed",
+                &err.to_string(),
+                0,
+            )?;
+            claim.finish();
+            on_change().await;
+            return Ok(true);
         }
-        claim.finish();
-        on_change().await;
+    };
+    let result = send_message(engine, &payload).await;
+    match result {
+        Ok(sent) => {
+            // Kept, at the time it actually went out, until the host files
+            // it in Sent (see `filed`): a missing copy is the user's to know.
+            let sent_at = now();
+            let detail = partial_detail(&sent.undelivered, &sent.unconfirmed);
+            let status = if detail.is_empty() {
+                "filing"
+            } else {
+                "partial"
+            };
+            engine.db.lock().unwrap().execute(
+                "UPDATE scheduled_mail SET status = ?2, detail = ?3, send_at = ?4, retry_at = 0
+                 WHERE id = ?1",
+                params![id, status, detail, sent_at],
+            )?;
+            on_sent(ScheduledSent {
+                id: id.clone(),
+                subject: payload["subject"].as_str().unwrap_or_default().to_owned(),
+                to: payload["to"].as_str().unwrap_or_default().to_owned(),
+                sent_at,
+                message: sent,
+            });
+        }
+        Err(err) => {
+            let db = engine.db.lock().unwrap();
+            let (status, retry_at) = if err.is::<smtp::UnconfirmedDelivery>() {
+                ("uncertain", 0)
+            } else if retryable(&err, retry_count) {
+                ("queued", now() + retry_delay(retry_count))
+            } else {
+                ("failed", 0)
+            };
+            db.execute(
+                "UPDATE scheduled_mail SET status = ?2, detail = ?3, retry_at = ?4,
+                         retry_count = min(retry_count + 1, 5)
+                     WHERE id = ?1 AND status = 'sending'",
+                params![id, status, format!("{err:#}"), retry_at],
+            )?;
+        }
     }
+    claim.finish();
+    on_change().await;
+    Ok(true)
 }
 
 /// Who a partly delivered message missed, apart from who may have it
@@ -671,6 +682,15 @@ fn readable(payload: &Value) -> Value {
         html,
         attachments: files,
     })
+}
+
+/// How many messages wait in the queue, and the bytes they take in the store.
+pub fn size(engine: &Engine) -> Result<(i64, i64)> {
+    Ok(engine.db.lock().unwrap().query_row(
+        "SELECT count(*), coalesce(sum(octet_length(payload)), 0) FROM scheduled_mail",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
 }
 
 pub fn dismiss(engine: &Engine, id: &str) -> Result<()> {

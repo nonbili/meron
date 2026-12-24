@@ -9,7 +9,7 @@ export const servedByGateway = () => document.querySelector('meta[name="meron-ga
 /**
  * Whether the mail is a Meron server's: in a browser on the gateway, or in
  * the desktop app with a server profile open. Mail then syncs on the
- * server's word and a minute's poll, and there is no send later.
+ * server's word and a minute's poll.
  */
 export const onMeronServer = () => servedByGateway() || onServerProfile()
 
@@ -66,8 +66,8 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
   'threadWindow.sessions': () => [],
   'composer.getDraft': () => null,
   'composer.setMainDrafts': () => ({ ok: true }),
-  // Features the gateway doesn't offer, answered as off: device sync, send
-  // later (which needs a scheduler), OpenPGP and AI-tool approvals.
+  // Features the gateway doesn't offer, answered as off: device sync,
+  // OpenPGP and AI-tool approvals.
   'sync.status': () => ({
     enabled: false,
     folder_path: null,
@@ -77,7 +77,6 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
     error_kind: null,
     group_id: null,
   }),
-  'scheduled.list': () => ({ items: [] }),
   'pgp.keys.forRecipients': () => ({ enabled: false, own_key_unusable: false, missing: [] }),
   'mcp.pending': () => [],
 }

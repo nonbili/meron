@@ -36,6 +36,9 @@ pub(crate) async fn dispatch(
         return crate::sidecar::local::dispatch(engine, req, out).await;
     }
     let host = CommandHost::new(engine, out);
+    if req.method == "scheduled.create" && crate::sidecar::worker::enabled() {
+        scheduled::check_room(engine, p)?;
+    }
     if meron_core::commands::handles(&req.method) {
         return meron_core::commands::dispatch(engine, &host, &req.method, p).await;
     }
@@ -47,6 +50,10 @@ pub(crate) async fn dispatch(
         "ping" => Ok(ping_response()),
         "worker.accessToken" if crate::sidecar::worker::enabled() => {
             crate::sidecar::worker::access_token(engine, p).await
+        }
+        "worker.outboxNext" if crate::sidecar::worker::enabled() => scheduled::next(engine),
+        "worker.outboxRun" if crate::sidecar::worker::enabled() => {
+            scheduled::run_once(engine, out).await
         }
         "eml.read" => {
             let path = crate::sidecar::params::req_str(p, "path")?;

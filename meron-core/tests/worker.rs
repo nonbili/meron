@@ -225,9 +225,6 @@ fn a_worker_refuses_what_the_server_manages() {
         "watch.start",
         "backup.import",
         "sync.enable",
-        // No scheduler runs in a worker: send-later mail would never go.
-        "scheduled.create",
-        "scheduled.list",
     ]
     .iter()
     .enumerate()
@@ -245,7 +242,68 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 13, "{lines:?}");
+    assert_eq!(refused, 11, "{lines:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Mail to send later stays from one worker to the next, which says when it is
+/// due; a user's outbox has an end.
+#[test]
+fn a_worker_keeps_an_outbox_for_the_servers_scheduler() {
+    let dir = profile("outbox");
+    let bootstrap = || json!({ "accounts": [provided("mail", "Ada")], "secrets": { "mail": { "password": "pw" } } });
+    let later = chrono::Utc::now().timestamp() + 86_400;
+    let create = |id: usize| {
+        json!({ "id": id, "method": "scheduled.create", "params": {
+            "id": format!("later-{id}"), "account_id": "mail", "to": "bob@example.com",
+            "subject": "Tides", "body": "High water at noon", "send_at": later + id as i64,
+        } })
+    };
+    let next = |lines: &[Value]| {
+        lines
+            .iter()
+            .find(|line| line["id"] == 1000)
+            .expect("answered")["result"]
+            .clone()
+    };
+    let ask = json!({ "id": 1000, "method": "worker.outboxNext", "params": {} });
+    let run = json!({ "id": 1000, "method": "worker.outboxRun", "params": {} });
+
+    assert_eq!(
+        next(&run_worker(&dir, bootstrap(), std::slice::from_ref(&ask))),
+        json!({ "next": null })
+    );
+    let lines = run_worker(
+        &dir,
+        bootstrap(),
+        &(1..=200).map(create).collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["result"]["ok"] == true)
+            .count(),
+        200,
+        "{lines:?}"
+    );
+    // Not due yet: a run sends nothing.
+    for request in [ask, run] {
+        assert_eq!(
+            next(&run_worker(&dir, bootstrap(), &[request])),
+            json!({ "next": later + 1 })
+        );
+    }
+    let lines = run_worker(&dir, bootstrap(), &[create(201)]);
+    let refused = lines
+        .iter()
+        .find(|line| line["id"] == 201)
+        .expect("answered");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("too much mail")),
+        "{refused:?}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 

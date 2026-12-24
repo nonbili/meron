@@ -512,8 +512,9 @@ func readMedia(profile, key string, limit int64) ([]byte, error) {
 
 // carriesAttachments are the commands whose attachments go by key.
 var carriesAttachments = map[string]bool{
-	"mail.send":      true,
-	"mail.saveDraft": true,
+	"mail.send":        true,
+	"mail.saveDraft":   true,
+	"scheduled.create": true,
 }
 
 // attachmentSends bounds how many requests carrying files' bytes the gateway

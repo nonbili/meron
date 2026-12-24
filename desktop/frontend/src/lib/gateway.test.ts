@@ -105,7 +105,6 @@ it('answers what only the desktop app could, without asking the gateway', async 
   const invoke = (window as any).go.main.App.Invoke
   expect(await invoke('window.ready', {})).toEqual({ ok: true })
   expect(await invoke('threadWindow.sessions', {})).toEqual([])
-  expect(await invoke('scheduled.list', {})).toEqual({ items: [] })
   expect(await invoke('composer.getDraft', {})).toBeNull()
   expect(sent).toHaveLength(0)
 })

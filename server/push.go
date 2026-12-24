@@ -562,7 +562,7 @@ func (s *Server) registerPush(ctx context.Context, session *Session, device stri
 	}
 	emptied, err := s.pushes.register(session.User, device, reg)
 	if err != nil {
-		if !s.pushes.has(session.User) {
+		if !s.needsBackground(session.User) {
 			// Kept for this device only, which isn't registered.
 			if err := s.background.remove(session.User); err != nil {
 				log.Printf("background of %s: %v", shortUser(session.User), err)
@@ -697,7 +697,7 @@ func (s *Server) refreshBackground(session *Session) bool {
 	lock := s.lifecycle(session.User)
 	lock.Lock()
 	defer lock.Unlock()
-	if !s.pushes.has(session.User) {
+	if !s.needsBackground(session.User) {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -707,9 +707,13 @@ func (s *Server) refreshBackground(session *Session) bool {
 		log.Printf("background of %s: %v", shortUser(session.User), err)
 		return false
 	}
+	// Mail to send later may have waited for credentials.
+	s.outbox.revive(session.User)
 	if !s.pushes.has(session.User) {
 		// A new password signed every device out of pushes.
 		s.endBackground(session.User)
+	}
+	if !s.needsBackground(session.User) {
 		return false
 	}
 	return changed
@@ -722,7 +726,7 @@ func (s *Server) signedIn(sessions *Sessions, token string) {
 		return
 	}
 	session, ok := sessions.get(token)
-	if !ok || !s.pushes.has(session.User) {
+	if !ok || !s.needsBackground(session.User) {
 		return
 	}
 	go func() {
@@ -739,11 +743,12 @@ func (s *Server) signedIn(sessions *Sessions, token string) {
 
 // endBackground ends a user's background work, their last device having
 // gone: their mail is watched only while a page is open again, and the
-// secrets kept for it are destroyed. Called with the user's lifecycle lock
+// secrets kept for it are destroyed, once no mail of theirs waits to be sent
+// later (tendOutboxOnce). Called with the user's lifecycle lock
 // held, and their registrations seen to be none.
 func (s *Server) endBackground(user string) {
 	s.watchers.keep(user, false)
-	if s.background != nil {
+	if s.background != nil && !s.outbox.has(user) {
 		if err := s.background.remove(user); err != nil {
 			log.Printf("background of %s: %v", shortUser(user), err)
 		}
@@ -756,6 +761,7 @@ func (s *Server) enableBackground(keys *Keys) error {
 	s.background = newBackground(s.cfg.Data, keys)
 	s.pushes = newPushes(s.cfg.Data, keys)
 	s.pushes.changed = s.pushedBrowser
+	s.outbox = newOutbox(s.cfg.Data, keys)
 	if s.cfg.Background && s.cfg.MaxWatchers == 0 {
 		// Mail no one watches is never pushed: nothing to offer devices.
 		log.Printf("push: off, as MERON_SERVER_MAX_WATCHERS is 0")
@@ -797,6 +803,21 @@ func (s *Server) startBackground() {
 		log.Printf("push: %v; keeping every user's background secrets", err)
 		loaded = false
 	}
+	if err := s.outbox.load(); err != nil {
+		log.Printf("outbox: %v; keeping every user's background secrets", err)
+		loaded = false
+	}
+	for _, user := range s.outbox.users() {
+		allowed, err := s.users.backgroundAllowed(user, s.cfg.Background)
+		if err == nil && !allowed {
+			_ = s.background.remove(user)
+			continue
+		}
+		if err := s.users.reconcile(s.cfg, user); err != nil {
+			log.Printf("outbox of %s: %v; not sent until they sign in", shortUser(user), err)
+			s.outbox.failed(user, true)
+		}
+	}
 	s.prunePushes()
 	unreconciled := map[string]bool{}
 	for _, user := range s.pushes.users() {
@@ -814,11 +835,11 @@ func (s *Server) startBackground() {
 			}
 		}
 	}
-	// Secrets kept for a user with no device left (a registration that
-	// failed, a crash in between) go.
+	// Secrets kept for a user with no device left, nor mail to send (a
+	// registration that failed, a crash in between), go.
 	if orphans, err := s.background.users(); loaded && err == nil {
 		for _, user := range orphans {
-			if !s.pushes.has(user) {
+			if !s.needsBackground(user) {
 				if err := s.background.remove(user); err != nil {
 					log.Printf("background of %s: %v", shortUser(user), err)
 				}

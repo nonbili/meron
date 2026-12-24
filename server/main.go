@@ -123,6 +123,7 @@ func main() {
 			}
 		}
 	}()
+	go gateway.runOutbox(ctx)
 	// Event streams never end on their own: end them once shutdown starts.
 	server.RegisterOnShutdown(events.closeAll)
 	done := make(chan struct{})

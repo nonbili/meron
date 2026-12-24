@@ -128,11 +128,15 @@ var refusedOnServer = map[string]bool{
 	"calendar.exportIcs": true, "calendar.importIcs": true, "calendar.previewImport": true,
 	"contacts.exportVcf": true, "contacts.importVcf": true,
 	"mail.exportEml": true, "mail.exportEmlCancel": true, "mail.saveEml": true,
-	// Send later needs a scheduler; folder notifications are this computer's.
-	"scheduled.create": true, "scheduled.read": true, "mail.folderSetNotify": true,
+	// Folder notifications are this computer's.
+	"mail.folderSetNotify": true,
 	// A browser's push subscription: this app notifies by itself.
 	"notification.webSubscribe": true, "notification.webUnsubscribe": true,
 }
+
+// offOnOlderServers are answered as off by servers from before they took
+// them, and forwarded to the others.
+var offOnOlderServers = map[string]bool{"scheduled.list": true}
 
 func isRefusedOnServer(command string) bool {
 	// Of the refused families, what the page asks to show as off.
@@ -169,7 +173,7 @@ func TestEveryPageCommandHasAPlaceOnAServer(t *testing.T) {
 		}
 		// What runs here or is refused mustn't be the server's too, but
 		// the server's own copies of the composer's file commands are.
-		if server[command] && (isRefusedOnServer(command) || offOnServer[command] != nil) {
+		if server[command] && (isRefusedOnServer(command) || (offOnServer[command] != nil && !offOnOlderServers[command])) {
 			twice = append(twice, command)
 		}
 		if places == 0 && !server[command] {

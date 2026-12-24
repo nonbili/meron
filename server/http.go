@@ -77,6 +77,7 @@ var delivers = map[string]bool{
 	"mail.send":      true,
 	"mail.react":     true,
 	"invite.respond": true,
+	outboxRun:        true,
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what
@@ -101,6 +102,8 @@ var gatewayAnswers = map[string]func(cfg Config) any{
 			"accounts_locked":          true,
 			"mailboxes_addable":        true,
 			"mailbox_hosts":            cfg.MailboxHosts,
+			// Mail to send later goes while its user is away (outbox.go).
+			"send_later": cfg.Background,
 		}
 	},
 }
@@ -142,6 +145,8 @@ type Server struct {
 	oauth  oauthAttempts
 	pushes *Pushes
 	pusher *pusher
+	// outbox keeps when users' mail to send later is due (outbox.go).
+	outbox *Outbox
 	// syncs are the background syncs under way; polled, when each mailbox
 	// no watch covers was last polled (pollUncovered).
 	syncs  coalesce
@@ -657,6 +662,15 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer delivered()
+	}
+	if schedules[request.Method] {
+		if err := s.beginSchedule(r.Context(), session, request.Params); err != nil {
+			scheduleError(w, session.User, err)
+			return
+		}
+		defer s.endSchedule(session.User)
+	} else if changesOutbox(request.Method) && s.outbox != nil {
+		defer s.tendOutbox(session.User)
 	}
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads

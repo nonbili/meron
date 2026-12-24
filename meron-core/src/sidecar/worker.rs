@@ -39,8 +39,10 @@
 //! (`worker.accessToken`); it forwards none of these from a client. While a rule
 //! forwards a message, which must not be cut short, the worker says so
 //! (`worker.forwarding`, `{"active":true}` and then `false`). Nothing
-//! runs in the background: no IDLE, body prefetch, polls, device sync or
-//! scheduled sending. On closing stdin the worker finishes the requests it was
+//! runs in the background: no IDLE, body prefetch, polls or device sync, and mail
+//! kept to send later goes when the server's own scheduler has a worker send it
+//! (`worker.outboxRun`; `worker.outboxNext` says when, and it forwards neither
+//! from a client). On closing stdin the worker finishes the requests it was
 //! given, and the work they started, then exits.
 
 use std::collections::HashMap;
@@ -48,7 +50,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use meron_core::engine::{Engine, EngineHost};
+use meron_core::engine::{Engine, EngineHost, scheduled};
 use meron_core::protocol::{Request, ready_event};
 use meron_core::secrets::Secrets;
 use meron_core::{imap, store};
@@ -74,21 +76,20 @@ pub(crate) fn enabled() -> bool {
 /// Why a worker refuses `req`, if it does: what the server manages itself
 /// (adding, reconnecting and removing accounts, whose credentials it holds,
 /// and where they connect) or doesn't offer (local folders, backups, IDLE
-/// watches, device sync, the outbox, which needs a scheduler).
+/// watches, device sync).
 pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
     if !enabled() {
         return None;
     }
     let method = req.method.as_str();
     let refused = crate::sidecar::local::handles(req)
-        // A worker runs no scheduler: send-later mail would never go. Nor
-        // does it reach the calendar, contact and task servers a user names.
+        // A worker doesn't reach the calendar, contact and task servers a
+        // user names.
         || [
             "sync.",
             "watch.",
             "backup.",
             "store.",
-            "scheduled.",
             "caldav.",
             "carddav.",
             "googleTasks.",
@@ -668,6 +669,12 @@ pub(crate) async fn run(out: Writer) {
                 emit(&writer, "worker.forwarding", json!({ "active": active })).await
             })
         }));
+    }
+
+    // One worker at a time has the store, so whatever is still being sent in
+    // it was cut short with the last.
+    if let Err(e) = scheduled::recover_interrupted(&engine) {
+        meron_core::elog!("scheduled mail recovery: {e:#}");
     }
 
     emit(&out, "ready", ready_event()).await;

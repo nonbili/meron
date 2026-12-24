@@ -17,7 +17,7 @@ import { routeComposerDrop, useFileDrop } from '../../lib/useFileDrop'
 import { isTyping } from '../../lib/shortcuts'
 import { isSubmitShortcut } from '../../lib/submitShortcut'
 import { SendTimeDialog } from '../scheduled/SendTimeDialog'
-import { onMeronServer } from '../../lib/gateway'
+import { canSendLater } from '../../states/scheduled'
 
 export function Composer({ tabId }: { tabId: string }) {
   const { t } = useTranslation()
@@ -299,8 +299,7 @@ export function Composer({ tabId }: { tabId: string }) {
         onDiscard={() => void closeMessageTab(tabId)}
         onSubmit={() => void submit()}
         onSchedule={
-          // The multi-user gateway runs no scheduler: mail kept to send later would never go.
-          onMeronServer() ? undefined : (time) => (time === undefined ? setScheduling(true) : void submit(time))
+          canSendLater() ? (time) => (time === undefined ? setScheduling(true) : void submit(time)) : undefined
         }
       />
       {scheduling && (

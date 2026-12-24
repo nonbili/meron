@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarClock, ChevronRight, Maximize2, Paperclip, Plus } from 'lucide-react'
-import { onMeronServer } from '../../lib/gateway'
 import { useTranslation } from '../../lib/i18n'
 import { openReplyInFullEditor } from '../../states/compose'
+import { canSendLater } from '../../states/scheduled'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { useScheduledTranslation } from '../scheduled/labels'
@@ -116,7 +116,7 @@ export function QuickReplyActions({
                   }}
                 />
                 {/* The multi-user gateway runs no scheduler: mail kept to send later would never go. */}
-                {!onMeronServer() && (
+                {canSendLater() && (
                   <MenuItem
                     icon={<CalendarClock size={14} />}
                     label={scheduled('sendLater')}

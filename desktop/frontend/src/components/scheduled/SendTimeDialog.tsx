@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { toDateInputValue } from '../../lib/date'
+import { onMeronServer } from '../../lib/gateway'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from '../dialog/Dialog'
 import { TextInput } from '../field/Field'
@@ -103,7 +104,8 @@ export function SendTimeDialog({
             {scheduled('invalidTime')}
           </p>
         )}
-        <p className="text-sm text-secondary">{scheduled('timing')}</p>
+        {/* A Meron server sends it on time, with this app closed too. */}
+        {!onMeronServer() && <p className="text-sm text-secondary">{scheduled('timing')}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className="rounded-lg px-3 py-2 text-sm hover:bg-hover" onClick={onClose}>
             {t('buttons.cancel')}
