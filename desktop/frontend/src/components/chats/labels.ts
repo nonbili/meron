@@ -60,6 +60,7 @@ const labels = {
   invitation: '{name} invited you to this chat.',
   accept: 'Join',
   decline: 'Decline',
+  requests: 'Requests',
   request: 'Message request',
   requestDirect: '{name} wants to write to you. They won’t know you have read this until you accept.',
   requestGroup: 'Somebody you don’t know added you to this group.',

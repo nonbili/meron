@@ -1,5 +1,17 @@
 import { useValue } from '@legendapp/state/react'
-import { AlertCircle, Archive, ArrowLeft, AtSign, BellOff, MessageCircle, Pin, Plus, Search, X } from 'lucide-react'
+import {
+  AlertCircle,
+  Archive,
+  ArrowLeft,
+  AtSign,
+  BellOff,
+  MessageCircle,
+  Pin,
+  Plus,
+  Search,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEventHandler } from 'react'
 import type { Chat, ChatFolder, ChatHit } from '../../generated/protocol'
@@ -9,7 +21,7 @@ import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
 import { useNarrowWindow } from '../../lib/useNarrowWindow'
 import { clsx } from '../../lib/utils'
-import { chatKey, chats$, listedAccount, openChat, searchChats, showArchivedChats } from '../../states/chats'
+import { chatKey, chats$, isWaiting, listedAccount, openChat, searchChats, showArchivedChats } from '../../states/chats'
 import { ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
@@ -38,6 +50,13 @@ function previewText(label: ChatLabels, chat: Chat): string {
   return who && words ? `${who}: ${words}` : words
 }
 
+/** What a chat adds to its account's badge, where an invitation counts as one. */
+function newsIn(chat: Chat): number {
+  if (chat.invited) return 1
+  if (chat.muted) return 0
+  return chat.mentions_only ? Math.min(chat.unread, chat.unread_mentions) : chat.unread
+}
+
 const rowClass = (active: boolean) =>
   clsx(
     'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left text-primary transition-colors duration-150 select-none',
@@ -45,11 +64,56 @@ const rowClass = (active: boolean) =>
     active ? 'bg-accent/[0.13] dark:bg-accent/20' : 'hover:bg-hover',
   )
 
+function UnreadBadge({ count, quiet = false }: { count: number; quiet?: boolean }) {
+  const label = useChatLabels()
+  return (
+    <span
+      aria-label={label('unread', { count })}
+      className={clsx(
+        'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.625rem] font-semibold leading-none text-white',
+        quiet ? 'bg-secondary/60' : 'bg-accent-badge',
+      )}
+    >
+      {count > 999 ? '999+' : count}
+    </span>
+  )
+}
+
+/** Stands for all the chats that wait for an answer, and opens their list. */
+function RequestsRow({ chats, active }: { chats: Chat[]; active: boolean }) {
+  const label = useChatLabels()
+  const count = chats.reduce((sum, chat) => sum + newsIn(chat), 0)
+  return (
+    <button
+      type="button"
+      aria-current={active ? 'true' : undefined}
+      onClick={() => chats$.requests.set(true)}
+      className={rowClass(active)}
+    >
+      <span className="flex size-9.5 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent">
+        <UserPlus size={17} aria-hidden="true" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className={clsx('block truncate text-[0.8125rem]', count ? 'font-semibold' : 'font-medium')}>
+          {label('requests')}
+        </span>
+        <span className="mt-0.5 flex items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-xs text-secondary">
+            {chats.map((chat) => titleOf(label, chat)).join(', ')}
+          </span>
+          {count > 0 && <UnreadBadge count={count} />}
+        </span>
+      </span>
+    </button>
+  )
+}
+
 function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; service: string }) {
   const label = useChatLabels()
   const typing = useValue(chats$.typing[chatKey(chat)])
   const title = titleOf(label, chat)
   const failed = chat.last_message?.state === 'failed'
+  const unread = chat.invited ? 1 : chat.unread
   const { open, menu } = useChatMenu(chat)
   const row = (
     <button
@@ -63,7 +127,7 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
       <Avatar name={title} src={chat.avatar ? mediaUrl(chat.avatar) : undefined} size={38} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
-          <span className={clsx('min-w-0 truncate text-[0.8125rem]', chat.unread ? 'font-semibold' : 'font-medium')}>
+          <span className={clsx('min-w-0 truncate text-[0.8125rem]', unread ? 'font-semibold' : 'font-medium')}>
             {title}
           </span>
           {chat.muted ? (
@@ -89,16 +153,8 @@ function ChatRow({ chat, active, service }: { chat: Chat; active: boolean; servi
           {chat.unread_mentions > 0 && (
             <AtSign size={13} aria-label={label('mentioned')} className="shrink-0 text-accent" />
           )}
-          {chat.unread > 0 ? (
-            <span
-              aria-label={label('unread', { count: chat.unread })}
-              className={clsx(
-                'flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full px-1.5 text-[0.625rem] font-semibold leading-none text-white',
-                chat.muted || (chat.mentions_only && !chat.unread_mentions) ? 'bg-secondary/60' : 'bg-accent-badge',
-              )}
-            >
-              {chat.unread > 999 ? '999+' : chat.unread}
-            </span>
+          {unread > 0 ? (
+            <UnreadBadge count={unread} quiet={!newsIn(chat)} />
           ) : (
             chat.pinned && <Pin size={11} aria-label={label('pinned')} className="shrink-0 text-secondary" />
           )}
@@ -178,8 +234,16 @@ export function ChatsList({
   )
   const picked = useValue(chats$.folder)
   const folder = folders.find((folder) => chatKey(folder) === picked)
-  const list = folder && all ? all.filter((chat) => inFolder(folder, chat.account_id, chat.id)) : all
   const archived = useValue(chats$.archived)
+  const waiting = archived ? [] : (all ?? []).filter(isWaiting)
+  const requests = useValue(chats$.requests) && waiting.length > 0
+  const inPicked = folder && all ? all.filter((chat) => inFolder(folder, chat.account_id, chat.id)) : all
+  const list = requests ? waiting : inPicked
+  // Once all are answered, a later one mustn't bring their list back.
+  const answered = !!all && !waiting.length
+  useEffect(() => {
+    if (answered) chats$.requests.set(false)
+  }, [answered])
   const loadError = useValue(chats$.loadError)
   const selected = useValue(chats$.selected)
   const accounts = useValue(chats$.accounts)
@@ -196,6 +260,9 @@ export function ChatsList({
   const shown = query
     ? (list ?? []).filter((chat) => titleOf(label, chat).toLowerCase().includes(query.toLowerCase()))
     : (list ?? [])
+  // A search finds them by name, and a space lists its own.
+  const collapsed = !requests && !query && !folder && waiting.length > 0
+  const rows = collapsed ? shown.filter((chat) => !isWaiting(chat)) : shown
   // Tells accounts apart, so one alone needs none.
   const accountName = (id: string) => {
     const one = !account && accounts.find((candidate) => candidate.id === id)
@@ -221,37 +288,44 @@ export function ChatsList({
         </div>
       )}
       <div className="flex h-12 shrink-0 items-center gap-1 border-b border-border/60 pl-4 pr-2">
-        {archived && (
-          <IconButton label={label('back')} icon={ArrowLeft} size="sm" onClick={() => showArchivedChats(false)} />
+        {(archived || requests) && (
+          <IconButton
+            label={label('back')}
+            icon={ArrowLeft}
+            size="sm"
+            onClick={() => (requests ? chats$.requests.set(false) : showArchivedChats(false))}
+          />
         )}
         <h2 className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold">
-          {archived ? label('archived') : account?.name || label('title')}
+          {requests ? label('requests') : archived ? label('archived') : account?.name || label('title')}
         </h2>
-        {!archived && here.some((one) => one.can_join) && (
+        {!archived && !requests && here.some((one) => one.can_join) && (
           <IconButton label={label('joinChat')} icon={Plus} size="sm" onClick={() => chats$.joining.set(true)} />
         )}
-        {!archived && (
+        {!archived && !requests && (
           <IconButton label={label('archived')} icon={Archive} size="sm" onClick={() => showArchivedChats(true)} />
         )}
         <IconButton label={t('buttons.close')} icon={X} size="sm" onClick={() => ui$.chatsOpen.set(false)} />
       </div>
-      <div className="relative shrink-0 px-3 py-2">
-        <Search
-          size={13}
-          aria-hidden="true"
-          className="pointer-events-none absolute top-1/2 left-5.5 -translate-y-1/2 text-secondary"
-        />
-        <TextInput
-          type="search"
-          surface="hover"
-          value={typed}
-          onChange={(event) => setTyped(event.target.value)}
-          placeholder={label('search')}
-          aria-label={label('search')}
-          className="w-full pl-7.5!"
-        />
-      </div>
-      {folders.length > 0 && (
+      {!requests && (
+        <div className="relative shrink-0 px-3 py-2">
+          <Search
+            size={13}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-5.5 -translate-y-1/2 text-secondary"
+          />
+          <TextInput
+            type="search"
+            surface="hover"
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            placeholder={label('search')}
+            aria-label={label('search')}
+            className="w-full pl-7.5!"
+          />
+        </div>
+      )}
+      {!requests && folders.length > 0 && (
         <div role="group" aria-label={label('folders')} className="flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2">
           {[undefined, ...folders].map((one) => (
             <button
@@ -297,7 +371,12 @@ export function ChatsList({
       {list && (list.length > 0 || query) && (
         <div className="min-h-0 flex-1 overflow-y-auto">
           <ul>
-            {shown.map((chat) => (
+            {collapsed && (
+              <li>
+                <RequestsRow chats={waiting} active={waiting.some((chat) => chatKey(chat) === selected)} />
+              </li>
+            )}
+            {rows.map((chat) => (
               <li key={chatKey(chat)}>
                 <ChatRow chat={chat} active={chatKey(chat) === selected} service={accountName(chat.account_id)} />
               </li>

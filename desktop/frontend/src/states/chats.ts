@@ -33,6 +33,8 @@ export const chats$ = observable({
   /** The one whose chats are listed, by its `chatKey`, or empty. */
   folder: '',
   archived: false,
+  /** Whether only the chats that wait for an answer are listed. */
+  requests: false,
   loadError: '',
   /** The open chat, as `chatKey` names it. */
   selected: '',
@@ -83,6 +85,10 @@ export const chatKey = (chat: ChatRef) => `${chat.account_id}:${chat.id}`
 
 /** What is being written goes by this: a thread has its own. */
 export const draftKey = (key: string, thread: string) => (thread ? `${key}#${thread}` : key)
+
+/** Whether it is up to the user to let a chat in: an invitation, or a stranger
+ *  who wrote first. */
+export const isWaiting = (chat: Chat) => chat.invited || chat.request
 
 /** The commands' parameters for the chat a key names. */
 function chatOf(key: string) {
@@ -480,7 +486,7 @@ export function addChatAccount(service: string, returning = false) {
  *  as the rail's calendar item does the calendar. */
 export function openChats(accountId = '') {
   if (accountId !== chats$.account.peek()) {
-    chats$.assign({ account: accountId, folder: '' })
+    chats$.assign({ account: accountId, folder: '', requests: false })
     if (chats$.archived.peek()) showArchivedChats(false)
   }
   const selected = chats$.selected.peek()

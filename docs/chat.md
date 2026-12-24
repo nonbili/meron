@@ -20,8 +20,8 @@ gains something.
 | Direct chats and groups | ✅ | ✅ | ✅ encrypted or not |
 | Write to somebody new | ✅ by username, phone number or `t.me` link | 🟡 by username only | ✅ by ID or link; encrypted if they have a device that can read it |
 | Join by address | ✅ by username, `t.me` or invitation link | ❌ | ✅ also by `matrix.to` and `matrix:` link |
-| Accept or decline invitations | — | — | ✅ |
-| Answer strangers who write first | ❌ shown as any other chat | ✅ accept, delete or block, on all devices; a group is left. No unblocking, no reporting | — see invitations |
+| Accept or decline invitations | — | — | ✅ listed under Requests |
+| Answer strangers who write first | ❌ shown as any other chat | ✅ listed under Requests; accept, delete or block, on all devices; a group is left. No unblocking, no reporting | — see invitations |
 | Chat with oneself, by the service's name for it | ✅ | ✅ | — |
 | Leave | ✅ groups and channels | ❌ | ✅ |
 | Channels | ✅ | — | — |
