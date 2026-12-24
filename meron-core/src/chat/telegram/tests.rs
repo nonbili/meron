@@ -1418,3 +1418,25 @@ async fn those_in_a_group_can_be_mentioned() {
     };
     assert_eq!((to.user_id, to.access_hash), (71, 71_000));
 }
+
+#[tokio::test]
+async fn others_see_that_one_is_writing() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "c100").await;
+    let adapter = server.connect(&store, QUEUE);
+    let is_typing = |action: &tl::enums::SendMessageAction| {
+        matches!(
+            action,
+            tl::enums::SendMessageAction::SendMessageTypingAction
+        )
+    };
+    for active in [true, false] {
+        server.answer::<f::messages::SetTyping>(Ok(true.to_bytes()));
+        adapter.typing("c100", active).await.unwrap();
+        let asked = server.requests::<f::messages::SetTyping>();
+        assert_eq!(is_typing(&asked.last().unwrap().action), active);
+    }
+    let refused = Err(rpc_error(400, "CHAT_WRITE_FORBIDDEN"));
+    server.answer::<f::messages::SetTyping>(refused);
+    assert!(adapter.typing("c100", true).await.is_err());
+}

@@ -379,6 +379,7 @@ impl Server {
             profile_key: [3; 32],
             master_key: Some([4; 32]),
             read_receipts: state.read_receipts,
+            typing_indicators: Some(state.read_receipts),
         }
     }
 }

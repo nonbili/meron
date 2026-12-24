@@ -411,6 +411,12 @@ pub trait ChatAdapter: Send + Sync + 'static {
         bail!("Meron can't do this here yet");
     }
 
+    /// Tell the others that this account is writing there, or has stopped. Said
+    /// again every few seconds for as long as it is.
+    async fn typing(&self, _conversation: &str, _active: bool) -> Result<()> {
+        Ok(())
+    }
+
     /// Who is in a conversation, and whether that is everybody or only those
     /// that `typed` may mean.
     async fn members(

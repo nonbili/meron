@@ -248,6 +248,22 @@ impl ChatAdapter for TelegramAdapter {
         self.do_action(action, sink).await
     }
 
+    async fn typing(&self, conversation: &str, active: bool) -> Result<()> {
+        use grammers_tl_types as tl;
+        let peer = self.peers.input_peer(conversation);
+        let request = tl::functions::messages::SetTyping {
+            peer: peer.context("the conversation can't be addressed yet")?,
+            top_msg_id: None,
+            action: match active {
+                true => tl::enums::SendMessageAction::SendMessageTypingAction,
+                false => tl::enums::SendMessageAction::SendMessageCancelAction,
+            },
+        };
+        // Late, it would be wrong: no waiting and trying again.
+        rpc::call(&*self.rpc, &request).await?;
+        Ok(())
+    }
+
     async fn members(
         &self,
         conversation: &str,

@@ -45,9 +45,14 @@ pub(super) fn parse_ref(target: &RemoteRef) -> Option<(&str, u64)> {
 }
 
 pub(super) fn group_id(master_key: &[u8]) -> Result<String> {
+    Ok(group_conversation(&group_bytes(master_key)?))
+}
+
+/// What Signal calls a group.
+pub(super) fn group_bytes(master_key: &[u8]) -> Result<Vec<u8>> {
     let bytes: [u8; 32] = master_key.try_into().context("not a group key")?;
     let params = GroupSecretParams::derive_from_master_key(GroupMasterKey::new(bytes));
-    Ok(group_conversation(&params.get_group_identifier()))
+    Ok(params.get_group_identifier().to_vec())
 }
 
 fn group_conversation(id: &[u8]) -> String {

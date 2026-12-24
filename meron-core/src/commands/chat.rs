@@ -9,7 +9,8 @@ use super::{
     ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
     ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams, ChatMention,
     ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
-    ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatVerifyParams, NoParams, parse,
+    ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatTypingParams, ChatVerifyParams,
+    NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::markup;
@@ -105,6 +106,12 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             });
             let members = members.collect();
             return Ok(serde_json::to_value(ChatMembers { members })?);
+        }
+        "chat.typing" => {
+            let p: ChatTypingParams = parse(command, params)?;
+            let find = move |store: &ChatStore| conversation(store, p.chat_id);
+            let conversation = on(chats, &p.account_id, find).await?;
+            chats.typing(&p.account_id, &conversation, p.typing).await;
         }
         "chat.set" => {
             let p: ChatSetParams = parse(command, params)?;

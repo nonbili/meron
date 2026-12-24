@@ -1225,6 +1225,25 @@ it('formats what is written and mentions people', async () => {
   })
 })
 
+it('tells others while something is being written', async () => {
+  const view = await openBob()
+  const input = view.getByRole('textbox', { name: 'Message' })
+  const type = (value: string) => fireEvent.change(input, { target: { value } })
+  const told = () => called('chat.typing').map(({ typing }) => typing)
+  type('O')
+  type('On')
+  expect(called('chat.typing')).toEqual([{ account_id: 'a1', chat_id: 1, typing: true }])
+  type('')
+  expect(told()).toEqual([true, false])
+  type('On my way')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+  expect(told()).toEqual([true, false, true, false])
+  type('And')
+  view.unmount()
+  expect(told()).toEqual([true, false, true, false, true, false])
+})
+
 it('narrows the list to a space', async () => {
   const chats = [chat(1, 'Bob'), chat(2, 'Garden', { kind: 'group' })]
   const folder = (id: number, title: string, chat_ids: number[]) => ({ account_id: 'a1', id, title, chat_ids })

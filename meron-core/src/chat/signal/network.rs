@@ -319,6 +319,7 @@ async fn link(
             .account_entropy_pool
             .map(|pool| pool.derive_svr_key()),
         read_receipts: linked.read_receipts.unwrap_or(false),
+        typing_indicators: None,
     })
 }
 
@@ -406,16 +407,18 @@ impl Link for ServerLink {
             let result = sender.send_sync_message(message).await;
             return Ok(vec![result.map_err(send_error)]);
         }
+        // Of no use to a device that isn't there now.
+        let online = matches!(body, ContentBody::TypingMessage(_));
         let results = if group {
             sender
-                .send_message_to_group(&to, body, timestamp, false)
+                .send_message_to_group(&to, body, timestamp, online)
                 .await
         } else {
             let mut results = Vec::new();
             for (id, access, _) in &to {
                 results.push(
                     sender
-                        .send_message(id, access.as_ref(), body.clone(), timestamp, false, false)
+                        .send_message(id, access.as_ref(), body.clone(), timestamp, false, online)
                         .await,
                 );
             }

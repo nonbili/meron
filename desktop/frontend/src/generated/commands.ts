@@ -53,6 +53,7 @@ import type {
   ChatSignInParams,
   ChatSignInStep,
   ChatSignOutParams,
+  ChatTypingParams,
   ChatVerifyParams,
   ChatVerifyStep,
   ContactList,
@@ -206,6 +207,7 @@ export const coreCommands = [
   'chat.join',
   'chat.answerInvitation',
   'chat.members',
+  'chat.typing',
   'chat.set',
   'chat.leave',
   'chat.verify',
@@ -415,6 +417,7 @@ export type CoreCommandParams = {
   'chat.join': ChatJoinParams
   'chat.answerInvitation': ChatAnswerParams
   'chat.members': ChatMembersParams
+  'chat.typing': ChatTypingParams
   'chat.set': ChatSetParams
   'chat.leave': ChatLeaveParams
   'chat.verify': ChatVerifyParams

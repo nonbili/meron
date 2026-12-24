@@ -33,6 +33,10 @@ pub(super) struct Account {
     pub master_key: Option<[u8; 32]>,
     /// Whether to tell others what was read, as set on the phone.
     pub read_receipts: bool,
+    /// And when this account is writing. Not known until Signal's records of
+    /// the account are here.
+    #[serde(default)]
+    pub typing_indicators: Option<bool>,
 }
 
 impl Account {

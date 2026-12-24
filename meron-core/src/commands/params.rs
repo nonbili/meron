@@ -1737,6 +1737,20 @@ pub struct ChatMention {
     pub id: String,
 }
 
+/// `chat.typing`: tell the others in a chat that the user is writing, every few
+/// seconds, or has stopped. Never fails for that alone.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatTypingParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    pub typing: bool,
+}
+
+impl Params for ChatTypingParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
 /// `chat.members`: whom to mention, for what was typed of a name.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]

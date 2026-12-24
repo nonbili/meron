@@ -352,6 +352,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"chat.join":             waitsForCore,
 	"chat.answerInvitation": waitsForCore,
 	"chat.members":          waitsForCore,
+	"chat.typing":           waitsForCore,
 	"chat.set":              waitsForCore,
 	"chat.leave":            waitsForCore,
 	"chat.verify":           waitsForCore,

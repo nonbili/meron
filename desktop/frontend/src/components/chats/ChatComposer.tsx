@@ -20,6 +20,7 @@ import { format, type Look, type TextChange } from './compose'
 import { FormatMenu } from './FormatMenu'
 import { useChatLabels } from './labels'
 import { useMentions } from './useMentions'
+import { useTyping } from './useTyping'
 
 /** What the next message is about. */
 export type Composing = { kind: 'reply' | 'edit'; message: ChatMessage } | null
@@ -80,8 +81,10 @@ export function ChatComposer({
   const files = editing ? NONE : attached
   const ready = (!!text.trim() || files.length > 0) && !busy && (!!editing || !reading)
 
+  const typing = useTyping(chat)
   const change = (value: string) => {
     if (editing) return setEdited(value)
+    typing.typed(value)
     if (value) drafts$.text[key].set(value)
     else drafts$.text[key].delete()
   }
@@ -137,6 +140,7 @@ export function ChatComposer({
   const submit = async () => {
     if (!ready) return
     mentions.close()
+    typing.stop()
     drafts$.sending[key].set(true)
     const account = { account_id: chat.account_id }
     const done = editing

@@ -182,6 +182,7 @@ manifest! {
     "chat.join" => Refused, ChatJoinParams -> ChatJoined;
     "chat.answerInvitation" => Refused, ChatAnswerParams -> _;
     "chat.members" => Refused, ChatMembersParams -> ChatMembers;
+    "chat.typing" => Refused, ChatTypingParams -> _;
     "chat.set" => Refused, ChatSetParams -> _;
     "chat.leave" => Refused, ChatLeaveParams -> _;
     "chat.verify" => Refused, ChatVerifyParams -> ChatVerifyStep;

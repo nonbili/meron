@@ -216,6 +216,17 @@ impl ChatAdapter for MatrixAdapter {
         self.shared.do_action(action, sink).await
     }
 
+    async fn typing(&self, conversation: &str, active: bool) -> Result<()> {
+        let (session, client) = self.shared.client()?;
+        let to = path(&["rooms", conversation, "typing", &session.user]);
+        let mut content = serde_json::json!({ "typing": active });
+        if active {
+            // Until it is said again, with time to spare.
+            content["timeout"] = 10_000.into();
+        }
+        client.put(&to, &content).await.map(drop)
+    }
+
     async fn members(
         &self,
         conversation: &str,
