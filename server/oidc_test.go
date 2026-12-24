@@ -402,3 +402,32 @@ func TestOIDCFormat(t *testing.T) {
 		}
 	}
 }
+
+// Mail servers of the administrator's are needed only where users sign in
+// with a mailbox there, or must have theirs there.
+func TestMailServersAreOptional(t *testing.T) {
+	for _, test := range []struct {
+		signIn, hosts, imap string
+		ok                  bool
+	}{
+		{signInOIDC, mailboxHostsAny, "", true},
+		{signInLocal, mailboxHostsAny, "", true},
+		{signInIMAP, mailboxHostsAny, "", false},
+		{signInOIDC, mailboxHostsConfigured, "", false},
+		{signInOIDC, mailboxHostsAny, "imap.example.com:993:tls", false},
+	} {
+		env := map[string]string{
+			"MERON_SERVER_DATA": t.TempDir(), "MERON_SERVER_CORE": "/core", "MERON_SERVER_SIGNIN": test.signIn,
+			"MERON_SERVER_MAILBOX_HOSTS": test.hosts, "MERON_SERVER_IMAP": test.imap,
+			"MERON_SERVER_OIDC_ISSUER": "https://id.example.com", "MERON_SERVER_OIDC_CLIENT_ID": "meron",
+			"MERON_SERVER_PUBLIC_URL": "https://mail.example.com",
+		}
+		cfg, err := configFromEnv(func(key string) string { return env[key] })
+		if (err == nil) != test.ok {
+			t.Errorf("%+v: %v", test, err)
+		}
+		if err == nil && len(newNetGuard(cfg).configured) != 0 {
+			t.Errorf("%+v: trusts a server no one named", test)
+		}
+	}
+}

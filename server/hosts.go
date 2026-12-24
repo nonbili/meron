@@ -40,11 +40,20 @@ type netGuard struct {
 	configured map[string]bool
 }
 
-func newNetGuard(cfg Config) *netGuard {
-	return &netGuard{
-		allowPrivate: cfg.AllowPrivateHosts,
-		configured:   map[string]bool{endpointKey(cfg.IMAP): true, endpointKey(cfg.SMTP): true},
+// mailServers are the administrator's mail servers, if there are any.
+func (cfg Config) mailServers() []Endpoint {
+	if cfg.IMAP.Host == "" {
+		return nil
 	}
+	return []Endpoint{cfg.IMAP, cfg.SMTP}
+}
+
+func newNetGuard(cfg Config) *netGuard {
+	guard := &netGuard{allowPrivate: cfg.AllowPrivateHosts, configured: map[string]bool{}}
+	for _, server := range cfg.mailServers() {
+		guard.configured[endpointKey(server)] = true
+	}
+	return guard
 }
 
 func endpointKey(e Endpoint) string {

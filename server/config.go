@@ -104,8 +104,10 @@ type Config struct {
 	// the provider OIDC names.
 	SignIn string
 	OIDC   OIDCConfig
-	IMAP   Endpoint
-	SMTP   Endpoint
+	// IMAP and SMTP are the administrator's mail servers; none (no Host)
+	// where users neither sign in with a mailbox nor must have theirs there.
+	IMAP Endpoint
+	SMTP Endpoint
 	// MailboxHosts is where users may add mailboxes: mailboxHostsConfigured,
 	// on IMAP and SMTP only, or mailboxHostsAny.
 	MailboxHosts string
@@ -242,11 +244,16 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 			return cfg, fmt.Errorf("MERON_SERVER_WORKER_MEMORY: %q, in bytes, at least 256 MiB", value)
 		}
 	}
-	if cfg.IMAP, err = parseEndpoint(getenv("MERON_SERVER_IMAP")); err != nil {
-		return cfg, fmt.Errorf("MERON_SERVER_IMAP: %w", err)
-	}
-	if cfg.SMTP, err = parseEndpoint(getenv("MERON_SERVER_SMTP")); err != nil {
-		return cfg, fmt.Errorf("MERON_SERVER_SMTP: %w", err)
+	// With no mailbox to sign in with, nor servers mailboxes must be on,
+	// there may be no mail server of the administrator's at all.
+	imap, smtp := getenv("MERON_SERVER_IMAP"), getenv("MERON_SERVER_SMTP")
+	if imap != "" || smtp != "" || !cfg.withoutMailbox() || cfg.MailboxHosts != mailboxHostsAny {
+		if cfg.IMAP, err = parseEndpoint(imap); err != nil {
+			return cfg, fmt.Errorf("MERON_SERVER_IMAP: %w", err)
+		}
+		if cfg.SMTP, err = parseEndpoint(smtp); err != nil {
+			return cfg, fmt.Errorf("MERON_SERVER_SMTP: %w", err)
+		}
 	}
 	if value := getenv("MERON_SERVER_MAX_WORKERS"); value != "" {
 		if cfg.MaxWorkers, err = strconv.Atoi(value); err != nil || cfg.MaxWorkers < 1 {

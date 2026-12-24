@@ -292,7 +292,7 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | **Required** | |
 | `MERON_SERVER_DATA` | User profiles, records and sessions; the master key too, unless set apart. |
 | `MERON_SERVER_CORE` | The `meron-core` binary. |
-| `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. |
+| `MERON_SERVER_IMAP`, `MERON_SERVER_SMTP` | `host:port:security`, security `tls`, `starttls` or `none`. Not needed with `MERON_SERVER_SIGNIN` `local` or `oidc` and `MERON_SERVER_MAILBOX_HOSTS=any`: there may be no mail server of your own. |
 | **Storage** | |
 | `MERON_SERVER_MASTER_KEY` | The master key's file, created on first start. Default `$MERON_SERVER_DATA/master.key`; keep it elsewhere so a backup of the data doesn't hold its key. Must not be readable by other users. |
 | `MERON_SERVER_CACHE` | Users' mail images, attachments and uploads, emptied on every start, so none of it lands in a backup of the data. A folder of the gateway's own user, mode 0700. Default: a folder in `/dev/shm` (memory) on Linux, else in the temporary folder. |

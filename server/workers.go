@@ -561,10 +561,11 @@ func (w *worker) bootstrap(s *Session) ([]byte, error) {
 			Host string `json:"host"`
 			Port int    `json:"port"`
 		}
-		bootstrap["guard"] = map[string]any{"trusted": []server{
-			{w.pool.cfg.IMAP.Host, w.pool.cfg.IMAP.Port},
-			{w.pool.cfg.SMTP.Host, w.pool.cfg.SMTP.Port},
-		}}
+		trusted := []server{}
+		for _, endpoint := range w.pool.cfg.mailServers() {
+			trusted = append(trusted, server{endpoint.Host, endpoint.Port})
+		}
+		bootstrap["guard"] = map[string]any{"trusted": trusted}
 	}
 	// A given list is every account the user has: the worker deletes stored
 	// ones it leaves out, with their mail. Read from the user's record, an
