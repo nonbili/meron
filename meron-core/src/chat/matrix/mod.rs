@@ -40,6 +40,7 @@ use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -55,6 +56,8 @@ pub const SERVICE: &str = "matrix";
 /// Who is signed in, and where.
 const SESSION: &str = "session";
 const ONE: &str = "one";
+/// Whether the recovery key was given, and messages wait for what it opens.
+const NEW_KEY: &str = "new_key";
 
 /// Meanwhile nothing can be received.
 const RECOVER_TIMEOUT: Duration = Duration::from_secs(120);
@@ -81,6 +84,11 @@ struct Shared {
     /// The comparison with another device that is going on.
     verifying: Mutex<Option<VerificationRequest>>,
     trust: Mutex<Trust>,
+    /// Whether the recovery key would open older messages.
+    locked: AtomicBool,
+    /// Whether what is known of the rooms is from this connection. Before that
+    /// one may have become encrypted, or have others in it.
+    fresh: tokio::sync::watch::Sender<bool>,
 }
 
 impl Shared {
@@ -126,6 +134,8 @@ impl MatrixAdapter {
                 signing_in: Default::default(),
                 verifying: Mutex::default(),
                 trust: Mutex::default(),
+                locked: AtomicBool::default(),
+                fresh: Default::default(),
             }),
         }
     }
@@ -199,6 +209,10 @@ impl ChatAdapter for MatrixAdapter {
 
     fn trust(&self) -> Trust {
         *self.shared.trusted()
+    }
+
+    fn is_locked(&self) -> bool {
+        self.shared.locked.load(Ordering::Relaxed)
     }
 
     async fn verify(&self, input: VerifyInput, sink: Sink) -> Result<VerifyStep> {

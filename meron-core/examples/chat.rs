@@ -344,7 +344,7 @@ impl Client {
                 AuthStep::Code { hint } => {
                     AuthInput::Code(self.ask(&format!("code sent by {hint}")).await?)
                 }
-                AuthStep::Password { hint } => {
+                AuthStep::Password { hint, .. } => {
                     AuthInput::Password(self.ask(&format!("password, hint: {hint}")).await?)
                 }
                 AuthStep::Qr { payload, .. } => {
@@ -360,7 +360,7 @@ impl Client {
                 AuthStep::Server => {
                     AuthInput::Server(self.ask("homeserver, or full Matrix ID").await?)
                 }
-                AuthStep::Username => AuthInput::Username(self.ask("username").await?),
+                AuthStep::Username { .. } => AuthInput::Username(self.ask("username").await?),
                 AuthStep::Browser { url } => {
                     if url != shown {
                         println!("sign in here, or paste the address it ends at:\n{url}");

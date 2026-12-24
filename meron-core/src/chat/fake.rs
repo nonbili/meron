@@ -272,6 +272,7 @@ impl ChatAdapter for FakeAdapter {
             },
             _ => AuthStep::Password {
                 hint: "it's secret".into(),
+                browser: false,
             },
         })
     }

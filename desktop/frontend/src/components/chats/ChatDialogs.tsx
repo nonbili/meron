@@ -1,10 +1,11 @@
 import { useValue } from '@legendapp/state/react'
+import { clsx } from '../../lib/utils'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ChatAccount, ChatVerifyStep } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
-import { chats$, joinChat, listedAccount } from '../../states/chats'
+import { canCompare, chats$, joinChat, listedAccount } from '../../states/chats'
 import { showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -159,29 +160,40 @@ function VerifyDialog({ account }: { account: ChatAccount }) {
   }
 
   const text = 'text-xs leading-relaxed text-secondary'
-  const choosing = ['idle', 'cancelled', 'wrong_key'].includes(step.kind)
+  // Kept, as entering the key changes it.
+  const [comparing] = useState(() => canCompare(account))
+  const choosing = ['idle', 'cancelled', 'wrong_key', 'unlocked'].includes(step.kind)
   return (
-    <Shell title={label('verify')} onClose={close}>
+    <Shell title={label(comparing ? 'verify' : 'unlock')} onClose={close}>
       {step.kind === 'cancelled' && <Problem>{label('verifyCancelled', { reason: step.detail })}</Problem>}
+      {step.kind === 'unlocked' && (
+        <p role="status" className={text}>
+          {label('verifyUnlocked')}
+        </p>
+      )}
       {choosing && (
         <>
-          <p className={text}>{label(account.trust === 'asked' ? 'verifyAnswer' : 'verifyStart')}</p>
-          <Button disabled={busy} onClick={() => void send('start')}>
-            {label('compare')}
-          </Button>
+          {comparing && (
+            <>
+              <p className={text}>{label(account.trust === 'asked' ? 'verifyAnswer' : 'verifyStart')}</p>
+              <Button disabled={busy} onClick={() => void send('start')}>
+                {label('compare')}
+              </Button>
+            </>
+          )}
           {account.trust === 'asked' && (
             <Button variant="secondary" disabled={busy} onClick={decline}>
               {label('decline')}
             </Button>
           )}
           <Form
-            className="flex flex-col gap-3 border-t border-border/60 pt-4"
+            className={clsx('flex flex-col gap-3', comparing && 'border-t border-border/60 pt-4')}
             onSubmit={(event) => {
               event.preventDefault()
               if (!busy && recovery.trim()) void send('key', recovery)
             }}
           >
-            <p className={text}>{label('orRecovery')}</p>
+            <p className={text}>{label(comparing ? 'orRecovery' : 'unlockHint')}</p>
             <Field label={label('recovery')} type="password" value={recovery} onChange={setRecovery} disabled={busy} />
             {step.kind === 'wrong_key' && <Problem>{label('wrongRecovery')}</Problem>}
             <Button type="submit" variant="secondary" disabled={busy || !recovery.trim()}>

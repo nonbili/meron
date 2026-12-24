@@ -3,6 +3,7 @@
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use super::Shared;
 use super::convert::{Source, message_ref};
@@ -16,6 +17,8 @@ use crate::chat::model::*;
 const AGAIN: i64 = 5_000;
 /// The same without a session, which signing in again brings.
 const SIGNED_OUT: i64 = 60_000;
+/// How long to wait for the rooms to be up to date before trying later.
+const CATCH_UP: Duration = Duration::from_secs(10);
 
 fn done() -> Outcome {
     Outcome::Confirmed(Receipt::default())
@@ -53,6 +56,24 @@ impl Shared {
             // this is another device, and another message.
             let reason = "This may have been sent before you signed in again.";
             return Ok(Outcome::Rejected(reason.into()));
+        }
+        let id = prepared.command.conversation();
+        if load::<Room>(&self.store, ROOM, id)?.is_none_or(|room| room.left) {
+            // Whether it is encrypted isn't known, or was before.
+            let is_read = matches!(prepared.command, Command::MarkRead { .. });
+            let row = self.store.conversation_id(id)?;
+            let row = row.map(|row| self.store.conversation(row)).transpose()?;
+            return Ok(match row.flatten().is_some_and(|row| row.joined) {
+                true => Outcome::RetryAfter(AGAIN),
+                // Nobody there is told, but it needn't stay unread here.
+                false if is_read => done(),
+                false => Outcome::Rejected("You aren't in this room.".into()),
+            });
+        }
+        let mut fresh = self.fresh.subscribe();
+        let caught_up = async { fresh.wait_for(|fresh| *fresh).await.is_ok() };
+        if !matches!(tokio::time::timeout(CATCH_UP, caught_up).await, Ok(true)) {
+            return Ok(Outcome::RetryAfter(AGAIN));
         }
         let outcome = match &prepared.command {
             Command::Send { .. } => self.send_message(&client, prepared).await,
@@ -96,50 +117,59 @@ impl Shared {
         else {
             anyhow::bail!("not a message");
         };
-        let room = Room::load(&self.store, conversation)?;
-        let source = match self
-            .upload(client, prepared, room.encryption.is_some())
-            .await?
-        {
-            Ok(source) => source,
-            Err(outcome) => return Ok(outcome),
-        };
-        let mut message = match (&source, content.media.first()) {
-            (Some(source), Some(media)) => with_file(content, media, source),
-            _ => with_words(content),
-        };
+        let mut relation = Value::Null;
+        let mut answers = None;
         if let Some(target) = reply_to {
             let answered = self.store.find_message(target)?;
             // An answer to a message in a thread belongs there.
             let root = answered.as_ref().and_then(|place| place.thread.clone());
-            message["m.relates_to"] = json!({ "m.in_reply_to": { "event_id": target.id } });
+            relation = json!({ "m.in_reply_to": { "event_id": target.id } });
             if let Some(root) = root.or(thread.clone()) {
-                message["m.relates_to"]["rel_type"] = json!("m.thread");
-                message["m.relates_to"]["event_id"] = json!(root);
-                message["m.relates_to"]["is_falling_back"] = json!(false);
+                relation["rel_type"] = json!("m.thread");
+                relation["event_id"] = json!(root);
+                relation["is_falling_back"] = json!(false);
             }
-            if let Some(author) = answered.and_then(|place| place.sender) {
-                mention(&mut message, &author);
-            }
+            answers = answered.and_then(|place| place.sender);
         } else if let Some(root) = thread {
-            message["m.relates_to"] = json!({ "rel_type": "m.thread", "event_id": root });
+            relation = json!({ "rel_type": "m.thread", "event_id": root });
         }
-        let event = self
-            .post(
-                client,
-                conversation,
-                &prepared.txn,
-                "m.room.message",
-                message,
-            )
-            .await?;
+        let room = Room::load(&self.store, conversation)?;
+        let mut encrypted = room.encryption.is_some();
+        let event = loop {
+            let source = match self.upload(client, prepared, encrypted).await? {
+                Ok(source) => source,
+                Err(outcome) => return Ok(outcome),
+            };
+            let mut message = match (&source, content.media.first()) {
+                (Some(source), Some(media)) => with_file(content, media, source),
+                _ => with_words(content),
+            };
+            if !relation.is_null() {
+                message["m.relates_to"] = relation.clone();
+            }
+            if let Some(author) = &answers {
+                mention(&mut message, author);
+            }
+            let open_file = source.is_some() && !encrypted;
+            let (txn, kind) = (&prepared.txn, "m.room.message");
+            let posted = self
+                .post(client, conversation, txn, kind, message, open_file)
+                .await?;
+            match posted {
+                Some(event) => break event,
+                // It can't go back.
+                None => encrypted = true,
+            }
+        };
         Ok(Outcome::Confirmed(Receipt {
-            refs: vec![message_ref(&event)],
+            refs: vec![message_ref(conversation, &event)],
             ..Receipt::default()
         }))
     }
 
-    /// Send an event to a room, encrypted if the room is. Returns its id.
+    /// Send an event to a room, encrypted if the room is. Returns its id, or
+    /// nothing if it is about a file just uploaded in the open, and the room
+    /// became encrypted meanwhile.
     async fn post(
         &self,
         client: &Client,
@@ -147,13 +177,20 @@ impl Shared {
         txn: &str,
         kind: &str,
         mut content: Value,
-    ) -> Result<String> {
-        // Not from before: it may have become encrypted since.
+        open_file: bool,
+    ) -> Result<Option<String>> {
+        // Nothing new is taken in meanwhile. What is known from before may be
+        // out of date: the room can have become encrypted, or its keys be for
+        // fewer people.
+        let turn = self.turn(&self.session()?).await?;
         let room = Room::load(&self.store, room_id)?;
+        if open_file && room.encryption.is_some() {
+            turn.done();
+            return Ok(None);
+        }
         let mut kind = kind;
         // Reactions stay in the open, for the server to count.
         if room.encryption.is_some() && kind != "m.reaction" {
-            let turn = self.turn(&self.session()?).await?;
             let members: BTreeSet<String> = self.members(client, room_id, &room).await?;
             let relation = content["m.relates_to"].clone();
             content = turn
@@ -164,12 +201,13 @@ impl Shared {
                 content["m.relates_to"] = relation;
             }
             kind = "m.room.encrypted";
-            turn.done();
         }
+        turn.done();
         let to = path(&["rooms", room_id, "send", kind, txn]);
         let answer = client.put(&to, &content).await?;
         let event = answer["event_id"].as_str();
-        Ok(event.context("the server didn't name the event")?.into())
+        let event = event.context("the server didn't name the event")?;
+        Ok(Some(event.into()))
     }
 
     async fn edit(
@@ -199,8 +237,15 @@ impl Shared {
         message["m.mentions"] = json!({});
         message["m.new_content"] = new;
         message["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": target.id });
-        self.post(client, room, &prepared.txn, "m.room.message", message)
-            .await?;
+        self.post(
+            client,
+            room,
+            &prepared.txn,
+            "m.room.message",
+            message,
+            false,
+        )
+        .await?;
         Ok(done())
     }
 
@@ -244,7 +289,7 @@ impl Shared {
             "rel_type": "m.annotation", "event_id": target.id, "key": key,
         }});
         let sent = self
-            .post(client, room, &prepared.txn, "m.reaction", content)
+            .post(client, room, &prepared.txn, "m.reaction", content, false)
             .await;
         match sent {
             // To take it back before syncing has brought it.

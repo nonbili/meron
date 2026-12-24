@@ -689,7 +689,7 @@ export type Chat = {
   can_delete: boolean
   can_delete_others: boolean
   can_delete_for_me: boolean
-  /** Whether a message can begin a thread. */
+  /** Whether any message can begin a thread, for those who may write. */
   can_start_threads: boolean
 }
 
@@ -714,6 +714,11 @@ export type ChatAccount = {
    * compare, or empty where there is no such thing. See `chat.verify`.
    */
   trust: string
+  /**
+   * Whether older messages stay closed until `chat.verify` gets the
+   * account's recovery key.
+   */
+  locked: boolean
   /** Where its picture is, as with `ChatMedia::file`, or empty. */
   avatar: string
 }
@@ -1027,6 +1032,11 @@ export type ChatSignInStep = {
    * password's hint, or the page to open.
    */
   detail: string
+  /**
+   * Whether signing in on a web page is another way, for a `username` or
+   * `password`.
+   */
+  browser: boolean
 }
 
 /** `chat.signOut`: end a chat account's session and forget its messages. */
@@ -1064,7 +1074,8 @@ export type ChatVerifyParams = {
 export type ChatVerifyStep = {
   /**
    * `idle`, `waiting` for the other device, `compare`, `confirming` while
-   * the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+   * the other device has yet to agree, `done`, `cancelled`, `wrong_key`, or
+   * `unlocked` where the key only opens older messages.
    */
   kind: string
   /** Why it was cancelled. */

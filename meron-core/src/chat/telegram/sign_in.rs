@@ -140,6 +140,7 @@ impl TelegramAdapter {
     async fn password_step(&self) -> Result<AuthStep> {
         Ok(AuthStep::Password {
             hint: self.password().await?.hint.unwrap_or_default(),
+            browser: false,
         })
     }
 
@@ -194,7 +195,10 @@ impl TelegramAdapter {
         };
         match call(&*self.rpc, &request).await {
             Ok(authorization) => self.signed_in(authorization),
-            Err(err) if err.is("PASSWORD_HASH_INVALID") => Ok(AuthStep::Password { hint }),
+            Err(err) if err.is("PASSWORD_HASH_INVALID") => Ok(AuthStep::Password {
+                hint,
+                browser: false,
+            }),
             Err(err) => Err(err.into()),
         }
     }

@@ -13,7 +13,7 @@ use url::Url;
 use super::crypto::Vault;
 use super::http::{Client, escaped, found, path, refused};
 use super::room::write;
-use super::{ONE, SESSION, Session, Shared};
+use super::{NEW_KEY, ONE, SESSION, Session, Shared};
 use crate::chat::adapter::{AuthInput, AuthStep, ChangeBatch};
 use crate::chat::model::{ActorPatch, Change};
 
@@ -106,8 +106,8 @@ impl Shared {
                     bail!("This server has no way to sign in that Meron knows");
                 }
                 Ok(match progress.username.is_empty() {
-                    true => AuthStep::Username,
-                    false => ask_password(),
+                    true => AuthStep::Username { browser: page },
+                    false => progress.ask_password(),
                 })
             }
             AuthInput::Username(typed) => {
@@ -115,9 +115,11 @@ impl Shared {
                 let (server, user) = parse_server(&typed);
                 progress.username = if user.is_empty() { server } else { user };
                 if progress.username.is_empty() {
-                    return Ok(AuthStep::Username);
+                    return Ok(AuthStep::Username {
+                        browser: progress.has_page(),
+                    });
                 }
-                Ok(ask_password())
+                Ok(progress.ask_password())
             }
             AuthInput::Password(password) => {
                 let user = json!({ "type": "m.id.user", "user": progress.username });
@@ -126,7 +128,7 @@ impl Shared {
                 });
                 match self.log_in(&mut progress, how).await {
                     Err(err) if refused(&err).is_some_and(|r| r.code == "M_FORBIDDEN") => {
-                        Ok(ask_password())
+                        Ok(progress.ask_password())
                     }
                     step => step,
                 }
@@ -286,9 +288,14 @@ impl Shared {
             };
             let (session, client) = self.client()?;
             self.unlock(&session, &client, vault, &key).await?;
+            // An account that was here before has messages waiting for it.
+            self.store
+                .write_private(&[write(SESSION, NEW_KEY, Some(&true))?])?;
         }
+        // Until then it can be tried again.
+        let done = self.signed_in().await?;
         progress.vault = None;
-        self.signed_in().await
+        Ok(done)
     }
 
     async fn signed_in(&self) -> Result<AuthStep> {
@@ -312,9 +319,16 @@ impl Shared {
     }
 }
 
-fn ask_password() -> AuthStep {
-    AuthStep::Password {
-        hint: String::new(),
+impl Progress {
+    fn has_page(&self) -> bool {
+        self.server.as_ref().is_some_and(|server| server.page)
+    }
+
+    fn ask_password(&self) -> AuthStep {
+        AuthStep::Password {
+            hint: String::new(),
+            browser: self.has_page(),
+        }
     }
 }
 

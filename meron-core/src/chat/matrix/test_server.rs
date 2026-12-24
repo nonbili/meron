@@ -60,9 +60,13 @@ pub struct State {
     pub requests: Vec<(String, Value)>,
     pub signed_out: bool,
     pub password_only: bool,
+    /// The next time somebody's name is asked for.
+    pub profile_is_down: bool,
+    /// The first upload has the lobby encrypted before it is done.
+    pub encrypts_meanwhile: bool,
     pub unread: i64,
     /// Rooms this account was invited to, with what it is told of them.
-    invites: BTreeMap<String, (u64, Vec<Value>)>,
+    pub invites: BTreeMap<String, (u64, Vec<Value>)>,
 }
 
 #[derive(Clone)]
@@ -256,8 +260,12 @@ impl Server {
 
     /// Alice writes, encrypted where that is on.
     pub fn alice_says(self: &Arc<Self>, room: &str, content: Value) -> String {
+        self.alice_sends(room, "m.room.message", content)
+    }
+
+    pub fn alice_sends(self: &Arc<Self>, room: &str, kind: &str, content: Value) -> String {
         if !self.encrypted || room != ROOM {
-            return self.post(room, ALICE, "m.room.message", content);
+            return self.post(room, ALICE, kind, content);
         }
         now(async {
             let client = self.client(ALICE);
@@ -267,14 +275,7 @@ impl Server {
             settings.encryption = Some(json!({ "algorithm": "m.megolm.v1.aes-sha2" }));
             let members = [ME.to_string(), ALICE.to_string()].into();
             let mut closed = crypto
-                .close(
-                    &client,
-                    room,
-                    &settings,
-                    &members,
-                    "m.room.message",
-                    &content,
-                )
+                .close(&client, room, &settings, &members, kind, &content)
                 .await
                 .unwrap();
             if !content["m.relates_to"].is_null() {
@@ -528,7 +529,12 @@ impl Server {
                 state.signed_out = true;
                 ok(json!({}))
             }
-            ("GET", ["profile", _, "displayname"]) => ok(json!({ "displayname": "Me" })),
+            ("GET", ["profile", _, "displayname"]) => {
+                if std::mem::take(&mut state.profile_is_down) {
+                    return error(502, "M_UNKNOWN");
+                }
+                ok(json!({ "displayname": "Me" }))
+            }
             ("GET", ["profile", _, "avatar_url"]) => ok(json!({ "avatar_url": state.avatar })),
             ("GET", ["user", _, "account_data", kind]) => match state.account_data.get(*kind) {
                 Some((_, content)) => ok(content.clone()),
@@ -554,6 +560,17 @@ impl Server {
                 self.set(known, user, "m.room.member", user, content);
                 ok(json!({ "room_id": known }))
             }
+            ("GET", ["joined_rooms"]) => {
+                let joined = state.rooms.iter().filter(|(_, events)| {
+                    let mut events = events.iter().rev();
+                    let own = events.find(|event| {
+                        event.event["type"] == "m.room.member" && event.event["state_key"] == user
+                    });
+                    own.is_some_and(|own| own.event["content"]["membership"] == "join")
+                });
+                let joined: Vec<_> = joined.map(|(id, _)| id).collect();
+                ok(json!({ "joined_rooms": joined }))
+            }
             ("POST", ["rooms", id, "leave"]) => {
                 if state.invites.remove(*id).is_none() {
                     return error(403, "M_FORBIDDEN");
@@ -578,12 +595,12 @@ impl Server {
                 let at = events.iter().position(|e| e.event["event_id"] == *event);
                 ok(serve(events, at.unwrap()))
             }
-            ("GET", ["rooms", id, "relations", root, "m.thread"]) => {
+            ("GET", ["rooms", id, "relations", root, kind]) => {
                 let events = &state.rooms[*id];
                 let all = (0..events.len()).rev().map(|i| serve(events, i));
                 let of = all.filter(|event| {
                     let relation = &event["content"]["m.relates_to"];
-                    relation["rel_type"] == "m.thread" && relation["event_id"] == *root
+                    relation["rel_type"] == *kind && relation["event_id"] == *root
                 });
                 ok(json!({ "chunk": of.collect::<Vec<_>>() }))
             }
@@ -602,7 +619,12 @@ impl Server {
                 let to = from.saturating_sub(query["limit"].parse().unwrap());
                 let events = &state.rooms[*id];
                 let chunk: Vec<_> = (to..from).rev().map(|i| serve(events, i)).collect();
-                let mut answer = json!({ "chunk": chunk, "start": query["from"] });
+                // People as they were then.
+                let people = events[..from].iter().map(|event| &event.event);
+                let people: Vec<_> = people
+                    .filter(|event| event["type"] == "m.room.member")
+                    .collect();
+                let mut answer = json!({ "chunk": chunk, "start": query["from"], "state": people });
                 if to > 0 {
                     answer["end"] = json!(format!("p{to}"));
                 }
@@ -813,6 +835,11 @@ impl Network for Server {
             if bytes == b"too large" {
                 return answer(error(413, "M_TOO_LARGE"));
             }
+            if std::mem::take(&mut self.state().encrypts_meanwhile) {
+                let how = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+                self.set(LOBBY, ALICE, "m.room.encryption", "", how);
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+            }
             let mut state = self.state();
             let id = format!("m{}", state.media.len());
             state.media.insert(id.clone(), bytes);
@@ -943,7 +970,7 @@ impl TestService for Arc<Server> {
     }
 
     fn say(&self, conversation: &str, text: &str) -> RemoteRef {
-        message_ref(&self.alice_says(conversation, message(text)))
+        message_ref(conversation, &self.alice_says(conversation, message(text)))
     }
 
     fn edit(&self, target: &RemoteRef, text: &str) {

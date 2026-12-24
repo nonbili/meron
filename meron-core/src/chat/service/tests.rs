@@ -725,6 +725,21 @@ async fn attachments_are_fetched_and_sent() {
         parts,
         [(1, "one.txt"), (0, "two.txt"), (1, ""), (0, "one.txt")]
     );
+
+    // An answer to a message in a thread is there as a whole.
+    f.server.push(Change::Message(RemoteMessage {
+        refs: vec![RemoteRef::new("", "in a thread")],
+        thread: Some("7".into()),
+        ..RemoteMessage::new("room", 1 << 40, 1 << 40, Content::text("in a thread"))
+    }));
+    let store = f.chats.store(&account).unwrap();
+    let id = chat["id"].as_i64().unwrap();
+    let thread = || store.timeline_of(id, "7", None, 10).unwrap();
+    eventually("it is here", || thread().len() == 1).await;
+    let mut answer = send("both", json!(paths));
+    answer["reply_to"] = json!(thread()[0].id);
+    f.ask("chat.send", answer).await;
+    assert_eq!(thread().len(), 3);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

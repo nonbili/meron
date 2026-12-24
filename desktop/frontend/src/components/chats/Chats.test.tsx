@@ -37,6 +37,7 @@ const account = {
   can_download: true,
   can_join: false,
   trust: '',
+  locked: false,
   avatar: '',
 }
 
@@ -705,7 +706,7 @@ async function pickTelegram(view: ReturnType<typeof render>) {
   fireEvent.click(view.getByRole('button', { name: 'Telegram' }))
 }
 
-const signInStep = (kind: string, detail = '') => ({ attempt: 'try', kind, detail })
+const signInStep = (kind: string, detail = '', browser = false) => ({ attempt: 'try', kind, detail, browser })
 
 it('signs in with a phone number, a code and a password', async () => {
   answers['chat.signIn'] = ({ input, value }) =>
@@ -743,7 +744,7 @@ it('signs in to Matrix with a password and a recovery key', async () => {
     ({
       start: signInStep('server'),
       server: value === 'example.org' ? signInStep('username') : signInStep('server'),
-      username: signInStep('password'),
+      username: signInStep('password', '', true),
       password: signInStep('code', 'recovery'),
       code: value === 'right' ? signInStep('done', 'Ada') : signInStep('code', 'recovery'),
     })[input as string]
@@ -757,7 +758,11 @@ it('signs in to Matrix with a password and a recovery key', async () => {
   await enter('Homeserver or Matrix ID', 'nowhere')
   await view.findByText('There is no Matrix server by that name.')
   await enter('Homeserver or Matrix ID', 'example.org')
+  await view.findByLabelText('Username')
+  // Only where the server has a page for it.
+  expect(view.queryByRole('button', { name: 'Sign in with the browser' })).toBeNull()
   await enter('Username', 'ada')
+  expect(await view.findByRole('button', { name: 'Sign in with the browser' })).toBeTruthy()
   await enter('Password', 'secret')
   await enter('Recovery key', 'wrong')
   await view.findByText('That recovery key isn’t right.')
@@ -1184,6 +1189,27 @@ it('compares emoji to have the device trusted', async () => {
   await view.findByText(/Waiting for the other device/)
   fireEvent.click(view.getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(called('chat.verify').at(-1)).toMatchObject({ input: 'cancel' }))
+})
+
+it('takes the recovery key of a device that has nothing to compare', async () => {
+  answers['chat.accounts'] = () => ({
+    services: ['matrix'],
+    accounts: [{ ...account, service: 'matrix', trust: 'verified', locked: true }],
+  })
+  answers['chat.verify'] = () => ({ kind: 'done', detail: '', emoji: [] })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatAccountsPanel />
+      <ChatDialogs />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: 'Unlock older messages' }))
+  expect(view.queryByRole('button', { name: 'Compare emoji' })).toBeNull()
+  fireEvent.change(view.getByLabelText('Recovery key'), { target: { value: 'a key' } })
+  fireEvent.click(view.getByRole('button', { name: 'Use recovery key' }))
+  await view.findByText(/This device is verified/)
+  expect(called('chat.verify').at(-1)).toMatchObject({ input: 'key', value: 'a key' })
 })
 
 it('turns down a device that asks to compare', async () => {

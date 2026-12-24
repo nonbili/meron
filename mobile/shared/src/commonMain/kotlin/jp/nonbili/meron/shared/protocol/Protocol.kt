@@ -851,7 +851,7 @@ data class Chat(
     val canDeleteOthers: Boolean = false,
     @SerialName("can_delete_for_me")
     val canDeleteForMe: Boolean = false,
-    /** Whether a message can begin a thread. */
+    /** Whether any message can begin a thread, for those who may write. */
     @SerialName("can_start_threads")
     val canStartThreads: Boolean = false,
 )
@@ -881,6 +881,11 @@ data class ChatAccount(
      * compare, or empty where there is no such thing. See `chat.verify`.
      */
     val trust: String = "",
+    /**
+     * Whether older messages stay closed until `chat.verify` gets the
+     * account's recovery key.
+     */
+    val locked: Boolean = false,
     /** Where its picture is, as with `ChatMedia::file`, or empty. */
     val avatar: String = "",
 )
@@ -1266,6 +1271,11 @@ data class ChatSignInStep(
      * password's hint, or the page to open.
      */
     val detail: String = "",
+    /**
+     * Whether signing in on a web page is another way, for a `username` or
+     * `password`.
+     */
+    val browser: Boolean = false,
 )
 
 /** `chat.signOut`: end a chat account's session and forget its messages. */
@@ -1309,7 +1319,8 @@ data class ChatVerifyParams(
 data class ChatVerifyStep(
     /**
      * `idle`, `waiting` for the other device, `compare`, `confirming` while
-     * the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+     * the other device has yet to agree, `done`, `cancelled`, `wrong_key`, or
+     * `unlocked` where the key only opens older messages.
      */
     val kind: String = "",
     /** Why it was cancelled. */

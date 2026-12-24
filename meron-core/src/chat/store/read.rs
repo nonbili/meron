@@ -183,12 +183,17 @@ fn add_details(conn: &Connection, row: &mut MessageRow) -> Result<()> {
     Ok(())
 }
 
+/// All but invitations that were turned down or taken back. Those stay, so that
+/// no other chat gets their id while a window still has it.
+const SHOWN: &str = "(joined = 1 OR invited_by <> ''
+    OR EXISTS (SELECT 1 FROM messages WHERE conversation_id = conversations.id))";
+
 impl ChatStore {
     /// The chat list: pinned first, then by newest message.
     pub fn conversations(&self, archived: bool) -> Result<Vec<ConversationRow>> {
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE archived = ?1
+            "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE archived = ?1 AND {SHOWN}
              ORDER BY pinned DESC, last_date DESC, id DESC"
         ))?;
         let rows = stmt.query_map([archived], conversation_row)?;
@@ -199,10 +204,15 @@ impl ChatStore {
         Ok(self
             .conn()
             .prepare_cached(&format!(
-                "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id = ?1"
+                "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id = ?1 AND {SHOWN}"
             ))?
             .query_row([id], conversation_row)
             .optional()?)
+    }
+
+    /// Whether a message was deleted, even one that was never here.
+    pub fn is_deleted(&self, target: &RemoteRef) -> Result<bool> {
+        super::apply::is_deleted(&self.conn(), std::slice::from_ref(target))
     }
 
     /// Meron's id for what the service calls `remote_id`.
@@ -409,7 +419,8 @@ impl ChatStore {
             "AND m.id IN (SELECT id FROM messages
                           WHERE conversation_id = ?1 AND thread = ?5 AND thread <> ''
                           UNION ALL
-                          SELECT message_id FROM message_refs WHERE scope = '' AND ref = ?5)"
+                          SELECT message_id FROM message_refs WHERE ref = ?5
+                            AND scope IN ('', (SELECT remote_id FROM conversations WHERE id = ?1)))"
         };
         let rows = conn
             .prepare_cached(&format!(
@@ -532,6 +543,16 @@ impl ChatStore {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// How many messages of others are stored between two positions.
+    pub fn count_incoming(&self, conversation: &str, after: i64, before: i64) -> Result<i64> {
+        Ok(self.conn().query_row(
+            "SELECT count(*) FROM messages m JOIN conversations c ON c.id = m.conversation_id
+             WHERE c.remote_id = ?1 AND m.outgoing = 0 AND m.position > ?2 AND m.position < ?3",
+            params![conversation, after, before],
+            |row| row.get(0),
+        )?)
     }
 
     /// Where a conversation's stored history has holes: messages strictly

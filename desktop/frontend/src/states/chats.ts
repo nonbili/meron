@@ -110,6 +110,9 @@ function oneAtATime(work: () => Promise<void>) {
     }))
 }
 
+/** Whether having its device verified is still to be done. */
+export const canCompare = ({ trust }: ChatAccount) => trust === 'unverified' || trust === 'asked'
+
 /** The one account whose chats are listed, or null for several. */
 export function listedAccount(): ChatAccount | null {
   const accounts = chats$.accounts.get()

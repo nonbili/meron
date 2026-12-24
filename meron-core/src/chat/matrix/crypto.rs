@@ -158,6 +158,10 @@ impl Crypto {
                 for key in ["event_id", "sender", "origin_server_ts"] {
                     opened[key] = event[key].clone();
                 }
+                // Neither can it have checked a deletion it didn't see.
+                if opened["type"] == "m.room.redaction" {
+                    opened["type"] = Value::Null;
+                }
                 Ok(Opened::Event(opened))
             }
             Err(MegolmError::Store(err)) => Err(err.into()),

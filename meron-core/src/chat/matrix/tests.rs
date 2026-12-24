@@ -7,6 +7,7 @@ use matrix_sdk_crypto::{
 };
 use ruma::events::secret::request::SecretName;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -34,7 +35,10 @@ struct Fixture {
 
 /// Signed in, and running once told to.
 fn signed_in(encrypted: bool) -> Fixture {
-    let server = Server::new(encrypted);
+    signed_in_to(Server::new(encrypted))
+}
+
+fn signed_in_to(server: Arc<Server>) -> Fixture {
     let account = Account::new();
     let store = account.open();
     server.sign_in(&store);
@@ -112,7 +116,7 @@ impl Fixture {
     }
 
     fn say(&self, room: &str, content: Value) -> RemoteRef {
-        RemoteRef::new("", self.server.alice_says(room, content))
+        RemoteRef::new(room, self.server.alice_says(room, content))
     }
 }
 
@@ -353,7 +357,7 @@ async fn own_messages_are_encrypted_edited_and_deleted() {
     assert!(!sent.to_string().contains("secret"));
     let read = fixture.server.alice_reads(ROOM, &sent).unwrap();
     assert_eq!(read["content"]["body"], "secret");
-    let target = RemoteRef::new("", sent["event_id"].as_str().unwrap());
+    let target = RemoteRef::new(ROOM, sent["event_id"].as_str().unwrap());
 
     fixture.enqueue(Command::Edit {
         conversation: ROOM.into(),
@@ -471,7 +475,7 @@ async fn files_go_both_ways() {
         let media = fixture.messages(room)[0].content.media[0].clone();
         assert_eq!((&*media.name, media.size), ("notes.txt", 10));
         let to = fixture.account.dir.join("back");
-        let target = RemoteRef::new("", "$x");
+        let target = RemoteRef::new(room, "$x");
         adapter.download(room, &target, &media, &to).await.unwrap();
         assert_eq!(std::fs::read(&to).unwrap(), b"some notes");
 
@@ -649,9 +653,10 @@ async fn an_ended_session_is_noticed_and_sends_wait() {
 
 fn step_of(kind: &str) -> AuthStep {
     match kind {
-        "username" => AuthStep::Username,
+        "username" => AuthStep::Username { browser: false },
         "password" => AuthStep::Password {
             hint: String::new(),
+            browser: false,
         },
         "recovery" => AuthStep::Code {
             hint: "recovery".into(),
@@ -805,6 +810,10 @@ async fn the_recovery_key_has_the_device_trusted_and_opens_older_messages() {
     assert_eq!(answer(pasted).await, step_of("recovery"));
     let wrong = AuthInput::Code("not it".into());
     assert_eq!(answer(wrong).await, step_of("recovery"));
+    // Something else going wrong takes nothing away.
+    server.state().profile_is_down = true;
+    let again = AuthInput::Code(typed.clone());
+    assert!(adapter.authenticate(again).await.is_err());
     let step = answer(AuthInput::Code(typed)).await;
     assert!(matches!(step, AuthStep::Done { .. }));
 
@@ -952,6 +961,52 @@ async fn invitations_are_answered() {
     );
     // There is none any more.
     assert!(act(&fixture, accept).await.is_err());
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn declining_does_not_leave_a_room_joined_elsewhere() {
+    let mut fixture = fixture(false).await;
+    club(&fixture.server, Value::Null);
+    fixture.server.invite(CLUB, false);
+    eventually("it is here", || fixture.chat(CLUB).is_some()).await;
+    fixture.stop().await;
+    fixture.server.state().invites.remove(CLUB);
+    let join = json!({ "membership": "join" });
+    fixture.server.set(CLUB, ME, "m.room.member", ME, join);
+    let sink = Sink {
+        store: fixture.store.clone(),
+        generation: fixture.store.begin_run().unwrap(),
+    };
+    let adapter = fixture.server.adapter(&fixture.store);
+    let decline = Action::Decline {
+        conversation: CLUB.into(),
+    };
+    assert!(adapter.act(decline, sink).await.is_err());
+    assert!(fixture.requests("POST rooms").is_empty());
+    fixture.start().await;
+    eventually("it is joined", || {
+        fixture.chat(CLUB).is_some_and(|chat| chat.joined)
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_that_was_left_can_be_read() {
+    let mut fixture = fixture(false).await;
+    fixture.say(LOBBY, words("goodbye"));
+    fixture.shows(LOBBY, &["goodbye"]).await;
+    eventually("it is unread", || fixture.chat(LOBBY).unwrap().unread == 1).await;
+    let leave = json!({ "membership": "leave" });
+    fixture.server.set(LOBBY, ALICE, "m.room.member", ME, leave);
+    eventually("it is left", || !fixture.chat(LOBBY).unwrap().joined).await;
+    fixture.enqueue(Command::MarkRead {
+        conversation: LOBBY.into(),
+        position: fixture.messages(LOBBY)[0].position,
+    });
+    fixture.sent().await;
+    assert_eq!(fixture.chat(LOBBY).unwrap().unread, 0);
     fixture.stop().await;
 }
 
@@ -1188,10 +1243,11 @@ async fn threads_are_shown_whole() {
     // The rest is still known to be missing, and comes in its place.
     assert_eq!(fixture.store.gaps(chat.id).unwrap(), gaps);
     assert_eq!(fixture.chat(LOBBY).unwrap().unread, chat.unread);
-    runtime
-        .load_history(LOBBY, Some(gaps[0].1), 50)
-        .await
-        .unwrap();
+    // Asked for from the middle, right before one of the thread.
+    let one = fixture.messages(LOBBY)[1].position;
+    assert!(one < gaps[0].1);
+    runtime.load_history(LOBBY, Some(one), 50).await.unwrap();
+    assert!(fixture.store.gaps(chat.id).unwrap().is_empty());
     assert_eq!(stored(&fixture.store), fixture.server.contents());
     let all = page("").messages;
     let first = all.last().unwrap();
@@ -1214,6 +1270,621 @@ async fn threads_are_shown_whole() {
         (&sent["rel_type"], &sent["event_id"]),
         (&json!("m.thread"), &json!(root.id))
     );
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_has_no_say_over_another() {
+    let mut fixture = fixture(false).await;
+    let hers = fixture.say(ROOM, words("stays"));
+    let heart = json!({ "m.relates_to": {
+        "rel_type": "m.annotation", "event_id": hers.id, "key": "+",
+    }});
+    let reaction = fixture.server.post(ROOM, ALICE, "m.reaction", heart);
+    let hearts = || {
+        let messages = fixture.messages(ROOM);
+        messages
+            .first()
+            .map_or(0, |message| message.reactions.len())
+    };
+    eventually("it is here", || hearts() == 1).await;
+    let nay = json!({ "m.relates_to": {
+        "rel_type": "m.annotation", "event_id": hers.id, "key": "-",
+    }});
+    fixture.server.post(LOBBY, ALICE, "m.reaction", nay);
+    for target in [&hers.id, &reaction] {
+        let content = json!({ "redacts": target });
+        fixture
+            .server
+            .post(LOBBY, ALICE, "m.room.redaction", content);
+    }
+    let mut edit = words("changed");
+    edit["m.new_content"] = words("changed");
+    edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": hers.id });
+    fixture.server.post(LOBBY, ALICE, "m.room.message", edit);
+    fixture.say(LOBBY, words("done"));
+    fixture.shows(LOBBY, &["done"]).await;
+    assert_eq!(fixture.texts(ROOM), ["stays"]);
+    assert_eq!(hearts(), 1);
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deleted_edit_is_undone() {
+    for encrypted in [false, true] {
+        let mut fixture = fixture(encrypted).await;
+        let target = fixture.say(ROOM, words("original"));
+        let mut edits = Vec::new();
+        for text in ["first", "second"] {
+            let mut edit = words(&format!("* {text}"));
+            edit["m.new_content"] = words(text);
+            edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": target.id });
+            edits.push(fixture.say(ROOM, edit));
+            fixture.shows(ROOM, &[text]).await;
+        }
+        fixture.server.redact(ROOM, ALICE, &edits[1].id);
+        fixture.shows(ROOM, &["first"]).await;
+        fixture.server.redact(ROOM, ALICE, &edits[0].id);
+        fixture.shows(ROOM, &["original"]).await;
+        fixture.stop().await;
+    }
+}
+
+/// What was known of it is from before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_joined_again_waits_for_what_it_is_like_now() {
+    let mut fixture = fixture(false).await;
+    fixture.say(LOBBY, words("hello"));
+    fixture.shows(LOBBY, &["hello"]).await;
+    let leave = json!({ "membership": "leave" });
+    fixture.server.set(LOBBY, ME, "m.room.member", ME, leave);
+    eventually("it is left", || !fixture.chat(LOBBY).unwrap().joined).await;
+    assert_eq!(
+        fixture.chat(LOBBY).unwrap().capabilities,
+        Capabilities::default()
+    );
+    let adapter = fixture.server.adapter(&fixture.store);
+    let command = Command::Send {
+        conversation: LOBBY.into(),
+        content: Content::text("secret"),
+        reply_to: None,
+        thread: None,
+    };
+    let prepared = adapter.prepare("t", command.clone()).unwrap();
+    let outcome = adapter.execute(&prepared).await.unwrap();
+    assert!(matches!(outcome, Outcome::Rejected(_)));
+    fixture.stop().await;
+    let how = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    fixture
+        .server
+        .set(LOBBY, ALICE, "m.room.encryption", "", how);
+
+    // Without syncing, nothing is known of it yet.
+    let generation = fixture.store.begin_run().unwrap();
+    let sink = Sink {
+        store: fixture.store.clone(),
+        generation,
+    };
+    let address = LOBBY.into();
+    let joined = adapter.act(Action::Join { address }, sink).await.unwrap();
+    assert_eq!(joined.as_deref(), Some(LOBBY));
+    let chat = fixture.chat(LOBBY).unwrap();
+    assert!(chat.joined && !chat.capabilities.send);
+    let outcome = adapter.execute(&prepared).await.unwrap();
+    assert!(matches!(outcome, Outcome::RetryAfter(_)));
+    fixture.start().await;
+    eventually("it can be written in", || {
+        fixture.chat(LOBBY).unwrap().capabilities.send
+    })
+    .await;
+    fixture.enqueue(command);
+    fixture.sent().await;
+    assert_eq!(fixture.server.last_event(LOBBY)["type"], "m.room.encrypted");
+    fixture.stop().await;
+}
+
+/// Nor does it say that what is here was read.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closed_edit_is_no_message() {
+    let store = Account::new();
+    let store = store.open();
+    let mut converter = super::convert::Converter::new(&store, ME, now_ms()).unwrap();
+    let event = |relation: Value| {
+        json!({
+            "event_id": "$e", "sender": ALICE, "type": "m.room.encrypted",
+            "content": { "m.relates_to": relation },
+        })
+    };
+    let edit = event(json!({ "rel_type": "m.replace", "event_id": "$m" }));
+    assert!(!converter.closed(ROOM, &edit, 1, "key").unwrap());
+    assert!(
+        converter
+            .closed(ROOM, &event(Value::Null), 1, "key")
+            .unwrap()
+    );
+}
+
+/// Servers' clocks differ, and the order is this account's server's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_thread_is_whole_whatever_its_clocks_say() {
+    let mut fixture = signed_in(false);
+    let root = fixture.say(LOBBY, words("root"));
+    for text in ["one", "two"] {
+        let mut answer = words(text);
+        answer["m.relates_to"] = json!({ "rel_type": "m.thread", "event_id": root.id });
+        fixture.say(LOBBY, answer);
+    }
+    for i in 0..40 {
+        fixture.say(LOBBY, words(&format!("other {i}")));
+    }
+    {
+        let mut state = fixture.server.state();
+        let events = state.rooms.get_mut(LOBBY).unwrap();
+        let newest = events.last().unwrap().event["origin_server_ts"].clone();
+        for event in events.iter_mut() {
+            let body = event.event["content"]["body"].as_str().unwrap_or_default();
+            let body = body.to_string();
+            if ["root", "one", "two"].contains(&&*body) {
+                event.event["origin_server_ts"] = newest.clone();
+            }
+            if body == "one" {
+                event.event["origin_server_ts"] = json!(newest.as_i64().unwrap() + 60_000);
+            }
+        }
+    }
+    fixture.start().await;
+    let chat = fixture.chat(LOBBY).unwrap().id;
+    let runtime = fixture.runtime.as_ref().unwrap();
+    runtime.load_thread(LOBBY, &root.id).await.unwrap();
+    let rows = fixture.store.timeline_of(chat, &root.id, None, 9).unwrap();
+    let texts: Vec<_> = rows.iter().rev().map(|row| &*row.content.text).collect();
+    assert_eq!(texts, ["root", "one", "two"]);
+    fixture.stop().await;
+}
+
+/// The server gives a message with its last edit, which may be all there is of
+/// that so far.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_that_came_with_its_message_is_undone_too() {
+    let mut fixture = signed_in(false);
+    let target = fixture.say(LOBBY, words("original"));
+    fixture.start().await;
+    fixture.shows(LOBBY, &["original"]).await;
+    fixture.stop().await;
+    let original = fixture.server.last_event(LOBBY);
+    let mut edit = words("* changed");
+    edit["m.new_content"] = words("changed");
+    edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": target.id });
+    let mut bundled = original.clone();
+    let edit = json!({
+        "event_id": "$edit", "sender": ALICE, "type": "m.room.message", "content": edit,
+        "origin_server_ts": now_ms(),
+    });
+    bundled["unsigned"]["m.relations"]["m.replace"] = edit;
+    let other = Account::new();
+    let store = other.open();
+    let mut converter = super::convert::Converter::new(&store, ME, now_ms()).unwrap();
+    converter.event(LOBBY, &bundled, 1, false).unwrap();
+    let redaction = json!({
+        "event_id": "$gone", "sender": ALICE, "type": "m.room.redaction",
+        "content": { "redacts": "$edit" }, "origin_server_ts": now_ms(),
+    });
+    converter.event(LOBBY, &redaction, 2, false).unwrap();
+    assert_eq!(converter.batch.jobs.len(), 1);
+}
+
+/// Going back in a room tells what people were called then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn older_names_do_not_replace_newer_ones() {
+    let mut fixture = signed_in(false);
+    for i in 0..40 {
+        fixture.say(LOBBY, words(&format!("{i}")));
+    }
+    fixture.start().await;
+    let chat = fixture.chat(LOBBY).unwrap().id;
+    let name = json!({ "membership": "join", "displayname": "Alicia" });
+    fixture
+        .server
+        .set(ROOM, ALICE, "m.room.member", ALICE, name);
+    let known = || fixture.store.actor_name(ALICE).unwrap();
+    eventually("she has a new name", || {
+        known().as_deref() == Some("Alicia")
+    })
+    .await;
+    let gaps = fixture.store.gaps(chat).unwrap();
+    let runtime = fixture.runtime.as_ref().unwrap();
+    runtime
+        .load_history(LOBBY, Some(gaps[0].1), 50)
+        .await
+        .unwrap();
+    assert!(fixture.store.gaps(chat).unwrap().is_empty());
+    assert_eq!(known().as_deref(), Some("Alicia"));
+    fixture.stop().await;
+}
+
+/// What waited to be sent goes by what the room is like now.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sending_waits_until_the_rooms_are_up_to_date() {
+    let mut fixture = fixture(false).await;
+    fixture.stop().await;
+    let how = json!({ "algorithm": "m.megolm.v1.aes-sha2" });
+    fixture
+        .server
+        .set(LOBBY, ALICE, "m.room.encryption", "", how);
+    fixture.enqueue(Command::Send {
+        conversation: LOBBY.into(),
+        content: Content::text("secret"),
+        reply_to: None,
+        thread: None,
+    });
+    let adapter = fixture.server.adapter(&fixture.store);
+    let entry = fixture.store.outbox().unwrap().remove(0);
+    let prepared = adapter.prepare(&entry.txn, entry.command).unwrap();
+    let outcome = adapter.execute(&prepared).await.unwrap();
+    assert!(matches!(outcome, Outcome::RetryAfter(_)));
+    fixture.start().await;
+    fixture.sent().await;
+    assert_eq!(fixture.server.last_event(LOBBY)["type"], "m.room.encrypted");
+    fixture.stop().await;
+}
+
+/// The server didn't see it, and so didn't check who may do that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_deletion_that_is_encrypted_is_none() {
+    let mut fixture = fixture(true).await;
+    let target = fixture.say(ROOM, words("stays"));
+    fixture.shows(ROOM, &["stays"]).await;
+    let content = json!({ "redacts": target.id });
+    fixture
+        .server
+        .alice_sends(ROOM, "m.room.redaction", content);
+    fixture.say(ROOM, words("after"));
+    fixture.shows(ROOM, &["stays", "after"]).await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_turns_out_to_be_no_message_goes_away() {
+    let mut fixture = signed_in(true);
+    let devices = fixture.server.state().devices.get(ME).cloned();
+    fixture.server.change_devices(ME, None);
+    let content = json!({ "anything": 1 });
+    fixture
+        .server
+        .alice_sends(ROOM, "org.example.other", content);
+    fixture.server.change_devices(ME, devices);
+    let keys = std::mem::take(&mut fixture.server.state().backed_up);
+    fixture.start().await;
+    eventually("it is here, closed", || fixture.messages(ROOM).len() == 1).await;
+    eventually("the backup was asked", || {
+        fixture.store.next_job(i64::MAX).unwrap().is_none()
+    })
+    .await;
+    fixture.server.state().backed_up = keys;
+    fixture.say(ROOM, words("hello"));
+    fixture.shows(ROOM, &["hello"]).await;
+    fixture.stop().await;
+}
+
+/// The server's count leaves out what it doesn't announce.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn missing_some_keeps_what_was_unread() {
+    let mut fixture = fixture(false).await;
+    let first = fixture.say(LOBBY, words("first"));
+    fixture.server.reads(LOBBY, ME, &first.id);
+    fixture.shows(LOBBY, &["first"]).await;
+    eventually("it is read", || fixture.chat(LOBBY).unwrap().unread == 0).await;
+    for i in 0..5 {
+        fixture.say(LOBBY, words(&format!("unread {i}")));
+    }
+    eventually("they count", || fixture.chat(LOBBY).unwrap().unread == 5).await;
+    fixture.stop().await;
+    for i in 0..40 {
+        fixture.say(LOBBY, words(&format!("missed {i}")));
+    }
+    fixture.start().await;
+    eventually("more are here", || fixture.messages(LOBBY).len() == 36).await;
+    assert_eq!(fixture.chat(LOBBY).unwrap().unread, 35);
+    fixture.stop().await;
+}
+
+/// Another device read some of what came before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_elsewhere_leaves_what_is_missing_unread() {
+    let mut fixture = fixture(false).await;
+    let first = fixture.say(LOBBY, words("first"));
+    fixture.shows(LOBBY, &["first"]).await;
+    fixture.stop().await;
+    fixture.server.reads(LOBBY, ME, &first.id);
+    for i in 0..100 {
+        fixture.say(LOBBY, words(&format!("missed {i}")));
+    }
+    fixture.server.state().unread = 100;
+    fixture.start().await;
+    eventually("they are here", || fixture.messages(LOBBY).len() == 31).await;
+    assert_eq!(fixture.chat(LOBBY).unwrap().unread, 100);
+    fixture.stop().await;
+}
+
+/// The account's keys may have been replaced by somebody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keys_nobody_verified_verify_nothing() {
+    let server = Server::new(true);
+    let phone = Phone::new(&server).await;
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    let adapter = Arc::new(server.matrix_adapter(&store));
+    let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+    let runtime = runtime.await.unwrap();
+    eventually("it isn't trusted", || adapter.trust() == Trust::Unverified).await;
+    let mut phone = phone;
+    phone.sync().await;
+    let me = <&ruma::UserId>::try_from(ME).unwrap();
+    let device = phone.crypto.machine.get_device(me, DEVICE.into(), None);
+    let signed = device.await.unwrap().unwrap().verify().await.unwrap();
+    server.client(ME).ask(signed).await.unwrap();
+    server.say(LOBBY, "a sync");
+    let turn = async || adapter.shared.turn(&server.session()).await.unwrap();
+    let mut is_signed = false;
+    for _ in 0..200 {
+        let turn = turn().await;
+        let device = turn.machine.get_device(me, DEVICE.into(), None).await;
+        is_signed = device.unwrap().unwrap().is_cross_signed_by_owner();
+        turn.done();
+        if is_signed {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(is_signed);
+    server.say(LOBBY, "one more sync");
+    same_as_service(&store, &server).await;
+    assert_eq!(adapter.trust(), Trust::Unverified);
+    runtime.stop().await.unwrap();
+}
+
+/// Neither can it say something in advance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_room_has_no_say_over_what_comes_later_in_another() {
+    let mut fixture = signed_in(false);
+    let hers = fixture.say(ROOM, words("stays"));
+    for i in 0..35 {
+        fixture.say(ROOM, words(&format!("later {i}")));
+    }
+    fixture.server.post(
+        LOBBY,
+        ALICE,
+        "m.room.redaction",
+        json!({ "redacts": hers.id }),
+    );
+    let nay = json!({ "m.relates_to": {
+        "rel_type": "m.annotation", "event_id": hers.id, "key": "-",
+    }});
+    fixture.server.post(LOBBY, ALICE, "m.reaction", nay);
+    let mut edit = words("changed");
+    edit["m.new_content"] = words("changed");
+    edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": hers.id });
+    fixture.server.post(LOBBY, ALICE, "m.room.message", edit);
+    fixture.start().await;
+    let gaps = fixture.store.gaps(fixture.chat(ROOM).unwrap().id).unwrap();
+    let runtime = fixture.runtime.as_ref().unwrap();
+    runtime
+        .load_history(ROOM, Some(gaps[0].1), 50)
+        .await
+        .unwrap();
+    let first = fixture.messages(ROOM).remove(0);
+    assert_eq!(first.content.text, "stays");
+    assert!(first.reactions.is_empty());
+    fixture.stop().await;
+}
+
+/// The server can't show it with the message, and it comes first when going
+/// back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_encrypted_edit_is_kept_for_its_message() {
+    let mut fixture = fixture(true).await;
+    fixture.say(ROOM, words("begin"));
+    fixture.shows(ROOM, &["begin"]).await;
+    fixture.stop().await;
+    let target = fixture.say(ROOM, words("old"));
+    for i in 0..10 {
+        fixture.say(ROOM, words(&format!("between {i}")));
+    }
+    for text in ["newer", "newest"] {
+        let mut edit = words(&format!("* {text}"));
+        edit["m.new_content"] = words(text);
+        edit["m.relates_to"] = json!({ "rel_type": "m.replace", "event_id": target.id });
+        fixture.say(ROOM, edit);
+    }
+    for i in 0..29 {
+        fixture.say(ROOM, words(&format!("after {i}")));
+    }
+    fixture.start().await;
+    let chat = fixture.chat(ROOM).unwrap().id;
+    eventually("it caught up", || {
+        !fixture.store.gaps(chat).unwrap().is_empty()
+    })
+    .await;
+    // One edit is in this page, and its message in a later one.
+    while let Some((_, before)) = fixture.store.gaps(chat).unwrap().pop() {
+        let runtime = fixture.runtime.as_ref().unwrap();
+        runtime.load_history(ROOM, Some(before), 5).await.unwrap();
+    }
+    let message = &fixture.messages(ROOM)[1];
+    assert_eq!((&*message.content.text, message.edited), ("newest", true));
+    assert!(
+        fixture
+            .store
+            .private_all(super::room::EDITS)
+            .unwrap()
+            .is_empty()
+    );
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn those_invited_get_no_keys_once_the_room_says_so() {
+    let mut fixture = fixture(true).await;
+    let guest = "@guest:example.org";
+    let invite = json!({ "membership": "invite" });
+    fixture
+        .server
+        .set(ROOM, ALICE, "m.room.member", guest, invite);
+    let members = || -> BTreeSet<String> {
+        let members = super::room::load(&fixture.store, super::room::MEMBERS, ROOM);
+        members.unwrap().unwrap_or_default()
+    };
+    let send = |text: &str| {
+        fixture.enqueue(Command::Send {
+            conversation: ROOM.into(),
+            content: Content::text(text),
+            reply_to: None,
+            thread: None,
+        });
+    };
+    fixture.say(LOBBY, words("synced"));
+    fixture.shows(LOBBY, &["synced"]).await;
+    send("one");
+    fixture.sent().await;
+    assert!(members().contains(guest));
+    let only_joined = json!({ "history_visibility": "joined" });
+    fixture
+        .server
+        .set(ROOM, ALICE, "m.room.history_visibility", "", only_joined);
+    eventually("the list is out of date", || members().is_empty()).await;
+    send("two");
+    fixture.sent().await;
+    assert!(members().contains(ALICE) && !members().contains(guest));
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_is_closed_if_its_room_became_encrypted_meanwhile() {
+    let mut fixture = fixture(false).await;
+    fixture.server.state().encrypts_meanwhile = true;
+    let picked = fixture.account.dir.join("plan");
+    std::fs::write(&picked, b"the plan").unwrap();
+    let media = fixture.store.import_file(&picked, "plan", "text/plain");
+    fixture.enqueue(Command::Send {
+        conversation: LOBBY.into(),
+        content: Content {
+            media: vec![media.unwrap()],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    });
+    fixture.sent().await;
+    let event = fixture.server.last_event(LOBBY);
+    assert_eq!(event["type"], "m.room.encrypted");
+    let uploads: Vec<_> = fixture.server.state().media.values().cloned().collect();
+    assert_eq!(uploads.len(), 2);
+    assert_ne!(uploads[1], b"the plan");
+    // As others get it.
+    eventually("it came back", || {
+        let source = &fixture.messages(LOBBY)[0].content.media[0].source;
+        let source = serde_json::from_str::<super::convert::Source>(source);
+        source.is_ok_and(|source| source.file.is_some())
+    })
+    .await;
+    fixture.stop().await;
+}
+
+/// It was left out at first, and given when signing in again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn signing_in_again_with_the_key_opens_what_waits() {
+    let server = Server::new(true);
+    server.say(ROOM, "from before");
+    let typed = with_vault(&server, &SecretStorageKey::new()).await;
+    let account = Account::new();
+    let store = account.open();
+    let adapter = Arc::new(server.matrix_adapter(&store));
+    let answer = async |input| adapter.authenticate(input).await.unwrap();
+    for key in ["", &typed] {
+        answer(AuthInput::Start).await;
+        answer(AuthInput::Server("example.org".into())).await;
+        let pasted = AuthInput::Callback("http://127.0.0.1:9/?loginToken=token".into());
+        answer(pasted).await;
+        answer(AuthInput::Code(key.into())).await;
+        let runtime = AccountRuntime::start(store.clone(), adapter.clone());
+        let runtime = runtime.await.unwrap();
+        let waiting = if key.is_empty() { 1 } else { 0 };
+        eventually("they are as they should be", || {
+            let chats = store.conversations(false).unwrap();
+            let Some(room) = chats.iter().find(|chat| chat.remote_id == ROOM) else {
+                return false;
+            };
+            let here = store.timeline(room.id, None, 9).unwrap().len();
+            here == 1 && store.private_all(WAITING).unwrap().len() == waiting
+        })
+        .await;
+        runtime.stop().await.unwrap();
+    }
+    same_as_service(&store, &server).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_to_messages_alone_verifies_nothing() {
+    let server = Server::new(true);
+    let typed = with_vault(&server, &SecretStorageKey::new()).await;
+    for name in ["master", "self_signing", "user_signing"] {
+        let name = format!("m.cross_signing.{name}");
+        server.state().account_data.remove(&name);
+    }
+    let mut fixture = signed_in_to(server);
+    fixture.start().await;
+    let runtime = fixture.runtime.as_ref().unwrap();
+    let step = runtime.verify(VerifyInput::Key(typed)).await.unwrap();
+    assert_eq!(step, VerifyStep::OnlyUnlocked);
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_no_leaves_nothing() {
+    let mut fixture = fixture(false).await;
+    let conversation = LOBBY.to_string();
+    let runtime = fixture.runtime.as_ref().unwrap();
+    let decline = runtime.act(Action::Decline { conversation });
+    assert!(decline.await.is_err());
+    assert!(
+        fixture
+            .requests("POST rooms")
+            .iter()
+            .all(|(what, _)| !what.ends_with("leave"))
+    );
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn writing_in_a_thread_leaves_the_rest_unread() {
+    let mut fixture = fixture(false).await;
+    let root = fixture.say(LOBBY, words("root"));
+    fixture.say(LOBBY, words("other"));
+    eventually("they are here", || fixture.chat(LOBBY).unwrap().unread == 2).await;
+    let send = |text: &str, thread: Option<String>| {
+        fixture.enqueue(Command::Send {
+            conversation: LOBBY.into(),
+            content: Content::text(text),
+            reply_to: None,
+            thread,
+        });
+    };
+    send("in there", Some(root.id.clone()));
+    fixture.sent().await;
+    fixture.enqueue(Command::React {
+        conversation: LOBBY.into(),
+        target: root.clone(),
+        key: "+".into(),
+        added: true,
+    });
+    fixture.sent().await;
+    fixture.say(LOBBY, words("later"));
+    eventually("it is here", || fixture.messages(LOBBY).len() == 4).await;
+    assert_eq!(fixture.chat(LOBBY).unwrap().unread, 3);
+    send("out here", None);
+    fixture.sent().await;
+    eventually("they are read", || fixture.chat(LOBBY).unwrap().unread == 0).await;
     fixture.stop().await;
 }
 
@@ -1493,12 +2164,26 @@ async fn the_recovery_key_can_be_given_later() {
         store.private_all(WAITING).unwrap().len() == 1
     })
     .await;
+    eventually("it says so", || adapter.is_locked()).await;
     let wrong = runtime.verify(VerifyInput::Key("no".into())).await.unwrap();
     assert_eq!(wrong, VerifyStep::WrongKey);
     let right = runtime.verify(VerifyInput::Key(typed)).await.unwrap();
     assert_eq!(right, VerifyStep::Done);
     eventually("it is trusted", || adapter.trust() == Trust::Verified).await;
+    assert!(!adapter.is_locked());
     same_as_service(&store, &server).await;
+
+    // What is sent can be read again on another device, too.
+    let closed = || server.state().backed_up.len();
+    let before = closed();
+    let send = Command::Send {
+        conversation: ROOM.into(),
+        content: Content::text("from here"),
+        reply_to: None,
+        thread: None,
+    };
+    store.enqueue(send, now_ms()).unwrap();
+    eventually("its key is backed up", || closed() > before).await;
     runtime.stop().await.unwrap();
 }
 

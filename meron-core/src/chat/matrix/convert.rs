@@ -24,6 +24,8 @@ const AHEAD: i64 = 24 * 60 * 60 * 1000;
 
 /// Asks the backup for a key, by its id.
 pub(super) const KEY_JOB: &str = "key";
+/// Of jobs to find out what a message says without an edit that is gone.
+pub(super) const EDIT_JOB: &str = "edit";
 
 /// A message that couldn't be opened, for when its key comes.
 #[derive(Debug, Serialize, Deserialize)]
@@ -42,8 +44,10 @@ pub(super) struct Source {
     pub file: Option<Value>,
 }
 
-pub(super) fn message_ref(event: &str) -> RemoteRef {
-    RemoteRef::new("", event)
+/// Within its room: nobody there has a say over what is in another, even if
+/// they name it.
+pub(super) fn message_ref(room: &str, event: &str) -> RemoteRef {
+    RemoteRef::new(room, event)
 }
 
 fn text(value: &Value) -> &str {
@@ -64,9 +68,15 @@ pub(super) struct Converter<'a> {
     pub backup: bool,
     direct: BTreeMap<String, String>,
     names: HashMap<String, String>,
-    /// The messages of this batch, by id, with who sent them where.
+    /// The messages of this batch, by room and id, with who sent them where.
     messages: HashMap<String, (String, i64)>,
     reactions: HashMap<String, (String, String, String)>,
+    /// Edits of this batch to messages that aren't here.
+    edits: HashMap<String, Value>,
+    /// What all edits of this batch are of, and who made them.
+    edited: HashMap<String, (String, String)>,
+    /// What this batch deletes, by room and id.
+    gone: BTreeSet<String>,
     /// Rooms as this batch leaves them, or as they are while it is made.
     rooms: BTreeMap<String, Room>,
     /// Whether spaces may have other rooms in them now.
@@ -85,6 +95,9 @@ impl<'a> Converter<'a> {
             names: HashMap::new(),
             messages: HashMap::new(),
             reactions: HashMap::new(),
+            edits: HashMap::new(),
+            edited: HashMap::new(),
+            gone: BTreeSet::new(),
             rooms: BTreeMap::new(),
             regroup: false,
         })
@@ -170,8 +183,8 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    fn known(&self, event: &str) -> Result<Option<MessagePlace>> {
-        self.store.find_message(&message_ref(event))
+    fn known(&self, room: &str, event: &str) -> Result<Option<MessagePlace>> {
+        self.store.find_message(&message_ref(room, event))
     }
 
     fn name(&self, user: &str) -> Result<String> {
@@ -344,14 +357,14 @@ impl<'a> Converter<'a> {
     }
 
     /// Where an event is that was here before.
-    pub fn place(&self, room: &Room, event: &str) -> Result<Option<i64>> {
-        if let Some((_, position)) = self.messages.get(event) {
+    pub fn place(&self, id: &str, room: &Room, event: &str) -> Result<Option<i64>> {
+        if let Some((_, position)) = self.messages.get(&pair(id, event)) {
             return Ok(Some(*position));
         }
         if let Some(position) = room.noted(event) {
             return Ok(Some(position));
         }
-        let place = self.known(event)?;
+        let place = self.known(id, event)?;
         Ok(place
             .filter(|place| place.synced)
             .map(|place| place.position))
@@ -368,8 +381,14 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// A message that has no key yet.
-    pub fn closed(&mut self, id: &str, event: &Value, position: i64, session: &str) -> Result<()> {
+    /// A message that has no key yet. Says whether it is one, and no edit.
+    pub fn closed(
+        &mut self,
+        id: &str,
+        event: &Value,
+        position: i64,
+        session: &str,
+    ) -> Result<bool> {
         let event_id = text(&event["event_id"]);
         let waiting = Waiting {
             room: id.into(),
@@ -382,12 +401,22 @@ impl<'a> Converter<'a> {
             .push(write(WAITING, key, Some(&waiting))?);
         self.ask_backup(id, session)?;
         // An edit is of another message, and says so in the open.
-        if relation(event)["rel_type"] != "m.replace" {
-            let mut message = self.message(id, event, position, Content::default());
-            message.undecryptable = true;
-            self.push(Change::Message(message));
+        if relation(event)["rel_type"] == "m.replace" {
+            self.note_edit(id, event)?;
+            return Ok(false);
         }
-        Ok(())
+        let mut message = self.message(id, event, position, Content::default());
+        message.undecryptable = true;
+        self.push(Change::Message(message));
+        Ok(true)
+    }
+
+    /// What was shown as one that has no key yet is something else.
+    pub fn no_message(&mut self, id: &str, closed: &Value) {
+        if relation(closed)["rel_type"] != "m.replace" {
+            let event_id = text(&closed["event_id"]);
+            self.push(Change::Deleted(vec![message_ref(id, event_id)]));
+        }
     }
 
     fn message(
@@ -399,7 +428,7 @@ impl<'a> Converter<'a> {
     ) -> RemoteMessage {
         let (event_id, sender) = (text(&event["event_id"]), text(&event["sender"]));
         self.messages
-            .insert(event_id.into(), (sender.into(), position));
+            .insert(pair(id, event_id), (sender.into(), position));
         let relation = relation(event);
         let thread = (relation["rel_type"] == "m.thread")
             .then(|| text(&relation["event_id"]).to_string())
@@ -416,13 +445,13 @@ impl<'a> Converter<'a> {
         let mentions_me = !outgoing && self.mentioned(id, event, sender, &content);
         let txn = event["unsigned"]["transaction_id"].as_str();
         RemoteMessage {
-            refs: vec![message_ref(event_id)],
+            refs: vec![message_ref(id, event_id)],
             txn: txn.filter(|_| outgoing).map(str::to_string),
             sender: Some(sender.into()),
             outgoing,
             mentions_me,
             thread: thread.clone(),
-            reply_to: answered.map(message_ref),
+            reply_to: answered.map(|answered| message_ref(id, answered)),
             ..RemoteMessage::new(id, position, self.time(event), content)
         }
     }
@@ -455,16 +484,16 @@ impl<'a> Converter<'a> {
             return Ok(false);
         }
         if !event["unsigned"]["redacted_because"].is_null() {
-            self.push(Change::Deleted(vec![message_ref(event_id)]));
+            self.push(Change::Deleted(vec![message_ref(id, event_id)]));
             return Ok(false);
         }
         let content = &event["content"];
         match text(&event["type"]) {
-            "m.reaction" => self.reaction(event_id, sender, relation(event))?,
+            "m.reaction" => self.reaction(id, event_id, sender, relation(event))?,
             "m.room.redaction" => {
                 let target = event["redacts"].as_str().or(content["redacts"].as_str());
                 if let Some(target) = target {
-                    self.redaction(target)?;
+                    self.redaction(id, target, self.time(event))?;
                 }
             }
             _ if relation(event)["rel_type"] == "m.replace" => {
@@ -476,15 +505,30 @@ impl<'a> Converter<'a> {
                 };
                 let mut message = self.message(id, event, position, content);
                 // The server adds the last edit to a message it is asked for.
-                let edit = &event["unsigned"]["m.relations"]["m.replace"];
-                if edit["sender"] == event["sender"]
-                    && let Some(content) = self.edited(edit, sender)?
-                {
+                let bundled = &event["unsigned"]["m.relations"]["m.replace"];
+                let bundled = Some(bundled.clone());
+                let name = pair(&pair(id, event_id), sender);
+                let waiting = self.waiting_edit(&name)?;
+                if waiting.is_some() {
+                    self.edits.remove(&name);
+                    self.batch.private.push(write::<()>(EDITS, name, None)?);
+                }
+                for edit in [bundled, waiting].into_iter().flatten() {
+                    let revision = self.time(&edit);
+                    if edit["sender"] != event["sender"]
+                        || message.edited && revision < message.revision
+                    {
+                        continue;
+                    }
+                    let Some(content) = self.edited(&edit, sender)? else {
+                        continue;
+                    };
                     let old = std::mem::replace(&mut message.content, content);
                     if message.content.media.is_empty() {
                         message.content.media = old.media;
                     }
-                    message.revision = self.time(edit);
+                    self.note_edit(id, &edit)?;
+                    message.revision = revision;
                     message.edited = true;
                 }
                 self.push(match late {
@@ -497,20 +541,20 @@ impl<'a> Converter<'a> {
         Ok(false)
     }
 
-    fn reaction(&mut self, event_id: &str, sender: &str, relation: &Value) -> Result<()> {
+    fn reaction(&mut self, id: &str, event_id: &str, sender: &str, relation: &Value) -> Result<()> {
         let (target, key) = (text(&relation["event_id"]), text(&relation["key"]));
         if relation["rel_type"] != "m.annotation" || target.is_empty() || key.is_empty() {
             return Ok(());
         }
         let what = (target.to_string(), sender.to_string(), key.to_string());
         let private = &mut self.batch.private;
-        private.push(write(REACTION, event_id, Some(&what))?);
+        private.push(write(REACTION, pair(id, event_id), Some(&what))?);
         if sender == self.me {
             private.push(write(OURS, pair(target, key), Some(&event_id))?);
         }
-        self.reactions.insert(event_id.into(), what);
+        self.reactions.insert(pair(id, event_id), what);
         self.push(Change::Reacted {
-            target: message_ref(target),
+            target: message_ref(id, target),
             actor: sender.into(),
             key: key.into(),
             added: true,
@@ -518,23 +562,34 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// The server only passes on those that are allowed.
-    fn redaction(&mut self, target: &str) -> Result<()> {
-        let reaction = match self.reactions.remove(target) {
+    /// The server only passes on those that are allowed, or whose target it
+    /// doesn't know in this room.
+    fn redaction(&mut self, id: &str, target: &str, revision: i64) -> Result<()> {
+        let name = pair(id, target);
+        let reaction = match self.reactions.remove(&name) {
             Some(reaction) => Some(reaction),
-            None => load(self.store, REACTION, target)?,
+            None => load(self.store, REACTION, &name)?,
         };
         let Some((message, actor, key)) = reaction else {
-            self.push(Change::Deleted(vec![message_ref(target)]));
+            self.push(Change::Deleted(vec![message_ref(id, target)]));
+            let edit = match self.edited.remove(&name) {
+                Some(edit) => Some(edit),
+                None => load(self.store, EDITED, &name)?,
+            };
+            if let Some((message, sender)) = edit {
+                self.batch.private.push(write::<()>(EDITED, &*name, None)?);
+                self.edit_is_gone(id, target, &message, &sender, revision)?;
+            }
+            self.gone.insert(name);
             return Ok(());
         };
         let private = &mut self.batch.private;
-        private.push(write::<()>(REACTION, target, None)?);
+        private.push(write::<()>(REACTION, name, None)?);
         if actor == self.me {
             private.push(write::<()>(OURS, pair(&message, &key), None)?);
         }
         self.push(Change::Reacted {
-            target: message_ref(&message),
+            target: message_ref(id, &message),
             actor,
             key,
             added: false,
@@ -542,30 +597,128 @@ impl<'a> Converter<'a> {
         Ok(())
     }
 
-    /// Anybody can say to edit any message, so whose it is has to be known. Of
-    /// one that isn't here, the server will know its last edit.
+    /// Anybody can say to edit any message, so whose it is has to be known.
+    /// Until it is, the newest of each sender is kept: the server adds the last
+    /// edit to a message, but not in a way that can be read if it is encrypted.
     fn edit(&mut self, id: &str, event: &Value, sender: &str) -> Result<()> {
         let target = text(&relation(event)["event_id"]);
-        let author = match self.messages.get(target) {
+        let event_id = text(&event["event_id"]);
+        // One that was closed may only be opened after it was deleted.
+        if self.gone.contains(&pair(id, event_id))
+            || self.store.is_deleted(&message_ref(id, event_id))?
+        {
+            return Ok(());
+        }
+        self.note_edit(id, event)?;
+        let author = match self.messages.get(&pair(id, target)) {
             Some((author, _)) => Some(author.clone()),
-            None => {
-                let place = self.known(target)?;
-                place
-                    .filter(|place| place.conversation == id)
-                    .and_then(|place| place.sender)
-            }
+            None => self.known(id, target)?.and_then(|place| place.sender),
         };
-        if author.as_deref() != Some(sender) {
+        let Some(author) = author else {
+            let name = pair(&pair(id, target), sender);
+            let old = self.waiting_edit(&name)?;
+            if old.is_none_or(|old| self.time(&old) <= self.time(event)) {
+                let write = write(EDITS, &*name, Some(event))?;
+                self.batch.private.push(write);
+                self.edits.insert(name, event.clone());
+            }
+            return Ok(());
+        };
+        if author != sender {
             return Ok(());
         }
         if let Some(content) = self.edited(event, sender)? {
             self.push(Change::Edited {
-                target: message_ref(target),
+                target: message_ref(id, target),
                 revision: self.time(event),
                 content,
             });
         }
         Ok(())
+    }
+
+    fn note_edit(&mut self, id: &str, edit: &Value) -> Result<()> {
+        let name = pair(id, text(&edit["event_id"]));
+        let what = (
+            text(&relation(edit)["event_id"]).to_string(),
+            text(&edit["sender"]).to_string(),
+        );
+        let write = write(EDITED, &*name, Some(&what))?;
+        self.batch.private.push(write);
+        self.edited.insert(name, what);
+        Ok(())
+    }
+
+    /// An edit was deleted, and only the server knows what `message` says now.
+    fn edit_is_gone(
+        &mut self,
+        id: &str,
+        edit: &str,
+        message: &str,
+        sender: &str,
+        revision: i64,
+    ) -> Result<()> {
+        let name = pair(&pair(id, message), sender);
+        if self
+            .waiting_edit(&name)?
+            .is_some_and(|waiting| waiting["event_id"] == edit)
+        {
+            self.edits.remove(&name);
+            self.batch.private.push(write::<()>(EDITS, name, None)?);
+        }
+        self.batch.jobs.push(RecoveryJob {
+            key: pair(EDIT_JOB, &pair(id, message)),
+            payload: serde_json::to_vec(&(id, message, revision))?,
+        });
+        Ok(())
+    }
+
+    /// Have a message say what it does by the last of its edits, all of which
+    /// are among `events` with the message itself.
+    pub fn restored(
+        &mut self,
+        id: &str,
+        target: &str,
+        events: &[Value],
+        revision: i64,
+    ) -> Result<()> {
+        let original = events.iter().find(|event| event["event_id"] == target);
+        let Some(original) =
+            original.filter(|event| event["unsigned"]["redacted_because"].is_null())
+        else {
+            return Ok(());
+        };
+        let sender = text(&original["sender"]);
+        let mut newest = None;
+        for edit in events {
+            let time = self.time(edit);
+            if relation(edit)["rel_type"] == "m.replace"
+                && edit["sender"] == original["sender"]
+                && newest.as_ref().is_none_or(|(newest, _)| *newest < time)
+                && let Some(content) = self.edited(edit, sender)?
+            {
+                newest = Some((time, content));
+            }
+        }
+        let content = match newest {
+            Some((_, content)) => Some(content),
+            None => self.content(original, sender)?,
+        };
+        if let Some(content) = content {
+            self.push(Change::Edited {
+                target: message_ref(id, target),
+                revision,
+                content,
+            });
+        }
+        Ok(())
+    }
+
+    fn waiting_edit(&self, name: &str) -> Result<Option<Value>> {
+        match self.edits.get(name) {
+            Some(edit) => Ok(Some(edit.clone())),
+            None => load(self.store, EDITS, name),
+        }
     }
 
     fn edited(&self, edit: &Value, sender: &str) -> Result<Option<Content>> {
@@ -682,7 +835,7 @@ impl<'a> Converter<'a> {
                                 }
                                 let place = match place {
                                     Some(place) => place,
-                                    None => *place.insert(self.place(room, event_id)?),
+                                    None => *place.insert(self.place(id, room, event_id)?),
                                 };
                                 if user == self.me {
                                     mine = mine.max(Some(place));

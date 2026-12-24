@@ -5,14 +5,14 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use super::convert::{Converter, KEY_JOB, Waiting, announced};
+use super::convert::{Converter, EDIT_JOB, KEY_JOB, Waiting, announced};
 use super::crypto::{Opened, Turn};
 use super::http::{Client, escaped, found, path};
 use super::join::Invitation;
 use super::room::*;
-use super::{Session, Shared};
+use super::{NEW_KEY, SESSION, Session, Shared};
 use crate::chat::adapter::{ChangeBatch, Ephemeral, RecoveryJob, Sink};
-use crate::chat::model::{Change, ConversationPatch};
+use crate::chat::model::{Capabilities, Change, ConversationPatch};
 use crate::chat::runtime::now_ms;
 use crate::chat::store::PrivateWrite;
 use crate::log::Level;
@@ -23,17 +23,36 @@ const WAIT: Duration = Duration::from_secs(30);
 const TIMELINE: u32 = 30;
 /// Pages of history to go through for one that has anything in it.
 const PAGES: usize = 10;
+/// The same for one thread, which is fetched as a whole. Ends a server that
+/// never does.
+const THREAD_PAGES: usize = 1_000;
 /// How many people to ask the names of for one thread.
 const PEOPLE: usize = 20;
 
 impl Shared {
     pub(super) async fn receive(&self, checkpoint: Option<Vec<u8>>, sink: Sink) -> Result<()> {
+        // Also once this is dropped.
+        struct Stale<'a>(&'a Shared);
+        impl Drop for Stale<'_> {
+            fn drop(&mut self) {
+                self.0.fresh.send_replace(false);
+            }
+        }
+        let _stale = Stale(self);
         let (session, client) = self.client()?;
         let mut since = checkpoint.map(String::from_utf8).transpose()?;
         let turn = self.turn(&session).await?;
         turn.settle(&client).await?;
         back_up(&turn, &client).await;
         self.update_trust(&turn, &session.user).await?;
+        if let Err(err) = self.update_locked(&turn, &client, &session.user).await {
+            crate::mlog!(Level::Warn, "chat", "matrix: looking for a backup: {err:#}");
+        }
+        if load::<bool>(&self.store, SESSION, NEW_KEY)?.is_some() {
+            self.look_for_keys(&turn, &sink).await?;
+            self.store
+                .write_private(&[write::<()>(SESSION, NEW_KEY, None)?])?;
+        }
         turn.done();
         let filter = json!({
             "presence": { "types": [] },
@@ -47,7 +66,12 @@ impl Shared {
             let from = path(&["sync"]);
             let from = match &since {
                 Some(since) => {
-                    let (since, wait) = (escaped(since), WAIT.as_millis());
+                    // Sending waits for the first one.
+                    let wait = match *self.fresh.borrow() {
+                        true => WAIT.as_millis(),
+                        false => 0,
+                    };
+                    let since = escaped(since);
                     format!("{from}?filter={filter}&since={since}&timeout={wait}")
                 }
                 // A large account's first one takes the server a while.
@@ -60,6 +84,7 @@ impl Shared {
             self.take_in(&session, &client, &answer, next, &sink)
                 .await?;
             since = Some(next.into());
+            self.fresh.send_replace(true);
         }
     }
 
@@ -119,7 +144,8 @@ impl Shared {
         }
         self.take_backup(&turn, client, sink).await?;
         turn.settle(client).await?;
-        if !keys.is_empty() {
+        // What was sent has keys too, and comes back.
+        if turn.has_backup().await && (!keys.is_empty() || !answer["rooms"]["join"].is_null()) {
             back_up(&turn, client).await;
         }
         self.update_trust(&turn, &session.user).await?;
@@ -151,7 +177,9 @@ impl Shared {
         let first = known.is_none();
         let mut room = known.unwrap_or_default();
         converter.regroup |= first || room.left == joined;
+        let returned = room.left && joined;
         room.left = !joined;
+        let visibility = room.visibility.clone();
         let before_children = (room.name.clone(), room.children.clone());
         let timeline = &data["timeline"];
         let events = timeline["events"].as_array();
@@ -160,7 +188,7 @@ impl Shared {
 
         let mut members: Option<BTreeSet<String>> = load(&self.store, MEMBERS, id)?;
         let had_members = members.clone();
-        if limited {
+        if limited || returned {
             // Not every change to it is told then.
             members = None;
         }
@@ -198,7 +226,7 @@ impl Shared {
                 converter.note_room(id, &room);
             }
             let event_id = event["event_id"].as_str().unwrap_or_default();
-            let position = match converter.place(&room, event_id)? {
+            let position = match converter.place(id, &room, event_id)? {
                 Some(position) => position,
                 None => {
                     let after_missing = limited && start.is_none() && before.is_some();
@@ -212,9 +240,11 @@ impl Shared {
             if !is_message {
                 room.note(event_id, position);
             }
-            if event["sender"] == me.as_str() {
+            // Who writes in a thread needn't have seen the rest.
+            let in_thread = event["content"]["m.relates_to"]["rel_type"] == "m.thread";
+            if is_message && event["sender"] == me.as_str() && !in_thread {
                 own = own.max(Some(position));
-            } else if is_message {
+            } else if is_message && event["sender"] != me.as_str() {
                 incoming.push(position);
             }
         }
@@ -246,10 +276,12 @@ impl Shared {
             reader: None,
             position,
         };
-        if let Some(position) = read {
+        // With some missing after what was read, there is more to count.
+        let is_whole = |read: &i64| !limited || start.is_none_or(|start| *read >= start);
+        if let Some(position) = read.filter(is_whole) {
             changes.push(reads(position));
             room.read = room.read.max(read);
-        } else if first && receipt.is_none() && counted == 0 {
+        } else if read.is_none() && first && receipt.is_none() && counted == 0 {
             // Never read, as far as the server knows, and it has nothing to
             // announce: a room that was made just now, for one.
             changes.extend(room.newest.map(reads));
@@ -259,8 +291,10 @@ impl Shared {
         {
             // Of what is missing only the server knows how much is unread, and
             // that leaves out what it doesn't announce.
-            let from = room.read.or(before).unwrap_or(start - 1);
+            let from = room.read.max(read).or(before).unwrap_or(start - 1);
             let here = incoming.iter().filter(|at| **at > from).count() as i64;
+            let here = here + self.store.count_incoming(id, from, start)?;
+            room.read = Some(from);
             changes.push(Change::Unread {
                 conversation: id.into(),
                 count: counted.max(here),
@@ -282,12 +316,17 @@ impl Shared {
             let left = ConversationPatch {
                 joined: Some(false),
                 invited_by: Some(String::new()),
+                capabilities: Some(Capabilities::default()),
                 ..ConversationPatch::new(id)
             };
             let changes = &mut converter.batch.changes;
             changes.push(Change::ConversationUpdated(left));
         }
         converter.tags(id, &data["account_data"]["events"]);
+        if room.visibility != visibility {
+            // Those invited may get keys no longer, or do now.
+            members = None;
+        }
         if members != had_members {
             let write = write(MEMBERS, id, members.as_ref())?;
             converter.batch.private.push(write);
@@ -307,10 +346,7 @@ impl Shared {
     ) -> Result<bool> {
         match turn.open(id, event).await? {
             Opened::Event(event) => converter.event(id, &event, position, false),
-            Opened::Closed(session) => {
-                converter.closed(id, event, position, &session)?;
-                Ok(true)
-            }
+            Opened::Closed(session) => converter.closed(id, event, position, &session),
         }
     }
 
@@ -327,7 +363,11 @@ impl Shared {
             let waiting: Waiting = serde_json::from_slice(&waiting)?;
             match turn.open(&waiting.room, &waiting.event).await? {
                 Opened::Event(event) => {
-                    converter.event(&waiting.room, &event, waiting.position, true)?;
+                    let is_message =
+                        converter.event(&waiting.room, &event, waiting.position, true)?;
+                    if !is_message {
+                        converter.no_message(&waiting.room, &waiting.event);
+                    }
                     converter.batch.private.push(PrivateWrite {
                         space: WAITING.into(),
                         key,
@@ -343,6 +383,9 @@ impl Shared {
 
     /// Get a key from the backup for the messages that wait for it.
     pub(super) async fn find_key(&self, job: RecoveryJob, sink: Sink) -> Result<()> {
+        if job.key.starts_with(EDIT_JOB) {
+            return self.find_text(job, sink).await;
+        }
         if !job.key.starts_with(KEY_JOB) {
             bail!("no such job");
         }
@@ -355,6 +398,33 @@ impl Shared {
         if turn.restore(&client, &room, &key).await? {
             self.open_waiting(&mut converter, &turn, &key).await?;
         }
+        let mut batch = converter.batch;
+        batch.finished_jobs.push(job.key);
+        batch.private.extend(turn.keys.take());
+        sink.commit(batch).await?;
+        turn.done();
+        Ok(())
+    }
+
+    /// What a message says now that an edit of it was deleted.
+    async fn find_text(&self, job: RecoveryJob, sink: Sink) -> Result<()> {
+        let (id, target, revision): (String, String, i64) = serde_json::from_slice(&job.payload)?;
+        let (session, client) = self.client()?;
+        let original = found(client.get(&path(&["rooms", &id, "event", &target])).await)?;
+        let from = path(&["rooms", &id, "relations", &target, "m.replace"]);
+        let from = from.replace("/client/v3/", "/client/v1/");
+        let edits = found(client.get(&format!("{from}?dir=b&limit=100")).await)?;
+        let edits = edits.as_ref().and_then(|edits| edits["chunk"].as_array());
+        let turn = self.turn(&session).await?;
+        turn.keys.hold();
+        let mut open = Vec::new();
+        for event in original.iter().chain(edits.into_iter().flatten()) {
+            if let Opened::Event(event) = turn.open(&id, event).await? {
+                open.push(event);
+            }
+        }
+        let mut converter = Converter::new(&self.store, &session.user, now_ms())?;
+        converter.restored(&id, &target, &open, revision)?;
         let mut batch = converter.batch;
         batch.finished_jobs.push(job.key);
         batch.private.extend(turn.keys.take());
@@ -380,7 +450,8 @@ impl Shared {
         let start = path(&["rooms", id, "relations", root, "m.thread"]);
         let start = start.replace("/client/v3/", "/client/v1/");
         let mut from = String::new();
-        for _ in 0..PAGES {
+        // Nothing would say that the rest is missing.
+        for _ in 0..THREAD_PAGES {
             let page = client
                 .get(&format!("{start}?dir=b&limit=100{from}"))
                 .await?;
@@ -418,13 +489,34 @@ impl Shared {
         let mut converter = Converter::new(&self.store, &session.user, now_ms())?;
         converter.backup = turn.has_backup().await;
         people.iter().for_each(|event| converter.member(event));
-        for event in &events {
+        // Syncing brings what is newer than all there is. What comes before
+        // something older is older too, even if its clock says otherwise.
+        let mut old = events.len();
+        for (i, event) in events.iter().enumerate() {
+            let event_id = event["event_id"].as_str().unwrap_or_default();
+            if room
+                .newest
+                .is_none_or(|newest| converter.position_of(event) <= newest)
+                || converter.place(id, &room, event_id)?.is_some()
+            {
+                old = i;
+                break;
+            }
+        }
+        // The oldest first, for those that end up in the same place.
+        for event in events[old..].iter().rev() {
             let event_id = event["event_id"].as_str().unwrap_or_default();
             let position = converter.position_of(event);
-            let is_missing = room.missing.iter().any(|missing| {
-                missing.after.is_none_or(|after| after < position) && position < missing.before
+            if converter.place(id, &room, event_id)?.is_some() {
+                continue;
+            }
+            // It isn't here, so it is in a gap, whatever its server's clock
+            // says: in the nearest.
+            let places = room.missing.iter().map(|missing| {
+                let after = missing.after.map_or(i64::MIN, |after| after + 1);
+                position.max(after).min(missing.before - 1)
             });
-            if is_missing && converter.place(&room, event_id)?.is_none() {
+            if let Some(position) = places.min_by_key(|place| place.abs_diff(position)) {
                 self.take_in_event(&mut converter, &turn, id, event, position)
                     .await?;
             }
@@ -449,7 +541,8 @@ impl Shared {
             let all = room.missing.iter();
             let place = before.unwrap_or(i64::MAX);
             let Some(missing) = all
-                .filter(|missing| missing.before <= place)
+                // Messages of threads can be in the middle of one.
+                .filter(|missing| missing.after.is_none_or(|after| after < place))
                 .max_by_key(|missing| missing.before)
                 .cloned()
             else {
@@ -491,7 +584,11 @@ impl Shared {
         let mut converter = Converter::new(&self.store, &session.user, now_ms())?;
         converter.backup = turn.has_backup().await;
         for event in page["state"].as_array().into_iter().flatten() {
-            converter.member(event);
+            // It says what they were called then.
+            let user = event["state_key"].as_str().unwrap_or_default();
+            if self.store.actor_name(user)?.is_none() {
+                converter.member(event);
+            }
         }
         let mut position = missing.before;
         // Whether it reached what is here, or the beginning.
@@ -499,12 +596,19 @@ impl Shared {
         let mut any = false;
         for event in page["chunk"].as_array().into_iter().flatten() {
             let event_id = event["event_id"].as_str().unwrap_or_default();
-            match converter.place(&room, event_id)? {
+            match converter.place(id, &room, event_id)? {
                 Some(at) if missing.after.is_some_and(|after| at <= after) => {
                     complete = true;
                     break;
                 }
-                Some(_) => continue,
+                Some(at) => {
+                    // A thread's, which was fetched before. What is older goes
+                    // before it.
+                    if missing.after.is_none_or(|after| after < at) {
+                        position = position.min(at);
+                    }
+                    continue;
+                }
                 None => {}
             }
             position = converter.position_before(event, missing.after, position);

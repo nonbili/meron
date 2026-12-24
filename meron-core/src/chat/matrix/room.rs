@@ -18,6 +18,10 @@ pub(super) const MEMBERS: &str = "members";
 pub(super) const REACTION: &str = "reaction";
 /// The id of our reaction, by message and emoji.
 pub(super) const OURS: &str = "our_reaction";
+/// Edits to messages that aren't here, by room, message and sender.
+pub(super) const EDITS: &str = "edit";
+/// What each edit is of and who made it, by room and the edit's id.
+pub(super) const EDITED: &str = "edited";
 /// Messages that couldn't be opened, by the key's id and theirs.
 pub(super) const WAITING: &str = "waiting";
 /// Files that are on the server, by the send they are for. The store removes
@@ -201,7 +205,7 @@ impl Room {
             delete_for_me: false,
             react: may("m.reaction"),
             threads: may(kind),
-            start_threads: may(kind),
+            start_threads: true,
             read_receipts: true,
         }
     }

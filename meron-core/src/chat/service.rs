@@ -208,6 +208,7 @@ pub struct AccountInfo {
     pub can_download: bool,
     pub can_join: bool,
     pub trust: Trust,
+    pub locked: bool,
     /// Where windows find its picture, or empty.
     pub avatar: String,
 }
@@ -493,6 +494,7 @@ impl Chats {
             let can_download = adapter.is_some_and(|adapter| adapter.can_download());
             let can_join = adapter.is_some_and(|adapter| adapter.can_join());
             let trust = adapter.map_or(Trust::None, |adapter| adapter.trust());
+            let locked = adapter.is_some_and(|adapter| adapter.is_locked());
             let (problem, signed_out) = match &*account.runtime.read().await {
                 Some(runtime) => (runtime.problem(), runtime.is_signed_out()),
                 None => (account.problem.clone(), false),
@@ -514,6 +516,7 @@ impl Chats {
                 can_download,
                 can_join,
                 trust,
+                locked,
                 avatar,
             });
         }

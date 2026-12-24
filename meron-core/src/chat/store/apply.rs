@@ -179,17 +179,13 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
         Change::InvitationEnded(remote_id) => {
             let id: Option<i64> = tx
                 .query_row(
-                    "UPDATE conversations SET invited_by = '' WHERE remote_id = ?1 RETURNING id",
+                    "UPDATE conversations SET invited_by = '', joined = 0 WHERE remote_id = ?1 RETURNING id",
                     [remote_id],
                     |row| row.get(0),
                 )
                 .optional()?;
+            // Without messages it isn't shown any more.
             if let Some(id) = id {
-                tx.execute(
-                    "DELETE FROM conversations WHERE id = ?1
-                       AND NOT EXISTS (SELECT 1 FROM messages WHERE conversation_id = ?1)",
-                    [id],
-                )?;
                 touched.insert(id);
             }
         }
@@ -530,7 +526,7 @@ pub(super) fn is_known(tx: &Connection, target: &RemoteRef) -> Result<bool> {
     Ok(find(tx, target)?.is_some())
 }
 
-fn is_deleted(tx: &Connection, refs: &[RemoteRef]) -> Result<bool> {
+pub(super) fn is_deleted(tx: &Connection, refs: &[RemoteRef]) -> Result<bool> {
     let mut stmt = tx
         .prepare_cached("SELECT EXISTS (SELECT 1 FROM tombstones WHERE scope = ?1 AND ref = ?2)")?;
     for target in refs {

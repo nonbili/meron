@@ -40,6 +40,9 @@ pub struct ChatAccount {
     /// `unverified`, `asked` while another device of the account asks to
     /// compare, or empty where there is no such thing. See `chat.verify`.
     pub trust: String,
+    /// Whether older messages stay closed until `chat.verify` gets the
+    /// account's recovery key.
+    pub locked: bool,
     /// Where its picture is, as with [`ChatMedia::file`], or empty.
     pub avatar: String,
 }
@@ -56,6 +59,9 @@ pub struct ChatSignInStep {
     /// What to show with it: the code to scan, where a login code was sent, a
     /// password's hint, or the page to open.
     pub detail: String,
+    /// Whether signing in on a web page is another way, for a `username` or
+    /// `password`.
+    pub browser: bool,
 }
 
 /// How far having this device trusted has come.
@@ -63,7 +69,8 @@ pub struct ChatSignInStep {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatVerifyStep {
     /// `idle`, `waiting` for the other device, `compare`, `confirming` while
-    /// the other device has yet to agree, `done`, `cancelled` or `wrong_key`.
+    /// the other device has yet to agree, `done`, `cancelled`, `wrong_key`, or
+    /// `unlocked` where the key only opens older messages.
     pub kind: String,
     /// Why it was cancelled.
     pub detail: String,
@@ -138,7 +145,7 @@ pub struct Chat {
     pub can_delete: bool,
     pub can_delete_others: bool,
     pub can_delete_for_me: bool,
-    /// Whether a message can begin a thread.
+    /// Whether any message can begin a thread, for those who may write.
     pub can_start_threads: bool,
 }
 

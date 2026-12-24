@@ -706,6 +706,7 @@ async fn signing_in_with_a_code_and_a_password() {
     let step = adapter.authenticate(right).await.unwrap();
     let asks = AuthStep::Password {
         hint: "a tree".into(),
+        browser: false,
     };
     assert_eq!(step, asks);
 

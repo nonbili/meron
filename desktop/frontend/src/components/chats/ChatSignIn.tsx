@@ -225,7 +225,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
             {label('skipRecovery')}
           </Button>
         )}
-        {service === 'matrix' && (current?.kind === 'username' || current?.kind === 'password') && (
+        {current?.browser && (
           <Button variant="ghost" disabled={busy} onClick={() => void answer('browser', '')}>
             {label('useBrowser')}
           </Button>
