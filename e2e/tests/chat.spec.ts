@@ -102,6 +102,7 @@ const join = (page: Page) => page.getByRole('button', { name: 'Join', exact: tru
 /** Has Bob make a group, and Alice accept his invitation to it in Meron. */
 async function joinRoom(page: Page, name: string): Promise<string> {
   const room = await bob.makeRoom(name, [ALICE])
+  await page.getByRole('button', { name: /^Requests/ }).click()
   await chatNamed(page, name).click()
   await join(page).click()
   await expect(composer(page)).toBeEnabled()

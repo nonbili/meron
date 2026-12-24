@@ -129,7 +129,7 @@ var refusedOnServer = map[string]bool{
 	"contacts.exportVcf": true, "contacts.importVcf": true,
 	"mail.exportEml": true, "mail.exportEmlCancel": true, "mail.saveEml": true,
 	// Send later needs a scheduler; folder notifications are this computer's.
-	"scheduled.read": true, "mail.folderSetNotify": true,
+	"scheduled.create": true, "scheduled.read": true, "mail.folderSetNotify": true,
 	// A browser's push subscription: this app notifies by itself.
 	"notification.webSubscribe": true, "notification.webUnsubscribe": true,
 }
