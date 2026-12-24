@@ -5,9 +5,9 @@ use grammers_mtsender::InvocationError;
 use grammers_tl_types as tl;
 
 use super::TelegramAdapter;
-use super::convert::{Converter, peer_key};
+use super::convert::{Converter, peer_key, user_key};
 use super::rpc::{call, fetch};
-use crate::chat::adapter::{Action, ChangeBatch, Sink};
+use crate::chat::adapter::{Action, ChangeBatch, Member, Sink};
 use crate::chat::model::{Change, ConversationKind, ConversationPatch};
 
 /// The archive is a folder to Telegram.
@@ -296,6 +296,84 @@ impl TelegramAdapter {
         self.may_have_more(&mut converter, &key)?;
         self.commit(&sink, converter.batch).await?;
         Ok(Some(key))
+    }
+
+    pub(super) async fn find_members(
+        &self,
+        conversation: &str,
+        typed: &str,
+        sink: Sink,
+    ) -> Result<(Vec<Member>, bool)> {
+        use tl::enums::{ChatFull, ChatParticipants, channels::ChannelParticipants};
+        let rpc = &*self.rpc;
+        let id = conversation.get(1..).and_then(|id| id.parse().ok());
+        let id: i64 = id.context("not a Telegram chat")?;
+        let (mut users, all) = match conversation.as_bytes()[0] {
+            b'c' => {
+                let channel = self.peers.input_channel(id);
+                let request = tl::functions::channels::GetParticipants {
+                    channel: channel.context("the conversation can't be addressed yet")?,
+                    filter: tl::types::ChannelParticipantsMentions {
+                        q: Some(typed.to_string()).filter(|typed| !typed.is_empty()),
+                        top_msg_id: None,
+                    }
+                    .into(),
+                    offset: 0,
+                    limit: 30,
+                    hash: 0,
+                };
+                match fetch(rpc, &request).await? {
+                    ChannelParticipants::Participants(found) => (found.users, false),
+                    ChannelParticipants::NotModified => (Vec::new(), false),
+                }
+            }
+            b'g' => {
+                let request = tl::functions::messages::GetFullChat { chat_id: id };
+                let tl::enums::messages::ChatFull::Full(full) = fetch(rpc, &request).await?;
+                let ChatFull::Full(chat) = full.full_chat else {
+                    bail!("not a group");
+                };
+                let ChatParticipants::Participants(there) = chat.participants else {
+                    bail!("this group doesn't say who is in it");
+                };
+                let there: Vec<i64> = there.participants.iter().map(|one| one.user_id()).collect();
+                let mut users = full.users;
+                users.retain(|user| there.contains(&user.id()));
+                (users, true)
+            }
+            _ => bail!("not a group"),
+        };
+        users.retain(|user| matches!(user, tl::enums::User::User(user) if !user.deleted));
+        let members = users.iter().filter_map(|user| {
+            let tl::enums::User::User(user) = user else {
+                return None;
+            };
+            let names = [&user.first_name, &user.last_name];
+            let names: Vec<&str> = names
+                .into_iter()
+                .flatten()
+                .map(|name| name.trim())
+                .collect();
+            // Some have several, of which one is shown.
+            let more = user.usernames.iter().flatten();
+            let mut more = more.filter_map(|name| match name {
+                tl::enums::Username::Username(name) if name.active => Some(name.username.clone()),
+                _ => None,
+            });
+            let username = user.username.clone().or_else(|| more.next());
+            Some(Member {
+                id: user_key(user.id),
+                name: names.join(" ").trim().into(),
+                handle_is_enough: username.is_some(),
+                handle: username.unwrap_or_default(),
+            })
+        });
+        let members = members.collect();
+        // With what it takes to mention those without a username.
+        let mut converter = Converter::new(self.self_id()?, &self.peers);
+        converter.users(users);
+        self.commit(&sink, converter.batch).await?;
+        Ok((members, all))
     }
 
     /// Have what was said in a chat before fetched when it is opened.

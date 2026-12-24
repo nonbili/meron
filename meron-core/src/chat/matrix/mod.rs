@@ -48,7 +48,7 @@ use super::adapter::*;
 use super::model::{Command, Media, RemoteRef};
 use super::store::ChatStore;
 use crypto::Crypto;
-use http::{Client, Internet, Network, refused};
+use http::{Client, Internet, Network, path, refused};
 use matrix_sdk_crypto::VerificationRequest;
 
 pub const SERVICE: &str = "matrix";
@@ -208,11 +208,35 @@ impl ChatAdapter for MatrixAdapter {
             archive: false,
             leave: true,
             leave_direct: true,
+            blocks: true,
         }
     }
 
     async fn act(&self, action: Action, sink: Sink) -> Result<Option<String>> {
         self.shared.do_action(action, sink).await
+    }
+
+    async fn members(
+        &self,
+        conversation: &str,
+        _typed: &str,
+        _sink: Sink,
+    ) -> Result<(Vec<Member>, bool)> {
+        let (_, client) = self.shared.client()?;
+        let from = path(&["rooms", conversation, "joined_members"]);
+        let answer = client.get(&from).await?;
+        let joined = answer["joined"].as_object();
+        let joined = joined.context("the server didn't say who is in it")?;
+        let members = joined.iter().map(|(id, profile)| {
+            let name = profile["display_name"].as_str().unwrap_or_default().trim();
+            Member {
+                id: id.clone(),
+                name: if name.is_empty() { id } else { name }.into(),
+                handle: id.clone(),
+                handle_is_enough: false,
+            }
+        });
+        Ok((members.collect(), true))
     }
 
     fn trust(&self) -> Trust {

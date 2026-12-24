@@ -267,8 +267,31 @@ impl ChatAdapter for FakeAdapter {
         Offers {
             mute: true,
             leave: true,
+            blocks: true,
             ..Offers::default()
         }
+    }
+
+    async fn members(
+        &self,
+        conversation: &str,
+        _typed: &str,
+        _sink: Sink,
+    ) -> Result<(Vec<Member>, bool)> {
+        if conversation != "room" {
+            bail!("nobody knows");
+        }
+        let member = |id: &str, name: &str| Member {
+            id: id.into(),
+            name: name.into(),
+            ..Member::default()
+        };
+        let members = [
+            member("me", "Ada"),
+            member("bob", "Bob B"),
+            member("u3", "Bo_b_"),
+        ];
+        Ok((members.into(), true))
     }
 
     async fn act(&self, action: Action, _sink: Sink) -> Result<Option<String>> {

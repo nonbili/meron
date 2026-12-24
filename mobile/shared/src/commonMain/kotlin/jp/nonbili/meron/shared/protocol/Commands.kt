@@ -165,6 +165,8 @@ object CoreCommands {
         CoreCommand("chat.join", remote = false, ChatJoinParams.serializer(), ChatJoined.serializer())
     val chatAnswerInvitation =
         CoreCommand("chat.answerInvitation", remote = false, ChatAnswerParams.serializer(), JsonElement.serializer())
+    val chatMembers =
+        CoreCommand("chat.members", remote = false, ChatMembersParams.serializer(), ChatMembers.serializer())
     val chatSet =
         CoreCommand("chat.set", remote = false, ChatSetParams.serializer(), JsonElement.serializer())
     val chatLeave =
@@ -339,6 +341,7 @@ object CoreCommands {
             chatFetch,
             chatJoin,
             chatAnswerInvitation,
+            chatMembers,
             chatSet,
             chatLeave,
             chatVerify,

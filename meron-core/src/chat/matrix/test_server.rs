@@ -680,6 +680,24 @@ impl Server {
                 }
                 ok(json!({ "chunk": members.into_values().collect::<Vec<_>>() }))
             }
+            ("GET", ["rooms", id, "joined_members"]) if !state.rooms.contains_key(*id) => {
+                error(403, "M_FORBIDDEN")
+            }
+            ("GET", ["rooms", id, "joined_members"]) => {
+                let mut joined = serde_json::Map::new();
+                for event in &state.rooms[*id] {
+                    let (event, content) = (&event.event, &event.event["content"]);
+                    if event["type"] == "m.room.member" {
+                        let user = event["state_key"].as_str().unwrap();
+                        joined.remove(user);
+                        if content["membership"] == "join" {
+                            let name = content["displayname"].clone();
+                            joined.insert(user.into(), json!({ "display_name": name }));
+                        }
+                    }
+                }
+                ok(json!({ "joined": joined }))
+            }
             ("GET", ["rooms", id, "messages"]) => {
                 let from: usize = query["from"][1..].parse().unwrap();
                 let to = from.saturating_sub(query["limit"].parse().unwrap());

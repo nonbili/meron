@@ -17,7 +17,7 @@ use crate::avatar::SenderImage;
 use crate::calendar::events::{CalendarItems, EventInput};
 #[cfg(feature = "schema")]
 use crate::chat::view::{
-    ChatAccounts, ChatFile, ChatHits, ChatJoined, ChatList, ChatPage, ChatSignInStep,
+    ChatAccounts, ChatFile, ChatHits, ChatJoined, ChatList, ChatMembers, ChatPage, ChatSignInStep,
     ChatVerifyStep,
 };
 #[cfg(feature = "schema")]
@@ -181,6 +181,7 @@ manifest! {
     "chat.fetch" => Refused, ChatFetchParams -> _;
     "chat.join" => Refused, ChatJoinParams -> ChatJoined;
     "chat.answerInvitation" => Refused, ChatAnswerParams -> _;
+    "chat.members" => Refused, ChatMembersParams -> ChatMembers;
     "chat.set" => Refused, ChatSetParams -> _;
     "chat.leave" => Refused, ChatLeaveParams -> _;
     "chat.verify" => Refused, ChatVerifyParams -> ChatVerifyStep;

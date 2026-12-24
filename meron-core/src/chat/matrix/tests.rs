@@ -1225,7 +1225,17 @@ async fn threads_are_shown_whole() {
     let chat = fixture.chat(LOBBY).unwrap();
     assert!(chat.capabilities.start_threads);
     let page = |thread: &str| {
-        crate::chat::view::page(&fixture.store, "a", chat.id, thread, "", 100, now_ms()).unwrap()
+        crate::chat::view::page(
+            &fixture.store,
+            "a",
+            chat.id,
+            thread,
+            "",
+            100,
+            now_ms(),
+            true,
+        )
+        .unwrap()
     };
     let texts = || -> Vec<String> {
         let messages = page(&root.id).messages.into_iter().rev();
@@ -2187,6 +2197,28 @@ async fn the_recovery_key_can_be_given_later() {
     runtime.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn those_in_a_room_can_be_mentioned() {
+    let fixture = fixture(false).await;
+    club(&fixture.server, Value::Null);
+    let set = |user: &str, content| {
+        fixture
+            .server
+            .set(CLUB, user, "m.room.member", user, content)
+    };
+    set("@carol:example.org", json!({ "membership": "join" }));
+    set("@dave:example.org", json!({ "membership": "leave" }));
+    let runtime = fixture.runtime.as_ref().unwrap();
+    let (mut members, all) = runtime.members(CLUB, "a").await.unwrap();
+    assert!(all);
+    members.sort_by(|a, b| a.id.cmp(&b.id));
+    let names: Vec<_> = members.iter().map(|one| (&*one.id, &*one.name)).collect();
+    let carol = ("@carol:example.org", "@carol:example.org");
+    assert_eq!(names, [(ALICE, "Alice"), carol]);
+    // Refused, and not a room without anybody in it.
+    assert!(runtime.members("!gone:example.org", "").await.is_err());
+}
+
 /// Two accounts, `alice` and `bob` with the password `secret`, on a homeserver
 /// of its own, such as Synapse in a container:
 /// (the test after this one needs a `carol` whose keys nobody has set up):
@@ -2723,5 +2755,12 @@ async fn chats_are_made_and_changed_on_a_real_server() {
     let left = || store.private(super::room::LEAVING, &conversation).unwrap();
     eventually("syncing knows", || left().is_none()).await;
     assert!(chat().is_none());
+    // Not the one that was left.
+    let another = write_to("carol").await.unwrap().unwrap();
+    assert_ne!(another, conversation);
+    let leave = Action::Leave {
+        conversation: another,
+    };
+    runtime.act(leave).await.unwrap();
     runtime.stop().await.unwrap();
 }

@@ -7,18 +7,22 @@ use std::sync::Arc;
 
 use super::{
     ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
-    ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMessageParams, ChatMessagesParams,
-    ChatReactParams, ChatSearchParams, ChatSendParams, ChatSetParams, ChatSignInParams,
-    ChatSignOutParams, ChatVerifyParams, NoParams, parse,
+    ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams, ChatMention,
+    ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSearchParams, ChatSendParams,
+    ChatSetParams, ChatSignInParams, ChatSignOutParams, ChatVerifyParams, NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
+use crate::chat::markup;
 use crate::chat::service::Chats;
 use crate::chat::text::keep_entities;
 use crate::chat::view::{
     self, ChatAccount, ChatAccounts, ChatEmoji, ChatFile, ChatFolder, ChatHit, ChatHits,
-    ChatJoined, ChatList, ChatSignInStep, ChatVerifyStep,
+    ChatJoined, ChatList, ChatMember, ChatMembers, ChatSignInStep, ChatVerifyStep,
 };
-use crate::chat::{AuthInput, AuthStep, ChatStore, Command, Content, Media, MessageRow, RemoteRef};
+use crate::chat::{
+    AuthInput, AuthStep, ChatStore, Command, Content, Entity, EntityKind, Media, MessageRow,
+    RemoteRef,
+};
 use crate::engine::Engine;
 
 /// How many messages to ask the service for at a time.
@@ -56,6 +60,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         "chat.messages" => {
             let p: ChatMessagesParams = parse(command, params)?;
             let account = p.account_id.clone();
+            let blocks = chats.has_blocks(&account)?;
             let page = on(chats, &p.account_id, move |store| {
                 let limit = p.limit.clamp(1, MAX_PAGE);
                 view::page(
@@ -66,6 +71,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
                     &p.before,
                     limit,
                     now_ms(),
+                    blocks,
                 )
             });
             return Ok(serde_json::to_value(page.await?)?);
@@ -87,6 +93,18 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
                 false => Action::Decline { conversation },
             };
             chats.act(&p.account_id, action).await?;
+        }
+        "chat.members" => {
+            let p: ChatMembersParams = parse(command, params)?;
+            let found = chats.members(&p.account_id, p.chat_id, &p.typed).await?;
+            let members = found.into_iter().map(|(member, text, enough)| ChatMember {
+                id: if enough { String::new() } else { member.id },
+                name: member.name,
+                handle: member.handle,
+                text,
+            });
+            let members = members.collect();
+            return Ok(serde_json::to_value(ChatMembers { members })?);
         }
         "chat.set" => {
             let p: ChatSetParams = parse(command, params)?;
@@ -130,7 +148,8 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         "chat.send" => {
             let p: ChatSendParams = parse(command, params)?;
             let account = p.account_id.clone();
-            let id = on(chats, &account, move |store| send(store, p));
+            let blocks = chats.has_blocks(&account)?;
+            let id = on(chats, &account, move |store| send(store, p, blocks));
             return Ok(json!({ "ok": true, "message_id": id.await? }));
         }
         "chat.download" => {
@@ -144,6 +163,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             if p.text.trim().is_empty() {
                 bail!("There is nothing to send");
             }
+            let blocks = chats.has_blocks(&p.account_id)?;
             change(
                 chats,
                 p.account_id,
@@ -152,10 +172,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
                     Ok(Command::Edit {
                         conversation,
                         target: target(row)?,
-                        content: Content {
-                            entities: keep_entities(&row.content, &p.text),
-                            ..Content::text(p.text)
-                        },
+                        content: edited(&row.content, &p.text, p.markup, &p.mentions, blocks),
                     })
                 },
             )
@@ -223,7 +240,44 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
 
 /// Queue a message, and one for each file. The words go with the first file, if
 /// they fit there. Returns the id of the first message.
-fn send(store: &ChatStore, p: ChatSendParams) -> Result<i64> {
+/// What a message becomes when changed into `text`.
+fn edited(old: &Content, text: &str, marked: bool, named: &[ChatMention], blocks: bool) -> Content {
+    let typed = marked.then(|| markup::write(old, blocks)).flatten();
+    let typed = typed.map(|(text, entities)| Content {
+        entities,
+        ..Content::text(text)
+    });
+    let mut kept = match (marked, &typed) {
+        (true, Some(typed)) => keep_entities(typed, text),
+        // It was changed elsewhere, into something that can't be typed.
+        (true, None) => Vec::new(),
+        (false, _) => keep_entities(old, text),
+    };
+    let mut new = mentions(text, named);
+    new.retain(|new| {
+        let is_same = |old: &Entity| {
+            matches!(old.kind, EntityKind::Mention { .. })
+                && old.start < new.end
+                && new.start < old.end
+        };
+        !kept.iter().any(is_same)
+    });
+    kept.extend(new);
+    match marked {
+        true => markup::read(text, kept, blocks),
+        false => Content {
+            entities: kept,
+            ..Content::text(text)
+        },
+    }
+}
+
+fn mentions(text: &str, named: &[ChatMention]) -> Vec<Entity> {
+    let people = named.iter().map(|one| (one.text.clone(), one.id.clone()));
+    markup::mentions(text, &people.collect::<Vec<_>>())
+}
+
+fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
     if p.text.trim().is_empty() && p.files.is_empty() {
         bail!("There is nothing to send");
     }
@@ -251,15 +305,22 @@ fn send(store: &ChatStore, p: ChatSendParams) -> Result<i64> {
             }
         }
     }
-    let mut text = p.text;
+    let named = mentions(&p.text, &p.mentions);
+    let mut words = match p.markup {
+        true => markup::read(&p.text, named, blocks),
+        false => Content {
+            entities: named,
+            ..Content::text(p.text)
+        },
+    };
     let mut contents = Vec::new();
-    if files.is_empty() || text.encode_utf16().count() > LONGEST_CAPTION {
-        contents.push(Content::text(std::mem::take(&mut text)));
+    if files.is_empty() || words.text.encode_utf16().count() > LONGEST_CAPTION {
+        contents.push(std::mem::take(&mut words));
     }
     for file in files {
         contents.push(Content {
             media: vec![file],
-            ..Content::text(std::mem::take(&mut text))
+            ..std::mem::take(&mut words)
         });
     }
     let commands = contents.into_iter().map(|content| Command::Send {
@@ -336,6 +397,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 can_archive: info.offers.archive,
                 can_leave: info.offers.leave,
                 can_leave_direct: info.offers.leave_direct,
+                can_quote: info.offers.blocks,
                 trust: info.trust.as_str().into(),
                 locked: info.locked,
                 avatar: info.avatar,

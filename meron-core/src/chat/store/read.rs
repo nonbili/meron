@@ -225,6 +225,22 @@ impl ChatStore {
             .optional()?)
     }
 
+    /// Who wrote in a conversation, by how lately, with their names.
+    pub fn senders(&self, conversation: i64) -> Result<Vec<(String, String)>> {
+        let conn = self.conn();
+        // Of the last few hundred messages: this is asked while typing.
+        let mut rows = conn.prepare_cached(
+            "SELECT a.remote_id, a.name FROM
+               (SELECT sender_id, position FROM messages
+                WHERE conversation_id = ?1 AND sender_id IS NOT NULL
+                ORDER BY position DESC LIMIT 500) m
+             JOIN actors a ON a.id = m.sender_id
+             WHERE a.name <> '' GROUP BY a.id ORDER BY MAX(m.position) DESC",
+        )?;
+        let rows = rows.query_map([conversation], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Every space and folder, by name.
     pub fn containers(&self) -> Result<Vec<ContainerRow>> {
         let conn = self.conn();

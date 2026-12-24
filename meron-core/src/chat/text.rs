@@ -123,7 +123,7 @@ fn hunks(old: &str, new: &str) -> Vec<Hunk> {
 }
 
 /// Where `words` are in the text, not as part of a longer word.
-fn whole_words<'a>(text: &'a str, words: &'a str) -> impl Iterator<Item = usize> + 'a {
+pub(super) fn whole_words<'a>(text: &'a str, words: &'a str) -> impl Iterator<Item = usize> + 'a {
     let joined =
         |a: Option<char>, b: Option<char>| a.is_some_and(in_word) && b.is_some_and(in_word);
     let found = (!words.is_empty()).then(|| text.match_indices(words));

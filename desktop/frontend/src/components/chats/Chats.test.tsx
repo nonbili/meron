@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { isMac } from '../../lib/shortcuts'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
 import {
@@ -41,6 +42,7 @@ const account = {
   can_archive: false,
   can_leave: false,
   can_leave_direct: false,
+  can_quote: true,
   trust: '',
   locked: false,
   avatar: '',
@@ -85,6 +87,7 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   error: '',
   seen: false,
   runs: text ? [{ text, styles: [], url: '' }] : [],
+  source: '',
   media: [],
   notice: null,
   unsupported: '',
@@ -172,7 +175,7 @@ afterEach(() => {
     changes: 0,
     typing: {},
   })
-  drafts$.set({ text: {}, replies: {}, sending: {} })
+  drafts$.set({ text: {}, mentions: {}, replies: {}, sending: {} })
   attached$.set({ files: {}, reading: {} })
   downloads$.set({})
   ui$.chatsOpen.set(false)
@@ -336,7 +339,9 @@ it('opens a chat, marks it read and sends a message', async () => {
   expect(called('chat.send')).toEqual([])
   fireEvent.keyDown(input, { key: 'Enter' })
   await waitFor(() => expect(input.value).toBe(''))
-  expect(called('chat.send')).toEqual([{ account_id: 'a1', chat_id: 1, text: 'On my way', reply_to: 0, files: [] }])
+  expect(called('chat.send')).toEqual([
+    { account_id: 'a1', chat_id: 1, text: 'On my way', markup: true, mentions: [], reply_to: 0, files: [] },
+  ])
 })
 
 it('leaves a chat unread while the window is in the background', async () => {
@@ -377,7 +382,11 @@ it('replies, and edits only its own messages', async () => {
   fireEvent.click(view.getByRole('button', { name: 'Edit' }))
   fireEvent.change(input, { target: { value: 'See you here' } })
   fireEvent.keyDown(input, { key: 'Enter' })
-  await waitFor(() => expect(called('chat.edit')).toEqual([{ account_id: 'a1', message_id: 11, text: 'See you here' }]))
+  await waitFor(() =>
+    expect(called('chat.edit')).toEqual([
+      { account_id: 'a1', message_id: 11, text: 'See you here', markup: false, mentions: [] },
+    ]),
+  )
 })
 
 it('offers only the deletions a chat has, and asks first', async () => {
@@ -1031,6 +1040,8 @@ it('sends files, with or without words', async () => {
     account_id: 'a1',
     chat_id: 1,
     text: '',
+    markup: true,
+    mentions: [],
     reply_to: 0,
     files: [{ key: 'outgoing/two.txt', name: 'two.txt', mime: 'text/plain', width: 0, height: 0 }],
   })
@@ -1138,6 +1149,80 @@ it('mutes, pins, archives and leaves chats, where the service has that', async (
   await waitFor(() => expect(chats$.selected.peek()).toBe(''))
   expect(called('chat.leave')).toEqual([{ account_id: 'a1', chat_id: 2 }])
   await waitFor(() => expect(view.queryByText('Garden')).toBeNull())
+})
+
+it('formats what is written and mentions people', async () => {
+  answers['chat.list'] = () => ({ chats: [chat(2, 'Garden', { kind: 'group' })] })
+  const ada = { id: 'u7', name: 'Ada L', handle: '', text: '@Ada L' }
+  const adam = { id: '', name: 'Adam', handle: 'adam', text: '@adam' }
+  answers['chat.members'] = ({ typed }) => ({ members: typed === 'zoe' ? [] : [adam, ada] })
+  const mine = message(11, 'big day', {
+    outgoing: true,
+    runs: [
+      { text: 'big', styles: ['bold'], url: '' },
+      { text: ' day', styles: [], url: '' },
+    ],
+    source: '**big** day',
+  })
+  answers['chat.messages'] = () => ({ ...page([mine]), chat: chat(2, 'Garden', { kind: 'group' }) })
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  fireEvent.click(await view.findByRole('button', { name: /Garden/ }))
+  const input = (await view.findByRole('textbox', { name: 'Message' })) as HTMLTextAreaElement
+  const type = (value: string) => fireEvent.change(input, { target: { value, selectionStart: value.length } })
+
+  type('hi @ad')
+  expect(await view.findAllByRole('option')).toHaveLength(2)
+  expect(called('chat.members').at(-1)).toEqual({ account_id: 'a1', chat_id: 2, typed: 'ad' })
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(input.value).toBe('hi @Ada L '))
+  expect(view.queryByRole('listbox')).toBeNull()
+  expect(called('chat.send')).toEqual([])
+
+  input.setSelectionRange(0, 2)
+  fireEvent.keyDown(input, { key: 'b', ctrlKey: !isMac, metaKey: isMac })
+  await waitFor(() => expect(input.value).toBe('**hi** @Ada L '))
+  input.setSelectionRange(2, 4)
+  fireEvent.click(view.getByRole('button', { name: 'Formatting' }))
+  fireEvent.click(await view.findByRole('button', { name: /Italic/ }))
+  await waitFor(() => expect(input.value).toBe('**_hi_** @Ada L '))
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+  expect(called('chat.send')[0]).toMatchObject({
+    text: '**_hi_** @Ada L ',
+    markup: true,
+    mentions: [{ text: '@Ada L', id: 'u7' }],
+  })
+  await waitFor(() => expect(input.value).toBe(''))
+
+  // A username says it all.
+  type('@')
+  fireEvent.click((await view.findAllByRole('option'))[0])
+  await waitFor(() => expect(input.value).toBe('@adam '))
+  type('@zoe')
+  await waitFor(() => expect(called('chat.members').at(-1).typed).toBe('zoe'))
+  expect(view.queryByRole('listbox')).toBeNull()
+
+  // A message is changed with its marks.
+  fireEvent.contextMenu(view.getByText('big'))
+  fireEvent.click(await view.findByRole('button', { name: 'Edit' }))
+  await waitFor(() => expect(input.value).toBe('**big** day'))
+  type('**big** night')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.edit')).toHaveLength(1))
+  expect(called('chat.edit')[0]).toEqual({
+    account_id: 'a1',
+    message_id: 11,
+    text: '**big** night',
+    markup: true,
+    mentions: [],
+  })
 })
 
 it('narrows the list to a space', async () => {

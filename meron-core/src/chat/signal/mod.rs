@@ -43,7 +43,7 @@ use std::time::Duration;
 use super::adapter::*;
 use super::model::{Command, Media, RemoteRef};
 use super::store::ChatStore;
-use account::Account;
+use account::{Account, Group};
 use network::{Link, Network, Servers, Unlinked};
 
 pub const SERVICE: &str = "signal";
@@ -216,6 +216,28 @@ impl ChatAdapter for SignalAdapter {
                 .context("Signal took too long to answer")?
         })
         .await
+    }
+
+    async fn members(
+        &self,
+        conversation: &str,
+        _typed: &str,
+        _sink: Sink,
+    ) -> Result<(Vec<Member>, bool)> {
+        let store = &self.shared.store;
+        let group = Group::load(store, conversation)?;
+        let mut members = Vec::new();
+        for id in group.context("nobody knows who is in it")?.members {
+            // Who has no name yet can't be told from others.
+            if let Some(name) = store.actor_name(&id)? {
+                members.push(Member {
+                    id,
+                    name,
+                    ..Member::default()
+                });
+            }
+        }
+        Ok((members, true))
     }
 
     fn can_download(&self) -> bool {
