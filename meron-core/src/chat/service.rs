@@ -239,6 +239,8 @@ struct Account {
     problem: String,
     /// How many are signing it out.
     leaving: AtomicUsize,
+    /// Whether it was to connect anew meanwhile, which waits for that.
+    put_off: AtomicBool,
     listening: Arc<Listening>,
     /// Keeps the account's own picture up to date, and fetches others.
     picture: Mutex<Option<tokio::task::JoinHandle<()>>>,
@@ -617,6 +619,7 @@ impl Chats {
             identity,
             problem,
             leaving: AtomicUsize::new(0),
+            put_off: AtomicBool::new(false),
             listening,
             picture: Mutex::new(picture),
             expiring,
@@ -1047,10 +1050,14 @@ impl Chats {
             self.run(id, service, store, Ok(adapter), None).await?;
             return Ok((id.into(), step));
         };
+        // It may have been connected anew since signing in began, and not have
+        // found out again.
+        let adding = sign_in.store.meta(ADDING)?.unwrap_or_default();
         let runtime = account.runtime.read().await;
-        let ended = runtime
-            .as_ref()
-            .is_some_and(|runtime| runtime.is_signed_out());
+        let ended = adding.split(' ').any(|ended| ended == known)
+            || runtime
+                .as_ref()
+                .is_some_and(|runtime| runtime.is_signed_out());
         drop(runtime);
         if !ended {
             if let Err(err) = sign_in.adapter.sign_out().await {
@@ -1122,6 +1129,33 @@ impl Chats {
         if self.asleep.swap(asleep, Ordering::SeqCst) == asleep {
             return;
         }
+        self.restart_all().await;
+    }
+
+    /// Have the accounts connect anew whenever the app's proxy is another one:
+    /// connections made before go on past it. The changes are
+    /// [`crate::proxy::changes`] from before the accounts were started.
+    pub fn follow_proxy(
+        self: &Arc<Self>,
+        mut changes: tokio::sync::watch::Receiver<Option<crate::proxy::ProxyConfig>>,
+    ) {
+        let chats = Arc::downgrade(self);
+        tokio::spawn(async move {
+            while changes.changed().await.is_ok() {
+                let Some(chats) = chats.upgrade() else {
+                    return;
+                };
+                let _adding = chats.adding.lock().await;
+                // Otherwise they do once they are woken.
+                if !chats.asleep.load(Ordering::SeqCst) {
+                    chats.restart_all().await;
+                }
+            }
+        });
+    }
+
+    /// For who holds `adding`.
+    async fn restart_all(&self) {
         let accounts: Vec<_> = {
             let running = self.running();
             running
@@ -1131,7 +1165,11 @@ impl Chats {
         };
         let restarts = accounts.into_iter().map(|(id, account)| async move {
             // One being signed out needs its connection to say so.
-            if account.paused || account.leaving.load(Ordering::SeqCst) > 0 {
+            if account.paused {
+                return;
+            }
+            if account.leaving.load(Ordering::SeqCst) > 0 {
+                account.put_off.store(true, Ordering::SeqCst);
                 return;
             }
             let heard = Some(account.listening.clone());
@@ -1142,13 +1180,21 @@ impl Chats {
         futures::future::join_all(restarts).await;
     }
 
-    /// Wait until everything the user sent has gone out, or for `limit`.
+    /// Wait until everything the user sent has gone out, or for `limit`. What an
+    /// account can't send for now, being paused or signed out, isn't waited for.
     pub async fn sends_done(&self, limit: Duration) {
         let waiting = async || {
-            let stores = self.stores(None).unwrap_or_default();
+            let accounts: Vec<_> = self.running().values().cloned().collect();
+            let mut stores = Vec::new();
+            for account in accounts {
+                let runtime = account.runtime.read().await;
+                if runtime.as_ref().is_some_and(|one| !one.is_signed_out()) {
+                    stores.push(account.store.clone());
+                }
+            }
             let waiting = tokio::task::spawn_blocking(move || {
                 let mut stores = stores.iter();
-                stores.any(|(_, store)| store.has_sends().unwrap_or(false))
+                stores.any(|store| store.has_sends().unwrap_or(false))
             });
             waiting.await.unwrap_or(false)
         };
@@ -1284,6 +1330,18 @@ impl Chats {
         };
         if let Err(err) = told {
             if !anyway {
+                let _adding = self.adding.lock().await;
+                drop(leaving);
+                let stays = account.leaving.load(Ordering::SeqCst) == 0
+                    && self
+                        .account(id)
+                        .is_ok_and(|now| Arc::ptr_eq(&now, &account));
+                if stays && account.put_off.load(Ordering::SeqCst) {
+                    let heard = Some(account.listening.clone());
+                    if let Err(err) = self.restart(id, account, heard).await {
+                        crate::mlog!(Level::Warn, "chat", "account {id}: {err:#}");
+                    }
+                }
                 return Err(err);
             }
             crate::mlog!(Level::Warn, "chat", "account {id}: signing out: {err:#}");

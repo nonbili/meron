@@ -253,6 +253,9 @@ impl TelegramAdapter {
                 if !matches!(found.peer, tl::enums::Peer::User(_)) {
                     bail!("{actor} is a group or channel, not a person.");
                 }
+                if peer_key(&found.peer) == format!("u{}", self.self_id()?) {
+                    bail!("That is you.");
+                }
                 converter.users(found.users);
                 // With what it takes to address it.
                 self.commit(&sink, converter.batch).await?;
@@ -355,7 +358,8 @@ impl TelegramAdapter {
         sink: Sink,
     ) -> Result<(Vec<Member>, bool)> {
         use tl::enums::{
-            ChannelParticipantsFilter, ChatFull, ChatParticipants, channels::ChannelParticipants,
+            ChannelParticipant as One, ChannelParticipantsFilter, ChatFull, ChatParticipants, Peer,
+            channels::ChannelParticipants,
         };
         let rpc = &*self.rpc;
         let id = conversation.get(1..).and_then(|id| id.parse().ok());
@@ -383,7 +387,23 @@ impl TelegramAdapter {
                 match fetch(rpc, &request).await.map_err(explained)? {
                     ChannelParticipants::Participants(found) => {
                         let all = many && typed.is_empty() && found.count <= MANY;
-                        (found.users, all)
+                        let there = found.participants.iter().filter_map(|one| match one {
+                            One::Participant(one) => Some(one.user_id),
+                            One::ParticipantSelf(one) => Some(one.user_id),
+                            One::Creator(one) => Some(one.user_id),
+                            One::Admin(one) => Some(one.user_id),
+                            One::Banned(tl::types::ChannelParticipantBanned {
+                                left: false,
+                                peer: Peer::User(user),
+                                ..
+                            }) => Some(user.user_id),
+                            One::Banned(_) | One::Left(_) => None,
+                        });
+                        let there: Vec<i64> = there.collect();
+                        // Whoever let them in comes along, and may have left.
+                        let mut users = found.users;
+                        users.retain(|user| there.contains(&user.id()));
+                        (users, all)
                     }
                     ChannelParticipants::NotModified => (Vec::new(), false),
                 }

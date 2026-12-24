@@ -33,7 +33,9 @@ async fn try_start(engine: &Engine, out: &Writer) -> anyhow::Result<()> {
     let listener = Arc::new(move |event| {
         let _ = news.send(event);
     });
+    let proxy = meron_core::proxy::changes();
     let chats = Chats::start(accounts, Box::new(BuiltIn), listener.clone()).await?;
+    chats.follow_proxy(proxy);
     let _ = engine.chats.set(chats);
     // A window that asked before now was told there are none.
     listener(News::Changed {

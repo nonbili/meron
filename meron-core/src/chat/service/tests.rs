@@ -1370,6 +1370,69 @@ async fn a_message_shows_what_its_link_leads_to() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ended_account_can_be_signed_in_to_again_from_another_app() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    f.server.end_session();
+    let ended = || async { f.ask("chat.accounts", json!({})).await["accounts"][0].clone() };
+    for _ in 0..500 {
+        if ended().await["signed_out"] == true {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(ended().await["signed_out"], true);
+
+    // What it can't send holds nothing up.
+    f.ask(
+        "chat.send",
+        json!({ "account_id": account, "chat_id": chat["id"], "text": "hi" }),
+    )
+    .await;
+    let done = f.chats.sends_done(Duration::from_secs(30));
+    let done = tokio::time::timeout(Duration::from_secs(5), done).await;
+    assert!(done.is_ok());
+
+    f.server.ended.store(false, Ordering::SeqCst);
+    let (attempt, _) = f.chats.begin_sign_in("fake").await.unwrap();
+    // Off to the browser, to allow it there.
+    f.chats.set_asleep(true).await;
+    let password = AuthInput::Password("secret".into());
+    let (id, _) = f.chats.continue_sign_in(&attempt, password).await.unwrap();
+    assert_eq!(id, account);
+    f.chats.set_asleep(false).await;
+    assert_eq!(ended().await["signed_out"], false);
+    assert_eq!(f.chats.accounts.list().unwrap(), [account.as_str()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_that_stays_after_all_connects_anew_if_it_was_to() {
+    let f = Fixture::new().await;
+    let id = f.sign_in().await;
+    let before = Arc::downgrade(&f.chats.account(&id).unwrap());
+    f.server.refuse_sign_out.store(true, Ordering::SeqCst);
+    let slow = f.server.slow_sign_out.lock().await;
+    let (chats, account) = (f.chats.clone(), id.clone());
+    let leaving = tokio::spawn(async move { chats.sign_out(&account, false).await });
+    eventually("it is being signed out", || {
+        f.server.signed_out.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    {
+        let _adding = f.chats.adding.lock().await;
+        f.chats.restart_all().await;
+    }
+    // Its connection is what says so.
+    assert!(before.upgrade().is_some());
+    drop(slow);
+    leaving.await.unwrap().unwrap_err();
+    assert!(before.upgrade().is_none());
+    assert_eq!(f.chats.account(&id).unwrap().problem, "");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn accounts_asleep_are_disconnected_and_go_on_once_awake() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;
@@ -1427,4 +1490,29 @@ async fn accounts_asleep_are_disconnected_and_go_on_once_awake() {
             .any(|(_, text)| text == "are you there?")
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_proxy_makes_accounts_connect_anew() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.push(Change::Conversation(ConversationPatch {
+        capabilities: Some(Capabilities::default()),
+        ..ConversationPatch::new("room")
+    }));
+    f.server.say_now("room", "before");
+    f.chat(|chat| chat["unread"] == 1).await;
+    let adapter = Arc::downgrade(f.chats.account(&account).unwrap().adapter.as_ref().unwrap());
+    let (changes, heard) = tokio::sync::watch::channel(None);
+    f.chats.follow_proxy(heard);
+    changes.send_replace(Some(crate::proxy::ProxyConfig {
+        kind: crate::proxy::ProxyKind::Socks5,
+        host: "proxy.example".into(),
+        port: 1080,
+        username: String::new(),
+        password: String::new(),
+    }));
+    eventually("the old connection is gone", || adapter.upgrade().is_none()).await;
+    f.server.say_now("room", "after");
+    f.chat(|chat| chat["unread"] == 2).await;
 }

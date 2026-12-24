@@ -22,6 +22,10 @@ const FINISH: Duration = Duration::from_secs(20);
 /// Nothing new for this long means that an account has caught up.
 const QUIET: Duration = Duration::from_secs(5);
 const CATCH_UP_AT_MOST: u64 = 60;
+/// How long an open verification keeps the accounts connected after it was last
+/// asked about. As long as one can take: the system may stop the dialog from
+/// asking while the user is in the other app.
+const VERIFYING_FOR: Duration = Duration::from_secs(10 * 60);
 
 /// A process has one store, so it has one set of accounts.
 static CHATS: OnceCell<Arc<Chats>> = OnceCell::const_new();
@@ -35,6 +39,10 @@ static WANTED: Mutex<Wanted> = Mutex::new(Wanted {
 static VISITS: AtomicUsize = AtomicUsize::new(0);
 static LAST_NEWS: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Until when a verification is held open. It is lost with the connection, and
+/// the other device may be an app on this very phone.
+static VERIFYING: Mutex<Option<Instant>> = Mutex::new(None);
+
 struct Wanted {
     foreground: bool,
     /// Whether the host keeps the app alive for messages.
@@ -43,7 +51,43 @@ struct Wanted {
 
 fn awake() -> bool {
     let wanted = WANTED.lock().unwrap_or_else(|err| err.into_inner());
-    wanted.foreground || wanted.watched || VISITS.load(Ordering::SeqCst) > 0
+    wanted.foreground || wanted.watched || VISITS.load(Ordering::SeqCst) > 0 || verifying()
+}
+
+fn verifying() -> bool {
+    let until = VERIFYING.lock().unwrap_or_else(|err| err.into_inner());
+    until.is_some_and(|until| until > Instant::now())
+}
+
+/// Stay connected while a verification is open, though its dialog may never say
+/// that it is over.
+fn hold_verification(chats: &'static Arc<Chats>, open: bool) {
+    let until = open.then(|| Instant::now() + VERIFYING_FOR);
+    let before = std::mem::replace(
+        &mut *VERIFYING.lock().unwrap_or_else(|err| err.into_inner()),
+        until,
+    );
+    if !open || before.is_some() {
+        return;
+    }
+    tokio::spawn(async move {
+        loop {
+            let left = {
+                let mut until = VERIFYING.lock().unwrap_or_else(|err| err.into_inner());
+                let left = until.map(|until| until.saturating_duration_since(Instant::now()));
+                let left = left.filter(|left| !left.is_zero());
+                if left.is_none() {
+                    *until = None;
+                }
+                left
+            };
+            match left {
+                Some(left) => tokio::time::sleep(left).await,
+                None => break,
+            }
+        }
+        wind_down(chats).await;
+    });
 }
 
 /// Keeps the accounts connected for as long as it is there.
@@ -87,7 +131,10 @@ async fn chats(data_dir: &str) -> Result<&'static Arc<Chats>> {
                 *LAST_NEWS.lock().unwrap_or_else(|err| err.into_inner()) = Some(Instant::now());
                 let _ = news.send(event);
             });
-            Chats::start_as(accounts, Box::new(BuiltIn), listener, !awake()).await
+            let proxy = crate::proxy::changes();
+            let chats = Chats::start_as(accounts, Box::new(BuiltIn), listener, !awake()).await?;
+            chats.follow_proxy(proxy);
+            anyhow::Ok(chats)
         })
         .await
 }
@@ -145,13 +192,19 @@ pub(crate) async fn run(data_dir: &str, command: &str, params: &Value) -> Result
             true => settle(chats(data_dir).await?).await,
             false => {
                 if let Some(chats) = CHATS.get() {
-                    settle(chats).await;
+                    wind_down(chats).await;
                 }
             }
         }
         return Ok(json!({ "ok": true }));
     }
-    let visit = Visit::new();
+    // What is only read needs no connection, and mustn't keep one either. A
+    // sign-in has its own, and asks every second while it waits.
+    let connects = !matches!(
+        command,
+        "chat.accounts" | "chat.list" | "chat.messages" | "chat.search" | "chat.signIn"
+    );
+    let visit = connects.then(Visit::new);
     let chats = match chats(data_dir).await {
         Ok(chats) => chats,
         // As where chat isn't available.
@@ -162,24 +215,26 @@ pub(crate) async fn run(data_dir: &str, command: &str, params: &Value) -> Result
         }
         Err(err) => return Err(err),
     };
-    // What is only read needs no connection.
-    let reads = matches!(
-        command,
-        "chat.accounts" | "chat.list" | "chat.messages" | "chat.search"
-    );
-    if !reads {
+    if connects {
         settle(chats).await;
     }
     let done = match command {
         "chat.catchUp" => {
             let seconds = params.get("seconds").and_then(Value::as_u64).unwrap_or(25);
-            catch_up(chats, Duration::from_secs(seconds.min(CATCH_UP_AT_MOST))).await?;
-            Ok(json!({ "ok": true }))
+            let limit = Duration::from_secs(seconds.min(CATCH_UP_AT_MOST));
+            let caught_up = catch_up(chats, limit).await;
+            caught_up.map(|()| json!({ "ok": true }))
         }
         _ => run_command(chats, command, params).await,
     };
+    if command == "chat.verify"
+        && let Ok(step) = &done
+    {
+        let kind = step["kind"].as_str().unwrap_or_default();
+        hold_verification(chats, matches!(kind, "waiting" | "compare" | "confirming"));
+    }
     drop(visit);
-    if !reads {
+    if connects {
         wind_down(chats).await;
     }
     done
@@ -201,4 +256,20 @@ async fn catch_up(chats: &Chats, limit: Duration) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_open_verification_keeps_the_accounts_awake_for_a_while() {
+        let hold = |until| *VERIFYING.lock().unwrap() = until;
+        hold(Some(Instant::now() + VERIFYING_FOR));
+        assert!(awake());
+        hold(Some(Instant::now()));
+        assert!(!verifying());
+        hold(None);
+        assert!(!verifying());
+    }
 }

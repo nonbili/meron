@@ -82,7 +82,7 @@ zeroize = "1"
 # work inside. Not grammers-client, and not grammers-session's own storage, whose
 # libsql brings a second SQLite.
 grammers-crypto = "=0.12.0"
-grammers-mtsender = { version = "=0.12.0", default-features = false }
+grammers-mtsender = { version = "=0.12.0", default-features = false, features = ["proxy"] }
 grammers-session = { version = "=0.12.0", default-features = false }
 grammers-tl-types = { version = "=0.12.0", features = ["tl-mtproto"] }
 # Signal: the parts presage is made of, without presage, which acknowledges

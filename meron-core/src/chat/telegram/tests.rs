@@ -1377,10 +1377,25 @@ async fn those_in_a_group_can_be_mentioned() {
     bob.username = Some("bob_b".into());
     let mut gone = user(73, "");
     gone.deleted = true;
-    let users = || [&ada, &bob, &gone].map(|user| user.clone().into()).to_vec();
+    // Let the others in, and left.
+    let inviter = user(74, "Eve");
+    let users = || {
+        [&ada, &bob, &gone, &inviter]
+            .map(|user| user.clone().into())
+            .to_vec()
+    };
+    let there = || {
+        let one = |user_id| tl::types::ChannelParticipant {
+            user_id,
+            date: 0,
+            subscription_until_date: None,
+            rank: None,
+        };
+        [71, 72, 73].map(|id| one(id).into()).to_vec()
+    };
     let found = tl::types::channels::ChannelParticipants {
         count: 3,
-        participants: Vec::new(),
+        participants: there(),
         chats: Vec::new(),
         users: users(),
     };
@@ -1407,7 +1422,7 @@ async fn those_in_a_group_can_be_mentioned() {
     // The whole list, and a chat with one of them.
     let few = tl::types::channels::ChannelParticipants {
         count: 2,
-        participants: Vec::new(),
+        participants: there(),
         chats: Vec::new(),
         users: users(),
     };
@@ -1447,6 +1462,13 @@ async fn those_in_a_group_can_be_mentioned() {
     let found = resolved(peer("u72"), vec![], vec![bob.clone().into()]);
     server.answer::<f::contacts::ResolveUsername>(found);
     assert_eq!(write("@bob_b").await.unwrap().as_deref(), Some("u72"));
+
+    // One's own name, as somebody else may write it.
+    let me = adapter.self_id().unwrap();
+    let found = resolved(peer(&format!("u{me}")), vec![], vec![user(me, "Me").into()]);
+    server.answer::<f::contacts::ResolveUsername>(found);
+    let err = write("@me").await.unwrap_err();
+    assert_eq!(err.to_string(), "That is you.");
 
     // They can be named in a message now.
     let content = Content {

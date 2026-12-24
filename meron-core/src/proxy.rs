@@ -16,9 +16,10 @@
 
 use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
-use std::sync::RwLock;
+use std::sync::{LazyLock, RwLock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 
 /// Settings-table key holding the app-wide proxy (see [`parse_global`]).
 pub const SETTING_KEY: &str = "proxy";
@@ -190,8 +191,18 @@ static GLOBAL: RwLock<Option<ProxyConfig>> = RwLock::new(None);
 /// the new setting takes effect as those reconnect.
 pub fn set_global(cfg: Option<ProxyConfig>) {
     if let Ok(mut slot) = GLOBAL.write() {
-        *slot = cfg;
+        *slot = cfg.clone();
     }
+    CHANGES.send_if_modified(|now| std::mem::replace(now, cfg.clone()) != cfg);
+}
+
+static CHANGES: LazyLock<watch::Sender<Option<ProxyConfig>>> =
+    LazyLock::new(|| watch::Sender::new(None));
+
+/// Hears of a new app-wide proxy, for connections that are to move to it at
+/// once.
+pub fn changes() -> watch::Receiver<Option<ProxyConfig>> {
+    CHANGES.subscribe()
 }
 
 /// Serializes the tests that write the process-global slot; the default test
@@ -262,6 +273,11 @@ async fn http_connect(
     host: &str,
     port: u16,
 ) -> Result<()> {
+    // An IPv6 address goes in brackets, or its end would pass for the port.
+    let host = match host.contains(':') && !host.starts_with('[') {
+        true => format!("[{host}]"),
+        false => host.to_string(),
+    };
     let mut req = format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n");
     if !proxy.username.is_empty() {
         use base64::Engine as _;
@@ -763,6 +779,24 @@ mod tests {
         // base64("user:pass")
         assert!(
             req.contains("Proxy-Authorization: Basic dXNlcjpwYXNz\r\n"),
+            "{req:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn http_connect_puts_ipv6_addresses_in_brackets() {
+        let (port, server) = with_proxy_server(|_req| b"HTTP/1.1 200 OK\r\n\r\n".to_vec()).await;
+        let proxy = ProxyConfig {
+            kind: ProxyKind::Http,
+            host: "127.0.0.1".into(),
+            port,
+            username: String::new(),
+            password: String::new(),
+        };
+        connect_through(&proxy, "2001:db8::1", 443).await.unwrap();
+        let req = String::from_utf8(server.await.unwrap()).unwrap();
+        assert!(
+            req.starts_with("CONNECT [2001:db8::1]:443 HTTP/1.1\r\n"),
             "{req:?}"
         );
     }

@@ -14,6 +14,7 @@ mod convert;
 mod files;
 mod history;
 mod receiver;
+mod relay;
 mod rpc;
 mod send;
 mod session;
@@ -37,6 +38,7 @@ use tokio::time::Instant;
 use super::adapter::*;
 use super::model::{Command, LinkPreview, Media, RemoteRef};
 use super::store::ChatStore;
+use relay::Relay;
 use rpc::Rpc;
 use session::{Peers, StoreSession};
 
@@ -112,6 +114,7 @@ impl TelegramAdapter {
     /// Connects on the first request.
     pub fn new(store: Arc<ChatStore>, credentials: ApiCredentials) -> Result<Self> {
         let session = Arc::new(StoreSession::load(store.clone(), credentials.test_servers)?);
+        let relay = crate::proxy::global().map(Relay::start).transpose()?;
         let params = ConnectionParams {
             device_model: "Meron".into(),
             app_version: env!("CARGO_PKG_VERSION").into(),
@@ -119,10 +122,15 @@ impl TelegramAdapter {
             // to wait in.
             retry_policy: Box::new(NoRetries),
             updates_channel_capacity: NonZeroUsize::new(UPDATE_QUEUE).expect("not zero"),
+            proxy_url: relay.as_ref().map(|relay| relay.url.clone()),
             ..ConnectionParams::default()
         };
         let pool = SenderPool::with_configuration(session.clone(), credentials.id, params);
-        let connection = tokio::spawn(pool.runner.run()).abort_handle();
+        let connection = tokio::spawn(async move {
+            let _relay = relay;
+            pool.runner.run().await
+        })
+        .abort_handle();
         let rpc = Arc::new(rpc::Network {
             handle: pool.handle.thin.clone(),
             session,
