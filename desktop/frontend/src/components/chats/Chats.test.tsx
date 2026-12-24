@@ -173,6 +173,7 @@ afterEach(() => {
     verifying: '',
     joining: false,
     archived: false,
+    requests: false,
     loadError: '',
     selected: '',
     account: '',
@@ -1255,7 +1256,9 @@ it('asks what to do about an invitation', async () => {
       <ChatPane />
     </>,
   )
-  fireEvent.click(await view.findByRole('button', { name: /Club.*Invited by Carol/ }))
+  fireEvent.click(await view.findByRole('button', { name: /^Requests/ }))
+  // Marked, since the account's badge counts it.
+  fireEvent.click(await view.findByRole('button', { name: /Club.*Invited by Carol.*1 unread/ }))
   expect(await view.findByText('Carol invited you to this chat.')).toBeTruthy()
   expect(view.queryByRole('textbox', { name: 'Message' })).toBeNull()
   list = [{ ...invited, invited: false }, chat(1, 'Bob')]
@@ -1271,6 +1274,61 @@ it('asks what to do about an invitation', async () => {
   expect(view.queryByText('Club')).toBeNull()
 })
 
+it('lists the chats that wait for an answer apart', async () => {
+  const club = chat(3, 'Club', { kind: 'group', invited: true, invited_by: 'Carol', last_date: 0 })
+  const eve = chat(4, 'Eve', { request: true, unread: 2 })
+  const mal = chat(5, 'Mal', { request: true, unread: 7, muted: true })
+  const bob = chat(1, 'Bob', { pinned: true })
+  let list = [bob, eve, mal, club]
+  answers['chat.list'] = () => ({ chats: list, folders: [] })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  const row = await view.findByRole('button', { name: /^Requests/ })
+  expect(row.textContent).toBe('RequestsEve, Mal, Club3')
+  expect(view.getAllByRole('listitem')[0].contains(row)).toBe(true)
+  expect(view.getAllByRole('listitem')).toHaveLength(2)
+
+  // A search finds them by name.
+  const search = view.getByLabelText('Search chats and messages')
+  fireEvent.change(search, { target: { value: 'clu' } })
+  expect(view.getByRole('button', { name: /^Club|Invited by Carol/ })).toBeTruthy()
+  expect(view.queryByRole('button', { name: /^Requests/ })).toBeNull()
+  fireEvent.change(search, { target: { value: '' } })
+
+  fireEvent.click(view.getByRole('button', { name: /^Requests/ }))
+  expect(view.getByRole('heading', { name: 'Requests' })).toBeTruthy()
+  expect(view.getAllByRole('listitem')).toHaveLength(3)
+  expect(view.queryByRole('button', { name: /Bob/ })).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'Back' }))
+  expect(view.getByRole('button', { name: /Bob/ })).toBeTruthy()
+
+  // With all answered it goes back by itself, and stays there for a later one.
+  fireEvent.click(view.getByRole('button', { name: /^Requests/ }))
+  list = [bob]
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [3, 4, 5] }))
+  expect(await view.findByRole('button', { name: /Bob/ })).toBeTruthy()
+  list = [bob, club]
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [3] }))
+  expect(await view.findByRole('button', { name: /^Requests/ })).toBeTruthy()
+  expect(view.getByRole('button', { name: /Bob/ })).toBeTruthy()
+})
+
+it('shows the chats of another account, not its requests', async () => {
+  twoAccounts()
+  const waiting = (id: number, account_id: string) =>
+    chat(id, 'Club', { account_id, kind: 'group', invited: true, invited_by: 'Carol' })
+  const chats = [chat(1, 'Bob'), chat(2, 'Garden', { account_id: 'a2' }), waiting(3, 'a1'), waiting(4, 'a2')]
+  answers['chat.list'] = () => ({ chats, folders: [] })
+  stop = watchChats()
+  const view = render(<ChatsList />)
+  await waitFor(() => expect(chats$.accounts.peek()).toHaveLength(2))
+  act(() => openChats('a1'))
+  fireEvent.click(await view.findByRole('button', { name: /^Requests/ }))
+  expect(view.queryByRole('button', { name: /Bob/ })).toBeNull()
+  act(() => openChats('a2'))
+  expect(view.getByRole('button', { name: /Garden/ })).toBeTruthy()
+})
+
 it('asks what to do about a stranger', async () => {
   const stranger = chat(3, 'Eve', { request: true, can_send: false, can_react: false })
   let list = [stranger, chat(1, 'Bob')]
@@ -1284,6 +1342,7 @@ it('asks what to do about a stranger', async () => {
       <AppConfirm />
     </>,
   )
+  fireEvent.click(await view.findByRole('button', { name: /^Requests/ }))
   fireEvent.click(await view.findByRole('button', { name: /Eve.*Message request/ }))
   expect(await view.findByText(/^Eve wants to write to you/)).toBeTruthy()
   expect(await view.findByText('hi')).toBeTruthy()
