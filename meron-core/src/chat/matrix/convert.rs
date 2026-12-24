@@ -103,7 +103,7 @@ impl<'a> Converter<'a> {
         })
     }
 
-    fn push(&mut self, change: Change) {
+    pub fn push(&mut self, change: Change) {
         self.batch.changes.push(change);
     }
 

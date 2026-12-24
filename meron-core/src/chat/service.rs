@@ -227,8 +227,7 @@ pub struct Chats {
     adding: tokio::sync::Mutex<()>,
     /// How many files may be fetched at once.
     downloads: tokio::sync::Semaphore,
-    /// Held while asking who is in a chat.
-    members: tokio::sync::Mutex<members::Known>,
+    members: Mutex<members::Known>,
 }
 
 /// After this long it is no longer true.
@@ -257,7 +256,7 @@ impl Chats {
             listener,
             running: Mutex::default(),
             sign_ins: Mutex::default(),
-            members: tokio::sync::Mutex::default(),
+            members: Mutex::default(),
             adding: Default::default(),
             downloads: tokio::sync::Semaphore::new(DOWNLOADS),
         });
@@ -633,8 +632,8 @@ impl Chats {
                 })
                 .collect()
         };
-        let mut known = self.members.lock().await;
-        if let Some(all) = known.get(id, &conversation) {
+        let known = || self.members.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(all) = known().get(id, &conversation) {
             return Ok(suggest(all));
         }
         let ask = self.while_running(id, async |runtime| {
@@ -644,7 +643,7 @@ impl Chats {
         Ok(match answer.map_err(anyhow::Error::from).flatten() {
             Ok((all, true)) => {
                 let found = suggest(&all);
-                known.put(id, &conversation, all, false);
+                known().put(id, &conversation, all, false);
                 found
             }
             Ok((some, false)) => suggest(&some),
@@ -655,7 +654,7 @@ impl Chats {
                     "asking who is in a chat: {err:#}"
                 );
                 let found = suggest(&recent);
-                known.put(id, &conversation, recent.clone(), true);
+                known().put(id, &conversation, recent.clone(), true);
                 found
             }
         })

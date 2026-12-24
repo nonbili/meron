@@ -274,7 +274,7 @@ impl ChatStore {
             .conn()
             .prepare_cached(
                 "SELECT count(*) FROM conversations
-                 WHERE archived = 0 AND (invited_by <> '' OR unread > 0 AND muted_until <= ?1
+                 WHERE archived = 0 AND hidden = 0 AND (invited_by <> '' OR unread > 0 AND muted_until <= ?1
                    AND (mentions_only = 0 OR EXISTS (
                      SELECT 1 FROM messages WHERE conversation_id = conversations.id
                        AND mentions_me = 1 AND outgoing = 0 AND position > COALESCE(
@@ -295,7 +295,7 @@ impl ChatStore {
                 "SELECT EXISTS (
                    SELECT 1 FROM messages m JOIN conversations c ON c.id = m.conversation_id
                    WHERE m.id = ?1 AND NOT m.outgoing
-                     AND c.unread > 0 AND c.archived = 0 AND c.muted_until <= ?2
+                     AND c.unread > 0 AND c.archived = 0 AND c.hidden = 0 AND c.muted_until <= ?2
                      AND (c.mentions_only = 0 OR m.mentions_me = 1)
                      AND m.position > max(
                        COALESCE((SELECT position FROM read_markers

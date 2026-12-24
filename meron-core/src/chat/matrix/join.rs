@@ -4,11 +4,12 @@ use anyhow::{Context, Result, bail};
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::atomic::Ordering;
 
 use super::Shared;
 use super::convert::announced;
 use super::http::{Client, Refused, escaped, found, path, refused};
-use super::room::{INVITES, LEAVING, MUTED, ROOM, Room, load, muted_by, write};
+use super::room::{INVITES, MUTED, ROOM, Room, load, muted_by, write};
 use crate::chat::adapter::{Action, ChangeBatch, Sink};
 use crate::chat::model::{Capabilities, Change, ConversationKind, ConversationPatch};
 
@@ -200,18 +201,24 @@ impl Shared {
             Action::Archive { .. } => bail!("Matrix has no archive"),
             Action::Leave { conversation } => {
                 // Before the server says so to whatever syncs meanwhile.
-                let leaving = |leaving: Option<&bool>| write(LEAVING, &conversation, leaving);
-                self.store.write_private(&[leaving(Some(&true))?])?;
+                self.leaving().insert(conversation.clone(), None);
                 let to = path(&["rooms", &conversation, "leave"]);
-                if let Err(err) = client.post(&to, &json!({})).await
+                if let Err(err) = client.post(&to, &json!({})).await {
+                    // No news of it is to come.
+                    self.leaving().remove(&conversation);
                     // It was left elsewhere, or the server doesn't have it any more.
-                    && !refused(&err).is_some_and(|refused| matches!(refused.status, 403 | 404))
-                {
-                    self.store.write_private(&[leaving(None)?])?;
-                    return Err(err);
+                    if !refused(&err).is_some_and(|refused| matches!(refused.status, 403 | 404)) {
+                        return Err(err);
+                    }
+                }
+                // Not while something from before it is being taken in.
+                let turn = self.turn(&self.session()?).await?;
+                if let Some(agreed) = self.leaving().get_mut(&conversation) {
+                    *agreed = Some(self.asked.load(Ordering::Relaxed));
                 }
                 let left = Change::ConversationLeft(conversation);
                 sink.commit(ChangeBatch::new(vec![left])).await?;
+                turn.done();
                 Ok(None)
             }
         }
@@ -323,7 +330,8 @@ impl Shared {
     async fn appears(&self, id: &str, with: Option<String>, sink: &Sink) -> Result<()> {
         let session = self.session()?;
         let turn = self.turn(&session).await?;
-        if load::<Room>(&self.store, ROOM, id)?.is_none_or(|room| room.left) {
+        let was_leaving = self.leaving().remove(id).is_some();
+        if was_leaving || load::<Room>(&self.store, ROOM, id)?.is_none_or(|room| room.left) {
             let patch = ConversationPatch {
                 kind: with.is_some().then_some(ConversationKind::Direct),
                 title: with,
@@ -332,9 +340,8 @@ impl Shared {
                 capabilities: Some(Capabilities::default()),
                 ..ConversationPatch::new(id)
             };
-            let mut batch = ChangeBatch::new(vec![Change::Conversation(patch)]);
-            batch.private.push(write::<bool>(LEAVING, id, None)?);
-            sink.commit(batch).await?;
+            sink.commit(ChangeBatch::new(vec![Change::Conversation(patch)]))
+                .await?;
         }
         turn.done();
         Ok(())

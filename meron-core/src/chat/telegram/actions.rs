@@ -121,7 +121,11 @@ impl TelegramAdapter {
                 bail!("Telegram has no such invitations")
             }
             Action::Leave { conversation } => {
-                self.leave(&conversation).await?;
+                self.peers.leave(&conversation);
+                if let Err(err) = self.leave(&conversation).await {
+                    self.peers.stay(&conversation);
+                    return Err(err);
+                }
                 let left = Change::ConversationLeft(conversation);
                 self.commit(&sink, ChangeBatch::new(vec![left])).await?;
                 return Ok(None);
@@ -233,6 +237,7 @@ impl TelegramAdapter {
             "That isn't an address. It can be a @name, a phone number with its country code, or \
              a t.me link.",
         )?;
+        self.peers.forget_left();
         let mut converter = Converter::new(self.self_id()?, &self.peers);
         let found = match address {
             Address::Invitation(hash) => {

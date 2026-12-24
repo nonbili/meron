@@ -41,6 +41,8 @@ impl Shared {
             || conversation == me
             || self.store.private(ACCEPTED, conversation)?.is_none()
             || self.store.private(BLOCKED, conversation)?.is_some()
+            // Some may have left the group since.
+            || !self.knows_members(conversation)?
         {
             return Ok(());
         }

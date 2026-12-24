@@ -14,6 +14,8 @@ export function useMentions(chat: Chat, put: (start: number, end: number, member
   const asked = useRef(0)
   /** One at a time: the next has what was typed since. */
   const asking = useRef<string | null>(null)
+  /** Where the name being typed ends. */
+  const caret = useRef(0)
   const active = useRef<HTMLButtonElement>(null)
 
   const close = () => {
@@ -21,9 +23,15 @@ export function useMentions(chat: Chat, put: (start: number, end: number, member
     setSuggested(null)
   }
 
-  const look = (text: string, caret: number) => {
-    const at = chat.kind === 'direct' ? null : mentionAt(text, caret)
-    if (!at) return close()
+  /** Elsewhere, what is typed next isn't the name any more. */
+  const moved = (start: number, end: number) => {
+    if (start !== caret.current || end !== start) close()
+  }
+
+  const look = (text: string, at: number) => {
+    caret.current = at
+    const found = chat.kind === 'direct' ? null : mentionAt(text, at)
+    if (!found) return close()
     const turn = ++asked.current
     const ask = async (typed: string) => {
       asking.current = typed
@@ -45,9 +53,9 @@ export function useMentions(chat: Chat, put: (start: number, end: number, member
         await new Promise((resolve) => setTimeout(resolve, 60))
         if (turn !== asked.current) return
       }
-      const members = await ask(at.typed)
+      const members = await ask(found.typed)
       if (turn !== asked.current) return
-      setSuggested(members.length ? { start: at.start, end: caret, members, active: 0 } : null)
+      setSuggested(members.length ? { start: found.start, end: at, members, active: 0 } : null)
     }
     void start()
   }
@@ -103,5 +111,5 @@ export function useMentions(chat: Chat, put: (start: number, end: number, member
       ))}
     </div>
   )
-  return { look, close, onKey, list }
+  return { look, moved, close, onKey, list }
 }

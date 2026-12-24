@@ -1257,7 +1257,11 @@ fn a_chat_that_was_left_comes_back_with_its_messages() {
     fixture.commit(vec![Change::ConversationLeft("room".into())]);
     assert_eq!(fixture.store.conversation(id).unwrap(), None);
     assert!(fixture.store.search("before", None, 5).unwrap().is_empty());
+    // One that comes late is no news.
+    fixture.commit(vec![Change::Message(message(2, "late"))]);
     assert_eq!(fixture.store.unread_chats().unwrap(), 0);
+    let late = fixture.store.message_id(&message(2, "").refs[0]).unwrap();
+    assert!(!fixture.store.is_news(late.unwrap()).unwrap());
     let patch = |joined| ConversationPatch {
         joined: Some(joined),
         ..ConversationPatch::new("room")

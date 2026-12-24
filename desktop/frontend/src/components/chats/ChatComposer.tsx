@@ -83,8 +83,15 @@ export function ChatComposer({
 
   const typing = useTyping(chat)
   const change = (value: string) => {
-    if (editing) return setEdited(value)
+    // A name that was taken out again doesn't mean anybody when typed later.
+    const named = (all: Mention[]) => all.filter((mention) => value.includes(mention.text))
+    if (editing) {
+      added.current = named(added.current)
+      return setEdited(value)
+    }
     typing.typed(value)
+    const known = drafts$.mentions[key].peek()
+    if (known) drafts$.mentions[key].set(named(known))
     if (value) drafts$.text[key].set(value)
     else drafts$.text[key].delete()
   }
@@ -267,6 +274,9 @@ export function ChatComposer({
             change(event.target.value)
             mentions.look(event.target.value, event.target.selectionStart)
           }}
+          onSelect={({ currentTarget: { selectionStart, selectionEnd } }) =>
+            mentions.moved(selectionStart, selectionEnd)
+          }
           onBlur={mentions.close}
           onPaste={paste}
           onKeyDown={(event) => {
