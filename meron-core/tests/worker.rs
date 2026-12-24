@@ -54,6 +54,10 @@ fn profile(name: &str) -> PathBuf {
 }
 
 fn worker(dir: &Path, keyring_off: bool) -> Child {
+    worker_command(dir, keyring_off).spawn().unwrap()
+}
+
+fn worker_command(dir: &Path, keyring_off: bool) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_meron-core"));
     command
         .env_clear()
@@ -69,7 +73,7 @@ fn worker(dir: &Path, keyring_off: bool) -> Child {
     if keyring_off {
         command.env("MERON_KEYRING", "off");
     }
-    command.spawn().unwrap()
+    command
 }
 
 /// Everything the worker wrote, once it has exited.
@@ -304,6 +308,52 @@ fn a_worker_keeps_an_outbox_for_the_servers_scheduler() {
             .is_some_and(|message| message.contains("too much mail")),
         "{refused:?}"
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A task due on a day is reminded of at nine in the user's zone, `TZ`,
+/// wherever the server is.
+#[test]
+fn a_worker_reminds_in_the_users_time_zone() {
+    let tokyo = chrono::FixedOffset::east_opt(9 * 3600).unwrap();
+    let day = (chrono::Utc::now().with_timezone(&tokyo) + chrono::Duration::days(3)).date_naive();
+    let at = |hour| {
+        day.and_hms_opt(hour, 0, 0)
+            .unwrap()
+            .and_local_timezone(tokyo)
+            .unwrap()
+            .timestamp()
+    };
+    let dir = profile("reminders");
+    let mut command = worker_command(&dir, true);
+    let mut child = command.env("TZ", "Asia/Tokyo").spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "bootstrap": {} })).unwrap();
+    // One at a time: requests run side by side.
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut ask = |id: u64, method: &str, params: Value| {
+        writeln!(
+            stdin,
+            "{}",
+            json!({ "id": id, "method": method, "params": params })
+        )
+        .unwrap();
+        lines
+            .by_ref()
+            .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+            .find(|line| line["id"] == id)
+            .unwrap()
+    };
+    let created = ask(
+        1,
+        "tasks.create",
+        json!({ "title": "Pay the harbour dues", "due_at": at(0) }),
+    );
+    assert!(created["error"].is_null(), "{created}");
+    let answer = ask(2, "worker.reminders", json!({}));
+    assert_eq!(answer["result"], json!({ "due": [], "next": at(9) }));
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -130,12 +130,25 @@ async function callGateway(command: string, payload: unknown): Promise<unknown> 
   return body.result
 }
 
+/** The page's events. One that can show reminders (gatewayNotifications.ts)
+ *  says so: the gateway keeps those due for one that does. */
+function gatewayEventsUrl() {
+  const shows =
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'granted' &&
+    window.isSecureContext &&
+    'serviceWorker' in navigator
+  return shows ? '/api/events?reminders=1' : '/api/events'
+}
+
 /** One event stream for the page, opened by the first subscriber. */
 function gatewayEvents() {
   const listeners = new Map<string, Set<Listener>>()
   let source: EventSource | null = null
+  let url = ''
   const open = () => {
-    source = new EventSource('/api/events', { withCredentials: true })
+    url = gatewayEventsUrl()
+    source = new EventSource(url, { withCredentials: true })
     source.onmessage = (message) => {
       let line: { event?: string; detail?: unknown }
       try {
@@ -153,6 +166,17 @@ function gatewayEvents() {
       }
     }
   }
+  // Notifications allowed or blocked while the page is open: it says so anew.
+  void navigator.permissions
+    ?.query({ name: 'notifications' })
+    .then((permission) =>
+      permission.addEventListener('change', () => {
+        if (!source || url === gatewayEventsUrl()) return
+        source.close()
+        open()
+      }),
+    )
+    .catch(() => {})
   return (name: string, listener: Listener) => {
     if (!source) open()
     let set = listeners.get(name)

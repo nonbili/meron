@@ -344,7 +344,7 @@ func profileDisplayName(p serverProfile) string {
 }
 
 // runEvents relays the server's event stream to the page, and its new mail
-// to the desktop's notifications, reconnecting until the session ends.
+// and reminders to the desktop's notifications, reconnecting until the session ends.
 func (s *serverSession) runEvents() {
 	if s.wait(s.ctx) != nil {
 		return
@@ -378,9 +378,12 @@ func (s *serverSession) onEvent(name string, detail any) {
 		return
 	}
 	wailsRuntime.EventsEmit(s.app.ctx, name, detail)
-	if name == "mail.newMessages" {
+	switch name {
+	case "mail.newMessages":
 		// Not withdrawn once read: that asks this computer's store.
 		s.app.deliverNewMail(detail, s.profile.TokenKey)
+	case "reminder.due":
+		s.app.deliverServerReminder(detail)
 	}
 }
 

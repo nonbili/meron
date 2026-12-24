@@ -283,6 +283,35 @@ pub fn claim(conn: &Connection, key: &str, now: i64) -> Result<Option<Reminder>>
     Ok(reminder)
 }
 
+/// The most due reminders one [`take_due`] claims, as a plan lists.
+const MAX_DUE: usize = 64;
+
+/// Claim every reminder due by `now`, and say when the next one is, in the
+/// 30 days a plan covers: what a multi-user server's scheduler asks of a
+/// user's worker once it has somewhere to show them.
+pub fn take_due(conn: &Connection, now: i64) -> Result<(Vec<Reminder>, Option<i64>)> {
+    let tx = conn.unchecked_transaction()?;
+    let mut due = plan(&tx, now - DAY, now + 30 * DAY, now)?;
+    let later = due.split_off(due.partition_point(|reminder| reminder.at <= now));
+    let mut next = later.first().map(|reminder| reminder.at);
+    if due.len() > MAX_DUE {
+        due.truncate(MAX_DUE);
+        next = Some(now);
+    }
+    for reminder in &due {
+        tx.execute(
+            "INSERT OR IGNORE INTO reminder_deliveries(key, delivered_at) VALUES(?1, ?2)",
+            params![reminder.key, now],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM reminder_deliveries WHERE delivered_at < ?1 AND key <> ?2",
+        params![now - 60 * DAY, START_KEY],
+    )?;
+    tx.commit()?;
+    Ok((due, next))
+}
+
 pub fn dispatch(conn: &Connection, method: &str, p: &Value) -> Result<Value> {
     let now = store::now_unix();
     if method == "reminders.skipPast" {

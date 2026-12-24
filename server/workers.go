@@ -60,6 +60,10 @@ type Pool struct {
 	// the refresh token it had; nil sees none.
 	onSecrets func(s *Session, detail json.RawMessage, grant string)
 
+	// timeZone is the zone a user's worker runs in, empty for the server's;
+	// nil has them all in that.
+	timeZone func(user string) string
+
 	// slotsTaken counts the worker slots in use, slotQueue has the workers
 	// waiting for one, each told by its channel closing (takeSlot), and
 	// evicting counts those evicted for them that still hold theirs. One lock
@@ -622,6 +626,11 @@ func (w *worker) run(s *Session) {
 	if err != nil {
 		fail(err)
 		return
+	}
+	if w.pool.timeZone != nil {
+		if zone := w.pool.timeZone(w.user); zone != "" {
+			cmd.Env = append(cmd.Env, "TZ="+zone)
+		}
 	}
 	cmd.Stderr = &prefixWriter{prefix: "worker " + w.user[:8] + ": "}
 	if brokered {

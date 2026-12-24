@@ -42,7 +42,9 @@
 //! runs in the background: no IDLE, body prefetch, polls or device sync, and mail
 //! kept to send later goes when the server's own scheduler has a worker send it
 //! (`worker.outboxRun`; `worker.outboxNext` says when, and it forwards neither
-//! from a client). On closing stdin the worker finishes the requests it was
+//! from a client). Reminders of tasks and events likewise: `worker.reminders`
+//! claims those due, for the server to show, and says when the next is. The
+//! user's days and hours are those of the zone in `TZ`. On closing stdin the worker finishes the requests it was
 //! given, and the work they started, then exits.
 
 use std::collections::HashMap;

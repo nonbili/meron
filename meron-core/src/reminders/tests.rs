@@ -574,3 +574,27 @@ fn all_day_alerts_fire_at_nine_on_the_day_or_days_before() {
     let value = calendar::events::update_event(&conn, &id, &timed).unwrap();
     assert_eq!(value["event"]["alerts"], Value::Null);
 }
+
+#[test]
+fn a_servers_scheduler_takes_what_is_due_once_and_learns_when_the_next_is() {
+    let (_dir, conn) = db();
+    let now = store::now_unix();
+    assert!(take_due(&conn, now).unwrap().0.is_empty());
+    for (title, at) in [
+        ("Soon", now + 60),
+        ("Sooner", now + 30),
+        ("Later", now + DAY),
+    ] {
+        let task = crate::tasks::create_task(&conn, "", title, "", at, "", "", "").unwrap();
+        store::set_task_due_time(&conn, task["task"]["id"].as_str().unwrap(), true).unwrap();
+    }
+    let (due, next) = take_due(&conn, now).unwrap();
+    assert!(due.is_empty());
+    assert_eq!(next, Some(now + 30));
+    let (due, next) = take_due(&conn, now + 60).unwrap();
+    let titles: Vec<_> = due.iter().map(|due| due.title.as_str()).collect();
+    assert_eq!(titles, ["Sooner", "Soon"]);
+    assert_eq!(next, Some(now + DAY));
+    assert!(take_due(&conn, now + 60).unwrap().0.is_empty());
+    assert_eq!(take_due(&conn, now + DAY).unwrap().1, None);
+}

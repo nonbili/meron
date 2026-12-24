@@ -152,6 +152,8 @@ type Server struct {
 	syncs  coalesce
 	pollMu sync.Mutex
 	polled map[string]time.Time
+	// reminders has whose tasks and events are reminded of, and when.
+	reminders *Reminders
 	// neverEnded is the end of the sessions background work runs as.
 	neverEnded chan struct{}
 	// syncEnds hands the end of an INBOX's sync to a background sync waiting
@@ -180,6 +182,7 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		},
 		guard:      newNetGuard(cfg),
 		neverEnded: make(chan struct{}),
+		reminders:  newReminders(),
 	}
 	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
 		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
@@ -189,6 +192,8 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 	}
 	srv.watchers.accessToken = srv.accessToken
 	pool.onSecrets = srv.keepRenewed
+	pool.onEvent = srv.workerEvent
+	pool.timeZone = users.timeZone
 	pool.latest = srv.latestSecret
 	srv.watchers.rejected = srv.passwordRefused
 	srv.watchers.changed = srv.mailChanged
@@ -633,6 +638,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		s.pushCommand(w, r, session, request.Method, request.Params)
 		return
 	}
+	if userCommands[request.Method] {
+		s.userCommand(w, session, request.Params)
+		return
+	}
 	// The user's cache: where their mail's files and uploads are.
 	profile := cacheDir(s.cfg.Cache, session.User)
 	if answer, ok := composerAnswers[request.Method]; ok {
@@ -716,6 +725,9 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 			if written, ok := writtenPrefs(pref.Key, result); ok {
 				s.announcePref(session.User, written, pref.Session)
 			}
+			if reminderPrefs[pref.Key] {
+				s.remindersChanged(session.User)
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
@@ -797,6 +809,10 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	defer s.events.unsubscribe(session.User, ch)
 	if s.cfg.MaxWatchers > 0 {
 		defer s.watchers.attach(session)()
+	}
+	if r.URL.Query().Get("reminders") == "1" {
+		// The app shows reminders: those due while none did come now.
+		defer s.reminders.attach(session)()
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")

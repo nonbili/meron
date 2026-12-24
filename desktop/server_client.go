@@ -199,7 +199,8 @@ func (c *serverClient) call(ctx context.Context, method string, params map[strin
 // events streams the server's events to onEvent until ctx ends or the stream
 // does, and says why it ended.
 func (c *serverClient) events(ctx context.Context, onEvent func(name string, detail any)) error {
-	req, err := c.request(ctx, http.MethodGet, "/api/events", nil, nil)
+	// This app shows reminders, which the server keeps for one that does.
+	req, err := c.request(ctx, http.MethodGet, "/api/events", url.Values{"reminders": {"1"}}, nil)
 	if err != nil {
 		return err
 	}

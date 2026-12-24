@@ -32,7 +32,8 @@ import (
 // any session of theirs is around, and across restarts. When mail arrives it
 // has the user's worker sync, and pushes the worker's mail.newMessages
 // detail, sender, subject and a preview, encrypted to each device: the push
-// service carries what it can't read.
+// service carries what it can't read. Reminders of tasks and events go the
+// same way, to the devices that say they show them (reminders.go).
 
 // pushCommands are the push commands the gateway answers itself.
 var pushCommands = map[string]bool{
@@ -61,6 +62,9 @@ type pushRegistration struct {
 	// Expires is when the device's session ends however much it is used
 	// (maxDeviceLife): pushes end with it, used or not.
 	Expires time.Time `json:"expires"`
+	// Reminders is whether the device shows reminders too: an app from before
+	// they were pushed would drop them unseen.
+	Reminders bool `json:"reminders,omitempty"`
 }
 
 // Pushes keeps each user's registered devices, in memory and in
@@ -283,6 +287,18 @@ func (p *Pushes) has(user string) bool {
 	return len(p.byUser[user]) > 0
 }
 
+// reminds reports whether user has a device to push reminders to.
+func (p *Pushes) reminds(user string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, reg := range p.byUser[user] {
+		if reg.Reminders {
+			return true
+		}
+	}
+	return false
+}
+
 // devices is a copy of user's registrations, by device.
 func (p *Pushes) devices(user string) map[string]pushRegistration {
 	p.mu.Lock()
@@ -381,6 +397,8 @@ type pushRegisterRequest struct {
 	Endpoint string `json:"endpoint"`
 	P256DH   string `json:"p256dh"`
 	Auth     string `json:"auth"`
+	// Reminders is whether the device shows reminders as well as mail.
+	Reminders bool `json:"reminders"`
 }
 
 func decodeBase64URL(value string) ([]byte, error) {
@@ -443,6 +461,7 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 		reg := pushRegistration{
 			Endpoint: request.Endpoint, P256DH: p256dh, Auth: auth, Device: session.Device,
 			Created: time.Now().UTC(), Expires: session.created.Add(s.sessionsOf(session).life()).UTC(),
+			Reminders: request.Reminders,
 		}
 		emptied, err := s.registerPush(r.Context(), session, device, reg)
 		if errors.Is(err, errTooManyPushes) {
@@ -466,6 +485,7 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 			}
 			lock.Unlock()
 		}
+		s.remindersChanged(session.User)
 		if session.Device == "" {
 			// Kept signed in while unused (pushedBrowser), across the
 			// browser's restarts too: the cookie lasts as long as the session.
@@ -775,7 +795,6 @@ func (s *Server) enableBackground(keys *Keys) error {
 		s.watchers.background = s.background.credentials
 		s.watchers.connected = s.watchConnected
 		s.watchers.signInRefused = s.signInRefused
-		s.pool.onEvent = s.workerEvent
 	}
 	s.startBackground()
 	return nil
@@ -1009,10 +1028,13 @@ func inboxSyncEnded(event string, detail json.RawMessage) (string, bool) {
 }
 
 // workerEvent sees each event a worker sends its user's pages: an INBOX's
-// sync ending ends a background sync's wait, and new mail is pushed to the
-// user's devices.
+// sync ending ends a background sync's wait, new mail is pushed to the user's
+// devices, and what moves their reminders has those asked for again.
 func (s *Server) workerEvent(user, event string, detail json.RawMessage) {
-	if s.pushes == nil {
+	if movesReminders(event) {
+		s.remindersChanged(user)
+	}
+	if s.pusher == nil {
 		return
 	}
 	if event == "account.needsReconnect" {
@@ -1028,10 +1050,10 @@ func (s *Server) workerEvent(user, event string, detail json.RawMessage) {
 	if account, ok := inboxSyncEnded(event, detail); ok {
 		s.syncEnds.done(user+"\x00"+account, event != "mail.syncError")
 	}
-	if event != "mail.newMessages" || s.pusher == nil || !s.pushes.has(user) || mutedArrival(detail) {
+	if event != "mail.newMessages" || !s.pushes.has(user) || mutedArrival(detail) {
 		return
 	}
-	go s.pushNewMessages(user, detail)
+	go s.pushEvent(user, event, detail, nil)
 }
 
 // mutedArrival reports whether a mail.newMessages detail is of an account
@@ -1085,11 +1107,11 @@ func (w *waits) forget(key string, ch chan bool) {
 	}
 }
 
-// pushNewMessages pushes a mail.newMessages detail to each of user's
-// devices. One streaming events heard it there too, or may have missed it:
-// it tells the two apart by account and uid.
-func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
-	payload, err := pushPayload(user, "mail.newMessages", detail)
+// pushEvent pushes an event, a mail.newMessages or a reminder.due, to each of
+// user's devices, or those to says. One streaming events heard it there too, or
+// may have missed it: it tells the two apart by account and uid, or by key.
+func (s *Server) pushEvent(user, event string, detail json.RawMessage, to func(pushRegistration) bool) {
+	payload, err := pushPayload(user, event, detail)
 	if err != nil {
 		log.Printf("push of %s: %v", shortUser(user), err)
 		return
@@ -1097,6 +1119,9 @@ func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
 	var wg sync.WaitGroup
 	now := time.Now()
 	for device, reg := range s.pushes.devices(user) {
+		if to != nil && !to(reg) {
+			continue
+		}
 		if !s.pushSignedIn(device) || (!reg.Expires.IsZero() && now.After(reg.Expires)) {
 			// Signed out, or past its life, since the last prune.
 			continue

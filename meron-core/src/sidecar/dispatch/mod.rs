@@ -51,6 +51,16 @@ pub(crate) async fn dispatch(
         "worker.accessToken" if crate::sidecar::worker::enabled() => {
             crate::sidecar::worker::access_token(engine, p).await
         }
+        // The due reminders, claimed, and when the next is (null: none in a
+        // month): the server shows them, a worker coming and going.
+        "worker.reminders" if crate::sidecar::worker::enabled() => {
+            crate::sidecar::db::run(&engine.db, "worker.reminders", move |db| {
+                let (due, next) =
+                    meron_core::reminders::take_due(db, meron_core::store::now_unix())?;
+                Ok(serde_json::json!({ "due": due, "next": next }))
+            })
+            .await
+        }
         "worker.outboxNext" if crate::sidecar::worker::enabled() => scheduled::next(engine),
         "worker.outboxRun" if crate::sidecar::worker::enabled() => {
             scheduled::run_once(engine, out).await

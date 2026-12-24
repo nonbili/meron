@@ -19,7 +19,7 @@ func meronServerCommands(t *testing.T) map[string]bool {
 	t.Helper()
 	sets := map[string]bool{
 		"workerCommands": true, "accountCommands": true, "anyHostCommands": true, "oauthCommands": true,
-		"composerAnswers": true, "gatewayAnswers": true, "pushCommands": true,
+		"composerAnswers": true, "gatewayAnswers": true, "pushCommands": true, "userCommands": true,
 	}
 	files, err := filepath.Glob(filepath.Join("..", "server", "*.go"))
 	if err != nil || len(files) == 0 {

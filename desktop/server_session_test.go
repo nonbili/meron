@@ -112,6 +112,9 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 		if !f.authorized(w, r) {
 			return
 		}
+		if r.URL.Query().Get("reminders") != "1" {
+			f.t.Error("the event stream doesn't say this app shows reminders")
+		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		w.(http.Flusher).Flush()

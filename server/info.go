@@ -49,7 +49,7 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) serverInfo() serverInfo {
 	commands := map[string]bool{"ping": true}
-	for _, set := range []map[string]bool{workerCommands, accountCommands} {
+	for _, set := range []map[string]bool{workerCommands, accountCommands, userCommands} {
 		maps.Copy(commands, set)
 	}
 	if s.cfg.MailboxHosts == mailboxHostsAny {

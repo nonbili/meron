@@ -30,6 +30,34 @@ func (a *App) runReminders() {
 	}
 }
 
+// showReminder raises r's notification, and returns its handle.
+func (a *App) showReminder(r reminder) string {
+	labels := a.currentNativeLabels()
+	body := labels.calendar
+	if r.Kind == "tasks" {
+		body = labels.tasks
+	}
+	if r.Body != "" {
+		body += " · " + r.Body
+	}
+	return a.showNotification(notification{title: r.Title, body: body, account: reminderNotificationAccount, threadID: r.Kind})
+}
+
+// deliverServerReminder raises the notification of a server profile's
+// `reminder.due` event: its server planned and claimed it.
+func (a *App) deliverServerReminder(detail any) {
+	data, err := json.Marshal(detail)
+	if err != nil {
+		return
+	}
+	var r reminder
+	if json.Unmarshal(data, &r) != nil || r.Key == "" {
+		return
+	}
+	// Off the event stream: the platform's call can block briefly.
+	go a.showReminder(r)
+}
+
 func (a *App) deliverDueReminders(now int64) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return
@@ -78,15 +106,7 @@ func (a *App) deliverDueReminders(now int64) {
 			continue
 		}
 		r = *claim.Reminder
-		labels := a.currentNativeLabels()
-		body := labels.calendar
-		if r.Kind == "tasks" {
-			body = labels.tasks
-		}
-		if r.Body != "" {
-			body += " · " + r.Body
-		}
-		handle := a.showNotification(notification{title: r.Title, body: body, account: reminderNotificationAccount, threadID: r.Kind})
+		handle := a.showReminder(r)
 		// The tab found before claiming may have gone since; the claim stands.
 		if serverMode && handle == "" {
 			a.logf("reminder %s claimed with no browser tab to show it", r.Key)

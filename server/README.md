@@ -309,6 +309,23 @@ due while the gateway was down goes as it starts again. One that fails stays
 in Scheduled, for the user to see when they next open the app: a connection
 that failed is tried again, a password that was refused isn't.
 
+### Reminders
+
+The gateway reminds users of their tasks and events, as the apps do of those
+kept on a device: at the time, some minutes before an event, or at nine in the
+morning. It keeps when each user's next is due in memory, and has their worker
+plan them.
+
+- A reminder goes to the user's devices and browsers registered for
+  [push](#push) with `"reminders":true`, and as a `reminder.due` event to open
+  apps that show reminders (`/api/events?reminders=1`), once each: both carry
+  its `key`.
+- With neither around, it waits up to a day for one.
+- Apps say which time zone their user is in as they open (`user.setTimeZone`,
+  `{"time_zone":"Asia/Tokyo"}`), the last to say so having it. The user's
+  worker runs in that zone, so a day in their tasks and calendar is a day
+  where they are. Until an app has said, it is the server's.
+
 ### What the gateway keeps
 
 Everything is sealed with keys derived from the master key, some also with a
@@ -316,7 +333,7 @@ secret only the user holds:
 
 | File | What | Opened with |
 | --- | --- | --- |
-| `users/<id>/user.json` | The user's record: their id, the mail accounts their store holds, and for `local` users a salted PBKDF2 hash of the password | The master key |
+| `users/<id>/user.json` | The user's record: their id, the mail accounts their store holds, and for `local` users a salted PBKDF2 hash of the password, and their time zone, as their apps last said | The master key |
 | `signins/<key>` | Leads from a sign-in to a user, named by a keyed hash of the address or user name (which ignores case) | The master key |
 | `sessions/`, `devices/` | Each browser's and device's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie or the device holds |
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |

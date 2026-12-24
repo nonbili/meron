@@ -464,6 +464,22 @@ export function useAppEffects() {
     }
   }, [hasAccounts])
 
+  // The server's days are the user's: it is told where they are, as the app
+  // opens and once that changes, again after a failure.
+  useEffect(() => {
+    if (!onMeronServer()) return
+    let told = ''
+    const tell = () => {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      if (document.visibilityState === 'hidden' || !zone || zone === told) return
+      told = zone
+      void invoke('user.setTimeZone', { time_zone: zone }).catch(() => (told = ''))
+    }
+    tell()
+    document.addEventListener('visibilitychange', tell)
+    return () => document.removeEventListener('visibilitychange', tell)
+  }, [])
+
   // Mailboxes added, reconnected or removed on the server, from any device:
   // watched with none yet too, as the first may come from another. Read
   // once startup has applied its own read, which would otherwise land over a

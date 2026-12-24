@@ -91,7 +91,7 @@ async function startWithPushOn(
       match: async (key: string) => cached.get(key),
     }),
   }
-  let listener: ((detail: unknown) => void) | undefined
+  const listeners = new Map<string, (detail: unknown) => void>()
   ;(globalThis as any).Notification = { permission: 'granted' }
   ;(window as any).PushManager = class {}
   Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true })
@@ -100,7 +100,7 @@ async function startWithPushOn(
     value: { register: async () => registration, ready: Promise.resolve(registration), addEventListener() {} },
   })
   ;(window as any).runtime = {
-    EventsOn: (name: string, l: (detail: unknown) => void) => void (name === 'mail.newMessages' && (listener = l)),
+    EventsOn: (name: string, l: (detail: unknown) => void) => void listeners.set(name, l),
   }
   globalThis.fetch = (async (input: RequestInfo | URL) =>
     answer(new URL(String(input), 'http://x').pathname)) as typeof fetch
@@ -123,12 +123,14 @@ async function startWithPushOn(
     newMessageCount: '',
     noSubject: '',
     unknownSender: '',
+    calendar: '',
+    tasks: '',
   })
   fresh.installGatewayNotifications(() => {})
   await new Promise((resolve) => setTimeout(resolve, 20))
-  listener?.({ account: 'mail', count: 1 })
+  listeners.get('mail.newMessages')?.({ account: 'mail', count: 1 })
   await new Promise((resolve) => setTimeout(resolve, 0))
-  return { posted, dropped, fresh }
+  return { posted, dropped, fresh, listeners }
 }
 
 let restore: (() => void) | null = null
@@ -151,6 +153,18 @@ it('hands the mail an open page hears to the worker while pushes are on but not 
   // Not refused for good: still wanted, to register at the next start.
   expect(gatewayPushWanted()).toBe(true)
   expect(dropped).toBe(false)
+})
+
+it('hands the reminders an open page hears to the worker', async () => {
+  const { posted, listeners } = await startWithPushOn(() => new Response('bad gateway', { status: 502 }))
+  const detail = { key: 'task:1:2', kind: 'tasks', title: 'Tide tables' }
+  listeners.get('reminder.due')?.(detail)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(posted.at(-1)).toEqual({
+    type: 'meron.reminder',
+    user: 'user-a',
+    detail,
+  })
 })
 
 it('keeps pushes on when the gateway could not be asked whether it has them', async () => {
