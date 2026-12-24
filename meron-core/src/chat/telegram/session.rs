@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::net::{SocketAddrV4, SocketAddrV6};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use crate::chat::store::{ChatStore, PrivateWrite};
 
@@ -207,7 +208,14 @@ pub(super) fn set_self_id(store: &ChatStore, id: i64) -> Result<()> {
 }
 
 /// Access hashes by conversation id (see `convert`).
-pub(super) struct Peers(Mutex<HashMap<String, AccessHash>>);
+pub(super) struct Peers(
+    Mutex<HashMap<String, AccessHash>>,
+    /// When groups and channels were left from here.
+    Mutex<HashMap<String, Instant>>,
+);
+
+/// For how long what Telegram says can be from before one was left.
+const LEFT_FOR: Duration = Duration::from_secs(60);
 
 struct AccessHash {
     hash: i64,
@@ -228,7 +236,32 @@ impl Peers {
             };
             peers.insert(key, hash);
         }
-        Ok(Self(Mutex::new(peers)))
+        Ok(Self(Mutex::new(peers), Mutex::default()))
+    }
+
+    fn left(&self) -> MutexGuard<'_, HashMap<String, Instant>> {
+        self.1.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    /// Being left: whatever says otherwise is out of date.
+    pub fn leave(&self, conversation: &str) {
+        self.left().insert(conversation.into(), Instant::now());
+    }
+
+    /// It wasn't left after all.
+    pub fn stay(&self, conversation: &str) {
+        self.left().remove(conversation);
+    }
+
+    /// Any of them may be joined again.
+    pub fn forget_left(&self) {
+        self.left().clear();
+    }
+
+    pub fn just_left(&self, conversation: &str) -> bool {
+        let left = self.left();
+        left.get(conversation)
+            .is_some_and(|at| at.elapsed() < LEFT_FOR)
     }
 
     fn map(&self) -> MutexGuard<'_, HashMap<String, AccessHash>> {

@@ -76,7 +76,7 @@ const labels = {
   hintMatrix: 'A person, as in @ada:example.org, a room, as in #room:example.org, or a link.',
   address: 'Address or link',
   account: 'Account',
-  join: 'Go on',
+  join: 'Continue',
   joinedSpace: 'Joined. Its chats that you are in are listed under it.',
   thread: 'Thread',
   inThread: 'In a thread',

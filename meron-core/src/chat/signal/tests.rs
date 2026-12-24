@@ -145,6 +145,8 @@ async fn a_message_whose_receipt_got_lost_is_stored_once() {
     f.say(ALICE, "one");
     f.say(ALICE, "two");
     eventually("both are stored", || f.texts(ALICE).len() == 2).await;
+    let lost = || f.server.state().lose_acks == 0;
+    eventually("both receipts are lost", lost).await;
     assert_eq!(f.server.waiting(), 2);
     f.stop().await;
     f.start().await;
@@ -1406,6 +1408,18 @@ async fn a_group_is_asked_who_is_in_it_and_an_edit_goes_to_those_who_were() {
         value: None,
     };
     f.store.write_private(&[forget]).unwrap();
+    let accepted = super::account::write(ACCEPTED, &group, Some(&()));
+    f.store.write_private(&[accepted.unwrap()]).unwrap();
+    let typing = async |active| {
+        let runtime = f.runtime.as_ref().unwrap();
+        runtime.typing(&group, active).await.unwrap();
+        let state = f.server.state();
+        let told = state.sent.iter();
+        told.filter(|sent| matches!(sent.content, Proto::TypingMessage(_)))
+            .count()
+    };
+    assert_eq!(typing(true).await, 0);
+    assert_eq!(typing(false).await, 0);
     let id = send_file(&f, &group, "", b"hello");
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert!(f.server.sent_to(ALICE).is_empty());
@@ -1414,6 +1428,7 @@ async fn a_group_is_asked_who_is_in_it_and_an_edit_goes_to_those_who_were() {
     sink.write_private(&[asked.unwrap()]).unwrap();
     f.sent().await;
     assert_eq!(f.server.sent_to(ALICE).len(), 1);
+    assert!(typing(true).await > 0);
 
     // As if Bob had joined after that.
     let row = f.store.message(id).unwrap().unwrap();
@@ -1524,6 +1539,33 @@ async fn a_chat_begins_with_a_username() {
         fixture.chat(ALICE).unwrap().title == "Ada"
     })
     .await;
+
+    // What the user calls them on the phone stays.
+    let usernames = [("eve.77".to_string(), EVE.to_string())];
+    fixture.server.state().usernames.extend(usernames);
+    write_to(&fixture, "eve.77").await.unwrap();
+    fixture.stop().await;
+    let contact = ContactRecord {
+        aci: EVE.into(),
+        given_name: "Eve from work".into(),
+        whitelisted: true,
+        ..ContactRecord::default()
+    };
+    fixture.server.state().records = Some(vec![StorageRecord {
+        record: Some(storage_record::Record::Contact(contact)),
+    }]);
+    fixture.start().await;
+    let title = |fixture: &Fixture| fixture.chat(EVE).unwrap().title;
+    eventually("she is a contact", || title(&fixture) == "Eve from work").await;
+    let names = [(EVE.to_string(), "Eve".to_string())];
+    fixture.server.state().names.extend(names);
+    let mut hello = fixture.server.text(false, "hello");
+    hello.profile_key = Some(vec![7; 32]);
+    fixture.server.deliver(EVE, hello);
+    fixture.settled().await;
+    let looked_up = fixture.store.private(super::account::LOOKED_UP, EVE);
+    assert!(looked_up.unwrap().is_none());
+    assert_eq!(title(&fixture), "Eve from work");
     fixture.stop().await;
 }
 

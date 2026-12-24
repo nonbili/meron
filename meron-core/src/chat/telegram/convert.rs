@@ -134,7 +134,8 @@ impl<'a> Converter<'a> {
         for chat in chats {
             match chat {
                 Chat::Chat(chat) => {
-                    let joined = !chat.left && !chat.deactivated;
+                    let key = format!("g{}", chat.id);
+                    let joined = !chat.left && !chat.deactivated && !self.peers.just_left(&key);
                     let allowed = Allowed {
                         joined,
                         admin: chat.admin_rights.as_ref(),
@@ -149,7 +150,7 @@ impl<'a> Converter<'a> {
                         title: Some(chat.title),
                         joined: Some(joined),
                         capabilities: Some(allowed.capabilities()),
-                        ..ConversationPatch::new(format!("g{}", chat.id))
+                        ..ConversationPatch::new(key)
                     };
                     self.group(patch, joined);
                 }
@@ -158,7 +159,7 @@ impl<'a> Converter<'a> {
                     if !chat.min {
                         self.learn_hash(&key, chat.access_hash);
                     }
-                    let joined = !chat.left;
+                    let joined = !chat.left && !self.peers.just_left(&key);
                     let allowed = Allowed {
                         joined,
                         admin: chat.admin_rights.as_ref(),

@@ -39,8 +39,9 @@ mod verify;
 use anyhow::{Context, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -86,6 +87,12 @@ struct Shared {
     trust: Mutex<Trust>,
     /// Whether the recovery key would open older messages.
     locked: AtomicBool,
+    /// Rooms the user is leaving from here, until syncing knows, with how many
+    /// times it had asked when the server agreed. The answer to the last of
+    /// those may be from before. Not stored: with the next connection none is.
+    leaving: Mutex<BTreeMap<String, Option<u64>>>,
+    /// How many times syncing has asked for news.
+    asked: AtomicU64,
     /// Whether what is known of the rooms is from this connection. Before that
     /// one may have become encrypted, or have others in it.
     fresh: tokio::sync::watch::Sender<bool>,
@@ -99,6 +106,10 @@ impl Shared {
     fn session(&self) -> Result<Session> {
         self.find_session()?
             .context("the account isn't signed in to Matrix")
+    }
+
+    fn leaving(&self) -> MutexGuard<'_, BTreeMap<String, Option<u64>>> {
+        self.leaving.lock().unwrap_or_else(|err| err.into_inner())
     }
 
     fn verifying(&self) -> MutexGuard<'_, Option<VerificationRequest>> {
@@ -135,6 +146,8 @@ impl MatrixAdapter {
                 verifying: Mutex::default(),
                 trust: Mutex::default(),
                 locked: AtomicBool::default(),
+                leaving: Mutex::default(),
+                asked: AtomicU64::default(),
                 fresh: Default::default(),
             }),
         }

@@ -22,6 +22,7 @@ it('gives words a look and takes it away', () => {
   expect(apply('see ‹this›.', 'link')).toBe('see [this](‹https://›).')
   expect(apply('‹›', 'link')).toBe('[‹›](https://)')
   expect(apply('a\nb‹›b\nc', 'quote')).toBe('a\n> bb‹›\nc')
+  expect(apply('‹›\nhello', 'quote')).toBe('> ‹›\nhello')
   expect(apply('> ‹a\n> b›', 'quote')).toBe('a\nb‹›')
 })
 
@@ -31,4 +32,6 @@ it('finds the name being typed', () => {
   expect(mentionAt('**@b and', 4)).toEqual({ start: 2, typed: 'b' })
   expect(mentionAt('mail ada@example.org', 20)).toBeNull()
   expect(mentionAt('@ada there', 10)).toBeNull()
+  expect(mentionAt('字@a', 3)).toEqual({ start: 1, typed: 'a' })
+  expect(mentionAt('😀@a', 4)).toEqual({ start: 2, typed: 'a' })
 })

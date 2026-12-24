@@ -145,8 +145,14 @@ impl Scanner<'_> {
     /// Take in what stands here, unless it is a character like others.
     fn mark(&mut self) -> bool {
         let (text, at) = (self.text, self.at);
-        let rest = &text[at..];
-        if let Some(name) = self.names.iter().find(|name| name.start == at) {
+        // What begins in the words of a link ends there.
+        let until = match self.link {
+            Some((end, _)) if at < end => end,
+            _ => text.len(),
+        };
+        let rest = &text[at..until];
+        let mut names = self.names.iter();
+        if let Some(name) = names.find(|name| name.start == at && name.end <= until) {
             self.at = name.end;
             return true;
         }
@@ -158,7 +164,7 @@ impl Scanner<'_> {
             return true;
         }
         if rest.starts_with(FENCE) {
-            return self.fence();
+            return self.fence(rest);
         }
         if let Some(code) = rest.strip_prefix('`') {
             let end = code.find(['`', '\n']);
@@ -198,7 +204,7 @@ impl Scanner<'_> {
             return true;
         }
         let before = self.before();
-        let after = rest[length..].chars().next();
+        let after = text[at + length..].chars().next();
         if let Some(index) = self.open.iter().position(|(_, open)| *open == mark)
             && self.open[index].0 < at
             && before.is_some_and(|c| !c.is_whitespace())
@@ -222,8 +228,8 @@ impl Scanner<'_> {
         true
     }
 
-    fn fence(&mut self) -> bool {
-        let inner = &self.text[self.at + FENCE.len()..];
+    fn fence(&mut self, rest: &str) -> bool {
+        let inner = &rest[FENCE.len()..];
         let Some(end) = inner.find(FENCE) else {
             return false;
         };
@@ -382,6 +388,16 @@ pub(crate) fn write(content: &Content, blocks: bool) -> Option<(String, Vec<Enti
     (again.text == *text && again.entities == entities).then_some((typed, kept))
 }
 
+/// Whether what looks like a name is part of an address, as in
+/// `mail@ada.example.org`, or of a longer username.
+fn in_address(typed: &str, start: usize, end: usize) -> bool {
+    let plain = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    let mut after = typed[end..].chars();
+    let joins = after.next().is_some_and(|c| ".-_".contains(c));
+    let name = typed[start..end].starts_with('@');
+    name && (plain(typed[..start].chars().next_back()) || joins && plain(after.next()))
+}
+
 /// Mentions of people by the names in `people`, wherever those are in `typed`.
 pub(crate) fn mentions(typed: &str, people: &[(String, String)]) -> Vec<Entity> {
     let mut found: Vec<Entity> = Vec::new();
@@ -391,6 +407,9 @@ pub(crate) fn mentions(typed: &str, people: &[(String, String)]) -> Vec<Entity> 
     for (name, actor) in people {
         for start in super::text::whole_words(typed, name) {
             let end = start + name.len();
+            if in_address(typed, start, end) {
+                continue;
+            }
             if !found
                 .iter()
                 .any(|other| other.start < end && start < other.end)
@@ -461,6 +480,14 @@ mod tests {
             "see the big page.",
             &[("link", "the big page"), ("bold", "big")],
         );
+        check(
+            "[https://x.org](https://x.org/a) [b](https://y.org)",
+            "https://x.org b",
+            &[("link", "https://x.org"), ("link", "b")],
+        );
+        check("[`a](https://x.org) `", "`a `", &[("link", "`a")]);
+        check("[```b](https://x.org) ```", "```b ```", &[("link", "```b")]);
+        check("[`a`](https://x.org)", "a", &[("code", "a"), ("link", "a")]);
         check(
             "**https://x.org/_a_/b**",
             "https://x.org/_a_/b",
@@ -588,6 +615,18 @@ mod tests {
                 assert_eq!(read(&typed, Vec::new(), true), content, "{text:?}");
             }
         }
+    }
+
+    #[test]
+    fn an_address_names_nobody() {
+        let people = [("@ada".to_string(), "u1".to_string())];
+        let typed = "info@ada.org, x@ada @ada_b @ada.b.org: _@ada_, 字@ada. @ada";
+        let found: Vec<_> = mentions(typed, &people)
+            .iter()
+            .map(|one| one.start)
+            .collect();
+        let last = typed.len() - 4;
+        assert_eq!(found, [typed.find("_@ada_,").unwrap() + 1, last - 6, last]);
     }
 
     #[test]

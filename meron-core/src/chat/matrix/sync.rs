@@ -3,6 +3,7 @@
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use super::convert::{Converter, EDIT_JOB, KEY_JOB, Waiting, announced};
@@ -78,9 +79,16 @@ impl Shared {
                 None => format!("{from}?filter={filter}&timeout=0"),
             };
             let wait = if since.is_some() { WAIT } else { 10 * WAIT };
+            self.asked.fetch_add(1, Ordering::Relaxed);
             let answer = client.wait_for(&from, wait).await?;
             let next = answer["next_batch"].as_str();
             let next = next.context("the server didn't say where to go on from")?;
+            if since.is_none() {
+                // It doesn't say whose devices changed since they were asked for.
+                let turn = self.turn(&session).await?;
+                turn.machine.mark_all_tracked_users_as_dirty().await?;
+                turn.done();
+            }
             self.take_in(&session, &client, &answer, next, &sink)
                 .await?;
             since = Some(next.into());
@@ -305,6 +313,22 @@ impl Shared {
 
         if joined {
             converter.room(id, &room)?;
+            let leaving = self.leaving().get(id).copied();
+            if let Some(Some(agreed)) = leaving {
+                let state = data["state"]["events"].as_array().into_iter().flatten();
+                let back = state.chain(events).any(|event| {
+                    event["type"] == "m.room.member"
+                        && event["state_key"] == **me
+                        && event["content"]["membership"] == "join"
+                });
+                if back && self.asked.load(Ordering::Relaxed) > agreed {
+                    // Joined again, elsewhere.
+                    self.leaving().remove(id);
+                } else {
+                    // From before it was left.
+                    converter.push(Change::ConversationLeft(id.into()));
+                }
+            }
             for list in [MUTED, MENTIONS].into_iter().filter(|_| first) {
                 let listed = load::<BTreeSet<String>>(&self.store, LISTS, list)?;
                 if listed.is_some_and(|listed| listed.contains(id)) {
@@ -323,10 +347,8 @@ impl Shared {
                 .batch
                 .changes
                 .push(Change::ConversationUpdated(left));
-            if self.store.private(LEAVING, id)?.is_some() {
-                let batch = &mut converter.batch;
-                batch.changes.push(Change::ConversationLeft(id.into()));
-                batch.private.push(write::<bool>(LEAVING, id, None)?);
+            if self.leaving().remove(id).is_some() {
+                converter.push(Change::ConversationLeft(id.into()));
             }
         }
         converter.tags(id, &data["account_data"]["events"]);

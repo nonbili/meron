@@ -9,6 +9,7 @@ use ruma::events::secret::request::SecretName;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -2553,7 +2554,8 @@ async fn two_devices_compare_on_a_real_server() {
         },
     });
     client.post(&to, &keys).await.unwrap();
-    client.ask(made.upload_signatures_req).await.unwrap();
+    let signed = client.ask(made.upload_signatures_req).await.unwrap();
+    assert!(signed.failures.is_empty(), "{:?}", signed.failures);
     turn.done();
     let mut runtimes = Vec::new();
     for (store, adapter) in stores.iter().zip(&adapters) {
@@ -2656,16 +2658,56 @@ async fn rooms_are_muted_pinned_and_left() {
     fixture.shows(ROOM, &["elsewhere"]).await;
     assert!(fixture.chat(LOBBY).is_none());
     assert!(fixture.store.search("before", None, 5).unwrap().is_empty());
-    assert_eq!(
-        fixture.store.private(super::room::LEAVING, LOBBY).unwrap(),
-        None
-    );
 
-    // Back in it, with what was there.
+    // Back in it, with what was there. What was on its way when it is left
+    // again doesn't bring it back.
     let address = "#lobby:example.org".into();
     let joined = act(&fixture, Action::Join { address }).await.unwrap();
     assert_eq!(joined.as_deref(), Some(LOBBY));
-    fixture.shows(LOBBY, &["before"]).await;
+    fixture.say(LOBBY, words("again"));
+    fixture.shows(LOBBY, &["before", "again"]).await;
+    fixture.stop().await;
+    let adapter = Arc::new(fixture.server.matrix_adapter(&fixture.store));
+    let runtime = AccountRuntime::start(fixture.store.clone(), adapter.clone());
+    fixture.runtime = Some(runtime.await.unwrap());
+    let leaving = |agreed: bool| {
+        // What comes next is an answer to this one or, if syncing is between
+        // two, to the next.
+        let asked = adapter.shared.asked.load(Ordering::Relaxed) + 1;
+        let agreed = agreed.then_some(asked);
+        adapter.shared.leaving().insert(LOBBY.into(), agreed);
+    };
+    // It isn't left before the server says so: that can fail.
+    leaving(false);
+    fixture.say(LOBBY, words("still"));
+    fixture.shows(LOBBY, &["before", "again", "still"]).await;
+    leaving(true);
+    fixture.say(LOBBY, words("late"));
+    eventually("it stays away", || fixture.chat(LOBBY).is_none()).await;
+    // Joined again before syncing knew.
+    let address = "#lobby:example.org".into();
+    act(&fixture, Action::Join { address }).await.unwrap();
+    assert!(fixture.chat(LOBBY).is_some());
+    fixture.say(LOBBY, words("back"));
+    let all = ["before", "again", "still", "late", "back"];
+    fixture.shows(LOBBY, &all).await;
+    let content = json!({ "membership": "join", "displayname": "Me" });
+    // Also when it tells of joining, from before it was left.
+    leaving(true);
+    fixture
+        .server
+        .set(LOBBY, ME, "m.room.member", ME, content.clone());
+    eventually("it is gone", || fixture.chat(LOBBY).is_none()).await;
+    fixture.say(ROOM, words("next"));
+    fixture.shows(ROOM, &["elsewhere", "next"]).await;
+    assert!(fixture.chat(LOBBY).is_none());
+    let join = || {
+        fixture
+            .server
+            .set(LOBBY, ME, "m.room.member", ME, content.clone())
+    };
+    join();
+    eventually("it is back", || fixture.chat(LOBBY).is_some()).await;
     fixture.stop().await;
 }
 
@@ -2773,8 +2815,8 @@ async fn chats_are_made_and_changed_on_a_real_server() {
         .await
         .unwrap();
     assert!(chat().is_none());
-    let left = || store.private(super::room::LEAVING, &conversation).unwrap();
-    eventually("syncing knows", || left().is_none()).await;
+    let leaving = || adapter.shared.leaving().contains_key(&conversation);
+    eventually("syncing knows", || !leaving()).await;
     assert!(chat().is_none());
     // Not the one that was left.
     let another = write_to("carol").await.unwrap().unwrap();

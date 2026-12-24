@@ -16,7 +16,8 @@ const URL_START = 'https://'
 /** Give what is selected a look, or take it away again. */
 export function format(text: string, from: number, to: number, look: Look): TextChange {
   if (look === 'quote') {
-    const start = text.lastIndexOf('\n', from - 1) + 1
+    // Looking back from -1 would find one right at the start.
+    const start = from && text.lastIndexOf('\n', from - 1) + 1
     const next = text.indexOf('\n', to)
     const end = next < 0 ? text.length : next
     const lines = text.slice(start, end).split('\n')
@@ -51,6 +52,6 @@ export function format(text: string, from: number, to: number, look: Look): Text
 
 /** The name being typed at `caret`, and where its `@` is. */
 export function mentionAt(text: string, caret: number): { start: number; typed: string } | null {
-  const found = /(?:^|[\s([{<"'*_~|\u2E80-\uFFFF])@([^\s@]{0,40})$/u.exec(text.slice(0, caret))
+  const found = /(?:^|[\s([{<"'*_~|\u{2E80}-\u{10FFFF}])@([^\s@]{0,40})$/u.exec(text.slice(0, caret))
   return found && { start: caret - found[1].length - 1, typed: found[1] }
 }

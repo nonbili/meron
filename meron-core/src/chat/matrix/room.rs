@@ -35,9 +35,6 @@ pub(super) const MUTED: &str = "muted";
 pub(super) const MENTIONS: &str = "mentions";
 /// Invitations that wait for an answer, by room.
 pub(super) const INVITES: &str = "invite";
-/// Rooms the user left from here, by id, until syncing knows. What it brings
-/// meanwhile may be from before.
-pub(super) const LEAVING: &str = "leaving";
 
 /// How many events that aren't messages to remember the places of. What
 /// somebody read last may be one.

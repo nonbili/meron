@@ -1097,10 +1097,10 @@ it('joins a chat by its address', async () => {
   fireEvent.click(await view.findByRole('button', { name: 'New chat' }))
   const field = view.getByLabelText('Address or link')
   fireEvent.change(field, { target: { value: 'nonsense' } })
-  fireEvent.click(view.getByRole('button', { name: 'Go on' }))
+  fireEvent.click(view.getByRole('button', { name: 'Continue' }))
   expect((await view.findByRole('alert')).textContent).toContain('No such room')
   fireEvent.change(field, { target: { value: '#garden:example.org' } })
-  fireEvent.click(view.getByRole('button', { name: 'Go on' }))
+  fireEvent.click(view.getByRole('button', { name: 'Continue' }))
   await waitFor(() => expect(chats$.selected.peek()).toBe('a1:2'))
   expect(view.queryByRole('dialog')).toBeNull()
 })
@@ -1207,6 +1207,24 @@ it('formats what is written and mentions people', async () => {
   await waitFor(() => expect(input.value).toBe('@adam '))
   type('@zoe')
   await waitFor(() => expect(called('chat.members').at(-1).typed).toBe('zoe'))
+  expect(view.queryByRole('listbox')).toBeNull()
+
+  // Taken out again, a name means nobody.
+  type('@a')
+  fireEvent.click((await view.findAllByRole('option'))[1])
+  await waitFor(() => expect(input.value).toBe('@Ada L '))
+  type('')
+  type('I met @Ada L')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')).toHaveLength(2))
+  expect(called('chat.send')[1].mentions).toEqual([])
+  await waitFor(() => expect(input.value).toBe(''))
+
+  // With the caret elsewhere, Enter sends.
+  type('hi @a')
+  await view.findAllByRole('option')
+  input.setSelectionRange(1, 1)
+  fireEvent.select(input)
   expect(view.queryByRole('listbox')).toBeNull()
 
   // A message is changed with its marks.

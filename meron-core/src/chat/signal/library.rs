@@ -371,6 +371,11 @@ fn apply_records(
                 {
                     batch.jobs.push(profile_job(&id));
                 }
+                if name.is_some() {
+                    // Better than the one they give themselves.
+                    let found = account::write::<()>(account::LOOKED_UP, &id, None)?;
+                    batch.private.push(found);
+                }
                 batch.changes.push(Change::Actor(ActorPatch {
                     name,
                     username: (!contact.username.is_empty()).then_some(contact.username),

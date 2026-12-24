@@ -1300,6 +1300,11 @@ async fn chats_are_muted_pinned_archived_and_left() {
     };
     adapter.act(leave, sink.clone()).await.unwrap();
     assert!(row(&store, "c100").is_none());
+    // What was on its way still has it.
+    let mut converter = super::convert::Converter::new(1, &adapter.peers);
+    converter.chats(vec![channel(100, "Late").into()]);
+    sink.commit(converter.batch).await.unwrap();
+    assert!(row(&store, "c100").is_none());
     let direct = Action::Leave {
         conversation: "u5".into(),
     };
