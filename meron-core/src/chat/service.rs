@@ -5,6 +5,7 @@ use anyhow::{Context, Result, bail};
 use futures::{StreamExt, TryStreamExt};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{RwLock, broadcast, watch};
@@ -27,6 +28,9 @@ use crate::log::Level;
 const NAME: &str = "name";
 /// Set while the user wants no notifications of the account.
 const MUTED: &str = "muted";
+/// Set while the user wants the account to stay disconnected.
+const PAUSED: &str = "paused";
+const IS_PAUSED: &str = "This account is paused";
 /// The account whose session a finished sign-in is to replace.
 const JOINS: &str = "joins";
 /// Set in a new account's store until it is known whether it is a new account:
@@ -148,18 +152,25 @@ pub type Listener = Arc<dyn Fn(News) + Send + Sync>;
 struct Account {
     service: String,
     store: Arc<ChatStore>,
-    /// `None` when it couldn't be started, for `problem`.
+    /// `None` when it is paused, or couldn't be started, for `problem`.
     runtime: RwLock<Option<AccountRuntime>>,
     adapter: Option<Arc<dyn ChatAdapter>>,
+    /// Whether it is to have neither of those. Some adapters stay connected for
+    /// as long as they exist.
+    paused: bool,
+    /// Whose account it is, while there is no adapter to say so.
+    identity: Option<String>,
     problem: String,
     /// Whether to leave out its notifications.
     muted: watch::Sender<bool>,
+    /// How many are signing it out.
+    leaving: AtomicUsize,
     listening: tokio::task::AbortHandle,
     /// Keeps the account's own picture up to date, and fetches others.
     picture: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Done here when there is no runtime to do it.
     expiring: Option<tokio::task::AbortHandle>,
-    /// Whether it is being removed, which nothing should hold up.
+    /// Whether it is being removed or paused, which nothing should hold up.
     closing: watch::Sender<bool>,
 }
 
@@ -177,6 +188,14 @@ impl Drop for Account {
 }
 
 impl Account {
+    /// What to tell whoever was waiting for it when it closed.
+    fn why_closed(&self) -> &'static str {
+        match is_set(&self.store, PAUSED) {
+            Ok(true) => IS_PAUSED,
+            _ => "the chat account is gone",
+        }
+    }
+
     /// Returns once nothing writes the picture any more.
     async fn stop_picture(&self) {
         let picture = {
@@ -187,6 +206,15 @@ impl Account {
             picture.abort();
             let _ = picture.await;
         }
+    }
+}
+
+/// An account being signed out, which must not be started anew meanwhile.
+struct Leaving(Arc<Account>);
+
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        self.0.leaving.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -213,6 +241,8 @@ pub struct AccountInfo {
     pub signed_out: bool,
     /// Whether its messages come without notifications.
     pub muted: bool,
+    /// Whether it is disconnected because the user wants that.
+    pub paused: bool,
     pub can_download: bool,
     pub offers: Offers,
     pub trust: Trust,
@@ -429,6 +459,7 @@ impl Chats {
         store: Arc<ChatStore>,
         adapter: Result<Arc<dyn ChatAdapter>>,
     ) -> Result<()> {
+        let paused = is_set(&store, PAUSED)?;
         let muted = watch::Sender::new(is_set(&store, MUTED)?);
         // Before it runs, to miss nothing.
         let listening = {
@@ -448,7 +479,12 @@ impl Chats {
             );
             async { tokio::join!(changes, arrivals) }
         };
+        let mut identity = None;
         let (adapter, runtime, problem) = match adapter {
+            Ok(adapter) if paused => {
+                identity = adapter.identity()?;
+                (None, None, String::new())
+            }
             Ok(adapter) => {
                 let runtime = AccountRuntime::start(store.clone(), adapter.clone()).await?;
                 (Some(adapter), Some(runtime), String::new())
@@ -476,8 +512,11 @@ impl Chats {
             store,
             runtime: RwLock::new(runtime),
             adapter,
+            paused,
+            identity,
             problem,
             muted,
+            leaving: AtomicUsize::new(0),
             listening,
             picture: Mutex::new(picture),
             expiring,
@@ -542,6 +581,7 @@ impl Chats {
                 problem,
                 signed_out,
                 muted,
+                paused: account.paused,
                 can_download,
                 offers,
                 trust,
@@ -571,6 +611,14 @@ impl Chats {
     fn account(&self, id: &str) -> Result<Arc<Account>> {
         let account = self.running().get(id).cloned();
         account.context("the chat account is gone")
+    }
+
+    /// An error if the account is paused, for what only the service can do.
+    pub fn refuse_paused(&self, account: &str) -> Result<()> {
+        if self.account(account)?.paused {
+            bail!(IS_PAUSED);
+        }
+        Ok(())
     }
 
     /// Fetch about `limit` messages older than `before`, or the newest, from
@@ -641,6 +689,7 @@ impl Chats {
         chat: i64,
         typed: &str,
     ) -> Result<Vec<(Member, String, bool)>> {
+        self.refuse_paused(id)?;
         let account = self.account(id)?;
         let store = account.store.clone();
         let (conversation, recent) = tokio::task::spawn_blocking(move || {
@@ -694,12 +743,13 @@ impl Chats {
             .await
     }
 
-    /// Do something with a connected account, until it is removed.
+    /// Do something with a connected account, until it is removed or paused.
     async fn while_running<T>(
         &self,
         account: &str,
         work: impl AsyncFnOnce(&AccountRuntime) -> Result<T>,
     ) -> Result<T> {
+        self.refuse_paused(account)?;
         let account = self.account(account)?;
         let mut closing = account.closing.subscribe();
         let work = async {
@@ -709,7 +759,7 @@ impl Chats {
         };
         tokio::select! {
             done = work => done,
-            _ = closing.wait_for(|closing| *closing) => bail!("the chat account is gone"),
+            _ = closing.wait_for(|closing| *closing) => bail!(account.why_closed()),
         }
     }
 
@@ -737,6 +787,7 @@ impl Chats {
         if !key.is_empty() {
             return Ok(key);
         }
+        self.refuse_paused(id)?;
         let target = row.refs.first().context("The file is gone")?;
         let conversation = store
             .conversation(row.conversation_id)?
@@ -755,7 +806,7 @@ impl Chats {
         };
         tokio::select! {
             fetched = fetch => fetched?,
-            _ = closing.wait_for(|closing| *closing) => bail!("the chat account is gone"),
+            _ = closing.wait_for(|closing| *closing) => bail!(account.why_closed()),
         }
         store.keep_download(message, media, &to.0)?;
         store.notify(ChatEvent::Changed(vec![row.conversation_id]));
@@ -855,9 +906,11 @@ impl Chats {
     fn find(&self, service: &str, identity: &str) -> Option<(String, Arc<Account>)> {
         let running = self.running();
         let found = running.iter().find(|(_, account)| {
-            let known = account.adapter.as_ref().map(|adapter| adapter.identity());
-            account.service == service
-                && matches!(known, Some(Ok(Some(known))) if known == identity)
+            let known = match &account.adapter {
+                Some(adapter) => adapter.identity().ok().flatten(),
+                None => account.identity.clone(),
+            };
+            account.service == service && known.as_deref() == Some(identity)
         });
         found.map(|(id, account)| (id.clone(), account.clone()))
     }
@@ -872,6 +925,47 @@ impl Chats {
             .muted
             .send_if_modified(|now| std::mem::replace(now, muted) != muted);
         self.changed(id);
+        Ok(())
+    }
+
+    /// Disconnect an account, or connect it again. Meanwhile everything in it
+    /// stays, and what was still being sent waits.
+    pub async fn set_paused(&self, id: &str, paused: bool) -> Result<()> {
+        let _adding = self.adding.lock().await;
+        let account = self.account(id)?;
+        if account.paused == paused {
+            return Ok(());
+        }
+        if account.leaving.load(Ordering::SeqCst) > 0 {
+            bail!("The account is being signed out");
+        }
+        let store = account.store.clone();
+        let service = account.service.clone();
+        // From here on, that is how the next start finds it.
+        set(&store, PAUSED, paused)?;
+        account.closing.send_replace(true);
+        account.listening.abort();
+        account.stop_picture().await;
+        let runtime = account.runtime.write().await.take();
+        let stopped = async {
+            if let Some(runtime) = runtime {
+                runtime.stop().await?;
+            }
+            // Nor may a send on its way out go on beside the next run.
+            let _turn = store.private_turn.clone().lock_owned().await;
+            anyhow::Ok(())
+        };
+        if let Err(err) = stopped.await {
+            crate::mlog!(Level::Warn, "chat", "account {id}: stopping: {err:#}");
+        }
+        drop(account);
+        let adapter = self.services.adapter(&service, &store);
+        self.run(id, service, store, adapter.map(|(adapter, _)| adapter))
+            .await?;
+        if paused {
+            // Whoever knew which messages were announced is gone.
+            self.settled(id);
+        }
         Ok(())
     }
 
@@ -950,9 +1044,22 @@ impl Chats {
     /// service can't be told, that is an error unless `anyway`: the session
     /// would stay open there.
     pub async fn sign_out(&self, id: &str, anyway: bool) -> Result<()> {
-        let account = self.account(id)?;
+        let (account, leaving) = {
+            // Not while it is being paused or resumed.
+            let _adding = self.adding.lock().await;
+            let account = self.account(id)?;
+            account.leaving.fetch_add(1, Ordering::SeqCst);
+            (account.clone(), Leaving(account))
+        };
         let told = match &account.adapter {
             Some(adapter) => adapter.sign_out().await,
+            // It connects for this only.
+            None if account.paused && account.problem.is_empty() => {
+                match self.services.adapter(&account.service, &account.store) {
+                    Ok((adapter, _)) => adapter.sign_out().await,
+                    Err(err) => Err(err),
+                }
+            }
             None => Err(anyhow::anyhow!("{}", account.problem)),
         };
         if let Err(err) = told {
@@ -972,7 +1079,7 @@ impl Chats {
             runtime.stop().await?;
         }
         self.running().remove(id);
-        drop(account);
+        drop((leaving, account));
         let removed = self.accounts.remove(id);
         self.changed(id);
         self.settled(id);
@@ -1173,7 +1280,7 @@ async fn announce(
             }
             () = wait => {
                 due = None;
-                if *muted.borrow() {
+                if *muted.borrow() || is_set(&store, PAUSED).unwrap_or(false) {
                     arrived.clear();
                     continue;
                 }

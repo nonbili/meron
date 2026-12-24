@@ -55,6 +55,7 @@ export function ChatBubble({
   chat,
   service,
   canDownload,
+  paused,
   message,
   /** Whether it starts a run of messages from one sender. */
   first,
@@ -67,6 +68,8 @@ export function ChatBubble({
   chat: Chat
   service: string
   canDownload: boolean
+  /** Whether its account is disconnected for now. */
+  paused: boolean
   message: ChatMessage
   first: boolean
   highlighted: boolean
@@ -182,6 +185,7 @@ export function ChatBubble({
             accountId={chat.account_id}
             service={service}
             available={canDownload}
+            paused={paused}
             messageId={message.id}
             index={index}
             media={media}
@@ -201,6 +205,7 @@ export function ChatBubble({
             accountId={chat.account_id}
             service={service}
             available={canDownload}
+            paused={paused}
             message={message}
             preview={message.preview}
           />
@@ -256,7 +261,7 @@ export function ChatBubble({
             {label(message.state === 'failed' ? 'failed' : 'uncertain')}
             {message.error && `: ${message.error}`}
           </span>
-          {(['resend', 'discard'] as const).map((command) => (
+          {(paused ? (['discard'] as const) : (['resend', 'discard'] as const)).map((command) => (
             <button
               key={command}
               type="button"

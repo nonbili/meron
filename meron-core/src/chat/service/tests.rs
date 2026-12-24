@@ -718,6 +718,180 @@ async fn a_muted_account_is_quiet() {
     assert!(arrivals(&f).iter().all(|(_, text)| text != "psst"));
 }
 
+async fn pause(f: &Fixture, account: &str, paused: bool) -> Value {
+    let params = json!({ "account_id": account, "paused": paused });
+    f.ask("chat.setAccount", params).await;
+    f.ask("chat.accounts", json!({})).await["accounts"][0].clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_account_is_only_read() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.push(Change::Conversation(ConversationPatch {
+        capabilities: Some(Capabilities {
+            send: true,
+            ..Capabilities::default()
+        }),
+        ..ConversationPatch::new("room")
+    }));
+    f.server.say_now("room", "hello");
+    eventually("hello is announced", || arrivals(&f).len() == 1).await;
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    let hello = f.messages(&chat).await.remove(0);
+
+    // One is on its way, but there is no answer.
+    f.server.lose_send.store(true, Ordering::SeqCst);
+    let send = |text: &str| json!({ "account_id": account, "chat_id": chat["id"], "text": text });
+    f.ask("chat.send", send("on my way")).await;
+    let info = pause(&f, &account, true).await;
+    assert_eq!(info["paused"], true);
+    assert_eq!(info["problem"], "");
+    assert_eq!(info["can_download"], false);
+    let settled = News::Settled {
+        account: account.clone(),
+        chat: 0,
+        left: Vec::new(),
+    };
+    assert!(f.news.lock().unwrap().contains(&settled));
+
+    // Nothing comes, but what is here can be read and found.
+    f.server.say_now("room", "are you there?");
+    tokio::time::sleep(ANNOUNCE_AFTER + Duration::from_millis(500)).await;
+    let texts = |messages: &[Value]| {
+        messages
+            .iter()
+            .map(|m| text(m).to_string())
+            .collect::<Vec<_>>()
+    };
+    let messages = f.messages(&chat).await;
+    assert_eq!(texts(&messages), ["on my way", "hello"]);
+    assert_eq!(messages[0]["state"], "pending");
+    let found = f.ask("chat.search", json!({ "query": "hello" })).await;
+    assert_eq!(found["hits"][0]["message_id"], hello["id"]);
+
+    // Everything else is refused, and says why.
+    let of = |more: Value| {
+        let mut params = json!({
+            "account_id": account, "chat_id": chat["id"], "message_id": hello["id"],
+        });
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        params
+    };
+    for (command, params) in [
+        ("chat.send", send("hi")),
+        ("chat.edit", of(json!({ "text": "hi" }))),
+        ("chat.delete", of(json!({ "for_everyone": true }))),
+        ("chat.react", of(json!({ "key": "👍", "added": true }))),
+        ("chat.markRead", of(json!({}))),
+        ("chat.resend", of(json!({}))),
+        ("chat.fetch", of(json!({ "before": 0 }))),
+        ("chat.members", of(json!({ "typed": "" }))),
+        ("chat.set", of(json!({ "muted": true }))),
+        ("chat.leave", of(json!({}))),
+        ("chat.join", of(json!({ "address": "room" }))),
+        ("chat.verify", of(json!({ "input": "start" }))),
+    ] {
+        let err = f.run(command, params).await.unwrap_err();
+        assert_eq!(err.to_string(), IS_PAUSED, "{command}");
+    }
+
+    // It is still there to be the same one, and stays paused the next time.
+    let begin = json!({ "input": "start", "service": "fake" });
+    let step = f.ask("chat.signIn", begin).await;
+    let answer = json!({ "input": "password", "attempt": step["attempt"], "value": "secret" });
+    assert!(f.run("chat.signIn", answer).await.is_err());
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let accounts = f.ask("chat.accounts", json!({})).await;
+    assert_eq!(accounts["accounts"][0]["paused"], true);
+    assert_eq!(texts(&f.messages(&chat).await), ["on my way", "hello"]);
+    assert!(
+        !f.server.contents()["room"]
+            .iter()
+            .any(|(_, text)| text == "on my way")
+    );
+
+    // Then all of it goes on.
+    let info = pause(&f, &account, false).await;
+    assert_eq!(info["paused"], false);
+    assert_eq!(info["can_download"], true);
+    for _ in 0..500 {
+        let messages = f.messages(&chat).await;
+        if messages.len() == 3 && messages.iter().all(|message| message["state"] == "ok") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let mut all = texts(&f.messages(&chat).await);
+    all.sort();
+    assert_eq!(all, ["are you there?", "hello", "on my way"]);
+    let sent = f.server.contents()["room"].clone();
+    assert_eq!(
+        sent.iter().filter(|(_, text)| text == "on my way").count(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_account_lets_go_of_its_connection() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say("room", "hello");
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    let hello = f.messages(&chat).await.remove(0);
+    let adapter = {
+        let account = f.chats.account(&account).unwrap();
+        Arc::downgrade(account.adapter.as_ref().unwrap())
+    };
+
+    // Whoever waits for the service is told, rather than kept.
+    let slow = f.server.slow.lock().await;
+    let waiting = {
+        let chats = f.chats.clone();
+        let params = json!({ "account_id": account, "chat_id": chat["id"], "before": hello["id"] });
+        tokio::spawn(async move { run(&chats, "chat.fetch", &params).await })
+    };
+    eventually("history is held up", || {
+        f.server.held_up.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    pause(&f, &account, true).await;
+    let err = waiting.await.unwrap().unwrap_err();
+    assert_eq!(err.to_string(), IS_PAUSED);
+    drop(slow);
+    eventually("nothing holds the connection", || {
+        adapter.upgrade().is_none()
+    })
+    .await;
+
+    // It can still be signed out, which the service hears of, and isn't started
+    // while that goes on.
+    let slow = f.server.slow_sign_out.lock().await;
+    let leaving = {
+        let chats = f.chats.clone();
+        let params = json!({ "account_id": account });
+        tokio::spawn(async move { run(&chats, "chat.signOut", &params).await })
+    };
+    eventually("signing out is held up", || {
+        f.server.signed_out.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    let resume = json!({ "account_id": account, "paused": false });
+    assert!(f.run("chat.setAccount", resume).await.is_err());
+    drop(slow);
+    leaving.await.unwrap().unwrap();
+    assert_eq!(f.server.signed_out.load(Ordering::SeqCst), 1);
+    assert!(f.chats.accounts().await.unwrap().is_empty());
+    assert!(!f.dir.join("chat").join(&account).exists());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn attachments_are_fetched_and_sent() {
     let f = Fixture::new().await;

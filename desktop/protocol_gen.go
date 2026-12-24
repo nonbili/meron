@@ -616,6 +616,9 @@ type ChatAccount struct {
 	SignedOut bool `json:"signed_out"`
 	// Whether its messages come without notifications.
 	Muted bool `json:"muted"`
+	// Whether it is disconnected because the user wants that. Nothing can be
+	// done with it but reading.
+	Paused bool `json:"paused"`
 	// Whether Meron can get attachments from this service.
 	CanDownload bool `json:"can_download"`
 	// Whether `chat.join` works for it.
@@ -977,6 +980,8 @@ type ChatSetAccountParams struct {
 	AccountID string `json:"account_id"`
 	// Whether to leave out notifications.
 	Muted *bool `json:"muted,omitempty"`
+	// Whether to stay disconnected: nothing comes in and nothing goes out.
+	Paused *bool `json:"paused,omitempty"`
 }
 
 // `chat.set`: change where a chat is listed and whether it is announced, on

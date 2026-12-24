@@ -229,6 +229,30 @@ test('mentions somebody and formats a message, and edits it as it was typed', as
     .toContain('<strong>very</strong> much indeed')
 })
 
+test('pauses the account, and catches up once it is resumed', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Book club')
+  await bob.say(room, 'Chapter four, then.')
+  await expect(said(page, 'Chapter four, then.')).toBeVisible()
+  await composer(page).fill('I have not')
+
+  await accountTile(page).click({ button: 'right' })
+  await page.getByRole('button', { name: 'Pause account' }).click()
+  await expect(page.getByText('This account is paused')).toBeVisible()
+  await expect(composer(page)).toHaveCount(0)
+  await bob.say(room, 'Or five?')
+  // Long enough for it to come, if it did.
+  await page.waitForTimeout(3_000)
+  await expect(said(page, 'Or five?')).toHaveCount(0)
+  await expect(said(page, 'Chapter four, then.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  await expect(said(page, 'Or five?')).toBeVisible()
+  await expect(composer(page)).toHaveValue('I have not')
+  await composer(page).press('Enter')
+  await expect.poll(() => bodies(room)).toEqual(['Chapter four, then.', 'Or five?', 'I have not'])
+})
+
 test('has the chats after a restart, and sends nothing twice', async ({ page }) => {
   await openChats(page)
   const room = await joinRoom(page, 'Night sky')

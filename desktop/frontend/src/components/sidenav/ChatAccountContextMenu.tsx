@@ -1,4 +1,4 @@
-import { Bell, BellOff, EyeOff, LogOut, SlidersHorizontal } from 'lucide-react'
+import { Bell, BellOff, EyeOff, LogOut, Pause, Play, SlidersHorizontal } from 'lucide-react'
 import type { ChatAccount } from '../../generated/protocol'
 import { useTranslation } from '../../lib/i18n'
 import { confirmSignOutOfChat, setChatAccount } from '../../states/chats'
@@ -38,6 +38,14 @@ export function ChatAccountContextMenu({
         label={t(account.muted ? 'settings.account.unmuteNotifications' : 'settings.account.muteNotifications')}
         onClick={() => {
           void setChatAccount(account.id, { muted: !account.muted })
+          onClose()
+        }}
+      />
+      <RailMenuItem
+        icon={account.paused ? <Play size={13} className={secondary} /> : <Pause size={13} className={secondary} />}
+        label={t(account.paused ? 'settings.account.resumeChecking' : 'settings.account.pauseAccount')}
+        onClick={() => {
+          void setChatAccount(account.id, { paused: !account.paused })
           onClose()
         }}
       />

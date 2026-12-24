@@ -1669,10 +1669,13 @@ pub struct ChatSetAccountParams {
     /// Whether to leave out notifications.
     #[serde(default)]
     pub muted: Option<bool>,
+    /// Whether to stay disconnected: nothing comes in and nothing goes out.
+    #[serde(default)]
+    pub paused: Option<bool>,
 }
 
 impl Params for ChatSetAccountParams {
-    const STRICT: &'static [&'static str] = &["muted"];
+    const STRICT: &'static [&'static str] = &["muted", "paused"];
 }
 
 /// `chat.leave`: leave a chat, which goes from the list.

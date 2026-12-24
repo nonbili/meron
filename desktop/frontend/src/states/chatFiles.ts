@@ -43,6 +43,12 @@ export function downloadChatFile(accountId: string, messageId: number, index: nu
   return download
 }
 
+/** Let what couldn't be had from an account be asked for again. */
+export function forgetFailedDownloads(accountId: string) {
+  for (const [key, state] of Object.entries(downloads$.peek()))
+    if (key.startsWith(`${accountId}:`) && !state.busy) downloads$[key].delete()
+}
+
 /** Files to go with the next message, by chat, and how many are still being
  *  read. */
 export const attached$ = observable({

@@ -251,10 +251,10 @@ export function SortableChatAccount({
   const label = useChatLabels()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: account.id })
   const showUnreadBadge = useValue(settings$.showUnreadAccountBadge)
-  const muted = account.muted && !account.signed_out
+  const quiet = account.paused ? 'paused' : account.muted && !account.signed_out ? 'muted' : null
   const status = account.signed_out
     ? label('signedOut')
-    : [account.problem, muted && t('settings.account.muted')].filter(Boolean).join(' — ')
+    : [account.problem, quiet && t(`settings.account.${quiet}`)].filter(Boolean).join(' — ')
   const name = `${account.name} (${serviceName(account.service)})`
   return (
     <div
@@ -275,7 +275,7 @@ export function SortableChatAccount({
         <div
           data-tooltip-anchor
           className={`relative flex h-10 w-10 items-center justify-center overflow-hidden ${railTileShape(active)} ${
-            active || account.signed_out ? '' : 'opacity-75 group-hover:opacity-100'
+            active || account.paused || account.signed_out ? '' : 'opacity-75 group-hover:opacity-100'
           }`}
         >
           <Avatar
@@ -283,7 +283,7 @@ export function SortableChatAccount({
             src={account.avatar ? mediaUrl(account.avatar) : undefined}
             size={40}
             className={`!rounded-none pointer-events-none transition-all ${
-              account.signed_out ? 'grayscale opacity-40' : ''
+              account.paused || account.signed_out ? 'grayscale opacity-40' : ''
             }`}
           />
         </div>
@@ -293,9 +293,9 @@ export function SortableChatAccount({
             <KeyRound size={10} />
           </span>
         )}
-        {muted && (
+        {quiet && (
           <span className="absolute -bottom-1 -left-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-black/60 text-white/80 ring-2 ring-sidenav">
-            <BellOff size={9} />
+            {quiet === 'paused' ? <Pause size={9} className="fill-current" /> : <BellOff size={9} />}
           </span>
         )}
         <UnreadCountBadge count={showUnreadBadge ? account.unread : 0} />

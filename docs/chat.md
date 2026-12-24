@@ -55,6 +55,7 @@ gains something.
 | Search downloaded messages | ✅ | ✅ | ✅ |
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
 | Mute an account, on this computer only | ✅ | ✅ | ✅ |
+| Pause an account: disconnected, and only read | ✅ | ✅ | ✅ |
 | Desktop | ✅ | ✅ | ✅ |
 | Android | ❌ only generated protocol types | ❌ same | ❌ same |
 
@@ -92,6 +93,9 @@ where the words stay.
 - Signal keeps what is pinned, archived and muted in encrypted records that hold
   more than Meron knows of. Changing one from here could lose the rest, so that
   is left to the phone. So is leaving a group.
+- An account paused for long may have missed more than its service still sends.
+  Signal keeps messages for a linked device for a limited time, and unlinks one
+  that stays away for weeks. Telegram and Matrix history shows as a gap to load.
 - Signal phone numbers can't be looked up: what does that needs BoringSSL, which
   clashes with the database's OpenSSL.
 - A chat left from Meron goes from the list and from search. Its messages stay

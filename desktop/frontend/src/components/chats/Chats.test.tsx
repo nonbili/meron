@@ -13,7 +13,7 @@ import {
   timeline$,
   watchChats,
 } from '../../states/chats'
-import { attached$, detachFromChat, downloads$ } from '../../states/chatFiles'
+import { attached$, detachFromChat, downloads$, fileKey } from '../../states/chatFiles'
 import { accounts$ } from '../../states/accounts'
 import { moveRailAccount, railAccounts, railItems } from '../../states/rail'
 import { settings$ } from '../../states/settings'
@@ -36,6 +36,7 @@ const account = {
   problem: '',
   signed_out: false,
   muted: false,
+  paused: false,
   can_download: true,
   can_join: false,
   can_mute: false,
@@ -984,6 +985,76 @@ it('mutes an account from its tile or Settings', async () => {
     { account_id: 'a1', muted: true },
     { account_id: 'a1', muted: false },
   ])
+})
+
+it('only reads the chats of a paused account until it is resumed', async () => {
+  let paused = true
+  const hole = message(11, 'See you there', { missing_before: true, reactions: [{ key: '👍', count: 1, mine: false }] })
+  const failed = message(12, 'Too late', { outgoing: true, state: 'failed' })
+  const file = message(13, '', { media: [media('photo', 'image/png')] })
+  answers['chat.accounts'] = () => ({
+    services: ['telegram'],
+    accounts: [{ ...account, paused, can_download: !paused, can_quote: !paused }],
+  })
+  answers['chat.setAccount'] = (params) => void (paused = params.paused)
+  answers['chat.download'] = () => ({ file: 'boat.png' })
+  answers['chat.messages'] = () => page([file, failed, hole], { missing_newest: true })
+  stop = watchChats()
+  const view = render(
+    <>
+      <SideNav />
+      <ChatsList />
+      <ChatPane />
+    </>,
+  )
+  const tile = await view.findByRole('button', { name: 'Ada (Telegram)' })
+  await waitFor(() => expect(tile.title).toContain('Paused'))
+  drafts$.text['a1:1'].set('half a')
+  // Pausing cut it short.
+  downloads$[fileKey('a1', 13, 0, 'ab')].set({ busy: false, error: 'This account is paused' })
+  fireEvent.click(await view.findByRole('button', { name: /Bob/ }))
+  await view.findByText('See you there')
+  expect(view.getByText('This account is paused')).toBeTruthy()
+  expect(view.queryByRole('textbox', { name: 'Message' })).toBeNull()
+  expect(view.queryByRole('button', { name: 'Try again' })).toBeNull()
+  expect(view.queryByText('Load missing messages')).toBeNull()
+  expect(view.getByRole('button', { name: '👍 1' }).hasAttribute('disabled')).toBe(true)
+  fireEvent.contextMenu(view.getAllByRole('article')[2])
+  expect(view.getByRole('button', { name: 'Copy text' })).toBeTruthy()
+  expect(view.queryByRole('group', { name: 'React' })).toBeNull()
+  expect(view.queryByRole('button', { name: 'Reply' })).toBeNull()
+  // Reading here tells nobody, and nothing is asked of the service.
+  window.dispatchEvent(new Event('focus'))
+  for (const command of ['chat.markRead', 'chat.fetch', 'chat.download']) expect(called(command)).toEqual([])
+
+  fireEvent.click(view.getByRole('button', { name: 'Resume' }))
+  const input = (await view.findByRole('textbox', { name: 'Message' })) as HTMLTextAreaElement
+  expect(input.value).toBe('half a')
+  expect(called('chat.setAccount')).toEqual([{ account_id: 'a1', paused: false }])
+  await waitFor(() => expect(called('chat.fetch').length).toBeGreaterThan(0))
+  await waitFor(() => expect(called('chat.markRead').length).toBeGreaterThan(0))
+  await waitFor(() => expect(called('chat.download').length).toBeGreaterThan(0))
+})
+
+it('closes the verification of an account that is paused elsewhere', async () => {
+  answers['chat.verify'] = () => ({ kind: 'waiting', detail: '', emoji: [] })
+  stop = watchChats()
+  const view = render(<ChatDialogs />)
+  await waitFor(() => expect(chats$.accounts.peek().length).toBe(1))
+  act(() => chats$.verifying.set('a1'))
+  await view.findByRole('dialog')
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, paused: true }] })
+  events['chat.changed']({ account_id: 'a1', chat_ids: [] })
+  await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+  expect(chats$.verifying.peek()).toBe('')
+})
+
+it('pauses an account from its tile', async () => {
+  stop = watchChats()
+  const view = render(<SideNav />)
+  fireEvent.contextMenu(await view.findByRole('button', { name: 'Ada (Telegram)' }))
+  fireEvent.click(view.getByRole('button', { name: 'Pause account' }))
+  await waitFor(() => expect(called('chat.setAccount')).toEqual([{ account_id: 'a1', paused: true }]))
 })
 
 it('adds an account from Settings in the same dialog', async () => {

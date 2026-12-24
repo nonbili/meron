@@ -37,6 +37,9 @@ pub struct ChatAccount {
     pub signed_out: bool,
     /// Whether its messages come without notifications.
     pub muted: bool,
+    /// Whether it is disconnected because the user wants that. Nothing can be
+    /// done with it but reading.
+    pub paused: bool,
     /// Whether Meron can get attachments from this service.
     pub can_download: bool,
     /// Whether `chat.join` works for it.
