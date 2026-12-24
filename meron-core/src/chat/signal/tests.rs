@@ -6,8 +6,8 @@ use libsignal_service::proto::attachment_pointer::AttachmentIdentifier;
 use libsignal_service::proto::content::Content as Proto;
 use libsignal_service::proto::data_message::{AdminDelete, Delete, PollCreate};
 use libsignal_service::proto::{
-    AccountRecord, ContactRecord, GroupV2Record, StorageRecord, account_record, storage_record,
-    sync_message as sync,
+    AccountRecord, ContactRecord, GroupV2Record, Preview, StorageRecord, account_record,
+    storage_record, sync_message as sync,
 };
 use libsignal_service::proto::{BodyRange, body_range, receipt_message, typing_message};
 use libsignal_service::protocol::{
@@ -1606,4 +1606,82 @@ async fn others_see_that_one_is_writing() {
     f.store.write_private(&[account.write().unwrap()]).unwrap();
     runtime().typing(BOB, true).await.unwrap();
     assert_eq!(told().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn links_say_where_they_lead() {
+    let f = fixture().await;
+    let image = f.server.store_file("image/jpeg", None, b"a tree".to_vec());
+    let link = |url: &str| Preview {
+        url: Some(url.into()),
+        title: Some("Garden".into()),
+        image: Some(image.clone()),
+        ..Preview::default()
+    };
+    // Its sender could say anything of a link that isn't there.
+    for url in ["https://example.org/a", "https://other.example/"] {
+        f.server.deliver(
+            ALICE,
+            DataMessage {
+                preview: vec![link(url)],
+                ..f.server.text(false, "see https://example.org/a")
+            },
+        );
+    }
+    f.settled().await;
+    let messages = f.messages(ALICE);
+    let preview = messages[0].content.preview.as_ref().unwrap();
+    assert_eq!(preview.title, "Garden");
+    assert_eq!(messages[1].content.preview, None);
+    let adapter = f.server.signal_adapter(&f.store);
+    let to = f.store.new_download().unwrap();
+    let picture = preview.picture.as_ref().unwrap();
+    let fetch = adapter.download(ALICE, &messages[0].refs[0], picture, &to);
+    fetch.await.unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), b"a tree");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pictures_come_from_profiles_and_groups() {
+    let mut f = fixture_on(Server::new(true)).await;
+    f.server.deliver(ALICE, f.server.text(true, "hi all"));
+    f.settled().await;
+    for of in [ALICE, ME, "group"] {
+        let face = (format!("{of}'s"), b"a face".to_vec());
+        f.server.state().pictures.insert(of.into(), face);
+    }
+    eventually("the group is known", || f.chat(&the_group()).is_some()).await;
+    f.stop().await;
+    let adapter = Arc::new(f.server.signal_adapter(&f.store));
+    let runtime = AccountRuntime::start(f.store.clone(), adapter.clone());
+    f.runtime = Some(runtime.await.unwrap());
+    f.server.deliver(ALICE, f.server.text(true, "hi again"));
+    f.settled().await;
+    for (name, id) in [(ALICE, ALICE), (ME, ME), (&the_group(), "group")] {
+        let id = format!("{id}'s");
+        let image = b"a face".to_vec();
+        let new = Picture::New {
+            id: id.clone(),
+            image,
+        };
+        assert_eq!(adapter.picture_of(name, None, "").await.unwrap(), new);
+        let same = adapter.picture_of(name, None, &id).await.unwrap();
+        assert_eq!(same, Picture::Same);
+    }
+    // Nobody who shared their profile.
+    let none = adapter.picture_of(EVE, None, "").await.unwrap();
+    assert_eq!(none, Picture::Without);
+
+    // Once her key is known there may be one, and it isn't news twice.
+    let mut batch = ChangeBatch::default();
+    super::library::learn_key(&f.store, &mut batch, EVE, &[6; 32]).unwrap();
+    let asks = Change::Picture {
+        of: EVE.into(),
+        source: None,
+    };
+    assert_eq!(batch.changes, [asks]);
+    f.store.write_private(&batch.private).unwrap();
+    let mut batch = ChangeBatch::default();
+    super::library::learn_key(&f.store, &mut batch, EVE, &[6; 32]).unwrap();
+    assert!(batch.changes.is_empty() && batch.private.is_empty());
 }

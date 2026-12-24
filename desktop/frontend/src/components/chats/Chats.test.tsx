@@ -53,6 +53,7 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   id,
   kind: 'direct',
   title,
+  avatar: '',
   unread: 0,
   muted: false,
   mentions_only: false,
@@ -80,6 +81,7 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   id,
   sender_id: 'u5',
   sender_name: 'Bob',
+  sender_avatar: '',
   outgoing: false,
   date: 1_700_000_000_000 + id * 1000,
   edited: false,
@@ -89,6 +91,7 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   runs: text ? [{ text, styles: [], url: '' }] : [],
   source: '',
   media: [],
+  preview: null,
   notice: null,
   unsupported: '',
   reply_to: null,
@@ -969,6 +972,47 @@ it('gets pictures by itself, and other files when asked', async () => {
   await waitFor(() =>
     expect(called('mail.openAttachment')).toEqual([{ key: 'chats/a1/12.cd.pdf', filename: 'plan.pdf' }]),
   )
+})
+
+it('shows what a link leads to, with its picture', async () => {
+  const opened: string[] = []
+  const runtime = (window as any).runtime
+  ;(window as any).runtime = { ...runtime, BrowserOpenURL: (url: string) => opened.push(url) }
+  const picture = media('photo', 'image/jpeg', { width: 640, height: 320 })
+  const preview = { url: 'https://example.org/garden', site: '', title: 'Garden', description: 'Roses', picture }
+  answers['chat.download'] = () => ({ file: 'chats/a1/11.ab.jpg' })
+  answers['chat.messages'] = () => page([message(11, 'See you there', { preview })])
+  const view = await openBob()
+  const card = await view.findByRole('link', { name: /Garden/ })
+  expect(card.textContent).toBe('example.orgGardenRoses')
+  await waitFor(() => expect(view.container.querySelector('img[src$="11.ab.jpg"]')).toBeTruthy())
+  expect(called('chat.download')).toEqual([{ account_id: 'a1', message_id: 11, index: 0, id: 'ab' }])
+
+  // A sender can give any name, so it doesn't replace where the link leads.
+  answers['chat.messages'] = () => page([message(11, 'See you there', { preview: { ...preview, site: 'My Bank' } })])
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  await waitFor(() => expect(view.getByRole('link').textContent).toBe('example.org · My BankGardenRoses'))
+
+  answers['chat.messages'] = () =>
+    page([message(11, 'See you there', { preview: { ...preview, url: 'file:///etc/passwd' } })])
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  await waitFor(() => expect(view.queryByRole('link')).toBeNull())
+  ;(window as any).runtime = runtime
+})
+
+it('shows pictures of chats, and of those who write in a group', async () => {
+  const avatar = 'chats/a1/picture.ab.jpg'
+  const sender_avatar = 'chats/a1/picture.cd.jpg'
+  const shown = (element: Element) => [...element.querySelectorAll('img')].map((img) => img.getAttribute('src'))
+  const group = chat(1, 'Bob', { kind: 'group', avatar })
+  answers['chat.list'] = () => ({ chats: [group], folders: [] })
+  answers['chat.messages'] = () =>
+    page([message(12, 'two', { sender_avatar }), message(11, 'See you there', { sender_avatar })])
+  const view = await openBob()
+  await view.findByText('two')
+  // In the list and above the messages, and once for what one person said.
+  expect(shown(view.container).filter((src) => src === `/media/${avatar}`)).toHaveLength(2)
+  expect(shown(view.container).filter((src) => src === `/media/${sender_avatar}`)).toHaveLength(1)
 })
 
 it('shows a covered picture only when asked', async () => {

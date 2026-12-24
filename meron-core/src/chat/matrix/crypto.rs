@@ -162,6 +162,7 @@ impl Crypto {
                 if opened["type"] == "m.room.redaction" {
                     opened["type"] = Value::Null;
                 }
+                opened[super::convert::WAS_CLOSED] = Value::Bool(true);
                 Ok(Opened::Event(opened))
             }
             Err(MegolmError::Store(err)) => Err(err.into()),

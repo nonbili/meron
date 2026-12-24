@@ -46,7 +46,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use super::adapter::*;
-use super::model::{Command, Media, RemoteRef};
+use super::model::{Command, LinkPreview, Media, RemoteRef};
 use super::store::ChatStore;
 use crypto::Crypto;
 use http::{Client, Internet, Network, path, refused};
@@ -291,6 +291,23 @@ impl ChatAdapter for MatrixAdapter {
 
     async fn picture(&self, known: &str) -> Result<Picture> {
         self.shared.own_picture(known).await
+    }
+
+    async fn picture_of(&self, name: &str, source: Option<&str>, known: &str) -> Result<Picture> {
+        self.shared.picture_of(name, source, known).await
+    }
+
+    fn looks_up_links(&self) -> bool {
+        true
+    }
+
+    async fn preview(
+        &self,
+        conversation: &str,
+        _message: &RemoteRef,
+        url: &str,
+    ) -> Result<Option<LinkPreview>> {
+        self.shared.look_up_link(conversation, url).await
     }
 
     fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {

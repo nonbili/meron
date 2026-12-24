@@ -2,6 +2,7 @@
 //! work on.
 
 use anyhow::{Context, Result, bail};
+use futures::{StreamExt, TryStreamExt};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -14,10 +15,11 @@ use super::adapter::{
     VerifyInput, VerifyStep,
 };
 use super::members;
-use super::model::ConversationKind;
+use super::model::{ConversationKind, LinkPreview};
 use super::runtime::{AccountRuntime, expire, now_ms};
-use super::store::{ChatEvent, ChatStore, MessageRow, source_id};
+use super::store::{ChatEvent, ChatStore, MessageRow, Want, source_id};
 use super::telegram::{self, ApiCredentials, TelegramAdapter};
+use super::text::link_to_look_up;
 use super::view::{ChatPreview, file_key, picture_key, preview};
 use crate::log::Level;
 
@@ -33,6 +35,8 @@ const ADDING: &str = "adding";
 const DUPLICATE: &str = "duplicate";
 const GIVEN_UP: &str = "signing in was given up";
 const DOWNLOADS: usize = 4;
+/// How many pictures and links to look up at once, for each account.
+const LOOKUPS: usize = 4;
 /// Changes this close together are told as one: a first sync brings thousands.
 const GATHER: Duration = Duration::from_millis(100);
 /// How long a message has to be read, in an open chat or on another device,
@@ -147,7 +151,7 @@ struct Account {
     adapter: Option<Arc<dyn ChatAdapter>>,
     problem: String,
     listening: tokio::task::AbortHandle,
-    /// Keeps the account's own picture up to date.
+    /// Keeps the account's own picture up to date, and fetches others.
     picture: Mutex<Option<tokio::task::JoinHandle<()>>>,
     /// Done here when there is no runtime to do it.
     expiring: Option<tokio::task::AbortHandle>,
@@ -442,7 +446,13 @@ impl Chats {
         let listening = tokio::spawn(listening).abort_handle();
         let picture = adapter.clone().map(|adapter| {
             let (id, listener) = (id.to_string(), self.listener.clone());
-            tokio::spawn(follow_picture(id, store.clone(), adapter, listener))
+            let store = store.clone();
+            tokio::spawn(async move {
+                tokio::join!(
+                    follow_picture(id, store.clone(), adapter.clone(), listener),
+                    fetch_wanted(store, adapter),
+                );
+            })
         });
         let expiring = match runtime {
             Some(_) => None,
@@ -600,6 +610,13 @@ impl Chats {
             .is_some_and(|adapter| adapter.offers().blocks))
     }
 
+    /// Whether its service has to be asked what links lead to.
+    pub fn looks_up_links(&self, account: &str) -> Result<bool> {
+        let account = self.account(account)?;
+        let adapter = account.adapter.as_ref();
+        Ok(adapter.is_some_and(|adapter| adapter.looks_up_links()))
+    }
+
     /// Whom to mention in a chat for what was typed so far, each with what to
     /// type for them.
     pub async fn members(
@@ -692,7 +709,11 @@ impl Chats {
         let account = self.account(id)?;
         let store = &account.store;
         let row = store.message(message)?.context("The message is gone")?;
-        let media = row.content.media.get(index).context("no such attachment")?;
+        let media = row
+            .content
+            .files()
+            .nth(index)
+            .context("no such attachment")?;
         if source_id(media) != file {
             bail!("The file was replaced by another");
         }
@@ -972,6 +993,76 @@ async fn update_picture(store: &Arc<ChatStore>, adapter: &dyn ChatAdapter) -> Re
         Picture::New { id, image } => store.set_picture(Some((&id, &image)))?,
     }
     Ok(true)
+}
+
+/// Fetch what windows show and isn't here, until the account is signed out.
+async fn fetch_wanted(store: Arc<ChatStore>, adapter: Arc<dyn ChatAdapter>) {
+    store.wants.restart();
+    let wants = futures::stream::unfold(&store.wants, |wants| async move {
+        Some((wants.next().await, wants))
+    });
+    // Ends with an error once the account is signed out. The rest waits for it
+    // to be signed in again.
+    let _ = wants
+        .map(Ok::<Want, ()>)
+        .try_for_each_concurrent(LOOKUPS, |want| async {
+            let Err(err) = look_up(&store, &*adapter, &want).await else {
+                return Ok(());
+            };
+            // Without the error, which can say what was written or whom the
+            // user knows.
+            let what = match want {
+                Want::Picture(_) => "picture",
+                Want::Preview { .. } => "link",
+            };
+            crate::mlog!(Level::Debug, "chat", "looking up a {what} failed");
+            store.wants.failed(want);
+            match adapter.is_signed_out(&err) {
+                true => Err(()),
+                false => Ok(()),
+            }
+        })
+        .await;
+}
+
+async fn look_up(store: &ChatStore, adapter: &dyn ChatAdapter, want: &Want) -> Result<()> {
+    match want {
+        Want::Picture(name) => {
+            // First, so that whatever is said from here on counts as newer.
+            let version = store.picture_version(name)?;
+            let (source, known) = store.picture_source(name)?;
+            let found = match source.as_deref() {
+                Some("") => Picture::Without,
+                source => adapter.picture_of(name, source, &known).await?,
+            };
+            let changed = store.keep_picture(name, source.as_deref(), version, found)?;
+            let chats = store.wants.finish(want);
+            // The service may have said meanwhile that it is another one.
+            let (source, here) = store.picture_source(name)?;
+            if source != Some(here) {
+                for chat in &chats {
+                    store.want(want.clone(), *chat, true);
+                }
+            }
+            if changed {
+                store.changed(chats);
+            }
+        }
+        Want::Preview { message, url } => {
+            if let Some(row) = store.message(*message)?
+                && let Some(chat) = store.conversation(row.conversation_id)?
+                // It may have been edited since.
+                && link_to_look_up(&row.content).as_ref() == Some(url)
+            {
+                let target = row.refs.first().context("the message isn't sent yet")?;
+                let found = adapter.preview(&chat.remote_id, target, url).await?;
+                let preview = found.unwrap_or_else(|| LinkPreview::nothing(url));
+                store.keep_preview(*message, url, preview)?;
+            }
+            store.wants.finish(want);
+        }
+    }
+    Ok(())
 }
 
 /// Tell of messages that come in and stay unread, and when they were read.

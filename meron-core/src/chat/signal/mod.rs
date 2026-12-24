@@ -266,13 +266,16 @@ impl ChatAdapter for SignalAdapter {
     }
 
     async fn picture(&self, known: &str) -> Result<Picture> {
+        let me = self.shared.account()?.me();
+        self.picture_of(&me, None, known).await
+    }
+
+    /// Signal doesn't tell of new pictures, so it is always asked.
+    async fn picture_of(&self, name: &str, _source: Option<&str>, known: &str) -> Result<Picture> {
         let shared = self.shared.clone();
-        let known = known.to_string();
+        let (name, known) = (name.to_string(), known.to_string());
         on_thread(move || async move {
-            let link = shared.link()?;
-            // Its profile key may have changed since it connected.
-            let account = shared.account()?;
-            tokio::time::timeout(RECOVER_TIMEOUT, link.own_picture(&account, &known))
+            tokio::time::timeout(RECOVER_TIMEOUT, shared.find_picture(&name, &known))
                 .await
                 .context("Signal took too long to answer")?
         })

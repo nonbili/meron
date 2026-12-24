@@ -152,10 +152,21 @@ export class MatrixUser {
     return room.room_id
   }
 
-  async say(room: string, body: string) {
+  /** Puts a picture on the server. Returns its address there. */
+  async upload(png: Buffer): Promise<string> {
+    const answer = await fetch(`${this.base}/_matrix/media/v3/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}`, 'content-type': 'image/png' },
+      body: new Uint8Array(png),
+    })
+    if (!answer.ok) throw new Error(`upload: ${answer.status}`)
+    return ((await answer.json()) as { content_uri: string }).content_uri
+  }
+
+  async say(room: string, body: string, more: Record<string, unknown> = {}) {
     const txn = randomBytes(8).toString('hex')
     const to = `/rooms/${encodeURIComponent(room)}/send/m.room.message/${txn}`
-    await this.call('PUT', to, { msgtype: 'm.text', body })
+    await this.call('PUT', to, { msgtype: 'm.text', body, ...more })
   }
 
   /** The messages in a room, the oldest first, edits as messages of their own. */

@@ -192,6 +192,39 @@ pub struct Media {
     pub spoiler: bool,
 }
 
+/// What a link in a message leads to. With nothing but the link, there is
+/// nothing to show, and no use in asking again.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LinkPreview {
+    pub url: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub site: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<Media>,
+    /// The service is still finding out: to be asked for again.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
+}
+
+impl LinkPreview {
+    pub fn nothing(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            ..Self::default()
+        }
+    }
+
+    /// Whether it says more than the link.
+    pub fn says_any(&self) -> bool {
+        self.picture.is_some() || !self.title.is_empty() || !self.description.is_empty()
+    }
+}
+
 /// An event in a conversation, for the front-end to put into words.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Notice {
@@ -215,6 +248,8 @@ pub struct Content {
     pub entities: Vec<Entity>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub media: Vec<Media>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview: Option<LinkPreview>,
     /// Something that happened rather than something said.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<Notice>,
@@ -230,6 +265,14 @@ impl Content {
             text: text.into(),
             ..Self::default()
         }
+    }
+
+    /// All that can be downloaded: the attachments, and after them the picture
+    /// of the link's preview.
+    pub fn files(&self) -> impl Iterator<Item = &Media> {
+        let preview = self.preview.iter();
+        let picture = preview.filter_map(|preview| preview.picture.as_ref());
+        self.media.iter().chain(picture)
     }
 }
 
@@ -359,6 +402,12 @@ pub enum Change {
     /// in it again, or invited to it, and has its messages then.
     ConversationLeft(String),
     Actor(ActorPatch),
+    /// What a person or conversation looks like: the adapter's name for the
+    /// picture, or empty for none. `None` if it may be another one now.
+    Picture {
+        of: String,
+        source: Option<String>,
+    },
     Container(Container),
     ContainerRemoved(String),
     /// A new message, or a newer copy of one.

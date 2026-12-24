@@ -2,6 +2,7 @@
 
 use anyhow::{Result, bail};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use super::files::{left_over, renamed};
@@ -9,7 +10,7 @@ use super::{ChatEvent, ChatStore, PrivateWrite};
 use crate::chat::adapter::{ChangeBatch, Receipt};
 use crate::chat::model::*;
 use crate::chat::runtime::now_ms;
-use crate::chat::text::drop_invalid_entities;
+use crate::chat::text::{drop_invalid_entities, link_to_look_up};
 
 /// Edits and reactions kept for messages that haven't arrived. Most never
 /// will: they are about history nobody has scrolled to.
@@ -123,6 +124,35 @@ impl ChatStore {
         Ok(expired)
     }
 
+    /// Keep what `url` in a message leads to, unless the message has another
+    /// link by now.
+    pub fn keep_preview(&self, message: i64, url: &str, preview: LinkPreview) -> Result<()> {
+        let mut touched = Touched::default();
+        {
+            let mut conn = self.conn();
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let text: Option<String> = tx
+                .query_row(
+                    "SELECT text FROM messages WHERE id = ?1",
+                    [message],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(text) = text {
+                let content = Content {
+                    text,
+                    ..content_of(&tx, message)?
+                };
+                if link_to_look_up(&content).as_deref() == Some(url) {
+                    set_preview(&tx, message, preview, &mut touched)?;
+                }
+            }
+            tx.commit()?;
+        }
+        self.tell(touched);
+        Ok(())
+    }
+
     /// Say what a transaction did, once it is committed.
     pub(super) fn tell(&self, touched: Touched) {
         // First, for whoever looks once told.
@@ -217,6 +247,10 @@ pub(super) fn apply(tx: &Connection, change: &Change, touched: &mut Touched) -> 
                 patch.is_self,
                 patch.is_bot
             ])?;
+        }
+        Change::Picture { of, source } => {
+            let shown = super::pictures::told(tx, of, source.as_deref())?;
+            touched.conversations.extend(shown);
         }
         Change::Container(container) => {
             let id: i64 = tx.query_row(
@@ -630,24 +664,35 @@ fn store_message(
         .execute([id])?;
     touch(tx, id, touched)?;
 
-    let (revision, state): (i64, String) = tx.query_row(
-        "SELECT revision, state FROM messages WHERE id = ?1",
+    let (revision, state, text): (i64, String, String) = tx.query_row(
+        "SELECT revision, state, text FROM messages WHERE id = ?1",
         [id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     let have_better = message.revision < revision
         || message.undecryptable && MessageState::parse(&state) == MessageState::Ok;
     if have_better {
         return Ok(());
     }
-    let row = MessageColumns::new(tx, message)?;
     let old = content_of(tx, id)?;
-    if !old.media.is_empty() {
-        touched.renamed.extend(renamed(id, &old, &message.content));
-        touched
-            .left_over
-            .extend(left_over(id, &old, &message.content));
+    // The same message again doesn't say what was found out about its link.
+    let mut message = Cow::Borrowed(message);
+    let says = |preview: &Option<LinkPreview>| preview.as_ref().is_some_and(|p| !p.pending);
+    if says(&old.preview)
+        && !says(&message.content.preview)
+        && (message.revision, &message.content.text) == (revision, &text)
+        // Two edits can be of the same second, and a link be covered or lead
+        // elsewhere without its words changing.
+        && message.content.entities == old.entities
+    {
+        message.to_mut().content.preview.clone_from(&old.preview);
     }
+    let message = &*message;
+    let row = MessageColumns::new(tx, message)?;
+    touched.renamed.extend(renamed(id, &old, &message.content));
+    touched
+        .left_over
+        .extend(left_over(id, &old, &message.content));
     tx.prepare_cached(
         "UPDATE messages SET conversation_id = ?2, sender_id = ?3, outgoing = ?4, position = ?5,
                 date = ?6, thread = ?7, reply_scope = ?8, reply_ref = ?9, revision = ?10,
@@ -794,6 +839,28 @@ fn content_of(tx: &Connection, id: i64) -> Result<Content> {
         .prepare_cached("SELECT content FROM messages WHERE id = ?1")?
         .query_row([id], |row| row.get(0))?;
     Ok(serde_json::from_str(&content)?)
+}
+
+fn set_preview(
+    tx: &Connection,
+    id: i64,
+    preview: LinkPreview,
+    touched: &mut Touched,
+) -> Result<()> {
+    let old = content_of(tx, id)?;
+    let new = Content {
+        preview: Some(preview),
+        ..old.clone()
+    };
+    if new != old {
+        tx.execute(
+            "UPDATE messages SET content = ?2 WHERE id = ?1",
+            params![id, content_json(&new)?],
+        )?;
+        touched.left_over.extend(left_over(id, &old, &new));
+        touch(tx, id, touched)?;
+    }
+    Ok(())
 }
 
 /// The one row for a message known as `local` and as each of `refs`. A send

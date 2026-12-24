@@ -12,7 +12,7 @@ use tl::enums::{MessageEntity as TlEntity, Peer, Update};
 use super::session::Peers;
 use crate::chat::adapter::{ChangeBatch, Ephemeral};
 use crate::chat::model::*;
-use crate::chat::text::{to_utf16, utf16_range};
+use crate::chat::text::{first_link, has_link, to_utf16, utf16_range};
 
 pub(super) fn user_key(id: i64) -> String {
     format!("u{id}")
@@ -38,6 +38,28 @@ pub(super) fn message_ref(conversation: &str, id: i32) -> RemoteRef {
         ""
     };
     RemoteRef::new(scope, id.to_string())
+}
+
+/// How a picture is named: Telegram's id for it, and which server has it.
+pub(super) fn picture_name(photo_id: i64, dc_id: i32) -> String {
+    format!("{photo_id}.{dc_id}")
+}
+
+/// Empty for someone without one.
+pub(super) fn user_picture(photo: Option<&tl::enums::UserProfilePhoto>) -> String {
+    match photo {
+        Some(tl::enums::UserProfilePhoto::Photo(photo)) => {
+            picture_name(photo.photo_id, photo.dc_id)
+        }
+        _ => String::new(),
+    }
+}
+
+pub(super) fn chat_picture(photo: &tl::enums::ChatPhoto) -> String {
+    match photo {
+        tl::enums::ChatPhoto::Photo(photo) => picture_name(photo.photo_id, photo.dc_id),
+        tl::enums::ChatPhoto::Empty => String::new(),
+    }
 }
 
 fn millis(seconds: i32) -> i64 {
@@ -87,6 +109,13 @@ impl<'a> Converter<'a> {
         self.batch.private.extend(write);
     }
 
+    fn picture(&mut self, of: &str, source: String) {
+        self.push(Change::Picture {
+            of: of.into(),
+            source: Some(source),
+        });
+    }
+
     pub fn users(&mut self, users: Vec<tl::enums::User>) {
         for user in users {
             let tl::enums::User::User(user) = user else {
@@ -96,6 +125,10 @@ impl<'a> Converter<'a> {
             // A "min" user is as seen by somebody else, hash included.
             if !user.min {
                 self.learn_hash(&key, user.access_hash);
+            }
+            // Others may see another picture than this account does.
+            if !user.min || user.apply_min_photo {
+                self.picture(&key, user_picture(user.photo.as_ref()));
             }
             let name = [user.first_name, user.last_name]
                 .into_iter()
@@ -135,6 +168,7 @@ impl<'a> Converter<'a> {
             match chat {
                 Chat::Chat(chat) => {
                     let key = format!("g{}", chat.id);
+                    self.picture(&key, chat_picture(&chat.photo));
                     let joined = !chat.left && !chat.deactivated && !self.peers.just_left(&key);
                     let allowed = Allowed {
                         joined,
@@ -159,6 +193,7 @@ impl<'a> Converter<'a> {
                     if !chat.min {
                         self.learn_hash(&key, chat.access_hash);
                     }
+                    self.picture(&key, chat_picture(&chat.photo));
                     let joined = !chat.left && !self.peers.just_left(&key);
                     let allowed = Allowed {
                         joined,
@@ -417,6 +452,11 @@ impl<'a> Converter<'a> {
                     }));
                 }
             }
+            // Something about them is another, without saying what.
+            Update::User(u) => self.push(Change::Picture {
+                of: user_key(u.user_id),
+                source: None,
+            }),
             Update::UserTyping(u) => {
                 self.typing(user_key(u.user_id), user_key(u.user_id), &u.action);
             }
@@ -558,7 +598,7 @@ pub(super) fn reaction(key: &str) -> tl::enums::Reaction {
     }
 }
 
-fn content(
+pub(super) fn content(
     text: String,
     entities: Vec<TlEntity>,
     media: Option<tl::enums::MessageMedia>,
@@ -573,8 +613,28 @@ fn content(
     };
     let mut words = String::new();
     let unsupported = match media {
-        // A link's preview; the link itself is in the text.
-        None | Some(MessageMedia::Empty | MessageMedia::WebPage(_)) => None,
+        None | Some(MessageMedia::Empty) => {
+            content.preview = first_link(&content).map(LinkPreview::nothing);
+            None
+        }
+        Some(MessageMedia::WebPage(media)) => {
+            // One that is covered isn't to show by its preview.
+            let covers = |entity: &Entity| entity.kind == EntityKind::Spoiler;
+            let covered = content.entities.iter().any(covers);
+            let shows = |url: &str| !covered || has_link(&content, url);
+            content.preview = match media.webpage {
+                tl::enums::WebPage::Page(page) if !shows(&page.url) => {
+                    Some(LinkPreview::nothing(page.url))
+                }
+                tl::enums::WebPage::Page(page) => Some(preview(page)),
+                tl::enums::WebPage::Pending(page) => Some(LinkPreview {
+                    pending: true,
+                    ..LinkPreview::nothing(page.url.unwrap_or_default())
+                }),
+                _ => first_link(&content).map(LinkPreview::nothing),
+            };
+            None
+        }
         // Gone some seconds after it is opened, so not to be kept here.
         Some(MessageMedia::Photo(tl::types::MessageMediaPhoto {
             ttl_seconds: Some(_),
@@ -727,6 +787,21 @@ fn source(kind: &str, id: i64, access_hash: i64, dc_id: i32, size: &str) -> Stri
         "kind": kind, "id": id, "access_hash": access_hash, "dc": dc_id, "size": size,
     })
     .to_string()
+}
+
+fn preview(page: tl::types::WebPage) -> LinkPreview {
+    let picture = match &page.photo {
+        Some(tl::enums::Photo::Photo(photo)) => Some(photo_media(photo)),
+        _ => None,
+    };
+    LinkPreview {
+        url: page.url,
+        site: page.site_name.unwrap_or_default(),
+        title: page.title.unwrap_or_default(),
+        description: page.description.unwrap_or_default(),
+        picture,
+        pending: false,
+    }
 }
 
 fn photo_media(photo: &tl::types::Photo) -> Media {

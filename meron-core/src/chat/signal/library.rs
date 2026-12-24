@@ -25,7 +25,7 @@ use super::files;
 use super::keys::{Identity, Keys};
 use super::network::{Recipient, Records, SendError};
 use super::send::identity_notices;
-use crate::chat::adapter::{ChangeBatch, RecoveryJob, Sink};
+use crate::chat::adapter::{ChangeBatch, Picture, RecoveryJob, Sink};
 use crate::chat::model::*;
 use crate::chat::runtime::now_ms;
 use crate::chat::store::{ChatStore, PrivateWrite};
@@ -224,6 +224,26 @@ impl Shared {
             .map(Some)
     }
 
+    pub(super) async fn find_picture(&self, name: &str, known: &str) -> Result<Picture> {
+        let link = self.link()?;
+        if name.starts_with("group:") {
+            let group = Group::load(&self.store, name)?.context("the group isn't known yet")?;
+            return link.group_picture(&group.master_key, known).await;
+        }
+        // The account's own key may have changed since it connected.
+        let account = self.account()?;
+        let key = match name == account.me() {
+            true => Some(ProfileKey::create(account.profile_key)),
+            false => account::profile_key(&self.store, name)?,
+        };
+        // Who hasn't shared theirs shows no picture.
+        let Some(key) = key else {
+            return Ok(Picture::Without);
+        };
+        let id = Aci::parse_from_service_id_string(name).context("not an account id")?;
+        link.profile_picture(id, key, known).await
+    }
+
     pub(super) fn recipient(&self, aci: &str) -> Result<Recipient> {
         Ok(Recipient {
             id: account::service_id(aci)?,
@@ -241,6 +261,29 @@ fn settled(results: &[std::result::Result<(), SendError>]) -> Result<()> {
         true => bail!("not everybody could be reached"),
         false => Ok(()),
     }
+}
+
+/// Keep the key to somebody's profile. With another one their picture can be
+/// another too, or be seen at last.
+pub(super) fn learn_key(
+    store: &ChatStore,
+    batch: &mut ChangeBatch,
+    aci: &str,
+    key: &[u8],
+) -> Result<()> {
+    if store.private(PROFILE_KEYS, aci)?.as_deref() == Some(key) {
+        return Ok(());
+    }
+    batch.changes.push(Change::Picture {
+        of: aci.into(),
+        source: None,
+    });
+    batch.private.push(PrivateWrite {
+        space: PROFILE_KEYS.into(),
+        key: aci.into(),
+        value: Some(key.to_vec()),
+    });
+    Ok(())
 }
 
 /// What the server says about a group. `None` when the account isn't in it.
@@ -279,11 +322,7 @@ pub(super) fn fetched_group(
         });
     };
     for (member, key) in keys {
-        batch.private.push(PrivateWrite {
-            space: PROFILE_KEYS.into(),
-            key: member,
-            value: Some(key.get_bytes().to_vec()),
-        });
+        learn_key(store, &mut batch, &member, &key.get_bytes())?;
     }
     let patch = group_patch(&id, &group, account);
     batch
@@ -292,6 +331,11 @@ pub(super) fn fetched_group(
             true => Change::ConversationUpdated(patch),
             false => Change::Conversation(patch),
         });
+    // This is asked for when something about it changes.
+    batch.changes.push(Change::Picture {
+        of: id.clone(),
+        source: None,
+    });
     let timer = Timer {
         seconds: group.timer,
         version: 0,
@@ -358,11 +402,7 @@ fn apply_records(
                     accepted.insert(id.clone());
                 }
                 if contact.profile_key.len() == 32 {
-                    batch.private.push(PrivateWrite {
-                        space: PROFILE_KEYS.into(),
-                        key: id.clone(),
-                        value: Some(contact.profile_key.clone()),
-                    });
+                    learn_key(store, &mut batch, &id, &contact.profile_key)?;
                 }
                 let name = contact_name(&contact);
                 if name.is_none()

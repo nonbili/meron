@@ -10,15 +10,18 @@
 mod apply;
 mod files;
 mod outbox;
+mod pictures;
 mod read;
 #[cfg(test)]
 mod tests;
+mod wants;
 
 pub use files::{file_name, source_id};
 pub use outbox::{OutboxEntry, OutboxState};
 pub use read::{
     ContainerRow, ConversationRow, MessagePlace, MessageRow, SearchRow, TimelineCursor,
 };
+pub use wants::{Want, Wants};
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -29,12 +32,20 @@ use tokio::sync::{Notify, broadcast};
 use super::adapter::{Ephemeral, RecoveryJob};
 use crate::store::{Migration, Step};
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_initial",
-    step: Step::Sql(include_str!("migrations/0001_initial.sql")),
-    source: include_str!("migrations/0001_initial.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_initial",
+        step: Step::Sql(include_str!("migrations/0001_initial.sql")),
+        source: include_str!("migrations/0001_initial.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_pictures",
+        step: Step::Sql(include_str!("migrations/0002_pictures.sql")),
+        source: include_str!("migrations/0002_pictures.sql"),
+    },
+];
 
 /// The adapter's own state, read and written outside of batches only while
 /// nothing depends on their order (signing in, new connection keys).
@@ -81,6 +92,8 @@ pub struct ChatStore {
     /// Wake the runtime for a new recovery job, or a new send.
     pub(crate) jobs_changed: Arc<Notify>,
     pub(crate) sends_changed: Arc<Notify>,
+    /// What windows show and isn't here yet.
+    pub(crate) wants: Wants,
     /// Held by an adapter while it changes private state it has read, so that
     /// a run on its way out can't undo what the next one writes.
     pub(crate) private_turn: Arc<tokio::sync::Mutex<()>>,
@@ -103,6 +116,7 @@ impl ChatStore {
             events: broadcast::channel(256).0,
             jobs_changed: Arc::default(),
             sends_changed: Arc::default(),
+            wants: Wants::default(),
             private_turn: Arc::default(),
             #[cfg(test)]
             fail_after: std::sync::atomic::AtomicI64::new(i64::MAX),

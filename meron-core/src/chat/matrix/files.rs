@@ -1,19 +1,20 @@
-//! Attachments, and the account's picture.
+//! Attachments, pictures, and what links lead to.
 
 use anyhow::{Context, Result, bail};
 use matrix_sdk_crypto::{AttachmentDecryptor, AttachmentEncryptor, MediaEncryptionInfo};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::Shared;
-use super::convert::Source;
-use super::http::{Client, escaped, found, path, refused};
-use super::room::{UPLOADED, load, write};
+use super::convert::{Source, link_preview, picture_url};
+use super::http::{Client, escaped, path, refused};
+use super::room::{DIRECT, LISTS, ROOM, Room, UPLOADED, load, write};
 use crate::chat::adapter::{Outcome, Picture, Prepared};
-use crate::chat::model::{Command, Media};
+use crate::chat::model::{Command, LinkPreview, Media};
 use crate::chat::photo::Cleaned;
 
 /// What a sender says of a file's size may be wrong; within this it is let go.
@@ -76,12 +77,22 @@ async fn fetch(
     }
 }
 
+/// Empty for someone without one, or whom the server doesn't tell about.
+async fn profile_picture(client: &Client, user: &str) -> Result<String> {
+    let from = path(&["profile", user, "avatar_url"]);
+    match client.get(&from).await {
+        Ok(answer) => Ok(picture_url(&answer["avatar_url"])),
+        Err(err) if refused(&err).is_some_and(|refused| refused.is_final()) => Ok(String::new()),
+        Err(err) => Err(err),
+    }
+}
+
 impl Shared {
     pub(super) async fn download_file(&self, media: &Media, to: &Path) -> Result<()> {
         let (_, client) = self.client()?;
         let source: Source = serde_json::from_str(&media.source).context("read where a file is")?;
         let size = media.size.max(0) as u64;
-        let most = size.max(LARGEST_WRONG);
+        let most = source.most.unwrap_or(size.max(LARGEST_WRONG));
         let Some(file) = source.file else {
             return fetch(&client, &source.url, false, to, most, patience(size)).await;
         };
@@ -101,10 +112,24 @@ impl Shared {
     }
 
     pub(super) async fn own_picture(&self, known: &str) -> Result<Picture> {
+        let (session, _) = self.client()?;
+        self.picture_of(&session.user, None, known).await
+    }
+
+    /// The picture of a person or room: at `source`, or wherever the server
+    /// says.
+    pub(super) async fn picture_of(
+        &self,
+        name: &str,
+        source: Option<&str>,
+        known: &str,
+    ) -> Result<Picture> {
         let (session, client) = self.client()?;
-        let from = path(&["profile", &session.user, "avatar_url"]);
-        let answer = found(client.get(&from).await)?.unwrap_or(Value::Null);
-        let url = answer["avatar_url"].as_str().unwrap_or_default();
+        let url = match source {
+            Some(url) => url.to_string(),
+            None if name.starts_with('@') => profile_picture(&client, name).await?,
+            None => self.room_picture(&session.user, &client, name).await?,
+        };
         if url.is_empty() {
             return Ok(Picture::Without);
         }
@@ -113,11 +138,69 @@ impl Shared {
         }
         let file = Scrap(self.store.new_download()?);
         let most = 10 << 20;
-        fetch(&client, url, true, &file.0, most, patience(0)).await?;
+        match fetch(&client, &url, true, &file.0, most, patience(0)).await {
+            Ok(()) => {}
+            // What it was set to isn't there, or is no picture.
+            Err(err) if refused(&err).is_some_and(|refused| refused.is_final()) => {
+                return Ok(Picture::New {
+                    id: url,
+                    image: Vec::new(),
+                });
+            }
+            Err(err) => return Err(err),
+        }
         Ok(Picture::New {
-            id: url.into(),
+            id: url,
             image: std::fs::read(&file.0)?,
         })
+    }
+
+    /// That of the other person, for a chat with one that has none.
+    async fn room_picture(&self, me: &str, client: &Client, id: &str) -> Result<String> {
+        let from = path(&["rooms", id, "state", "m.room.avatar"]);
+        let own = match client.get(&from).await {
+            Ok(content) => picture_url(&content["url"]),
+            // It has none, or isn't open to this account any more.
+            Err(err) if refused(&err).is_some_and(|refused| refused.is_final()) => String::new(),
+            Err(err) => return Err(err),
+        };
+        if !own.is_empty() {
+            return Ok(own);
+        }
+        let direct: BTreeMap<String, String> =
+            load(&self.store, LISTS, DIRECT)?.unwrap_or_default();
+        let room = Room::load(&self.store, id)?;
+        let Some(user) = room.other_person(me, direct.get(id)) else {
+            return Ok(String::new());
+        };
+        match self.store.picture_source(user)?.0 {
+            Some(url) => Ok(url),
+            None => profile_picture(client, user).await,
+        }
+    }
+
+    /// What the server finds behind a link. In an encrypted room it isn't to
+    /// know what is written there.
+    pub(super) async fn look_up_link(&self, room: &str, url: &str) -> Result<Option<LinkPreview>> {
+        let room: Option<Room> = load(&self.store, ROOM, room)?;
+        if room.is_none_or(|room| room.encryption.is_some()) {
+            return Ok(None);
+        }
+        let (_, client) = self.client()?;
+        let query = format!("preview_url?url={}", escaped(url));
+        let mut answer = client
+            .get(&format!("/_matrix/client/v1/media/{query}"))
+            .await;
+        if let Err(err) = &answer
+            && refused(err).is_some_and(|refused| refused.code == "M_UNRECOGNIZED")
+        {
+            answer = client.get(&format!("/_matrix/media/v3/{query}")).await;
+        }
+        match answer {
+            Ok(page) => Ok(Some(link_preview(url, &page))),
+            Err(err) if refused(&err).is_some_and(|refused| refused.is_final()) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     /// Put a message's file on the server. It stays there for every try to
@@ -180,6 +263,7 @@ impl Shared {
                 file["url"] = json!(url);
                 file
             }),
+            most: None,
         };
         let write = write(UPLOADED, &*prepared.txn, Some(&source))?;
         self.store.write_private(&[write])?;

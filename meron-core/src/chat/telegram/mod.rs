@@ -35,7 +35,7 @@ use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
 use super::adapter::*;
-use super::model::{Command, Media, RemoteRef};
+use super::model::{Command, LinkPreview, Media, RemoteRef};
 use super::store::ChatStore;
 use rpc::Rpc;
 use session::{Peers, StoreSession};
@@ -287,6 +287,25 @@ impl ChatAdapter for TelegramAdapter {
 
     async fn picture(&self, known: &str) -> Result<Picture> {
         self.own_picture(known).await
+    }
+
+    async fn picture_of(&self, name: &str, source: Option<&str>, known: &str) -> Result<Picture> {
+        self.picture_of_peer(name, source, known).await
+    }
+
+    fn looks_up_links(&self) -> bool {
+        true
+    }
+
+    /// Telegram has read the page. Looking is for messages from before Meron
+    /// showed previews, or from before Telegram had finished.
+    async fn preview(
+        &self,
+        conversation: &str,
+        message: &RemoteRef,
+        _url: &str,
+    ) -> Result<Option<LinkPreview>> {
+        self.find_preview(conversation, message).await
     }
 
     fn prepare(&self, txn: &str, command: Command) -> Result<Prepared> {

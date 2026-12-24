@@ -202,7 +202,8 @@ impl Shared {
         }
         for event in data["state"]["events"].as_array().into_iter().flatten() {
             room.state(event);
-            converter.member(event);
+            converter.member(id, &room, event)?;
+            converter.room_picture(id, event);
             converter.membership(&room, &mut members, event);
         }
         let created = events.iter().find(|event| event["type"] == "m.room.create");
@@ -229,7 +230,8 @@ impl Shared {
         for event in events {
             if event["state_key"].is_string() {
                 room.state(event);
-                converter.member(event);
+                converter.member(id, &room, event)?;
+                converter.room_picture(id, event);
                 converter.membership(&room, &mut members, event);
                 converter.note_room(id, &room);
             }
@@ -517,7 +519,9 @@ impl Shared {
         turn.keys.hold();
         let mut converter = Converter::new(&self.store, &session.user, now_ms())?;
         converter.backup = turn.has_backup().await;
-        people.iter().for_each(|event| converter.member(event));
+        for event in &people {
+            converter.member(id, &room, event)?;
+        }
         // Syncing brings what is newer than all there is. What comes before
         // something older is older too, even if its clock says otherwise.
         let mut old = events.len();
@@ -616,7 +620,7 @@ impl Shared {
             // It says what they were called then.
             let user = event["state_key"].as_str().unwrap_or_default();
             if self.store.actor_name(user)?.is_none() {
-                converter.member(event);
+                converter.member(id, &room, event)?;
             }
         }
         let mut position = missing.before;

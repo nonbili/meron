@@ -169,6 +169,12 @@ impl Refused {
         self.status == 401 && self.code == "M_UNKNOWN_TOKEN"
     }
 
+    /// Whether asking again is no use: not when the server is in trouble, wants
+    /// to be left alone, or doesn't know this session.
+    pub fn is_final(&self) -> bool {
+        self.status < 500 && !matches!(self.status, 401 | 408 | 429)
+    }
+
     /// Whether the server lacks what was asked for, or the way to ask.
     pub fn is_missing(&self) -> bool {
         self.status == 404 || self.code == "M_UNRECOGNIZED"

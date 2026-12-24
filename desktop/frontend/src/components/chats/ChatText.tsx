@@ -5,7 +5,7 @@ import { openExternal } from '../../lib/native'
 import { useChatLabels } from './labels'
 
 /** What a message may open: never a local file or a script. */
-const SAFE_LINK = /^(https?|mailto|tel):/i
+export const SAFE_LINK = /^(https?|mailto|tel):/i
 
 function Link({ url, children }: { url: string; children: ReactNode }) {
   if (!SAFE_LINK.test(url)) return <>{children}</>

@@ -568,8 +568,11 @@ type Chat struct {
 	AccountID string `json:"account_id"`
 	ID        int64  `json:"id"`
 	// `direct`, `group` or `channel`.
-	Kind   string `json:"kind"`
-	Title  string `json:"title"`
+	Kind  string `json:"kind"`
+	Title string `json:"title"`
+	// Where its picture is, as with `ChatMedia::file`, or empty. That of the
+	// other person in a chat with one.
+	Avatar string `json:"avatar"`
 	Unread int64  `json:"unread"`
 	Muted  bool   `json:"muted"`
 	// Whether only mentions of this account are announced.
@@ -744,6 +747,16 @@ type ChatLeaveParams struct {
 	ChatID    int64  `json:"chat_id"`
 }
 
+// What a link leads to. Any of the words can be empty.
+type ChatLinkPreview struct {
+	URL         string `json:"url"`
+	Site        string `json:"site"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	// `chat.download` has it after the message's attachments.
+	Picture *ChatMedia `json:"picture"`
+}
+
 type ChatList struct {
 	// Invitations first, then pinned, then by newest message.
 	Chats   []Chat       `json:"chats"`
@@ -810,7 +823,9 @@ type ChatMessage struct {
 	// Tells senders apart; empty when unknown.
 	SenderID   string `json:"sender_id"`
 	SenderName string `json:"sender_name"`
-	Outgoing   bool   `json:"outgoing"`
+	// Where the sender's picture is, as with `ChatMedia::file`, or empty.
+	SenderAvatar string `json:"sender_avatar"`
+	Outgoing     bool   `json:"outgoing"`
 	// In milliseconds.
 	Date   int64 `json:"date"`
 	Edited bool  `json:"edited"`
@@ -826,7 +841,9 @@ type ChatMessage struct {
 	// account's own. Empty where only the words themselves can be changed.
 	Source string      `json:"source"`
 	Media  []ChatMedia `json:"media"`
-	Notice *ChatNotice `json:"notice"`
+	// What a link in it leads to.
+	Preview *ChatLinkPreview `json:"preview"`
+	Notice  *ChatNotice      `json:"notice"`
 	// A kind of message Meron can't show, or empty.
 	Unsupported string         `json:"unsupported"`
 	ReplyTo     *ChatQuote     `json:"reply_to"`

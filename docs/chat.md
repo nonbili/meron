@@ -29,6 +29,7 @@ gains something.
 | Secret chats | ❌ | — | — (encrypted rooms are ordinary chats) |
 | Stories, calls | ❌ | ❌ | ❌ |
 | Pin, archive, mute | ✅ mutes until undone | 🟡 shown, can't be changed | ✅ pin and mute; mentions-only is shown, can't be changed; there is no archive |
+| Pictures of people and chats | ✅ | ✅ looked up once a day | ✅ a direct chat without one has the other person's |
 | Older history | ✅ fetched on demand | ❌ only from linking onwards | ✅ fetched on demand; encrypted messages need their key |
 | **Messages** | | | |
 | Send, reply, edit own | ✅ | ✅ (up to 2,048 bytes of text) | ✅ |
@@ -37,6 +38,7 @@ gains something.
 | React | ✅ eight preset emoji, or join an existing reaction | ✅ same | ✅ same |
 | Show formatting | ✅ | ✅ | ✅ |
 | Add formatting | ✅ as typed (below), or from the formatting menu | ✅ same, without links and quotes, which Signal doesn't have | ✅ |
+| Link previews | ✅ as Telegram has them | 🟡 those that came with a message; none are made for what is sent from Meron | 🟡 from the server, in unencrypted rooms; in encrypted ones only what the sender's app included |
 | Mention people | ✅ | ✅ | ✅ |
 | Read receipts, both ways | ✅ | ✅ follows the account setting | ✅ always sent |
 | Typing indicator, both ways | ✅ | ✅ follows the account setting; not sent to strangers or groups over 20 | ✅ |
@@ -99,6 +101,13 @@ where the words stay.
   username, can't both be mentioned in one message.
 - In a Matrix room that notifies about mentions only, a mention added by an edit,
   or in a message whose key comes late, isn't announced.
+- Pictures are fetched once a window shows whose they are. They are in the
+  `files` folder of the account, as `picture.*`.
+- A Matrix user who has another name or picture in each room has the last one
+  seen in all of them.
+- Meron never opens a link by itself to make a preview, as that would tell the
+  page who is reading. In an encrypted Matrix room it doesn't ask the server
+  either, which would tell it what was written.
 - Matrix devices are verified against the account's own other devices. Other
   people can't be verified, nor devices by QR code, which takes a camera.
 - A Matrix account without a recovery key and keys to verify with isn't given

@@ -663,6 +663,11 @@ export type Chat = {
   /** `direct`, `group` or `channel`. */
   kind: string
   title: string
+  /**
+   * Where its picture is, as with `ChatMedia::file`, or empty. That of the
+   * other person in a chat with one.
+   */
+  avatar: string
   unread: number
   muted: boolean
   /** Whether only mentions of this account are announced. */
@@ -849,6 +854,16 @@ export type ChatLeaveParams = {
   chat_id: number
 }
 
+/** What a link leads to. Any of the words can be empty. */
+export type ChatLinkPreview = {
+  url: string
+  site: string
+  title: string
+  description: string
+  /** `chat.download` has it after the message's attachments. */
+  picture: ChatMedia | null
+}
+
 export type ChatList = {
   /** Invitations first, then pinned, then by newest message. */
   chats: Chat[]
@@ -917,6 +932,8 @@ export type ChatMessage = {
   /** Tells senders apart; empty when unknown. */
   sender_id: string
   sender_name: string
+  /** Where the sender's picture is, as with `ChatMedia::file`, or empty. */
+  sender_avatar: string
   outgoing: boolean
   /** In milliseconds. */
   date: number
@@ -937,6 +954,8 @@ export type ChatMessage = {
    */
   source: string
   media: ChatMedia[]
+  /** What a link in it leads to. */
+  preview: ChatLinkPreview | null
   notice: ChatNotice | null
   /** A kind of message Meron can't show, or empty. */
   unsupported: string

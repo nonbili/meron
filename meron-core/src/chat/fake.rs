@@ -48,6 +48,14 @@ pub(super) struct FakeServer {
     pub(super) ended: AtomicBool,
     /// The account's picture, and what it is called.
     pub(super) picture: Mutex<Option<(String, Vec<u8>)>>,
+    /// Those of others, by whose they are.
+    pub(super) faces: Mutex<HashMap<String, (String, Vec<u8>)>>,
+    /// Said while the next picture is being fetched.
+    pub(super) meanwhile: Mutex<Option<Change>>,
+    /// What links lead to.
+    pub(super) pages: Mutex<HashMap<String, LinkPreview>>,
+    /// Whose picture and which link was asked for.
+    pub(super) asked: Mutex<Vec<String>>,
 }
 
 impl FakeServer {
@@ -67,6 +75,10 @@ impl FakeServer {
             signed_out: AtomicUsize::new(0),
             ended: AtomicBool::new(false),
             picture: Mutex::default(),
+            faces: Mutex::default(),
+            meanwhile: Mutex::default(),
+            pages: Mutex::default(),
+            asked: Mutex::default(),
         })
     }
 
@@ -185,7 +197,7 @@ impl FakeServer {
                 conversation,
                 content,
                 reply_to,
-                ..
+                thread,
             } => {
                 let position = self.next_position();
                 receipt = Receipt {
@@ -199,6 +211,7 @@ impl FakeServer {
                     txn: Some(prepared.txn.clone()),
                     outgoing: true,
                     reply_to: reply_to.clone(),
+                    thread: thread.clone(),
                     ..RemoteMessage::new(conversation, position, position * 1000, content.clone())
                 }));
             }
@@ -435,6 +448,35 @@ impl ChatAdapter for FakeAdapter {
             Some((id, _)) if id == known => Picture::Same,
             Some((id, image)) => Picture::New { id, image },
         })
+    }
+
+    async fn picture_of(&self, name: &str, _source: Option<&str>, known: &str) -> Result<Picture> {
+        self.server.asked.lock().unwrap().push(name.into());
+        let meanwhile = self.server.meanwhile.lock().unwrap().take();
+        if let Some(change) = meanwhile {
+            self.server.push(change);
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            return Ok(Picture::Same);
+        }
+        Ok(match self.server.faces.lock().unwrap().get(name).cloned() {
+            None => Picture::Without,
+            Some((id, _)) if id == known => Picture::Same,
+            Some((id, image)) => Picture::New { id, image },
+        })
+    }
+
+    fn looks_up_links(&self) -> bool {
+        true
+    }
+
+    async fn preview(
+        &self,
+        _conversation: &str,
+        _message: &RemoteRef,
+        url: &str,
+    ) -> Result<Option<LinkPreview>> {
+        self.server.asked.lock().unwrap().push(url.into());
+        Ok(self.server.pages.lock().unwrap().get(url).cloned())
     }
 
     fn can_download(&self) -> bool {

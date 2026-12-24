@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { invoke, modKey } from '../support/app'
 import { cleanupAll, cleanupAllNow } from '../support/cleanup'
 import { MATRIX_PASSWORD, MatrixUser, startMatrixServer } from '../support/matrixServer'
 import { newMessage } from '../support/compose'
+import { solidPng } from '../support/imageServer'
 import { TEST_PASSWORD } from '../support/mailServer'
 import { WEB_PASSWORD, startMeronWeb, type MeronWeb } from '../support/meronWeb'
 import { signedOut } from '../support/signIn'
@@ -148,6 +149,45 @@ test('sends messages, and shows the answers as they come', async ({ page }) => {
   await expect(said(page, 'I will take six.')).toBeVisible()
 })
 
+test('shows pictures of people and chats, and what a link leads to', async ({ page }) => {
+  const loaded = (picture: Locator) =>
+    expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await openChats(page)
+  const room = await joinRoom(page, 'Orchard')
+  await bob.say(room, 'The pears are ripe.')
+  await expect(said(page, 'The pears are ripe.')).toBeVisible()
+  await expect(said(page, 'The pears are ripe.').locator('img')).toHaveCount(0)
+
+  // It shows without opening the chat again.
+  await bob.call('PUT', `/profile/${encodeURIComponent(bob.id)}/avatar_url`, {
+    avatar_url: await bob.upload(solidPng(200, 200)),
+  })
+  await bob.call('PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.avatar`, {
+    url: await bob.upload(solidPng(300, 200)),
+  })
+  await loaded(chatNamed(page, 'Orchard').locator('img'))
+  await loaded(said(page, 'The pears are ripe.').locator('img'))
+
+  const url = 'https://example.org/pears'
+  await bob.say(room, `Look: ${url}`, {
+    'com.beeper.linkpreviews': [
+      {
+        matched_url: url,
+        'og:title': 'Keeping pears',
+        'og:description': 'In a cool place, not touching.',
+        'og:image': await bob.upload(solidPng(400, 200)),
+        'og:image:type': 'image/png',
+        'og:image:width': 400,
+        'og:image:height': 200,
+      },
+    ],
+  })
+  const message = said(page, 'Look:')
+  await expect(message.getByRole('link', { name: /Keeping pears/ })).toBeVisible()
+  await loaded(message.getByRole('button', { name: 'Photo' }).locator('img'))
+  if (process.env.MERON_E2E_SHOT) await page.screenshot({ path: process.env.MERON_E2E_SHOT })
+})
+
 test('accepts an invitation, and leaves the chat', async ({ page }) => {
   await openChats(page)
   const room = await joinRoom(page, 'Kite flyers')
@@ -184,9 +224,9 @@ test('mentions somebody and formats a message, and edits it as it was typed', as
   await input.pressSequentially(' indeed')
   await input.press('Enter')
   await expect(said(page, 'very much indeed')).toBeVisible()
-  await expect.poll(async () => (await bob.messages(room)).at(-1)?.content['m.new_content']?.formatted_body).toContain(
-    '<strong>very</strong> much indeed',
-  )
+  await expect
+    .poll(async () => (await bob.messages(room)).at(-1)?.content['m.new_content']?.formatted_body)
+    .toContain('<strong>very</strong> much indeed')
 })
 
 test('has the chats after a restart, and sends nothing twice', async ({ page }) => {

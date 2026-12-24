@@ -210,6 +210,18 @@ impl Room {
         }
     }
 
+    /// Whose picture stands for a room that has none. `direct` is who the
+    /// account's list of direct chats has for it.
+    pub fn other_person<'a>(&'a self, me: &str, direct: Option<&'a String>) -> Option<&'a str> {
+        let named = !self.name.is_empty() || !self.alias.is_empty();
+        let mut others = self.heroes.iter().filter(|user| *user != me);
+        match (direct, others.next(), others.next()) {
+            (Some(user), ..) => Some(user),
+            (None, Some(user), None) if !named && self.members <= 2 => Some(user),
+            _ => None,
+        }
+    }
+
     pub fn kind(&self, direct: bool) -> ConversationKind {
         if direct {
             ConversationKind::Direct

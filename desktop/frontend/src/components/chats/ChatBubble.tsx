@@ -13,6 +13,7 @@ import {
 import { useState } from 'react'
 import type { Chat, ChatMessage, ChatQuote } from '../../generated/protocol'
 import { useTranslation } from '../../lib/i18n'
+import { mediaUrl } from '../../lib/composerMedia'
 import { copyText } from '../../lib/native'
 import { clsx } from '../../lib/utils'
 import { chatCommand } from '../../states/chats'
@@ -20,6 +21,8 @@ import { REACTION_EMOJI } from '../../states/reactions'
 import { confirmAction } from '../../states/ui'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
+import { Avatar } from '../avatar/Avatar'
+import { ChatLinkCard } from './ChatLinkCard'
 import { ChatMedia, saveChatMedia } from './ChatMedia'
 import { ChatText } from './ChatText'
 import { kindText, noticeText, serviceName, useChatLabels } from './labels'
@@ -85,6 +88,7 @@ export function ChatBubble({
     )
 
   const text = messageText(message)
+  const showsSender = !message.outgoing && chat.kind === 'group'
   const sent = message.state === 'ok'
   const stuck = message.state === 'failed' || message.state === 'uncertain'
   const canDelete = message.outgoing ? chat.can_delete : chat.can_delete_others
@@ -119,10 +123,20 @@ export function ChatBubble({
   return (
     <div
       data-message={message.id}
-      className={clsx('flex flex-col', message.outgoing ? 'items-end' : 'items-start', first ? 'mt-3' : 'mt-0.5')}
+      className={clsx(
+        'flex flex-col',
+        message.outgoing ? 'items-end' : 'items-start',
+        first ? 'mt-3' : 'mt-0.5',
+        showsSender && 'relative pl-9',
+      )}
     >
-      {first && !message.outgoing && chat.kind === 'group' && (
-        <span className="mb-0.5 ml-3 text-[0.6875rem] font-semibold text-secondary">{sender}</span>
+      {first && showsSender && (
+        <>
+          <span aria-hidden="true" className="absolute top-0 left-0">
+            <Avatar name={sender} src={message.sender_avatar ? mediaUrl(message.sender_avatar) : undefined} size={28} />
+          </span>
+          <span className="mb-0.5 ml-3 text-[0.6875rem] font-semibold text-secondary">{sender}</span>
+        </>
       )}
       <article
         aria-label={`${sender}, ${time(message.date)}`}
@@ -181,6 +195,15 @@ export function ChatBubble({
         )}
         {message.state === 'undecryptable' && <p className="text-xs text-secondary italic">{label('undecryptable')}</p>}
         {message.runs.length > 0 && <ChatText runs={message.runs} />}
+        {message.preview && (
+          <ChatLinkCard
+            accountId={chat.account_id}
+            service={service}
+            available={canDownload}
+            message={message}
+            preview={message.preview}
+          />
+        )}
         <div className="flex items-center justify-end gap-1 text-[0.625rem] text-secondary">
           {message.edited && <span>{label('edited')}</span>}
           <time dateTime={new Date(message.date).toISOString()} title={new Date(message.date).toLocaleString()}>

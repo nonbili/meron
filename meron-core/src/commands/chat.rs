@@ -62,6 +62,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             let p: ChatMessagesParams = parse(command, params)?;
             let account = p.account_id.clone();
             let blocks = chats.has_blocks(&account)?;
+            let look_up_links = chats.looks_up_links(&account)?;
             let page = on(chats, &p.account_id, move |store| {
                 let limit = p.limit.clamp(1, MAX_PAGE);
                 view::page(
@@ -73,6 +74,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
                     limit,
                     now_ms(),
                     blocks,
+                    look_up_links,
                 )
             });
             return Ok(serde_json::to_value(page.await?)?);
