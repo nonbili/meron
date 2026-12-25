@@ -41,6 +41,9 @@ const (
 	chatRetryMin = 2 * time.Second
 	chatRetryMax = 5 * time.Minute
 	chatHealthy  = time.Minute
+	// chatWriteTimeout is how long a chat process may take to read a request,
+	// which it does at once unless it hangs.
+	chatWriteTimeout = 30 * time.Second
 	// chatFolder is the chat process's folder in the user's cache.
 	chatFolder = "chat"
 	// chatDownloadTimeout bounds getting an attachment from its service.
@@ -64,6 +67,8 @@ type Chats struct {
 	onEvent func(user, event string, detail json.RawMessage)
 	// retryMin is chatRetryMin; shorter in tests.
 	retryMin time.Duration
+	// writeTimeout is chatWriteTimeout; shorter in tests.
+	writeTimeout time.Duration
 
 	mu     sync.Mutex
 	live   map[string]*chatProcess
@@ -96,7 +101,7 @@ type chatProcess struct {
 func newChats(cfg Config, keys *Keys, users *Users, events *Hub) *Chats {
 	return &Chats{
 		cfg: cfg, keys: keys, users: users, events: events, guard: newNetGuard(cfg),
-		retryMin: chatRetryMin, live: map[string]*chatProcess{}, waits: map[string]time.Duration{},
+		retryMin: chatRetryMin, writeTimeout: chatWriteTimeout, live: map[string]*chatProcess{}, waits: map[string]time.Duration{},
 	}
 }
 
@@ -465,7 +470,7 @@ func (c *Chats) Call(ctx context.Context, user, method string, params json.RawMe
 	id := p.nextID
 	p.pending[id] = ch
 	p.used = time.Now()
-	stdin := p.stdin
+	stdin, process := p.stdin, p.process
 	p.mu.Unlock()
 	forget := func() {
 		p.mu.Lock()
@@ -478,7 +483,14 @@ func (c *Chats) Call(ctx context.Context, user, method string, params json.RawMe
 		return nil, err
 	}
 	p.writeMu.Lock()
+	// One that hangs would hold up this request and all after it. Its end
+	// fails them, and another is started.
+	hung := time.AfterFunc(c.writeTimeout, func() {
+		log.Printf("chat %s: takes no requests, ending it", shortUser(user))
+		_ = process.Kill()
+	})
 	_, err = stdin.Write(append(line, '\n'))
+	hung.Stop()
 	p.writeMu.Unlock()
 	if err != nil {
 		forget()

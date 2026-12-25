@@ -237,7 +237,7 @@ test('shows who is in a group, and writes to one of them', async ({ page }) => {
   await bob.say(room, 'Ink or pencil?')
   await expect(said(page, 'Ink or pencil?')).toBeVisible()
   await page.getByTitle('Members').click()
-  const members = page.getByRole('dialog', { name: 'Members' })
+  const members = page.getByRole('complementary', { name: 'Members' })
   await expect(members.getByRole('listitem')).toHaveCount(2)
   await expect(members.getByRole('listitem').first()).toContainText('(You)')
   await shot('members')

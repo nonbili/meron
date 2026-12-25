@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -137,6 +138,55 @@ func TestChatAccountsInAnOddlyNamedFolder(t *testing.T) {
 	if !chats.hasAccounts("u") {
 		t.Fatal("the account isn't found")
 	}
+}
+
+func TestHungChatProcessIsEnded(t *testing.T) {
+	g := scriptedChats(t)
+	user := "hung"
+	chats := g.srv.chats
+	chats.writeTimeout = 100 * time.Millisecond
+	// It gets ready, then reads nothing more.
+	core := filepath.Join(t.TempDir(), "core")
+	script := "#!/bin/sh\nread bootstrap\necho '{\"event\":\"ready\",\"detail\":{}}'\nexec sleep 60\n"
+	if err := os.WriteFile(core, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	chats.cfg.Core = core
+	first := chats.start(user)
+	<-first.ready
+	if first.startErr != nil {
+		t.Fatal(first.startErr)
+	}
+	// More than a pipe holds.
+	params, _ := json.Marshal(map[string]string{"text": strings.Repeat("x", 1<<20)})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	failed := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := chats.Call(ctx, user, "chat.send", params)
+			failed <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case err := <-failed:
+			// Busy, for one that only asks once it has ended.
+			if !errors.Is(err, errWorkerGone) && !errors.Is(err, errBusy) {
+				t.Fatalf("a process that reads nothing: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a request still waits for the hung process")
+		}
+	}
+	waitFor(t, "the hung process to end", func() bool {
+		select {
+		case <-first.exited:
+			return true
+		default:
+			return false
+		}
+	})
 }
 
 func TestChatProcessIsKept(t *testing.T) {
