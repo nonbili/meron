@@ -58,6 +58,14 @@ pub fn file_name(message: i64, media: &Media) -> String {
     format!("{message}.{id}.{}", extension(&media.name, &media.mime))
 }
 
+/// What to call an attachment that came without a name.
+pub fn name_of(media: &Media, kind: &str) -> String {
+    match media.name.is_empty() {
+        true => format!("{kind}.{}", extension("", &media.mime)),
+        false => media.name.clone(),
+    }
+}
+
 /// Tells an attachment from others without giving away how to get it.
 pub fn source_id(media: &Media) -> String {
     let digest = Sha256::digest(media.source.as_bytes());
@@ -188,7 +196,12 @@ impl ChatStore {
 
     /// Give a new message the files it was made with.
     pub(super) fn claim_files(&self, message: i64, content: &mut Content) -> Result<()> {
+        let forwarded = content.original().is_some();
         for media in &mut content.media {
+            // The service has it, and here it can be fetched if need be.
+            if forwarded && !media.source.starts_with(LOCAL) {
+                continue;
+            }
             let new = media.source.strip_prefix(LOCAL);
             let Some(rest) = new.and_then(|name| name.strip_prefix(NEW)) else {
                 bail!("not a file from here");

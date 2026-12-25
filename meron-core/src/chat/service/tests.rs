@@ -1544,3 +1544,102 @@ async fn another_proxy_makes_accounts_connect_anew() {
     f.server.say_now("room", "after");
     f.chat(|chat| chat["unread"] == 2).await;
 }
+
+/// The service can't forward it, so its words and files are sent anew.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_goes_on_to_another_chat() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    for (room, send) in [("room", true), ("other", true), ("news", false)] {
+        f.server.push(Change::Conversation(ConversationPatch {
+            title: Some(room.into()),
+            joined: Some(true),
+            capabilities: Some(Capabilities {
+                send,
+                send_media: send,
+                ..Capabilities::default()
+            }),
+            ..ConversationPatch::new(room)
+        }));
+    }
+    let media = |source: &str| Media {
+        kind: MediaKind::Photo,
+        source: source.into(),
+        name: String::new(),
+        mime: "image/png".into(),
+        size: 6,
+        width: 30,
+        height: 20,
+        duration_ms: 0,
+        spoiler: false,
+    };
+    let say = |id: &str, position, content| {
+        f.server.push(Change::Message(RemoteMessage {
+            sender: Some("grace".into()),
+            refs: vec![RemoteRef::new("", id)],
+            ..RemoteMessage::new("room", position, now_ms(), content)
+        }))
+    };
+    say(
+        "1",
+        1,
+        Content {
+            media: vec![media("a tree"), media("a lake")],
+            ..Content::text("look")
+        },
+    );
+    say(
+        "2",
+        2,
+        Content {
+            protected: true,
+            ..Content::text("between us")
+        },
+    );
+    let store = f.chats.store(&account).unwrap();
+    let id = |room: &str| {
+        let rows = store.conversations(false).unwrap();
+        rows.iter().find(|row| row.remote_id == room).map(|r| r.id)
+    };
+    eventually("all is here", || {
+        id("news").is_some()
+            && id("room").is_some_and(|id| store.timeline(id, None, 9).unwrap().len() == 2)
+    })
+    .await;
+    let chat = |room| json!({ "account_id": account, "id": id(room) });
+    let shown = f.messages(&chat("room")).await;
+    let find = |words: &str| shown.iter().find(|message| text(message) == words).unwrap();
+    let (look, secret) = (find("look"), find("between us"));
+    assert_eq!(look["can_forward"], true);
+    assert_eq!(secret["can_forward"], false);
+    let forward = |message: &Value, room| json!({ "account_id": account, "message_id": message["id"], "to_account_id": account, "to_chat_id": id(room) });
+    f.run("chat.forward", forward(secret, "other"))
+        .await
+        .unwrap_err();
+    f.run("chat.forward", forward(look, "news"))
+        .await
+        .unwrap_err();
+    assert!(f.messages(&chat("news")).await.is_empty());
+
+    f.ask("chat.forward", forward(look, "other")).await;
+    let sent = f.messages(&chat("other")).await;
+    let mut names = Vec::new();
+    for message in &sent {
+        // It has nothing to say whose it was.
+        assert_eq!(message["forwarded"], false);
+        assert_eq!(message["media"][0]["width"], 30);
+        let key = message["media"][0]["file"].as_str().unwrap();
+        let name = key.strip_prefix(&format!("chats/{account}/")).unwrap();
+        let path = f.dir.join("chat").join(&account).join("files").join(name);
+        names.push(std::fs::read(path).unwrap());
+        assert!(!message["media"][0]["name"].as_str().unwrap().is_empty());
+    }
+    names.sort();
+    assert_eq!(names, [b"a lake".to_vec(), b"a tree".to_vec()]);
+    let worded = sent.iter().filter(|m| m["runs"][0]["text"] == "look");
+    assert_eq!(worded.count(), 1);
+    pause(&f, &account, true).await;
+    f.run("chat.forward", forward(look, "other"))
+        .await
+        .unwrap_err();
+}

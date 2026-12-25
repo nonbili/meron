@@ -222,6 +222,7 @@ impl ChatAdapter for MatrixAdapter {
             leave: true,
             leave_direct: true,
             blocks: true,
+            forward: false,
         }
     }
 

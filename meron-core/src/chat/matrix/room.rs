@@ -207,6 +207,7 @@ impl Room {
             threads: may(kind),
             start_threads: true,
             read_receipts: true,
+            protected: false,
         }
     }
 

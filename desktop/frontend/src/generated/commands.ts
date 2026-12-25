@@ -35,6 +35,7 @@ import type {
   ChatEditParams,
   ChatFetchParams,
   ChatFile,
+  ChatForwardParams,
   ChatHits,
   ChatJoinParams,
   ChatJoined,
@@ -220,6 +221,7 @@ export const coreCommands = [
   'chat.download',
   'chat.send',
   'chat.saveDraft',
+  'chat.forward',
   'chat.edit',
   'chat.delete',
   'chat.react',
@@ -433,6 +435,7 @@ export type CoreCommandParams = {
   'chat.download': ChatDownloadParams
   'chat.send': ChatSendParams
   'chat.saveDraft': ChatSaveDraftParams
+  'chat.forward': ChatForwardParams
   'chat.edit': ChatEditParams
   'chat.delete': ChatDeleteParams
   'chat.react': ChatReactParams

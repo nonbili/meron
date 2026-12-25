@@ -92,6 +92,11 @@ internal sealed interface ChatDialog {
         val block: Boolean,
     ) : ChatDialog
 
+    data class Forward(
+        val chat: Chat,
+        val message: ChatMessage,
+    ) : ChatDialog
+
     data class Delete(
         val chat: Chat,
         val message: ChatMessage,
@@ -211,6 +216,10 @@ internal fun ChatDialogs(
             ConfirmDialog(chats, chatText(question, "name" to chats.titleOf(dialog.chat)), chatText(answer), close) {
                 chats.answer(dialog.chat, accept = false, block = dialog.block)
             }
+        }
+
+        is ChatDialog.Forward -> {
+            ForwardSheet(chats, dialog.chat, dialog.message, close)
         }
 
         is ChatDialog.Delete -> {

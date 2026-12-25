@@ -98,6 +98,9 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   preview: null,
   notice: null,
   unsupported: '',
+  forwarded: false,
+  forwarded_from: '',
+  can_forward: true,
   reply_to: null,
   reactions: [],
   thread: '',
@@ -179,6 +182,7 @@ afterEach(() => {
     account: '',
     adding: null,
     person: null,
+    forwarding: null,
     members: null,
     returning: false,
     leaving: {},
@@ -751,6 +755,43 @@ it('saves what is being written, and brings it back in a new window', async () =
   events['chat.changed']?.({ account_id: 'a1', chat_ids: [1] })
   await waitFor(() => expect(called('chat.messages').length).toBeGreaterThan(read))
   expect(input.value).toBe('')
+})
+
+it('forwards a message to a chat that takes it', async () => {
+  answers['chat.list'] = ({ archived }: any) => ({
+    chats: archived
+      ? [chat(4, 'Old friends')]
+      : [chat(1, 'Bob'), chat(2, 'News', { can_send: false }), chat(3, 'Stranger', { request: true })],
+  })
+  answers['chat.messages'] = () =>
+    page([
+      message(11, 'See you there', { forwarded: true, forwarded_from: 'Grace' }),
+      message(10, 'Mine only', { can_forward: false }),
+    ])
+  const view = await openBob()
+  render(<ChatDialogs />)
+  await view.findByText('Forwarded from Grace')
+  menuOf(view.getByText('Mine only'))
+  expect(view.queryByRole('button', { name: 'Forward' })).toBeNull()
+  menuOf(view.getByText('See you there'))
+  fireEvent.click(view.getByRole('button', { name: 'Forward' }))
+  const list = await view.findByRole('list', { name: 'Forward to' })
+  expect(
+    within(list)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual([expect.stringContaining('Bob'), expect.stringContaining('Old friends')])
+  fireEvent.change(view.getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'old' } })
+
+  // What went wrong is said where another can be picked.
+  answers['chat.forward'] = () => Promise.reject(new Error('it broke'))
+  fireEvent.click(within(list).getByRole('button', { name: /Old friends/ }))
+  await view.findByText('it broke')
+  delete answers['chat.forward']
+  fireEvent.click(within(list).getByRole('button', { name: /Old friends/ }))
+  await waitFor(() => expect(view.queryByRole('list', { name: 'Forward to' })).toBeNull())
+  const params = { account_id: 'a1', message_id: 11, to_account_id: 'a1', to_chat_id: 4 }
+  expect(called('chat.forward')).toEqual([params, params])
 })
 
 it('forgets what a reply was to once that is deleted, and keeps the draft', async () => {

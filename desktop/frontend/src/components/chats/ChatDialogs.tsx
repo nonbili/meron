@@ -11,6 +11,7 @@ import { IconButton } from '../button/IconButton'
 import { Field, SelectInput } from '../field/Field'
 import { Form } from '../field/Form'
 import { MembersDialog, PersonDialog } from './ChatPeople'
+import { ForwardDialog } from './ForwardDialog'
 import { Problem, Shell } from './Shell'
 import { serviceName, useChatLabels } from './labels'
 
@@ -229,12 +230,14 @@ export function ChatDialogs() {
   const verifying = useValue(chats$.verifying)
   const members = useValue(chats$.members)
   const person = useValue(chats$.person)
+  const forwarding = useValue(chats$.forwarding)
   const account = useValue(chats$.accounts).find(({ id }) => id === verifying)
   return (
     <>
       {joining && <JoinDialog />}
       {members && <MembersDialog key={chatKey(members)} chat={members} />}
       {person && <PersonDialog key={`${person.account_id}:${person.actor}`} person={person} />}
+      {forwarding && <ForwardDialog key={forwarding.message.id} forwarding={forwarding} />}
       {account && <VerifyDialog key={account.id} account={account} />}
     </>
   )

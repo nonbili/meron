@@ -977,6 +977,88 @@ fn bytes(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i / 7) as u8).collect()
 }
 
+/// Telegram has the file and knows who sent it, so neither is sent again, even
+/// if its answer to the first try is lost.
+#[tokio::test]
+async fn a_message_is_forwarded_by_telegram_itself() {
+    for lost in [false, true] {
+        let server = Server::new("u");
+        let account = Account::new();
+        let store = account.open();
+        server.sign_in(&store);
+        server.say("g100", "elsewhere");
+        server.state().attach = Some(document(7, 2, "plan.pdf", "application/pdf", 9));
+        let there = server.say("u5", "the plan");
+        let adapter = server.connect(&store, QUEUE);
+        sync(&adapter, &sink(&store)).await;
+        let from = store.conversations(false).unwrap();
+        let from = from.iter().find(|row| row.remote_id == "u5").unwrap();
+        let original = store.timeline(from.id, None, 1).unwrap().remove(0);
+        if lost {
+            server.fail_next_send(SendFault::LostAnswer);
+        }
+        let command = Command::Send {
+            conversation: "g100".into(),
+            content: Content {
+                forwarded: Some(Forwarded {
+                    author: "u5".into(),
+                    of: Some(Original {
+                        conversation: "u5".into(),
+                        message: there.clone(),
+                    }),
+                    ..Forwarded::default()
+                }),
+                ..original.content.clone()
+            },
+            reply_to: None,
+            thread: None,
+        };
+        let id = store.enqueue(command, now_ms()).unwrap().unwrap();
+        let runtime = AccountRuntime::start(store.clone(), server.adapter(&store))
+            .await
+            .unwrap();
+        same_as_service(&store, &server).await;
+        let row = store.message(id).unwrap().unwrap();
+        assert_eq!(row.state, MessageState::Ok);
+        let before = row.content.forwarded.as_ref().unwrap();
+        assert_eq!((before.author.as_str(), &before.of), ("u5", &None));
+        assert!(row.content.media[0].source.contains("access_hash"));
+        assert_eq!(stored(&store)["g100"].len(), 2);
+        assert!(server.requests::<f::messages::SendMedia>().is_empty());
+        runtime.stop().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn what_a_chat_keeps_to_itself_is_not_forwarded() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    server.answer::<f::messages::ForwardMessages>(Err(rpc_error(400, "CHAT_FORWARDS_RESTRICTED")));
+    let adapter = server.connect(&store, QUEUE);
+    let command = Command::Send {
+        conversation: "u5".into(),
+        content: Content {
+            forwarded: Some(Forwarded {
+                of: Some(Original {
+                    conversation: "u5".into(),
+                    message: RemoteRef::new("", "1"),
+                }),
+                ..Forwarded::default()
+            }),
+            ..Content::text("first")
+        },
+        reply_to: None,
+        thread: None,
+    };
+    let prepared = adapter
+        .prepare("00000000000000ff0000000000000000", command)
+        .unwrap();
+    let Outcome::Rejected(why) = adapter.execute(&prepared).await.unwrap() else {
+        panic!("not refused");
+    };
+    assert!(why.contains("forwarded"), "{why}");
+}
+
 /// A file is asked for where it is, by an account that server has yet to meet.
 #[tokio::test]
 async fn a_file_is_fetched_from_wherever_it_is() {

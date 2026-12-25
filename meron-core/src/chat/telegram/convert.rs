@@ -154,6 +154,7 @@ impl<'a> Converter<'a> {
                 threads: false,
                 start_threads: false,
                 read_receipts: true,
+                protected: false,
             };
             self.push(Change::ConversationUpdated(ConversationPatch {
                 capabilities: Some(capabilities),
@@ -178,6 +179,7 @@ impl<'a> Converter<'a> {
                         shared: false,
                         broadcast: false,
                         forum: false,
+                        protected: chat.noforwards,
                     };
                     let patch = ConversationPatch {
                         kind: Some(ConversationKind::Group),
@@ -206,6 +208,7 @@ impl<'a> Converter<'a> {
                         shared: true,
                         broadcast: chat.broadcast,
                         forum: chat.forum,
+                        protected: chat.noforwards,
                     };
                     let patch = ConversationPatch {
                         kind: Some(if chat.broadcast {
@@ -340,7 +343,11 @@ impl<'a> Converter<'a> {
             Message::Message(m) => {
                 let revision = m.edit_date.map_or(0, i64::from);
                 let edited = revision > 0 && !m.edit_hide;
-                let content = content(m.message, m.entities.unwrap_or_default(), m.media);
+                let content = Content {
+                    forwarded: m.fwd_from.map(forwarded),
+                    protected: m.noforwards,
+                    ..content(m.message, m.entities.unwrap_or_default(), m.media)
+                };
                 (revision, edited, content, m.reactions)
             }
             Message::Service(m) => {
@@ -508,6 +515,7 @@ struct Allowed<'a> {
     shared: bool,
     broadcast: bool,
     forum: bool,
+    protected: bool,
 }
 
 impl Allowed<'_> {
@@ -545,7 +553,17 @@ impl Allowed<'_> {
             threads: self.forum,
             start_threads: false,
             read_receipts: !self.broadcast,
+            protected: self.protected,
         }
+    }
+}
+
+fn forwarded(header: tl::enums::MessageFwdHeader) -> Forwarded {
+    let tl::enums::MessageFwdHeader::Header(header) = header;
+    Forwarded {
+        author: header.from_id.as_ref().map(peer_key).unwrap_or_default(),
+        name: header.from_name.unwrap_or_default(),
+        of: None,
     }
 }
 

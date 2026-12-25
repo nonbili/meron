@@ -1762,6 +1762,22 @@ impl Params for ChatSendParams {
     const STRICT: &'static [&'static str] = &["reply_to", "thread", "files", "markup", "mentions"];
 }
 
+/// `chat.forward`: send a message on to another chat, of this account or of
+/// another, once its attachments are here. Text and attachments go as new
+/// messages where the service can't say whose they were.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatForwardParams {
+    pub account_id: String,
+    pub message_id: i64,
+    pub to_account_id: String,
+    pub to_chat_id: i64,
+}
+
+impl Params for ChatForwardParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
 /// `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
 /// back. It takes the place of the one before, and `chat.send` removes it.
 #[derive(Debug, Deserialize)]

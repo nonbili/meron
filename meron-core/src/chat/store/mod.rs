@@ -18,7 +18,7 @@ mod tests;
 mod wants;
 
 pub use drafts::Draft;
-pub use files::{file_name, source_id};
+pub use files::{file_name, name_of, source_id};
 pub use outbox::{OutboxEntry, OutboxState};
 pub use read::{
     ContainerRow, ConversationRow, MessagePlace, MessageRow, SearchRow, TimelineCursor,

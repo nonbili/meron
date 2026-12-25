@@ -649,7 +649,7 @@ func sidecarAwaitsAnswer(method string) bool {
 	case "chat.send":
 		return true
 	// As long as the file is large. It ends with the connection.
-	case "chat.download":
+	case "chat.download", "chat.forward":
 		return true
 	}
 	return false

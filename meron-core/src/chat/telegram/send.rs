@@ -14,7 +14,7 @@ use super::convert::{Converter, PAID, entities, message_ref, peer_key, reaction}
 use super::files;
 use super::rpc::{call, fetch};
 use crate::chat::adapter::*;
-use crate::chat::model::{Change, Command, Content, Media, RemoteRef};
+use crate::chat::model::{Change, Command, Content, Media, Original, RemoteRef};
 use crate::chat::photo::Cleaned;
 use crate::chat::store::ChatStore;
 
@@ -58,7 +58,10 @@ pub(super) fn prepare(store: &ChatStore, txn: &str, command: Command) -> Result<
         if content.media.len() > 1 {
             bail!("a Telegram message has one attachment");
         }
-        content.media.iter().try_for_each(files::check_size)?;
+        // Telegram has what it is to forward.
+        if content.original().is_none() {
+            content.media.iter().try_for_each(files::check_size)?;
+        }
     }
     let identity = Identity {
         random_id: random_id(txn).context("a transaction that isn't a UUID")?,
@@ -266,6 +269,9 @@ impl TelegramAdapter {
             }
             .into()
         });
+        if let Some(original) = content.original() {
+            return self.forward(prepared, peer, content, original, topic).await;
+        }
         if let Some(media) = content.media.first() {
             return self
                 .send_file(prepared, peer, content, media, reply_to)
@@ -312,6 +318,68 @@ impl TelegramAdapter {
                 self.find_sent(conversation, peer, content, None, after)
                     .await
             }
+            Err(err) => failed(err),
+        }
+    }
+
+    async fn forward(
+        &self,
+        prepared: &Prepared,
+        peer: tl::enums::InputPeer,
+        content: &Content,
+        original: &Original,
+        topic: Option<i32>,
+    ) -> Result<Outcome> {
+        let conversation = prepared.command.conversation();
+        let Identity { random_id, after } = serde_json::from_slice(&prepared.identity)?;
+        let size = content.media.first().map(|media| media.size);
+        let Some(from_peer) = self.peers.input_peer(&original.conversation) else {
+            return Ok(Outcome::Rejected("PEER_ID_INVALID".into()));
+        };
+        let request = tl::functions::messages::ForwardMessages {
+            silent: false,
+            background: false,
+            with_my_score: false,
+            drop_author: false,
+            drop_media_captions: false,
+            noforwards: false,
+            allow_paid_floodskip: false,
+            from_ephemeral: false,
+            from_peer,
+            id: vec![message_id(&original.message)?],
+            random_id: vec![random_id],
+            to_peer: peer.clone(),
+            top_msg_id: topic,
+            reply_to: None,
+            schedule_date: None,
+            schedule_repeat_period: None,
+            send_as: None,
+            quick_reply_shortcut: None,
+            effect: None,
+            video_timestamp: None,
+            allow_paid_stars: None,
+            suggested_post: None,
+        };
+        match call(&*self.rpc, &request).await {
+            Ok(updates) => match sent_id(updates.clone(), random_id, conversation) {
+                Some((id, date, ttl)) => {
+                    let mut receipt = receipt(conversation, id, date, ttl);
+                    // Who said it first, and where its files are now.
+                    receipt.changes = self.sent_file(new_messages(updates), id)?;
+                    Ok(Outcome::Confirmed(receipt))
+                }
+                None => {
+                    self.find_sent(conversation, peer, content, size, after)
+                        .await
+                }
+            },
+            Err(err) if err.is("RANDOM_ID_DUPLICATE") => {
+                self.find_sent(conversation, peer, content, size, after)
+                    .await
+            }
+            Err(err) if err.is("CHAT_FORWARDS_RESTRICTED") => Ok(Outcome::Rejected(
+                "The chat it is from doesn't let its messages be forwarded.".into(),
+            )),
             Err(err) => failed(err),
         }
     }
@@ -477,7 +545,7 @@ impl TelegramAdapter {
             Some(message) => {
                 let mut receipt =
                     receipt(conversation, message.id, message.date, message.ttl_period);
-                if !content.media.is_empty() {
+                if !content.media.is_empty() || content.original().is_some() {
                     let id = message.id;
                     receipt.changes = self.sent_file(vec![message.into()], id)?;
                 }

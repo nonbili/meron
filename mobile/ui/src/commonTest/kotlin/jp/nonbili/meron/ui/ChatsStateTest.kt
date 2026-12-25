@@ -293,6 +293,19 @@ class ChatsStateTest {
         }
 
     @Test
+    fun aMessageIsForwarded() =
+        test {
+            val timeline = opened()
+            val message = timeline.messages.first()
+            // Once from each list, archived or not.
+            val target = chats.forwardTargets(message).first()
+            chats.forward(timeline.chat!!, message, target, "Friends")
+            assertEquals(1, core.last("chat.forward")["to_chat_id"]!!.jsonPrimitive.long)
+            assertEquals(400, core.last("chat.forward")["message_id"]!!.jsonPrimitive.long)
+            assertEquals(listOf("chats.forwardedTo"), said)
+        }
+
+    @Test
     fun anAttachmentAskedForTwiceIsFetchedOnce() =
         test {
             val gate = CompletableDeferred<Unit>()

@@ -852,6 +852,18 @@ export type ChatFolder = {
   chat_ids: number[]
 }
 
+/**
+ * `chat.forward`: send a message on to another chat, of this account or of
+ * another, once its attachments are here. Text and attachments go as new
+ * messages where the service can't say whose they were.
+ */
+export type ChatForwardParams = {
+  account_id: string
+  message_id: number
+  to_account_id: string
+  to_chat_id: number
+}
+
 /** A message found by its words. */
 export type ChatHit = {
   account_id: string
@@ -1010,6 +1022,12 @@ export type ChatMessage = {
   notice: ChatNotice | null
   /** A kind of message Meron can't show, or empty. */
   unsupported: string
+  /** Whether it is from another chat. */
+  forwarded: boolean
+  /** Who said it there first, or empty when that isn't known. */
+  forwarded_from: string
+  /** Whether `chat.forward` takes it. */
+  can_forward: boolean
   reply_to: ChatQuote | null
   reactions: ChatReaction[]
   /**

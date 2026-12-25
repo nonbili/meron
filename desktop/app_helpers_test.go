@@ -133,6 +133,7 @@ func TestSidecarAwaitsAnswerOnlyForSends(t *testing.T) {
 		"invite.respond": true,
 		"chat.send":      true,
 		"chat.download":  true,
+		"chat.forward":   true,
 		"save_draft":     false,
 		"messages.move":  false,
 		"account.list":   false,

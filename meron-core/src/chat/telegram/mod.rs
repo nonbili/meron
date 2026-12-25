@@ -247,6 +247,7 @@ impl ChatAdapter for TelegramAdapter {
             leave: true,
             leave_direct: false,
             blocks: true,
+            forward: true,
         }
     }
 

@@ -182,6 +182,7 @@ pub struct State {
     pub moved_to: Option<i32>,
     /// Goes with the next message posted.
     pub attach: Option<tl::enums::MessageMedia>,
+    forwarding: Option<tl::enums::MessageFwdHeader>,
     /// What is in the files, by id, and the pieces of those being handed over.
     pub files: HashMap<i64, Vec<u8>>,
     pieces: HashMap<i64, BTreeMap<i32, Vec<u8>>>,
@@ -332,6 +333,7 @@ impl State {
         let id = numbers.last_id;
         let mut message = message(conversation, id, from, self.clock, text);
         message.media = self.attach.take();
+        message.fwd_from = self.forwarding.take();
         self.messages
             .entry(conversation.into())
             .or_default()
@@ -499,6 +501,24 @@ impl State {
     fn take_piece(&mut self, id: i64, part: i32, bytes: Vec<u8>) -> Vec<u8> {
         self.pieces.entry(id).or_default().insert(part, bytes);
         true.to_bytes()
+    }
+
+    fn forward(
+        &mut self,
+        request: &f::messages::ForwardMessages,
+    ) -> Result<tl::enums::Updates, InvocationError> {
+        let original = &self.messages[&input_key(&request.from_peer)][&request.id[0]];
+        if original.noforwards {
+            return Err(rpc_error(400, "CHAT_FORWARDS_RESTRICTED"));
+        }
+        let original = original.clone();
+        let mut header: tl::types::MessageFwdHeader = bare(&[no_flags(), 90.to_bytes()]);
+        header.from_id = original.from_id.or(Some(original.peer_id));
+        self.forwarding = Some(header.into());
+        self.attach = original.media;
+        let sent = self.take_send(&request.to_peer, &original.message, request.random_id[0]);
+        (self.attach, self.forwarding) = (None, None);
+        sent
     }
 
     fn take_file(&mut self, request: f::messages::SendMedia) {
@@ -702,6 +722,7 @@ impl Rpc for Connection {
                     .take_send(&request.peer, &request.message, request.random_id)?
                     .to_bytes()
             }
+            f::messages::ForwardMessages::CONSTRUCTOR_ID => state.forward(&read(&body))?.to_bytes(),
             f::messages::SendMedia::CONSTRUCTOR_ID => {
                 let request: f::messages::SendMedia = read(&body);
                 let (peer, text) = (request.peer.clone(), request.message.clone());

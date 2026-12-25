@@ -786,6 +786,13 @@ impl Chats {
             .is_some_and(|adapter| adapter.offers().blocks))
     }
 
+    /// Whether its service forwards messages itself.
+    pub fn forwards(&self, account: &str) -> Result<bool> {
+        let account = self.account(account)?;
+        let adapter = account.adapter.as_ref();
+        Ok(adapter.is_some_and(|adapter| adapter.offers().forward))
+    }
+
     /// Whether its service has to be asked what links lead to.
     pub fn looks_up_links(&self, account: &str) -> Result<bool> {
         let account = self.account(account)?;
@@ -950,10 +957,15 @@ impl Chats {
             return Ok(key);
         }
         self.refuse_paused(id)?;
-        let target = row.refs.first().context("The file is gone")?;
         let conversation = store
             .conversation(row.conversation_id)?
             .context("The chat is gone")?;
+        // One being forwarded is only where it was so far.
+        let (conversation, target) = match (row.refs.first(), row.content.original()) {
+            (Some(target), _) => (&conversation.remote_id, target),
+            (None, Some(original)) => (&original.conversation, &original.message),
+            (None, None) => bail!("The file is gone"),
+        };
         let adapter = account
             .adapter
             .clone()
@@ -962,9 +974,7 @@ impl Chats {
         let to = Unfinished(store.new_download()?);
         let fetch = async {
             let _turn = self.downloads.acquire().await?;
-            adapter
-                .download(&conversation.remote_id, target, media, &to.0)
-                .await
+            adapter.download(conversation, target, media, &to.0).await
         };
         tokio::select! {
             fetched = fetch => fetched?,

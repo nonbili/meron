@@ -737,6 +737,16 @@ type ChatFolder struct {
 	ChatIds []int64 `json:"chat_ids"`
 }
 
+// `chat.forward`: send a message on to another chat, of this account or of
+// another, once its attachments are here. Text and attachments go as new
+// messages where the service can't say whose they were.
+type ChatForwardParams struct {
+	AccountID   string `json:"account_id"`
+	MessageID   int64  `json:"message_id"`
+	ToAccountID string `json:"to_account_id"`
+	ToChatID    int64  `json:"to_chat_id"`
+}
+
 // A message found by its words.
 type ChatHit struct {
 	AccountID string `json:"account_id"`
@@ -882,9 +892,15 @@ type ChatMessage struct {
 	Preview *ChatLinkPreview `json:"preview"`
 	Notice  *ChatNotice      `json:"notice"`
 	// A kind of message Meron can't show, or empty.
-	Unsupported string         `json:"unsupported"`
-	ReplyTo     *ChatQuote     `json:"reply_to"`
-	Reactions   []ChatReaction `json:"reactions"`
+	Unsupported string `json:"unsupported"`
+	// Whether it is from another chat.
+	Forwarded bool `json:"forwarded"`
+	// Who said it there first, or empty when that isn't known.
+	ForwardedFrom string `json:"forwarded_from"`
+	// Whether `chat.forward` takes it.
+	CanForward bool           `json:"can_forward"`
+	ReplyTo    *ChatQuote     `json:"reply_to"`
+	Reactions  []ChatReaction `json:"reactions"`
 	// The thread it is in, or else the one it began or would begin: what to
 	// ask `chat.messages` for. Empty where there are none.
 	Thread string `json:"thread"`

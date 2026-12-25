@@ -561,6 +561,19 @@ impl ChatStore {
             .optional()?)
     }
 
+    /// What a person or conversation is called, if that is known.
+    pub fn name_of(&self, remote_id: &str) -> Result<Option<String>> {
+        if let Some(name) = self.actor_name(remote_id)? {
+            return Ok(Some(name));
+        }
+        let query = "SELECT title FROM conversations WHERE remote_id = ?1 AND title <> ''";
+        Ok(self
+            .conn()
+            .prepare_cached(query)?
+            .query_row([remote_id], |row| row.get(0))
+            .optional()?)
+    }
+
     /// What the service calls the messages up to `position`: all of them, or
     /// those from others that this account hasn't read.
     pub fn refs_until(

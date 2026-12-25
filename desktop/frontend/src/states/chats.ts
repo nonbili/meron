@@ -24,6 +24,9 @@ import { confirmAction, showToast, ui$ } from './ui'
 /** Somebody on a chat service. `actor` is as `chat.writeTo` takes it. */
 export type Person = { account_id: string; actor: string; name: string; handle?: string; avatar?: string }
 
+/** A message on its way to another chat, and the account it is in. */
+export type Forwarding = { account_id: string; message: ChatMessage }
+
 export type ChatRef = { account_id: string; id: number }
 
 export const chatKey = (chat: ChatRef) => `${chat.account_id}:${chat.id}`
@@ -63,6 +66,8 @@ export const chats$ = observable({
   leaving: {} as Record<string, boolean>,
   /** Whom the user asked about, in a dialog. */
   person: null as Person | null,
+  /** The message being forwarded, in a dialog. */
+  forwarding: null as Forwarding | null,
   /** The chat whose members a dialog lists. */
   members: null as Chat | null,
   /** Who is typing in each chat. */

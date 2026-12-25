@@ -23,6 +23,7 @@
 
 pub mod accounts;
 pub mod adapter;
+pub mod forward;
 pub mod markup;
 pub mod matrix;
 mod members;

@@ -81,6 +81,7 @@ pub(super) fn capabilities() -> Capabilities {
         threads: false,
         start_threads: false,
         read_receipts: true,
+        protected: false,
     }
 }
 

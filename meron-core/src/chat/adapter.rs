@@ -276,6 +276,8 @@ pub struct Offers {
     pub leave_direct: bool,
     /// Messages can have links under other words, and quotes, in them.
     pub blocks: bool,
+    /// It forwards messages itself: those sent with [`Content::original`].
+    pub forward: bool,
 }
 
 /// Somebody in a conversation.

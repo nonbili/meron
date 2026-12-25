@@ -1050,6 +1050,23 @@ data class ChatFolder(
     val chatIds: List<Long> = emptyList(),
 )
 
+/**
+ * `chat.forward`: send a message on to another chat, of this account or of
+ * another, once its attachments are here. Text and attachments go as new
+ * messages where the service can't say whose they were.
+ */
+@Serializable
+data class ChatForwardParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    @SerialName("to_account_id")
+    val toAccountId: String,
+    @SerialName("to_chat_id")
+    val toChatId: Long,
+)
+
 /** A message found by its words. */
 @Serializable
 data class ChatHit(
@@ -1240,6 +1257,14 @@ data class ChatMessage(
     val notice: ChatNotice? = null,
     /** A kind of message Meron can't show, or empty. */
     val unsupported: String = "",
+    /** Whether it is from another chat. */
+    val forwarded: Boolean = false,
+    /** Who said it there first, or empty when that isn't known. */
+    @SerialName("forwarded_from")
+    val forwardedFrom: String = "",
+    /** Whether `chat.forward` takes it. */
+    @SerialName("can_forward")
+    val canForward: Boolean = false,
     @SerialName("reply_to")
     val replyTo: ChatQuote? = null,
     val reactions: List<ChatReaction> = emptyList(),

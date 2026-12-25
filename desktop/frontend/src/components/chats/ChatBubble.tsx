@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Forward,
   Link2,
   MessagesSquare,
   Pencil,
@@ -173,6 +174,11 @@ export function ChatBubble({
           highlighted && 'ring-2 ring-accent/60',
         )}
       >
+        {message.forwarded && (
+          <p className="mb-0.5 truncate text-xs text-secondary italic">
+            {message.forwarded_from ? label('forwardedFrom', { name: message.forwarded_from }) : label('forwarded')}
+          </p>
+        )}
         {message.reply_to && (
           <button
             type="button"
@@ -327,6 +333,9 @@ export function ChatBubble({
           )}
           {chat.can_send && chat.can_reply && sent && item(Reply, label('reply'), onReply)}
           {onThread && chat.can_send && sent && item(MessagesSquare, label('replyInThread'), onThread)}
+          {message.can_forward &&
+            !paused &&
+            item(Forward, label('forward'), () => chats$.forwarding.set({ account_id: chat.account_id, message }))}
           {text && item(Copy, label('copy'), () => void copyText(text))}
           {message.media.map(
             (media, index) =>
@@ -340,7 +349,12 @@ export function ChatBubble({
                 </div>
               ),
           )}
-          {chat.can_edit && message.outgoing && sent && text && item(Pencil, label('edit'), onEdit)}
+          {chat.can_edit &&
+            message.outgoing &&
+            !message.forwarded &&
+            sent &&
+            text &&
+            item(Pencil, label('edit'), onEdit)}
           {sent && chat.can_delete_for_me && item(Trash2, label('deleteForMe'), () => void remove(false), true)}
           {sent && canDelete && item(Trash2, label('deleteForEveryone'), () => void remove(true), true)}
           {stuck && item(Trash2, t('buttons.discard'), () => void chatCommand('chat.discard', ids), true)}

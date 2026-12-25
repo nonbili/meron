@@ -7,15 +7,17 @@ use std::sync::Arc;
 
 use super::{
     ChatAnswerParams, ChatDeleteParams, ChatDownloadParams, ChatEditParams, ChatFetchParams,
-    ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams, ChatMention,
-    ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSaveDraftParams, ChatSearchParams,
-    ChatSendParams, ChatSetAccountParams, ChatSetParams, ChatSignInParams, ChatSignOutParams,
-    ChatTypingParams, ChatVerifyParams, ChatWriteToParams, NoParams, parse,
+    ChatForwardParams, ChatJoinParams, ChatLeaveParams, ChatListParams, ChatMembersParams,
+    ChatMention, ChatMessageParams, ChatMessagesParams, ChatReactParams, ChatSaveDraftParams,
+    ChatSearchParams, ChatSendParams, ChatSetAccountParams, ChatSetParams, ChatSignInParams,
+    ChatSignOutParams, ChatTypingParams, ChatVerifyParams, ChatWriteToParams, NoParams, parse,
 };
 use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
+use crate::chat::forward;
 use crate::chat::markup;
+use crate::chat::model::{Forwarded, Original};
 use crate::chat::service::Chats;
-use crate::chat::store::Draft;
+use crate::chat::store::{Draft, name_of, source_id};
 use crate::chat::text::keep_entities;
 use crate::chat::view::{
     self, ChatAccount, ChatAccounts, ChatEmoji, ChatFile, ChatFolder, ChatHit, ChatHits,
@@ -191,6 +193,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             let id = on(chats, &account, move |store| send(store, p, blocks));
             return Ok(json!({ "ok": true, "message_id": id.await? }));
         }
+        "chat.forward" => forward_message(chats, parse(command, params)?).await?,
         "chat.saveDraft" => {
             let p: ChatSaveDraftParams = parse(command, params)?;
             let draft = Draft {
@@ -359,13 +362,32 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
         }
     }
     let named = mentions(&p.text, &p.mentions);
-    let mut words = match p.markup {
+    let words = match p.markup {
         true => markup::read(&p.text, named, blocks),
         false => Content {
             entities: named,
             ..Content::text(p.text)
         },
     };
+    let commands = apart(words, files)
+        .into_iter()
+        .map(|content| Command::Send {
+            conversation: conversation.clone(),
+            content,
+            reply_to: reply_to.take(),
+            thread: thread.clone(),
+        });
+    let ids = store.enqueue_all(commands.collect(), now_ms())?;
+    // It is on its way, whatever becomes of the draft: an error here would have
+    // it sent twice.
+    if let Err(err) = store.save_draft(p.chat_id, &written_in, &Draft::default()) {
+        crate::mlog!(Level::Warn, "chat", "a sent draft stays: {err:#}");
+    }
+    Ok(ids.into_iter().flatten().next().unwrap_or(0))
+}
+
+/// The messages it takes to say something with files: one to each.
+fn apart(mut words: Content, files: Vec<Media>) -> Vec<Content> {
     let mut contents = Vec::new();
     if files.is_empty() || words.text.encode_utf16().count() > LONGEST_CAPTION {
         contents.push(std::mem::take(&mut words));
@@ -376,19 +398,102 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
             ..std::mem::take(&mut words)
         });
     }
-    let commands = contents.into_iter().map(|content| Command::Send {
-        conversation: conversation.clone(),
-        content,
-        reply_to: reply_to.take(),
-        thread: thread.clone(),
-    });
-    let ids = store.enqueue_all(commands.collect(), now_ms())?;
-    // It is on its way, whatever becomes of the draft: an error here would have
-    // it sent twice.
-    if let Err(err) = store.save_draft(p.chat_id, &written_in, &Draft::default()) {
-        crate::mlog!(Level::Warn, "chat", "a sent draft stays: {err:#}");
+    contents
+}
+
+async fn forward_message(chats: &Chats, p: ChatForwardParams) -> Result<()> {
+    chats.refuse_paused(&p.to_account_id)?;
+    let find = move |store: &ChatStore| {
+        let row = message(store, p.message_id)?;
+        let chat = store.conversation(row.conversation_id)?;
+        Ok((row, chat.context("The chat is gone")?))
+    };
+    let (row, chat) = on(chats, &p.account_id, find).await?;
+    if chat.capabilities.protected || !view::can_forward(row.state, &row.content) {
+        bail!("This message can't be forwarded");
     }
-    Ok(ids.into_iter().flatten().next().unwrap_or(0))
+    let find = move |store: &ChatStore| store.conversation(p.to_chat_id);
+    let to = on(chats, &p.to_account_id, find).await?;
+    let to = to.context("The chat is gone")?;
+    let may = to.capabilities;
+    if !to.joined
+        || to.requested
+        || to.invited_by.is_some()
+        || !may.send
+        || !(may.send_media || row.content.media.is_empty())
+    {
+        bail!("You can't send this there");
+    }
+    let original = match p.account_id == p.to_account_id && chats.forwards(&p.account_id)? {
+        true => row.refs.first().map(|target| Original {
+            conversation: chat.remote_id,
+            message: target.clone(),
+        }),
+        false => None,
+    };
+    if original.is_none() {
+        for (index, media) in row.content.media.iter().enumerate() {
+            let id = source_id(media);
+            let fetched = chats.download(&p.account_id, p.message_id, index, &id);
+            fetched.await?;
+        }
+    }
+    let blocks = chats.has_blocks(&p.to_account_id)?;
+    let from = chats.store(&p.account_id)?;
+    let queue = move |store: &ChatStore| {
+        let mut files = Vec::new();
+        for media in &row.content.media {
+            let copy = match from.file(row.id, media) {
+                Some(path) => {
+                    let name = name_of(media, view::media_kind(media.kind));
+                    store.import_file(&path, &name, &media.mime)
+                }
+                // The service has it.
+                None if original.is_some() => Ok(media.clone()),
+                None => Err(anyhow::anyhow!("The file is gone")),
+            };
+            match copy {
+                Ok(copy) => files.push(Media {
+                    width: media.width,
+                    height: media.height,
+                    duration_ms: media.duration_ms,
+                    ..copy
+                }),
+                Err(err) => {
+                    store.drop_outgoing(&files);
+                    return Err(err);
+                }
+            }
+        }
+        let contents = match original {
+            Some(original) => {
+                let before = row.content.forwarded.unwrap_or_else(|| Forwarded {
+                    author: row.sender.unwrap_or_default(),
+                    ..Forwarded::default()
+                });
+                vec![Content {
+                    text: row.content.text,
+                    entities: row.content.entities,
+                    media: files,
+                    forwarded: Some(Forwarded {
+                        of: Some(original),
+                        ..before
+                    }),
+                    ..Content::default()
+                }]
+            }
+            None => apart(forward::words(&row.content, blocks), files),
+        };
+        let commands = contents.into_iter().map(|content| Command::Send {
+            conversation: to.remote_id.clone(),
+            content,
+            reply_to: None,
+            thread: None,
+        });
+        store.enqueue_all(commands.collect(), now_ms())
+    };
+    on(chats, &p.to_account_id, queue).await?;
+    Ok(())
 }
 
 fn now_ms() -> i64 {

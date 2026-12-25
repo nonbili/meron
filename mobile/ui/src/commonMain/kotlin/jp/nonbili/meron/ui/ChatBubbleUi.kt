@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -163,6 +164,10 @@ private fun BubbleBody(
                 ),
     ) {
         Column(Modifier.width(IntrinsicSize.Max).padding(horizontal = 12.dp, vertical = 7.dp)) {
+            if (message.forwarded) {
+                val from = message.forwardedFrom
+                AsideText(if (from.isEmpty()) chatText("forwarded") else chatText("forwardedFrom", "name" to from))
+            }
             message.replyTo?.let { Quote(it, text) { onQuote(it) } }
             message.media.forEachIndexed { index, media ->
                 ChatMediaView(chats, chat, message.id, index, media, text, onPicture, onMenu)
@@ -369,6 +374,9 @@ private fun MessageSheet(
             if (chat.canSend && sent && timeline.thread.isEmpty() && message.thread.isNotEmpty()) {
                 action(Icons.Filled.Forum, chatText("replyInThread"), false) { chats.open(timeline.ref, within = message) }
             }
+            if (message.canForward && !chats.paused(chat.accountId)) {
+                action(Icons.AutoMirrored.Filled.Forward, chatText("forward"), false) { onDialog(ChatDialog.Forward(chat, message)) }
+            }
             if (words.isNotEmpty()) {
                 action(Icons.Filled.ContentCopy, chatText("copy"), false) { state.services.copyText("", words) }
             }
@@ -378,7 +386,7 @@ private fun MessageSheet(
                     action(Icons.Filled.Save, chatText("saveFile"), false) { state.saveChatMedia(chat, message.id, index, media) }
                 }
             }
-            if (chat.canEdit && message.outgoing && sent && words.isNotEmpty()) {
+            if (chat.canEdit && message.outgoing && !message.forwarded && sent && words.isNotEmpty()) {
                 action(Icons.Filled.Edit, chatText("edit"), false) { draft.editing = message }
             }
             if (sent && chat.canDeleteForMe) {

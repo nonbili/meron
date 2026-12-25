@@ -276,6 +276,12 @@ pub struct ChatMessage {
     pub notice: Option<ChatNotice>,
     /// A kind of message Meron can't show, or empty.
     pub unsupported: String,
+    /// Whether it is from another chat.
+    pub forwarded: bool,
+    /// Who said it there first, or empty when that isn't known.
+    pub forwarded_from: String,
+    /// Whether `chat.forward` takes it.
+    pub can_forward: bool,
     pub reply_to: Option<ChatQuote>,
     pub reactions: Vec<ChatReaction>,
     /// The thread it is in, or else the one it began or would begin: what to
@@ -457,7 +463,7 @@ pub(super) fn preview(message: MessageRow) -> ChatPreview {
     }
 }
 
-fn media_kind(kind: MediaKind) -> &'static str {
+pub(crate) fn media_kind(kind: MediaKind) -> &'static str {
     match kind {
         MediaKind::Photo => "photo",
         MediaKind::Video => "video",
@@ -493,6 +499,7 @@ pub fn page(
     let opened = thread;
     let row = store.conversation(id)?;
     let request = row.as_ref().is_some_and(|row| row.requested);
+    let protected = row.as_ref().is_some_and(|row| row.capabilities.protected);
     // Elsewhere it is clear who writes.
     let faces = row
         .as_ref()
@@ -548,6 +555,7 @@ pub fn page(
         if !in_thread && !thread.is_empty() {
             message.replies = store.thread_size(chat, &thread)?;
         }
+        message.can_forward &= !protected;
         // A stranger's pictures are not fetched, or shown, by themselves.
         if request && !message.outgoing {
             let picture = message.preview.as_mut();
@@ -625,6 +633,15 @@ pub fn file_key(store: &ChatStore, account: &str, message: i64, media: &Media) -
     }
 }
 
+/// Whether a message can go to another chat, as far as it alone says.
+pub fn can_forward(state: MessageState, content: &Content) -> bool {
+    state == MessageState::Ok
+        && !content.protected
+        && content.notice.is_none()
+        && content.unsupported.is_none()
+        && !(content.text.is_empty() && content.media.is_empty())
+}
+
 fn message(
     store: &ChatStore,
     account: &str,
@@ -686,7 +703,14 @@ fn message(
         duration_ms: media.duration_ms,
         spoiler: media.spoiler,
     };
+    let can_forward = can_forward(row.state, &row.content);
     let mut content = row.content;
+    let forwarded_from = match &content.forwarded {
+        Some(before) => store
+            .name_of(&before.author)?
+            .unwrap_or_else(|| before.name.clone()),
+        None => String::new(),
+    };
     let preview = content.preview.take().filter(LinkPreview::says_any);
     let source = match row.outgoing {
         true => markup::write(&content, blocks).map(|(typed, _)| typed),
@@ -729,6 +753,9 @@ fn message(
         }),
         notice,
         unsupported: content.unsupported.unwrap_or_default(),
+        forwarded: content.forwarded.is_some(),
+        forwarded_from,
+        can_forward,
         reply_to,
         reactions: row
             .reactions

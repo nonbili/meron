@@ -37,6 +37,7 @@ gains something.
 | Older history | ✅ fetched on demand | ❌ only from linking onwards | ✅ fetched on demand; encrypted messages need their key |
 | **Messages** | | | |
 | Send, reply, edit own | ✅ | ✅ (up to 2,048 bytes of text) | ✅ |
+| Forward to another chat, of any account | ✅ within an account Telegram forwards it, and shows whose it was; elsewhere a copy is sent | 🟡 sends a copy, which doesn't say whose it was | 🟡 same |
 | Delete for me | ✅ except channels and large groups | ✅ | ❌ |
 | Delete for everyone | ✅ others' too, in direct chats or as admin | 🟡 own only | ✅ others' too, as moderator |
 | React | ✅ eight preset emoji, or join an existing reaction | ✅ same | ✅ same |
@@ -119,6 +120,9 @@ where the words stay.
   on this computer until the account is signed out, and show again on rejoining.
 - Unread messages in threads count with the chat, so reading its main timeline
   in another Matrix app marks them read as well.
+- A forwarded copy has no mentions, and in a Signal chat no quotes; links under
+  other words are written out there. A message with several files becomes one
+  message each. What Telegram says is not to be forwarded can't be.
 - Two people of the same name in a Telegram or Signal group, neither with a
   username, can't both be mentioned in one message.
 - In a Matrix room that notifies about mentions only, a mention added by an edit,

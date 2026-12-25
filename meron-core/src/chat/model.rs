@@ -72,6 +72,9 @@ pub struct Capabilities {
     pub start_threads: bool,
     /// Whether others learn what this account has read.
     pub read_receipts: bool,
+    /// Whether what is said there has to stay there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub protected: bool,
 }
 
 /// A conversation, or what changed about one. `None` leaves a field as it is,
@@ -259,6 +262,32 @@ pub struct Content {
     /// has whatever words it came with.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unsupported: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forwarded: Option<Forwarded>,
+    /// Whether the message has to stay in its conversation.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub protected: bool,
+}
+
+/// Where a message was before.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Forwarded {
+    /// The person or conversation that said it first, or empty.
+    pub author: String,
+    /// What they are called, where that is all there is to know.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The message to forward, until that is done: see
+    /// [`Offers::forward`](super::adapter::Offers::forward).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<Original>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Original {
+    pub conversation: String,
+    pub message: RemoteRef,
 }
 
 impl Content {
@@ -275,6 +304,11 @@ impl Content {
         let preview = self.preview.iter();
         let picture = preview.filter_map(|preview| preview.picture.as_ref());
         self.media.iter().chain(picture)
+    }
+
+    /// The message that the service is to forward, rather than get anew.
+    pub fn original(&self) -> Option<&Original> {
+        self.forwarded.as_ref()?.of.as_ref()
     }
 }
 
