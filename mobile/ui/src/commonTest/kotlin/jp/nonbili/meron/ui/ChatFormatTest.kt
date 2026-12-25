@@ -80,6 +80,12 @@ class ChatFormatTest {
     }
 
     @Test
+    fun telegramNamesDoNotStartInsideAWordOrPath() {
+        assertEquals(emptyList(), chatTextMarks("a_@alice /@alice .@alice @@alice a@alice 1@alice", names = true))
+        assertEquals(listOf(Triple(1, 7, ""), Triple(9, 13, "")), chatTextMarks("(@alice) @bob", names = true))
+    }
+
+    @Test
     fun telegramNamesAreMarkedAndAddressesAreNot() {
         val text = "ask @ada_l or me@example.org at https://example.org/@bob"
         val names = chatTextMarks(text, names = true).filter { it.third.isEmpty() }.map { text.substring(it.first, it.second) }

@@ -68,7 +68,8 @@ private const val STICKER_BOX = 150f
 private val safeLink = Regex("^(https?|mailto|tel):", RegexOption.IGNORE_CASE)
 
 // What Telegram takes for somebody's name. It isn't part of an address.
-private val telegramName = Regex("""(^|[^\p{L}\p{N}_@./])(@[a-zA-Z][a-zA-Z0-9_]{2,31})(?![\p{L}\p{N}_@])""")
+// A lookahead rather than a negated class, as in `bareUrl`.
+private val telegramName = Regex("""(^|(?![\p{L}\p{N}_@./])[\s\S])(@[a-zA-Z][a-zA-Z0-9_]{2,31})(?![\p{L}\p{N}_@])""")
 
 /** Where the parts of a text that say by themselves what they are begin and
  *  end: addresses, and with [names] Telegram's names. */
