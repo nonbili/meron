@@ -252,9 +252,12 @@ func TestChatFilesGoByKey(t *testing.T) {
 		status, out := g.callWith(client, "chat.send", map[string]any{"text": "x", "files": []any{file}})
 		return status, string(out["result"]) + string(out["error"])
 	}
-	status, sent := send(map[string]any{"key": "outgoing/a.txt", "name": "a.txt", "path": "/etc/passwd"})
+	status, sent := send(map[string]any{"key": "outgoing/a.txt", "name": "a.txt", "path": "/etc/passwd", "voice": true, "duration_ms": 1500})
 	if status != http.StatusOK || strings.Contains(sent, "passwd") || !strings.Contains(sent, "/chat/tmp/send-") {
 		t.Fatalf("chat.send: %d %s", status, sent)
+	}
+	if !strings.Contains(sent, `"voice":true`) || !strings.Contains(sent, `"duration_ms":1500`) {
+		t.Fatalf("no longer a voice message: %s", sent)
 	}
 	if left, _ := filepath.Glob(filepath.Join(profile, "chat", "tmp", "send-*")); len(left) != 0 {
 		t.Fatalf("copies left: %v", left)

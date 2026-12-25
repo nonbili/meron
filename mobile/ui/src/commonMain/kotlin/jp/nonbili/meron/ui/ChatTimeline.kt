@@ -239,12 +239,23 @@ internal class ChatTimeline(
 
     /** Send what was written, or change the message being edited into it. */
     suspend fun submit() {
-        val draft = draft
         if (!draft.ready) return
+        val editing = draft.editing
+        whileSending { if (editing != null) edit(editing) else send() }
+    }
+
+    /** Send the recording that was just added, also while a message is being
+     *  edited, which goes on. */
+    suspend fun submitVoice() {
+        if (draft.sending || draft.files.none { it.voice }) return
+        whileSending { send() }
+    }
+
+    private suspend fun whileSending(work: suspend () -> Unit) {
+        val draft = draft
         draft.sending = true
         try {
-            val editing = draft.editing
-            if (editing != null) edit(editing) else send()
+            work()
         } finally {
             draft.sending = false
         }
@@ -270,7 +281,7 @@ internal class ChatTimeline(
         val staged = mutableListOf<ChatSendFile>()
         try {
             for (file in files) {
-                staged += ChatSendFile(chats.stage(file), file.name, file.mimeType, file.width, file.height)
+                staged += ChatSendFile(chats.stage(file), file.name, file.mimeType, file.width, file.height, file.voice, file.durationMs)
             }
             val params =
                 ChatSendParams(
@@ -306,6 +317,9 @@ internal class ChatDraftFile(
     /** In pixels, or 0 for what is no picture. */
     val width: Int = 0,
     val height: Int = 0,
+    /** Whether it was recorded here, to go as a voice message. */
+    val voice: Boolean = false,
+    val durationMs: Long = 0,
 )
 
 /** Some messages can't be typed again with all their formatting: only their
@@ -369,6 +383,9 @@ internal class ChatDraft(
         }
 
     val shown get() = if (editing == null) text else edit
+
+    /** Whether there is nothing to send or change yet. */
+    val isEmpty get() = editing == null && shown.text.isBlank() && files.isEmpty()
 
     val ready
         get() = !sending && (shown.text.isNotBlank() || (editing == null && files.isNotEmpty()))

@@ -1860,6 +1860,12 @@ pub struct ChatSendFile {
     pub width: i32,
     #[serde(default)]
     pub height: i32,
+    /// Whether it is a sound recorded to be sent as a voice message.
+    #[serde(default)]
+    pub voice: bool,
+    /// How long a sound is, or 0 when unknown.
+    #[serde(default)]
+    pub duration_ms: i64,
 }
 
 /// `chat.download`: fetch an attachment, unless it is here.

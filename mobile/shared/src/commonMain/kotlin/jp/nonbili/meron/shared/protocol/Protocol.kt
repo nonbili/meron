@@ -1434,6 +1434,11 @@ data class ChatSendFile(
     /** In pixels, for a picture, or 0 when unknown. */
     val width: Int = 0,
     val height: Int = 0,
+    /** Whether it is a sound recorded to be sent as a voice message. */
+    val voice: Boolean = false,
+    /** How long a sound is, or 0 when unknown. */
+    @SerialName("duration_ms")
+    val durationMs: Long = 0L,
 )
 
 /** `chat.send`: write in a chat. */

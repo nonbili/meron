@@ -105,6 +105,7 @@ internal fun ChatScreen(
     val paused = chats.paused(timeline.ref.accountId)
     val chat = timeline.chat?.let { if (paused) it.onlyRead() else it }
     var picture by remember { mutableStateOf<ChatPicture?>(null) }
+    chats.sounds?.let { SoundEffects(it, timeline) }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,

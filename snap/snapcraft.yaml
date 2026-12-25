@@ -73,6 +73,8 @@ apps:
       # new profiles; profiles already using the fallback remain on it.
       - password-manager-service
       - audio-playback
+      # Voice messages. Manual-connect as well: recording fails until then.
+      - audio-record
 
 slots:
   # Owned by the single-instance lock. The release build patches Wails to claim

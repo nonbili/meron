@@ -101,6 +101,20 @@ pub(super) fn input_media(
         }
         .into();
     }
+    let attribute = match media.kind {
+        MediaKind::Voice => tl::types::DocumentAttributeAudio {
+            voice: true,
+            duration: ((media.duration_ms + 500) / 1000) as i32,
+            title: None,
+            performer: None,
+            waveform: None,
+        }
+        .into(),
+        _ => tl::types::DocumentAttributeFilename {
+            file_name: media.name.clone(),
+        }
+        .into(),
+    };
     tl::types::InputMediaUploadedDocument {
         nosound_video: false,
         force_file: false,
@@ -108,12 +122,7 @@ pub(super) fn input_media(
         file,
         thumb: None,
         mime_type: media.mime.clone(),
-        attributes: vec![
-            tl::types::DocumentAttributeFilename {
-                file_name: media.name.clone(),
-            }
-            .into(),
-        ],
+        attributes: vec![attribute],
         stickers: None,
         video_cover: None,
         video_timestamp: None,

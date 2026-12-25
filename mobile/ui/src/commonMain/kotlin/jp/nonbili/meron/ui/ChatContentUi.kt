@@ -223,6 +223,9 @@ internal class ChatPicture(
 internal val ChatMedia.isPicture
     get() = kind in setOf("photo", "sticker", "animation") && mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")
 
+/** Whether it can be listened to. */
+private val ChatMedia.isSound get() = kind == "voice" || kind == "audio" || mime.startsWith("audio/")
+
 /** What to call it when saved; many have no name of their own. A sender chose
  *  it, so it names no folder. */
 internal fun chatFileName(
@@ -261,7 +264,7 @@ internal fun MeronMobileState.saveChatMedia(
     }
 }
 
-private fun chatDuration(ms: Long): String {
+internal fun chatDuration(ms: Long): String {
     val seconds = (ms + 500) / 1000
     return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
@@ -287,6 +290,7 @@ internal fun ChatMediaView(
     val available = file.isNotEmpty() || (chats.account(chat.accountId)?.canDownload == true)
     val services = LocalPlatformServices.current
     val name = media.name.ifEmpty { chatKindText(media.kind).ifEmpty { chatText("mediaFile") } }
+    val sounds = chats.sounds
     val fetch: suspend () -> String = { chats.download(chat.accountId, messageId, index, media).also { fetched = it } }
     when {
         covered && available -> {
@@ -304,6 +308,10 @@ internal fun ChatMediaView(
                     onPicture(ChatPicture(file, chatFileName(media, messageId, file), media.mime))
                 }
             }
+        }
+
+        media.isSound && available && sounds != null && key !in sounds.unplayable -> {
+            SoundMedia(sounds, key, media, color, onMenu) { chatFileBytes(file.ifEmpty { fetch() }) }
         }
 
         else -> {

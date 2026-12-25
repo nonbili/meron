@@ -403,6 +403,7 @@ private class IosPlatformServices(
 ) : PlatformServices {
     override val deviceContacts = IosDeviceContacts()
     override val voiceRecorder = IosVoiceRecorder()
+    override val soundPlayer = IosSoundPlayer()
     private val authPresentationContext = IosAuthPresentationContext()
     private var authSession: ASWebAuthenticationSession? = null
 

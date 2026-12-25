@@ -69,6 +69,7 @@ internal class VoiceNotes(
     fun finish() {
         if (!recording) return
         recording = false
+        elapsedMs = now() - startedAt
         val deliver = onRecorded
         onRecorded = {}
         runCatching { voiceNoteAttachment(recorder.stop(), currentTimeMillis()) }

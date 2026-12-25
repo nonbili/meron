@@ -55,12 +55,12 @@ func TestChatSendTakesFilesByKey(t *testing.T) {
 	}
 	key := staged["key"].(string)
 	path, _ := mediaFilePath(key)
-	payload := map[string]any{"text": "hi", "files": []any{map[string]any{"key": key, "name": "notes.txt", "mime": "text/plain", "width": 30.0, "height": 20.0}}}
+	payload := map[string]any{"text": "hi", "files": []any{map[string]any{"key": key, "name": "notes.txt", "mime": "text/plain", "width": 30.0, "height": 20.0, "voice": true, "duration_ms": 1500.0}}}
 	call, keys, err := withChatFiles(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []any{map[string]any{"path": path, "name": "notes.txt", "mime": "text/plain", "width": 30, "height": 20}}
+	want := []any{map[string]any{"path": path, "name": "notes.txt", "mime": "text/plain", "width": 30, "height": 20, "voice": true, "duration_ms": int64(1500)}}
 	if !reflect.DeepEqual(call["files"], want) || call["text"] != "hi" || !reflect.DeepEqual(keys, []string{key}) {
 		t.Fatalf("call = %v, keys = %v", call, keys)
 	}

@@ -139,6 +139,9 @@ internal class ChatsState(
     private val text: (String, Map<String, Any?>) -> String,
     /** Tells the user something in passing. */
     val say: (String) -> Unit,
+    /** Plays the sounds in messages; null where only other apps can. */
+    val sounds: SoundPlayback? = null,
+    private val writeTemporary: (ByteArray) -> String = ::writeTemporaryBytes,
 ) {
     /** The services an account can be added on; none where chat isn't available. */
     var services by mutableStateOf(emptyList<String>())
@@ -216,7 +219,7 @@ internal class ChatsState(
 
     /** Put a file where the core can send it from: what it goes by there. A
      *  server takes it first. */
-    suspend fun stage(file: ChatDraftFile): String = withContext(ioDispatcher) { core.remote?.stageFile(file.bytes, file.name, file.mimeType) ?: writeTemporaryBytes(file.bytes) }
+    suspend fun stage(file: ChatDraftFile): String = withContext(ioDispatcher) { core.remote?.stageFile(file.bytes, file.name, file.mimeType) ?: writeTemporary(file.bytes) }
 
     /** Files that [stage] put somewhere are done with. */
     suspend fun unstage(files: List<String>) {

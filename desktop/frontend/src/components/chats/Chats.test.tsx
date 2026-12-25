@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { isMac } from '../../lib/shortcuts'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
@@ -1469,6 +1469,129 @@ it('sends files, with or without words', async () => {
     mentions: [],
     reply_to: 0,
     files: [{ key: 'outgoing/two.txt', name: 'two.txt', mime: 'text/plain', width: 0, height: 0 }],
+  })
+})
+
+describe('voice messages', () => {
+  const globals = globalThis as Record<string, unknown>
+  const fetched = globalThis.fetch
+  let refused = false
+  let stopped = 0
+
+  class Recorder {
+    static isTypeSupported = (type: string) => type === 'audio/mp4;codecs=mp4a.40.2'
+    state = 'inactive'
+    mimeType = 'audio/mp4; codecs=mp4a.40.2'
+    ondataavailable?: (event: { data: Blob }) => void
+    onstop?: () => void
+    start() {
+      this.state = 'recording'
+    }
+    stop() {
+      this.state = 'inactive'
+      queueMicrotask(() => {
+        this.ondataavailable?.({ data: new Blob(['hello']) })
+        this.onstop?.()
+      })
+    }
+  }
+
+  beforeEach(() => {
+    refused = false
+    stopped = 0
+    globals.MediaRecorder = Recorder
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          if (refused) throw new DOMException('no', 'NotAllowedError')
+          return { getTracks: () => [{ stop: () => stopped++ }] }
+        },
+      },
+    })
+    globals.fetch = async () =>
+      new Response(JSON.stringify({ key: 'outgoing/v.m4a', name: 'v.m4a', mime: 'video/mp4', size: 5, digest: 'v' }))
+  })
+  afterEach(() => {
+    delete globals.MediaRecorder
+    Reflect.deleteProperty(navigator, 'mediaDevices')
+    globals.fetch = fetched
+  })
+
+  const record = async () => {
+    const view = await openBob()
+    fireEvent.click(view.getByRole('button', { name: 'Record voice message' }))
+    await view.findByRole('group', { name: 'Recording' })
+    return view
+  }
+
+  it('records and sends one', async () => {
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+    const [file] = called('chat.send')[0]!.files as Record<string, unknown>[]
+    expect(file).toMatchObject({ key: 'outgoing/v.m4a', mime: 'audio/mp4', voice: true })
+    expect(typeof file.duration_ms).toBe('number')
+    expect(stopped).toBe(1)
+    await view.findByRole('button', { name: 'Record voice message' })
+    expect(attached$.files['a1:1'].peek() ?? []).toEqual([])
+  })
+
+  it('keeps one that could not be sent', async () => {
+    answers['chat.send'] = () => {
+      throw new Error('disk full')
+    }
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await view.findByText('v.m4a')
+  })
+
+  it('sends one while a message is being changed, which goes on', async () => {
+    answers['chat.messages'] = () => page([message(11, 'See you there', { outgoing: true })])
+    const view = await record()
+    menuOf(view.getByText('See you there'))
+    fireEvent.click(view.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+    expect(called('chat.send')[0].reply_to).toBe(0)
+    await waitFor(() => expect(drafts$.sending['a1:1'].peek()).toBeFalsy())
+    view.getByRole('button', { name: 'Save changes' })
+    expect((view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('See you there')
+  })
+
+  it('ends when nothing may be sent any more', async () => {
+    const view = await record()
+    answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { can_send: false })] })
+    act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+    await waitFor(() => expect(stopped).toBe(1))
+    await waitFor(() => expect(attached$.files['a1:1'].peek()).toHaveLength(1))
+    expect(view.queryByRole('group', { name: 'Recording' })).toBeNull()
+    expect(called('chat.send')).toEqual([])
+  })
+
+  it('drops one', async () => {
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Discard recording' }))
+    await waitFor(() => expect(stopped).toBe(1))
+    expect(view.queryByRole('group', { name: 'Recording' })).toBeNull()
+    expect(called('chat.send')).toEqual([])
+    expect(attached$.files['a1:1'].peek() ?? []).toEqual([])
+  })
+
+  it('does not send one when the chat is left', async () => {
+    const view = await record()
+    view.unmount()
+    await waitFor(() => expect(attached$.files['a1:1'].peek()).toHaveLength(1))
+    expect(called('chat.send')).toEqual([])
+    expect(stopped).toBe(1)
+  })
+
+  it('says when it may not use the microphone', async () => {
+    refused = true
+    const view = await openBob()
+    fireEvent.click(view.getByRole('button', { name: 'Record voice message' }))
+    await waitFor(() => expect(JSON.stringify(ui$.peek())).toContain('Allow Meron to use the microphone'))
+    view.getByRole('button', { name: 'Record voice message' })
   })
 })
 

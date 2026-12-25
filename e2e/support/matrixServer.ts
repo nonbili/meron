@@ -163,6 +163,16 @@ export class MatrixUser {
     return ((await answer.json()) as { content_uri: string }).content_uri
   }
 
+  /** What is at an address on the server. */
+  async download(address: string): Promise<Buffer> {
+    const place = address.replace(/^mxc:\/\//, '')
+    const answer = await fetch(`${this.base}/_matrix/client/v1/media/download/${place}`, {
+      headers: { authorization: `Bearer ${this.token}` },
+    })
+    if (!answer.ok) throw new Error(`download: ${answer.status}`)
+    return Buffer.from(await answer.arrayBuffer())
+  }
+
   async say(room: string, body: string, more: Record<string, unknown> = {}) {
     const txn = randomBytes(8).toString('hex')
     const to = `/rooms/${encodeURIComponent(room)}/send/m.room.message/${txn}`

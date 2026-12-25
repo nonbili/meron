@@ -78,6 +78,35 @@ interface VoiceRecorder {
     }
 }
 
+/** Plays sounds, from a file's bytes. */
+interface SoundPlayer {
+    /** Throws if the system can't play it. Takes a while, so never call it on
+     *  the main thread. */
+    fun open(bytes: ByteArray): Sound
+}
+
+/** A sound that was opened. Main thread only. */
+interface Sound {
+    val durationMs: Long
+
+    /** Back at 0 once it was played to its end. */
+    val positionMs: Long
+
+    /** The system may hold it by itself, as for a phone call. */
+    val playing: Boolean
+
+    /** Whether it failed while playing, and never plays again. */
+    val broken: Boolean get() = false
+
+    fun play()
+
+    fun pause()
+
+    fun seek(ms: Long)
+
+    fun close()
+}
+
 /** Platform actions the shared UI triggers but cannot perform itself. Provided by
  *  each host (Android Activity, iOS UIViewController). */
 interface PlatformServices {
@@ -92,6 +121,9 @@ interface PlatformServices {
 
     /** Null where the host has no microphone to record with. */
     val voiceRecorder: VoiceRecorder? get() = null
+
+    /** Null where the host plays no sounds: other apps do. */
+    val soundPlayer: SoundPlayer? get() = null
 
     fun openOAuthUrl(
         url: String,

@@ -16,6 +16,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -118,7 +119,7 @@ class ChatsStateTest {
     ) {
         val core = FakeCore()
         val said = mutableListOf<String>()
-        val chats = ChatsState(core, scope, text = { key, _ -> key }, say = { said += it })
+        val chats = ChatsState(core, scope, text = { key, _ -> key }, say = { said += it }, writeTemporary = { "/nowhere/file" })
         val ref = ChatRef("a", 1)
 
         suspend fun until(done: () -> Boolean) = withTimeout(5_000) { while (!done()) delay(5) }
@@ -256,6 +257,44 @@ class ChatsStateTest {
             assertEquals("", timeline.draft.text.text)
             assertEquals("hello", core.last("chat.send")["text"]!!.jsonPrimitive.content)
             assertEquals(false, timeline.draft.sending)
+        }
+
+    @Test
+    fun aRecordingGoesAsAVoiceMessage() =
+        test {
+            val timeline = opened()
+            assertTrue(timeline.draft.isEmpty)
+            timeline.draft.files += ChatDraftFile("note.m4a", "audio/mp4", byteArrayOf(1), voice = true, durationMs = 1_500)
+            assertFalse(timeline.draft.isEmpty)
+            // It can be sent again.
+            core.fails = "chat.send"
+            timeline.submit()
+            assertEquals(1, timeline.draft.files.size)
+            core.fails = ""
+            timeline.submit()
+            assertTrue(timeline.draft.isEmpty)
+            val file =
+                core
+                    .last("chat.send")["files"]!!
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals("true", file["voice"]!!.jsonPrimitive.content)
+            assertEquals(1_500, file["duration_ms"]!!.jsonPrimitive.long)
+        }
+
+    @Test
+    fun aVoiceMessageGoesWhileAnotherMessageIsEdited() =
+        test {
+            val timeline = opened()
+            val edited = timeline.messages.first()
+            timeline.draft.editing = edited
+            timeline.draft.files += ChatDraftFile("note.m4a", "audio/mp4", byteArrayOf(1), voice = true, durationMs = 1_500)
+            timeline.submitVoice()
+            assertEquals(1, core.count("chat.send"))
+            assertEquals(0, core.count("chat.edit"))
+            assertEquals(edited, timeline.draft.editing)
+            assertTrue(timeline.draft.files.isEmpty())
         }
 
     @Test

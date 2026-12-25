@@ -1168,6 +1168,10 @@ export type ChatSendFile = {
   /** In pixels, for a picture, or 0 when unknown. */
   width?: number
   height?: number
+  /** Whether it is a sound recorded to be sent as a voice message. */
+  voice?: boolean
+  /** How long a sound is, or 0 when unknown. */
+  duration_ms?: number
 }
 
 /** `chat.send`: write in a chat. */

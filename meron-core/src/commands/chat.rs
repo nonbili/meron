@@ -24,8 +24,8 @@ use crate::chat::view::{
     ChatJoined, ChatList, ChatMember, ChatMembers, ChatSignInStep, ChatVerifyStep,
 };
 use crate::chat::{
-    AuthInput, AuthStep, ChatStore, Command, Content, Entity, EntityKind, Media, MessageRow,
-    RemoteRef,
+    AuthInput, AuthStep, ChatStore, Command, Content, Entity, EntityKind, Media, MediaKind,
+    MessageRow, RemoteRef,
 };
 use crate::engine::Engine;
 use crate::log::Level;
@@ -356,8 +356,10 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
     for file in &p.files {
         match store.import_file(Path::new(&file.path), &file.name, &file.mime) {
             Ok(media) => files.push(Media {
+                kind: sound_kind(media.kind, file.voice),
                 width: file.width,
                 height: file.height,
+                duration_ms: file.duration_ms.max(0),
                 ..media
             }),
             Err(err) => {
@@ -389,6 +391,14 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
         crate::mlog!(Level::Warn, "chat", "a sent draft stays: {err:#}");
     }
     Ok(ids.into_iter().flatten().next().unwrap_or(0))
+}
+
+/// What to send a file as: its type doesn't tell a voice message from music.
+fn sound_kind(kind: MediaKind, voice: bool) -> MediaKind {
+    match kind {
+        MediaKind::Audio if voice => MediaKind::Voice,
+        _ => kind,
+    }
 }
 
 /// The messages it takes to say something with files: one to each.
@@ -459,6 +469,7 @@ async fn forward_message(chats: &Chats, p: ChatForwardParams) -> Result<()> {
             };
             match copy {
                 Ok(copy) => files.push(Media {
+                    kind: sound_kind(copy.kind, media.kind == MediaKind::Voice),
                     width: media.width,
                     height: media.height,
                     duration_ms: media.duration_ms,

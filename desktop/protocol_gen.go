@@ -1025,6 +1025,10 @@ type ChatSendFile struct {
 	// In pixels, for a picture, or 0 when unknown.
 	Width  *int32 `json:"width,omitempty"`
 	Height *int32 `json:"height,omitempty"`
+	// Whether it is a sound recorded to be sent as a voice message.
+	Voice *bool `json:"voice,omitempty"`
+	// How long a sound is, or 0 when unknown.
+	DurationMs *int64 `json:"duration_ms,omitempty"`
 }
 
 // `chat.send`: write in a chat.

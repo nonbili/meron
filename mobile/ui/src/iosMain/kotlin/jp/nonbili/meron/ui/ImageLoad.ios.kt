@@ -3,6 +3,7 @@ package jp.nonbili.meron.ui
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
@@ -28,7 +29,16 @@ actual suspend fun loadImageBytes(ref: String): ByteArray? {
                         .firstOrNull() as? NSURL ?: return null
                 if (relative.startsWith("chats/")) {
                     val fromServer = serverChatFiles
-                    if (fromServer != null) return fromServer(relative)
+                    if (fromServer != null) {
+                        return try {
+                            fromServer(relative)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Log.w("Meron", "couldn't fetch a chat's file", error)
+                            null
+                        }
+                    }
                     // "Meron" is the core's data directory, as in IosAppPaths.
                     val path = chatFilePath(relative) ?: return null
                     val url = base.URLByAppendingPathComponent("Meron")?.URLByAppendingPathComponent(path) ?: return null

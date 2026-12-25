@@ -364,6 +364,10 @@ fn with_file(content: &Content, media: &Media, source: &Source) -> Value {
             message["info"][name] = json!(value);
         }
     }
+    if media.kind == MediaKind::Voice {
+        message["org.matrix.msc3245.voice"] = json!({});
+        message["org.matrix.msc1767.audio"] = json!({ "duration": media.duration_ms });
+    }
     match &source.file {
         Some(file) => message["file"] = file.clone(),
         None => message["url"] = json!(source.url),

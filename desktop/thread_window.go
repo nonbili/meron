@@ -20,6 +20,13 @@ var windowMailMutations = map[string]bool{
 	"mail.move": true, "mail.copy": true, "mail.archive": true, "mail.delete": true,
 }
 
+// Of windows that show chats, for voice messages. The page asks only once the
+// user wants to record, and the system may still ask or refuse. Mail is in frames
+// of another origin, which get no microphone.
+var chatPermissions = map[application.PermissionType]application.Permission{
+	application.PermissionMicrophone: application.PermissionAllow,
+}
+
 type threadWindow struct {
 	ready            bool
 	startupError     string
@@ -114,7 +121,9 @@ func (a *App) openThreadWindow(payload map[string]any) (any, error) {
 		reader.composeTab = composeTab
 	}
 	route := "/?threadWindow=" + url.QueryEscape(reader.session)
+	var permissions map[application.PermissionType]application.Permission
 	if isChat {
+		permissions = chatPermissions
 		reader.threadID = ""
 		reader.chat = chat
 		route += "&chat=1"
@@ -130,6 +139,7 @@ func (a *App) openThreadWindow(payload map[string]any) (any, error) {
 		Name: "thread-" + reader.session, Title: subject,
 		URL: route, Width: 900, Height: 760,
 		MinWidth: 480, MinHeight: 360, Hidden: true, EnableFileDrop: nativeFileDrop || runtime.GOOS == "windows",
+		Permissions: permissions,
 	}, func() bool { return a.threadWindowCloseRequested(reader) }, func() {
 		a.composeMu.Lock()
 		if reader.composeTimer != nil {

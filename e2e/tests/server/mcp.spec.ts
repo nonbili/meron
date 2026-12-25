@@ -1,12 +1,13 @@
 // An AI assistant on the gateway: the user gives it access in Settings, it
 // reaches their mail from elsewhere, and what it sends waits for them.
 import { expect, test } from '@playwright/test'
+import { modKey } from '../../support/app'
 import { BOB } from '../../support/messages'
 
 test('an assistant given access sends once its user approves', async ({ page, playwright }) => {
   await page.goto('/')
   await expect(page.getByRole('button', { name: 'New message' }).first()).toBeVisible()
-  await page.keyboard.press('Control+,')
+  await page.keyboard.press(`${modKey()}+,`)
   const settings = page.getByRole('dialog', { name: 'Settings' })
   await settings.getByRole('button', { name: 'Advanced' }).click()
   await settings.getByRole('button', { name: 'MCP access' }).click()

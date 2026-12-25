@@ -7,6 +7,7 @@ import { solidPng } from '../support/imageServer'
 import { TEST_PASSWORD } from '../support/mailServer'
 import { WEB_PASSWORD, startMeronWeb, type MeronWeb } from '../support/meronWeb'
 import { signedOut } from '../support/signIn'
+import { giveMicrophone, sendVoiceMessage } from '../support/voice'
 
 // Chats, on a real Matrix server: Telegram and Signal have none that tests could
 // use. Alice uses Meron, Bob another app. They have a Meron of their own, as
@@ -148,6 +149,12 @@ test('sends messages, and shows the answers as they come', async ({ page }) => {
 
   await bob.say(room, 'I will take six.')
   await expect(said(page, 'I will take six.')).toBeVisible()
+})
+
+test('records a voice message', async ({ page }) => {
+  await giveMicrophone(page)
+  await openChats(page)
+  await sendVoiceMessage(page, bob, await joinRoom(page, 'Bell ringers'))
 })
 
 test('shows pictures of people and chats, and what a link leads to', async ({ page }) => {
