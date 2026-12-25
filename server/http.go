@@ -928,8 +928,8 @@ var signedInTemplate = template.Must(template.New("signed-in").Parse(`<!DOCTYPE 
 // anywhere, as remote content the user lets a message load.
 const appContentSecurityPolicy = "default-src 'self'; " +
 	"script-src 'self'; " +
-	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-	"font-src 'self' https://fonts.gstatic.com; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"font-src 'self'; " +
 	"img-src 'self' data: blob: http: https:; " +
 	"media-src 'self' data: blob: http: https:; " +
 	"connect-src 'self'; " +
