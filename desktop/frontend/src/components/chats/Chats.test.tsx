@@ -11,6 +11,7 @@ import {
   signOutOfChat,
   timeline$,
   watchChats,
+  openChat,
 } from '../../states/chats'
 import { closeChat } from '../../states/chatTabs'
 import { drafts$, forgetDrafts, keepDraft, SAVE_AFTER_MS } from '../../states/chatDrafts'
@@ -48,6 +49,7 @@ const account = {
   trust: '',
   locked: false,
   avatar: '',
+  wallpaper: null,
 }
 
 const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
@@ -1999,4 +2001,25 @@ it('turns down a device that asks to compare', async () => {
   fireEvent.click(view.getByRole('button', { name: 'Decline' }))
   await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
   expect(called('chat.verify')).toEqual([{ account_id: 'a1', input: 'cancel', value: '' }])
+})
+
+it('gives the chats of an account a background of their own', async () => {
+  let wallpaper: unknown = null
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, wallpaper }] })
+  answers['chat.setAccount'] = (params) => void (wallpaper = params.wallpaper)
+  stop = watchChats()
+  const view = render(
+    <>
+      <ChatAccountsPanel />
+      <ChatPane />
+    </>,
+  )
+  await act(() => openChat({ account_id: 'a1', id: 1 }))
+  const pane = await view.findByRole('region', { name: 'Bob' })
+  expect(pane.className).toContain('wallpaper-preset-plain')
+  fireEvent.click(await view.findByRole('button', { name: 'Change' }))
+  const dialog = within(await view.findByRole('dialog', { name: 'Chat Wallpaper - Ada' }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Classic Grid' }))
+  await waitFor(() => expect(pane.className).toContain('wallpaper-preset-grid'))
+  expect(called('chat.setAccount')).toEqual([{ account_id: 'a1', wallpaper: { kind: 'preset', presetId: 'grid' } }])
 })

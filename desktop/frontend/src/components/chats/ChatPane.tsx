@@ -29,6 +29,7 @@ import { drafts$, keepDraft } from '../../states/chatDrafts'
 import { attachToChat } from '../../states/chatFiles'
 import { showToast, ui$ } from '../../states/ui'
 import { useTranslation } from '../../lib/i18n'
+import { wallpaperCss } from '../../lib/wallpapers'
 import { threadWindowSession } from '../../lib/windowSession'
 import { useFileDrop } from '../../lib/useFileDrop'
 import { Button } from '../button/Button'
@@ -363,6 +364,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     }
   }, [paused, unread, atBottom, newest, seeking, target])
 
+  const wallpaper = wallpaperCss(account?.wallpaper)
   const title = chatTitle(label, service, chat?.title ?? '', !!chat?.to_self)
   const { open: openMenu, menu } = useChatMenu(chat)
   const listsMembers = !!chat && hasMembers(chat)
@@ -380,7 +382,8 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     <div className="relative flex min-w-0 flex-1 overflow-hidden">
       <section
         aria-label={title}
-        className="relative isolate flex min-w-0 flex-1 flex-col bg-chat"
+        className={`relative isolate flex min-w-0 flex-1 flex-col ${wallpaper.className}`}
+        style={wallpaper.style}
         {...dropHandlers}
         onWheel={goOn}
         onPointerDown={goOn}

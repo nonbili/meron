@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
@@ -53,6 +54,7 @@ import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
 import jp.nonbili.meron.shared.protocol.ChatSetParams
 import jp.nonbili.meron.shared.protocol.ChatVerifyParams
 import jp.nonbili.meron.shared.protocol.ChatVerifyStep
+import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.CoreCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -75,6 +77,10 @@ internal sealed interface ChatDialog {
     ) : ChatDialog
 
     data class Verify(
+        val accountId: String,
+    ) : ChatDialog
+
+    data class Wallpaper(
         val accountId: String,
     ) : ChatDialog
 
@@ -193,6 +199,10 @@ internal fun ChatDialogs(
 
         is ChatDialog.Verify -> {
             chats.account(dialog.accountId)?.let { VerifyDialog(chats, it, close) }
+        }
+
+        is ChatDialog.Wallpaper -> {
+            chats.account(dialog.accountId)?.let { WallpaperSheet(state, it) { show(ChatDialog.Accounts) } }
         }
 
         is ChatDialog.SignOut -> {
@@ -454,6 +464,18 @@ private fun ChatAccountRows(
             Text(chatText("signOut"), color = MaterialTheme.colorScheme.error)
         }
     }
+    SettingsRow(
+        icon = Icons.Filled.Image,
+        title = tr("settings.account.chatBackground"),
+        subtitle =
+            if (account.wallpaperUrl.isNotEmpty()) {
+                tr("wallpaper.customBackground")
+            } else {
+                wallpaperPresetDisplayName(account.wallpaperPreset)
+            },
+        onClick = { show(ChatDialog.Wallpaper(account.id)) },
+        trailing = { WallpaperRowPreview(account.wallpaperPreset, account.wallpaperUrl) },
+    )
     SettingsToggleRow(
         icon = Icons.Filled.NotificationsOff,
         title = tr("settings.account.muteNotifications"),
@@ -467,6 +489,35 @@ private fun ChatAccountRows(
         hint = if (account.service == "signal") "$pauseHint ${chatText("pauseHintSignal")}" else pauseHint,
         checked = account.paused,
     ) { set(ChatSetAccountParams(account.id, paused = !account.paused)) }
+}
+
+internal val ChatAccount?.wallpaperPreset: String
+    get() = (this?.wallpaper as? ChatWallpaper.Preset)?.presetId.orEmpty()
+
+internal val ChatAccount?.wallpaperUrl: String
+    get() = (this?.wallpaper as? ChatWallpaper.Custom)?.url.orEmpty()
+
+/** Picks the background of an account's chats. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WallpaperSheet(
+    state: MeronMobileState,
+    account: ChatAccount,
+    onClose: () -> Unit,
+) {
+    val chats = state.chats
+    val url = account.wallpaperUrl
+    MeronModalBottomSheet(onDismissRequest = onClose) {
+        WallpaperPickerPage(
+            selected = if (url.isNotEmpty()) "__custom" else account.wallpaperPreset,
+            previewPresetId = account.wallpaperPreset,
+            previewCustomUrl = url,
+            onSelect = { preset ->
+                chats.scope.launch { chats.setAccount(ChatSetAccountParams(account.id, wallpaper = ChatWallpaper.Preset(preset))) }
+            },
+            onUpload = { state.pickChatWallpaper(account.id) },
+        )
+    }
 }
 
 /** One go at having other devices, and other people's, trust this one. */

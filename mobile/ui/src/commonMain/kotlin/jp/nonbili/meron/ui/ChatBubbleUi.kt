@@ -89,13 +89,18 @@ internal fun ChatBubble(
     val sender = if (message.outgoing) chatText("you") else message.senderName.ifEmpty { chatText("unknown") }
     val notice = message.notice
     if (notice != null) {
-        Text(
-            chatNoticeText(notice, sender),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp),
-        )
+        Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            // It may be on a wallpaper.
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Text(
+                    chatNoticeText(notice, sender),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
         return
     }
     var menu by remember { mutableStateOf(false) }

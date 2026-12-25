@@ -765,6 +765,8 @@ export type ChatAccount = {
   locked: boolean
   /** Where its picture is, as with `ChatMedia::file`, or empty. */
   avatar: string
+  /** The background of its chats, if one was picked. */
+  wallpaper: ChatWallpaper | null
 }
 
 /** The chat accounts, and the services another can be added on. */
@@ -1195,6 +1197,8 @@ export type ChatSetAccountParams = {
   muted?: boolean | null
   /** Whether to stay disconnected: nothing comes in and nothing goes out. */
   paused?: boolean | null
+  /** The background of its chats. The preset `plain` is the one without any. */
+  wallpaper?: ChatWallpaper | null
 }
 
 /**

@@ -727,6 +727,29 @@ async fn what_was_announced_before_a_restart_is_settled_after_it() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_account_has_a_background_of_its_own() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let now = async || f.ask("chat.accounts", json!({})).await["accounts"][0]["wallpaper"].clone();
+    assert_eq!(now().await, Value::Null);
+    let grid = json!({ "kind": "preset", "presetId": "grid" });
+    let params = json!({ "account_id": account, "wallpaper": grid });
+    f.ask("chat.setAccount", params).await;
+    assert_eq!(now().await, grid);
+    // Anything else about the account leaves it.
+    f.ask(
+        "chat.setAccount",
+        json!({ "account_id": account, "muted": true }),
+    )
+    .await;
+    assert_eq!(now().await, grid);
+    let elsewhere = json!({ "kind": "custom", "url": "https://example.com/w.png" });
+    let params = json!({ "account_id": account, "wallpaper": elsewhere });
+    assert!(f.run("chat.setAccount", params).await.is_err());
+    assert_eq!(now().await, grid);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_muted_account_is_quiet() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;

@@ -28,8 +28,9 @@ export function WallpaperDialog({
   previewName?: string
   wallpaper: ChatWallpaper | null | undefined
   onSelect: (wallpaper: ChatWallpaper | null) => void | Promise<void>
-  /** Upload a custom image and persist it as the selection; should throw on failure. */
-  onUploadFile: (file: File) => Promise<void>
+  /** Upload a custom image and persist it as the selection; should throw on
+   *  failure. Left out where images can't be uploaded. */
+  onUploadFile?: (file: File) => Promise<void>
   onClose: () => void
 }) {
   const { t } = useTranslation()
@@ -42,7 +43,7 @@ export function WallpaperDialog({
       const file = await pickImageFile(t('wallpaper.chooseImage'))
       if (!file) return
       setBusy(true)
-      await onUploadFile(file)
+      await onUploadFile?.(file)
     } catch (error) {
       showToast(error instanceof Error ? error.message : t('wallpaper.uploadFailed'), 'error')
     } finally {
@@ -75,36 +76,38 @@ export function WallpaperDialog({
         <div className="flex-1 overflow-y-auto p-6 flex flex-col gap-4">
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pb-2">
             {/* Custom Upload Card */}
-            <button
-              type="button"
-              onClick={() => void uploadWallpaper()}
-              disabled={busy}
-              className={`relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-dashed cursor-pointer transition-all ${
-                selectedKey.startsWith('custom:')
-                  ? 'border-accent text-accent bg-accent/5 ring-2 ring-accent/20'
-                  : 'border-border text-secondary hover:text-accent hover:border-accent/50 hover:bg-accent/2'
-              } disabled:opacity-50`}
-            >
-              {wallpaper?.kind === 'custom' && (
-                <span
-                  className="absolute inset-0 bg-cover bg-center"
-                  style={{
-                    backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.15), rgba(15, 23, 42, 0.15)), url("${wallpaper.url}")`,
-                  }}
-                />
-              )}
-              <span className="relative flex flex-col items-center gap-1 rounded-lg bg-chats/90 px-3 py-2 border border-border/30 shadow-xs">
-                <Upload size={15} />
-                <span className="text-[0.625rem] font-bold leading-none">
-                  {busy ? t('wallpaper.uploading') : t('wallpaper.uploadCustom')}
+            {onUploadFile && (
+              <button
+                type="button"
+                onClick={() => void uploadWallpaper()}
+                disabled={busy}
+                className={`relative flex aspect-[16/10] flex-col items-center justify-center gap-1.5 overflow-hidden rounded-xl border border-dashed cursor-pointer transition-all ${
+                  selectedKey.startsWith('custom:')
+                    ? 'border-accent text-accent bg-accent/5 ring-2 ring-accent/20'
+                    : 'border-border text-secondary hover:text-accent hover:border-accent/50 hover:bg-accent/2'
+                } disabled:opacity-50`}
+              >
+                {wallpaper?.kind === 'custom' && (
+                  <span
+                    className="absolute inset-0 bg-cover bg-center"
+                    style={{
+                      backgroundImage: `linear-gradient(rgba(15, 23, 42, 0.15), rgba(15, 23, 42, 0.15)), url("${wallpaper.url}")`,
+                    }}
+                  />
+                )}
+                <span className="relative flex flex-col items-center gap-1 rounded-lg bg-chats/90 px-3 py-2 border border-border/30 shadow-xs">
+                  <Upload size={15} />
+                  <span className="text-[0.625rem] font-bold leading-none">
+                    {busy ? t('wallpaper.uploading') : t('wallpaper.uploadCustom')}
+                  </span>
                 </span>
-              </span>
-              {selectedKey.startsWith('custom:') && (
-                <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-accent-label shadow-xs">
-                  <Check size={11} />
-                </span>
-              )}
-            </button>
+                {selectedKey.startsWith('custom:') && (
+                  <span className="absolute top-2 right-2 flex h-5 w-5 items-center justify-center rounded-full bg-accent text-accent-label shadow-xs">
+                    <Check size={11} />
+                  </span>
+                )}
+              </button>
+            )}
 
             {/* Preset Cards */}
             {WALLPAPER_PRESETS.map((preset) => {

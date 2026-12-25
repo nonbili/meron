@@ -1689,10 +1689,13 @@ pub struct ChatSetAccountParams {
     /// Whether to stay disconnected: nothing comes in and nothing goes out.
     #[serde(default)]
     pub paused: Option<bool>,
+    /// The background of its chats. The preset `plain` is the one without any.
+    #[serde(default)]
+    pub wallpaper: Option<crate::store::ChatWallpaper>,
 }
 
 impl Params for ChatSetAccountParams {
-    const STRICT: &'static [&'static str] = &["muted", "paused"];
+    const STRICT: &'static [&'static str] = &["muted", "paused", "wallpaper"];
 }
 
 /// `chat.leave`: leave a chat, which goes from the list.

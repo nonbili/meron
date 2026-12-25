@@ -65,6 +65,8 @@ pub struct ChatAccount {
     pub locked: bool,
     /// Where its picture is, as with [`ChatMedia::file`], or empty.
     pub avatar: String,
+    /// The background of its chats, if one was picked.
+    pub wallpaper: Option<crate::store::ChatWallpaper>,
 }
 
 /// What signing in to a chat service asks for next.

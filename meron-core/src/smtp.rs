@@ -1295,7 +1295,8 @@ mod tests {
         let raw =
             build_rule_forward("", "fwd-test@example.com", "dan@example.org", &encrypted).unwrap();
         let text = String::from_utf8_lossy(&raw);
-        assert!(!text.contains("4711"), "{text}");
+        // Words, as random boundaries and ciphertext can hold any digits.
+        assert!(!text.contains("vault code"), "{text}");
         assert!(text.contains("-----BEGIN PGP MESSAGE-----"), "{text}");
     }
 

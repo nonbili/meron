@@ -168,6 +168,11 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
             if let Some(paused) = p.paused {
                 chats.set_paused(&p.account_id, paused).await?;
             }
+            if let Some(wallpaper) = p.wallpaper {
+                // As those of mail accounts.
+                super::account_settings::chat_wallpaper(Some(&serde_json::to_value(&wallpaper)?))?;
+                chats.set_wallpaper(&p.account_id, &wallpaper).await?;
+            }
         }
         "chat.leave" => {
             let p: ChatLeaveParams = parse(command, params)?;
@@ -567,6 +572,7 @@ async fn accounts(chats: &Chats) -> Result<ChatAccounts> {
                 trust: info.trust.as_str().into(),
                 locked: info.locked,
                 avatar: info.avatar,
+                wallpaper: info.wallpaper,
             })
             .collect(),
     })

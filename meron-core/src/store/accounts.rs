@@ -9,7 +9,7 @@ use super::DEFAULT_RSS_SYNC_INTERVAL_MINUTES;
 use super::db::now_unix;
 
 /// An account's conversation background.
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind")]
 pub enum ChatWallpaper {

@@ -166,7 +166,8 @@ test('shows pictures of people and chats, and what a link leads to', async ({ pa
   await bob.call('PUT', `/rooms/${encodeURIComponent(room)}/state/m.room.avatar`, {
     url: await bob.upload(solidPng(300, 200)),
   })
-  await loaded(chatNamed(page, 'Orchard').locator('img'))
+  // In the list, not its tab.
+  await loaded(chatNamed(page, 'Orchard').first().locator('img'))
   await loaded(said(page, 'The pears are ripe.').locator('img'))
 
   const url = 'https://example.org/pears'
@@ -263,8 +264,9 @@ test('writes and reacts with any emoji', async ({ page }) => {
   await input.press('Enter')
   await expect.poll(() => bodies(room)).toEqual(['🚣🚣Who is in?'])
 
-  await page.getByRole('button', { name: 'More actions' }).last().click()
-  await page.getByRole('button', { name: 'Attach files' }).waitFor()
+  await expect(page.getByRole('button', { name: 'Attach files' })).toBeVisible()
+  await page.getByRole('button', { name: 'Text formatting' }).click()
+  await page.getByRole('button', { name: 'Bold' }).waitFor()
   await shot('menu')
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 400, height: 700 })

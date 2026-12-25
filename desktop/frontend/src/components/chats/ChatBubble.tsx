@@ -90,7 +90,10 @@ export function ChatBubble({
 
   if (message.notice)
     return (
-      <p data-message={message.id} className="mx-auto my-2 max-w-[80%] text-center text-xs text-secondary">
+      <p
+        data-message={message.id}
+        className="mx-auto my-2 max-w-[80%] rounded-xl bg-raised px-3 py-1 text-center text-xs text-secondary"
+      >
         {noticeText(label, message.notice, sender)}
       </p>
     )

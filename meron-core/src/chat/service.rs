@@ -24,6 +24,7 @@ use super::telegram::{self, ApiCredentials, TelegramAdapter};
 use super::text::link_to_look_up;
 use super::view::{ChatMember, ChatMembers, ChatPreview, file_key, picture_key, preview};
 use crate::log::Level;
+use crate::store::ChatWallpaper;
 
 /// What the user calls the account, or the service does.
 const NAME: &str = "name";
@@ -31,6 +32,8 @@ const NAME: &str = "name";
 const MUTED: &str = "muted";
 /// Set while the user wants the account to stay disconnected.
 const PAUSED: &str = "paused";
+/// The background of the account's chats, as JSON.
+const WALLPAPER: &str = "wallpaper";
 const IS_PAUSED: &str = "This account is paused";
 /// The account whose session a finished sign-in is to replace.
 const JOINS: &str = "joins";
@@ -350,6 +353,7 @@ pub struct AccountInfo {
     pub locked: bool,
     /// Where windows find its picture, or empty.
     pub avatar: String,
+    pub wallpaper: Option<ChatWallpaper>,
 }
 
 pub struct Chats {
@@ -697,7 +701,7 @@ impl Chats {
             let adapter = account.adapter.clone();
             let store = account.store.clone();
             let of = id.clone();
-            let (name, unread, avatar, muted) = tokio::task::spawn_blocking(move || {
+            let (name, unread, avatar, muted, wallpaper) = tokio::task::spawn_blocking(move || {
                 let name = match adapter.map(|adapter| adapter.name()).transpose()? {
                     Some(Some(name)) => name,
                     _ => store.meta(NAME)?.unwrap_or_default(),
@@ -708,6 +712,10 @@ impl Chats {
                     store.unread_messages()?,
                     avatar,
                     is_set(&store, MUTED)?,
+                    // One from a newer version isn't worth failing for.
+                    store
+                        .meta(WALLPAPER)?
+                        .and_then(|json| serde_json::from_str(&json).ok()),
                 ))
             })
             .await??;
@@ -725,6 +733,7 @@ impl Chats {
                 trust,
                 locked,
                 avatar,
+                wallpaper,
             });
         }
         Ok(infos)
@@ -1135,6 +1144,17 @@ impl Chats {
             .listening
             .muted
             .send_if_modified(|now| std::mem::replace(now, muted) != muted);
+        self.changed(id);
+        Ok(())
+    }
+
+    /// Pick the background of an account's chats.
+    pub async fn set_wallpaper(&self, id: &str, wallpaper: &ChatWallpaper) -> Result<()> {
+        let _adding = self.adding.lock().await;
+        let account = self.account(id)?;
+        account
+            .store
+            .set_meta(WALLPAPER, &serde_json::to_string(wallpaper)?)?;
         self.changed(id);
         Ok(())
     }

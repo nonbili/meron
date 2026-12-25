@@ -188,7 +188,7 @@ fn set_column(engine: &Engine, id: &str, column: &str, value: &str) -> anyhow::R
 
 /// The chat wallpaper to keep: a preset by its id, a picture the desktop
 /// bridge saved under `/media/wallpapers/`, or none.
-fn chat_wallpaper(value: Option<&Value>) -> anyhow::Result<Option<Value>> {
+pub(super) fn chat_wallpaper(value: Option<&Value>) -> anyhow::Result<Option<Value>> {
     let Some(value) = value.filter(|value| !value.is_null()) else {
         return Ok(None);
     };

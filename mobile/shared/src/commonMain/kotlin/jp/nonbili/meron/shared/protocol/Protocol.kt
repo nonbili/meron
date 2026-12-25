@@ -939,6 +939,8 @@ data class ChatAccount(
     val locked: Boolean = false,
     /** Where its picture is, as with `ChatMedia::file`, or empty. */
     val avatar: String = "",
+    /** The background of its chats, if one was picked. */
+    val wallpaper: ChatWallpaper? = null,
 )
 
 /** The chat accounts, and the services another can be added on. */
@@ -1467,6 +1469,8 @@ data class ChatSetAccountParams(
     val muted: Boolean? = null,
     /** Whether to stay disconnected: nothing comes in and nothing goes out. */
     val paused: Boolean? = null,
+    /** The background of its chats. The preset `plain` is the one without any. */
+    val wallpaper: ChatWallpaper? = null,
 )
 
 /**

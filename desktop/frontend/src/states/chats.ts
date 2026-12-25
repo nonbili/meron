@@ -10,6 +10,7 @@ import type {
   ChatList,
   ChatMessage,
   ChatPage,
+  ChatSetAccountParams,
 } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
@@ -651,7 +652,7 @@ export function openNotifiedChat(threadId: string): boolean {
 }
 
 /** Change how Meron treats an account, on this computer only. */
-export async function setChatAccount(account_id: string, change: { muted?: boolean; paused?: boolean }) {
+export async function setChatAccount(account_id: string, change: Omit<ChatSetAccountParams, 'account_id'>) {
   await chatCommand('chat.setAccount', { account_id, ...change })
   await loadChatAccounts()
 }

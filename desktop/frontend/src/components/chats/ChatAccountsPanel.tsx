@@ -1,11 +1,13 @@
 import { useValue } from '@legendapp/state/react'
 import { BellOff, Eye, LogOut, Pause, Plus, ShieldCheck } from 'lucide-react'
+import { onMeronServer } from '../../lib/gateway'
 import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
 import { addChatAccount, canCompare, chats$, confirmSignOutOfChat, setChatAccount } from '../../states/chats'
 import { setAccountSideNavHidden, settings$ } from '../../states/settings'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
+import { WallpaperRow } from '../dialog/AccountWallpaperCard'
 import { ToggleRow } from '../dialog/AccountSettingsRows'
 import { ServiceIcon } from './ServiceIcon'
 import { serviceName, useChatLabels } from './labels'
@@ -76,6 +78,14 @@ export function ChatAccountsPanel() {
                   {label('signOut')}
                 </Button>
               </div>
+              <WallpaperRow
+                id={account.id}
+                name={account.name}
+                wallpaper={account.wallpaper}
+                // Servers keep no pictures of the user's.
+                canUpload={!onMeronServer()}
+                onSelect={(wallpaper) => setChatAccount(account.id, { wallpaper: wallpaper ?? undefined })}
+              />
               <ToggleRow
                 icon={<Eye size={15} />}
                 title={t('settings.account.showInSideNav')}

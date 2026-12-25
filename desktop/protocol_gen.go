@@ -652,6 +652,8 @@ type ChatAccount struct {
 	Locked bool `json:"locked"`
 	// Where its picture is, as with `ChatMedia::file`, or empty.
 	Avatar string `json:"avatar"`
+	// The background of its chats, if one was picked.
+	Wallpaper *ChatWallpaper `json:"wallpaper"`
 }
 
 // The chat accounts, and the services another can be added on.
@@ -1050,6 +1052,8 @@ type ChatSetAccountParams struct {
 	Muted *bool `json:"muted,omitempty"`
 	// Whether to stay disconnected: nothing comes in and nothing goes out.
 	Paused *bool `json:"paused,omitempty"`
+	// The background of its chats. The preset `plain` is the one without any.
+	Wallpaper *ChatWallpaper `json:"wallpaper,omitempty"`
 }
 
 // `chat.set`: change where a chat is listed and whether it is announced, on

@@ -140,8 +140,14 @@ private fun ChatConversation(
             .fillMaxSize()
             .padding(start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction)),
     ) {
+        val account = chats.account(timeline.ref.accountId)
+        ChatWallpaperBackground(
+            presetId = account.wallpaperPreset,
+            customUrl = account.wallpaperUrl,
+            modifier = Modifier.fillMaxSize().readerHazeSource(hazeState, zIndex = 0f),
+        )
         if (chat != null) {
-            Box(Modifier.fillMaxSize().readerHazeSource(hazeState)) {
+            Box(Modifier.fillMaxSize().readerHazeSource(hazeState, zIndex = 1f)) {
                 ChatMessages(state, timeline, chat, PaddingValues(top = top, bottom = footer), onDialog, onPicture)
             }
         }
