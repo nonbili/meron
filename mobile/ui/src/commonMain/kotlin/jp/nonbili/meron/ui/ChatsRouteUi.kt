@@ -77,6 +77,7 @@ import jp.nonbili.meron.shared.protocol.ChatHit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val SEARCH_DELAY_MS = 250L
 private const val SEARCH_AGAIN_MS = 1_000L
@@ -86,22 +87,32 @@ internal val ChatFolder.ref get() = ChatRef(accountId, id)
 /** What an unread badge says of a chat. */
 private val Chat.badge get() = if (invited) 1 else unread
 
-/** Keeps the chats as the core has them. */
+private const val SERVER_RETRY_MS = 30_000L
+
+/** Reads the chats once there may be any; from then on the core's events do
+ *  (CoreEventSubscription). */
 @Composable
-internal fun ChatEventSubscription(state: MeronMobileState) {
-    DisposableEffect(state.core, state.coreLoaded) {
-        val available = state.coreLoaded && state.chatsAvailable
-        val handle =
-            if (available) {
-                state.core.events().subscribe { event ->
-                    if (event.name.startsWith("chat.")) state.scope.launch { state.chats.on(event) }
-                }
-            } else {
-                null
+internal fun ChatLoading(state: MeronMobileState) {
+    val remote = state.core.remote
+    LaunchedEffect(state.core, state.coreLoaded) {
+        state.serverChatsOffered = false
+        if (!state.coreLoaded || remote == null) return@LaunchedEffect
+        while (true) {
+            val offered = withContext(ioDispatcher) { remote.offersChat() }
+            if (offered != null) {
+                state.serverChatsOffered = offered
+                break
             }
-        if (available) state.chats.reload()
-        onDispose { handle?.close() }
+            delay(SERVER_RETRY_MS)
+        }
     }
+    DisposableEffect(remote) {
+        val read: (suspend (String) -> ByteArray?)? = remote?.let { { key -> it.media(key) } }
+        serverChatFiles = read
+        onDispose { if (serverChatFiles === read) serverChatFiles = null }
+    }
+    val available = state.coreLoaded && state.chatsAvailable
+    LaunchedEffect(state.core, available) { if (available) state.chats.reload() }
 }
 
 /** The Chats route: the list, or the chat opened from it. */

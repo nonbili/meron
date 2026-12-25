@@ -65,6 +65,8 @@ type pushRegistration struct {
 	// Reminders is whether the device shows reminders too: an app from before
 	// they were pushed would drop them unseen.
 	Reminders bool `json:"reminders,omitempty"`
+	// Chats is whether it shows chat messages (chatpush.go), likewise.
+	Chats bool `json:"chats,omitempty"`
 }
 
 // Pushes keeps each user's registered devices, in memory and in
@@ -418,6 +420,8 @@ type pushRegisterRequest struct {
 	Auth     string `json:"auth"`
 	// Reminders is whether the device shows reminders as well as mail.
 	Reminders bool `json:"reminders"`
+	// Chats is whether it shows chat messages.
+	Chats bool `json:"chats"`
 }
 
 func decodeBase64URL(value string) ([]byte, error) {
@@ -480,7 +484,7 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 		reg := pushRegistration{
 			Endpoint: request.Endpoint, P256DH: p256dh, Auth: auth, Device: session.Device,
 			Created: time.Now().UTC(), Expires: session.created.Add(s.sessionsOf(session).life()).UTC(),
-			Reminders: request.Reminders,
+			Reminders: request.Reminders, Chats: request.Chats,
 		}
 		emptied, err := s.registerPush(r.Context(), session, device, reg)
 		if errors.Is(err, errTooManyPushes) {
@@ -1146,35 +1150,37 @@ func (s *Server) pushEvent(user, event string, detail json.RawMessage, to func(p
 		return
 	}
 	var wg sync.WaitGroup
-	now := time.Now()
 	for device, reg := range s.pushes.devices(user) {
 		if to != nil && !to(reg) {
 			continue
 		}
-		if !s.pushSignedIn(device) || (!reg.Expires.IsZero() && now.After(reg.Expires)) {
-			// Signed out, or past its life, since the last prune.
-			continue
-		}
-		wg.Go(func() {
-			// Sent again while the service can't take it, as long as the
-			// device still wants it there.
-			wanted := func() bool { return s.pushStillWanted(user, device, &reg, time.Now()) }
-			err := sendWithRetries(func() error {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				return s.pusher.send(ctx, reg, payload)
-			}, pushRetryDelays, wanted, time.Sleep)
-			if errors.Is(err, errPushGone) {
-				log.Printf("push of %s: subscription gone; dropped", shortUser(user))
-				_ = s.unregisterPush(user, device, reg.Endpoint)
-				return
-			}
-			if err != nil {
-				log.Printf("push of %s: %v", shortUser(user), err)
-			}
-		})
+		wg.Go(func() { s.pushTo(user, device, reg, payload) })
 	}
 	wg.Wait()
+}
+
+// pushTo sends payload to a device of user's, unless it signed out, or is past
+// its life, since the last prune.
+func (s *Server) pushTo(user, device string, reg pushRegistration, payload []byte) {
+	if !s.pushSignedIn(device) || reg.pushExpired(time.Now()) {
+		return
+	}
+	// Sent again while the service can't take it, as long as the device
+	// still wants it there.
+	wanted := func() bool { return s.pushStillWanted(user, device, &reg, time.Now()) }
+	err := sendWithRetries(func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return s.pusher.send(ctx, reg, payload)
+	}, pushRetryDelays, wanted, time.Sleep)
+	if errors.Is(err, errPushGone) {
+		log.Printf("push of %s: subscription gone; dropped", shortUser(user))
+		_ = s.unregisterPush(user, device, reg.Endpoint)
+		return
+	}
+	if err != nil {
+		log.Printf("push of %s: %v", shortUser(user), err)
+	}
 }
 
 // pushStillWanted reports whether device, signed in and in its life,
@@ -1183,7 +1189,7 @@ func (s *Server) pushEvent(user, event string, detail json.RawMessage, to func(p
 func (s *Server) pushStillWanted(user, device string, reg *pushRegistration, now time.Time) bool {
 	current, ok := s.pushes.devices(user)[device]
 	if !ok || current.Endpoint != reg.Endpoint || !s.pushSignedIn(device) ||
-		(!current.Expires.IsZero() && now.After(current.Expires)) {
+		current.pushExpired(now) {
 		return false
 	}
 	*reg = current

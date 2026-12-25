@@ -12,17 +12,23 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import jp.nonbili.meron.ui.ChatOnScreen
+import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 /** What a `chat.arrived` event says: a chat's newest message, and how many
  *  there are that the user was told of and hasn't read. */
@@ -105,14 +111,26 @@ private const val NOTIFICATION_ID = 1
 private const val EXTRA_CHAT_ACCOUNT = "jp.nonbili.meron.extra.CHAT_ACCOUNT"
 private const val EXTRA_CHAT_ID = "jp.nonbili.meron.extra.CHAT_ID"
 private const val EXTRA_CHAT_MESSAGE = "jp.nonbili.meron.extra.CHAT_MESSAGE"
+
+/** The server profile whose chat it is, and who that reaches; none for a chat
+ *  of the local profile. */
+private const val EXTRA_CHAT_PROFILE = AndroidNotificationService.EXTRA_PROFILE_ID
+private const val EXTRA_CHAT_IDENTITY = AndroidNotificationService.EXTRA_PROFILE_IDENTITY
 private const val EXTRA_CHAT_TITLE = "jp.nonbili.meron.extra.CHAT_TITLE"
 private const val ACTION_CHAT_REPLY = "jp.nonbili.meron.action.CHAT_REPLY"
 private const val ACTION_CHAT_READ = "jp.nonbili.meron.action.CHAT_READ"
 private const val KEY_REPLY = "reply"
 
+/** How long a push waits for its notification to be posted. */
+private const val PUSH_WAIT_SECONDS = 5L
+
+/** How often marking a chat read is tried on a server that can't be reached. */
+private const val MAX_READ_ATTEMPTS = 5
+
 /** Notifications of messages on chat services: one a chat, with its newest
  *  message, for as long as that is unread. Hears of them from the core, whoever
- *  keeps it running: the app, the live push service or a background sync. */
+ *  keeps it running: the app, the live push service or a background sync. Those
+ *  of a server profile come from its server, pushed or heard by its open app. */
 object AndroidChatNotifications {
     /** Off the core's thread, which a look at the shade could hold up; one at a
      *  time, so that a chat read while its notification is on the way loses it. */
@@ -128,29 +146,85 @@ object AndroidChatNotifications {
         context: Context,
         name: String,
         detail: JSONObject,
+        profileId: String = LOCAL_PROFILE_ID,
     ) {
-        val step: () -> Unit =
-            when (name) {
-                "chat.arrived" -> ({ arrived(context, detail) })
-                "chat.settled" -> ({ settled(context, detail) })
-                "chat.changed" -> ({ reconcile(context, detail.optString("account_id")) })
-                else -> return
-            }
-        worker.execute { runCatching(step).onFailure { Log.w(TAG, "$name: ${it.message}") } }
+        queue(context, name, detail, profileId)
     }
 
-    private fun tag(
+    /** One that [profileId]'s server pushed: the process may be gone soon after
+     *  this returns, so it waits. */
+    fun onPush(
+        context: Context,
+        name: String,
+        detail: JSONObject,
+        profileId: String,
+    ) {
+        runCatching { queue(context, name, detail, profileId)?.get(PUSH_WAIT_SECONDS, TimeUnit.SECONDS) }
+    }
+
+    private fun queue(
+        context: Context,
+        name: String,
+        detail: JSONObject,
+        profileId: String,
+    ): Future<*>? {
+        val step: () -> Unit =
+            when (name) {
+                "chat.arrived" -> ({ arrived(context, detail, profileId) })
+
+                "chat.settled" -> ({ settled(context, detail, profileId) })
+
+                "chat.changed" -> ({ reconcile(context, detail.optString("account_id"), profileId) })
+
+                // A server's events were missed until now.
+                "gateway.streamOpened" -> ({ reconcile(context, "", profileId) })
+
+                else -> return null
+            }
+        return worker.submit { runCatching(step).onFailure { Log.w(TAG, "$name: ${it.message}") } }
+    }
+
+    /** Whether chat notifications can be seen: allowed, and their channel not
+     *  muted. */
+    fun canShow(context: Context): Boolean {
+        if (!AndroidNotificationService.canNotify(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        val channel = context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_ID)
+        return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Withdraws those of [profileId]'s server, signed out of or forgotten. */
+    fun cancelFromServer(
+        context: Context,
+        profileId: String,
+    ) {
+        worker.execute {
+            runCatching { shown(context).filter { it.profileId == profileId }.forEach { cancel(context, it) } }
+        }
+    }
+
+    /** The last heard of from servers, by whose they are and which message. An
+     *  open app may hear of one that is pushed as well. */
+    private val heardFromServer =
+        object : LinkedHashMap<String, Unit>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean = size > 200
+        }
+
+    internal fun tag(
         accountId: String,
         chatId: Long,
-    ) = "chat:$accountId:$chatId"
+        profileId: String,
+    ) = "chat:${notificationScope(accountId, profileId)}:$chatId"
 
     internal fun cancel(
         context: Context,
         accountId: String,
         chatId: Long,
-    ) = NotificationManagerCompat.from(context).cancel(tag(accountId, chatId), NOTIFICATION_ID)
+        profileId: String,
+    ) = NotificationManagerCompat.from(context).cancel(tag(accountId, chatId, profileId), NOTIFICATION_ID)
 
     private class Shown(
+        val profileId: String,
         val tag: String?,
         val id: Int,
         val accountId: String,
@@ -165,25 +239,32 @@ object AndroidChatNotifications {
             .mapNotNull { row ->
                 val extras = row.notification.extras
                 val account = extras?.getString(EXTRA_CHAT_ACCOUNT) ?: return@mapNotNull null
-                Shown(row.tag, row.id, account, extras.getLong(EXTRA_CHAT_ID), extras.getLong(EXTRA_CHAT_MESSAGE))
+                val profile = extras.getString(EXTRA_CHAT_PROFILE) ?: LOCAL_PROFILE_ID
+                Shown(profile, row.tag, row.id, account, extras.getLong(EXTRA_CHAT_ID), extras.getLong(EXTRA_CHAT_MESSAGE))
             }
 
     private fun arrived(
         context: Context,
         detail: JSONObject,
+        profileId: String,
     ) {
         val arrival = parseChatArrival(detail)
+        if (profileId != LOCAL_PROFILE_ID) {
+            val identity = ServerProfiles.identity(context, profileId) ?: return
+            if (heardFromServer.put("$identity#${arrival.accountId}#${arrival.messageId}", Unit) != null) return
+        }
         if (detail.optBoolean("quiet") || ChatOnScreen.shows(arrival.accountId, arrival.chatId)) return
-        post(localizedAppContext(context), arrival)
+        post(localizedAppContext(context), arrival, profileId)
     }
 
     private fun settled(
         context: Context,
         detail: JSONObject,
+        profileId: String,
     ) {
         val settled = parseChatSettlement(detail)
         shown(context)
-            .filter { settled.covers(it.accountId, it.chatId, it.messageId) }
+            .filter { it.profileId == profileId && settled.covers(it.accountId, it.chatId, it.messageId) }
             .forEach { cancel(context, it) }
     }
 
@@ -197,13 +278,21 @@ object AndroidChatNotifications {
     private fun reconcile(
         context: Context,
         accountId: String,
+        profileId: String,
     ) {
-        val showing = shown(context).filter { it.messageId != 0L && (accountId.isEmpty() || it.accountId == accountId) }
+        val showing = shown(context).filter { it.profileId == profileId && it.messageId != 0L && (accountId.isEmpty() || it.accountId == accountId) }
         if (showing.isEmpty()) return
         val unread =
             listOf(false, true)
                 .flatMap { archived ->
-                    val answer = invokeChat("chat.list", JSONObject().put("archived", archived))
+                    val params = JSONObject().put("archived", archived)
+                    val answer =
+                        if (profileId == LOCAL_PROFILE_ID) {
+                            invokeChat("chat.list", params)
+                        } else {
+                            val identity = ServerProfiles.identity(context, profileId) ?: return
+                            runBlocking { ServerCalls.invoke(context, profileId, identity, "chat.list", params) } ?: return
+                        }
                     val chats = answer.optJSONObject("result")?.optJSONArray("chats") ?: return
                     (0 until chats.length()).map { chats.getJSONObject(it) }
                 }.filter { it.optLong("unread") > 0 }
@@ -243,6 +332,7 @@ object AndroidChatNotifications {
         accountId: String,
         chatId: Long,
         messageId: Long,
+        profileId: String,
     ): NotificationCompat.Builder {
         ensureChannel(context)
         val open =
@@ -250,6 +340,7 @@ object AndroidChatNotifications {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(EXTRA_CHAT_ACCOUNT, accountId)
                 putExtra(EXTRA_CHAT_ID, chatId)
+                putProfile(context, profileId)
             }
         return NotificationCompat
             .Builder(context, CHANNEL_ID)
@@ -260,7 +351,7 @@ object AndroidChatNotifications {
             .setContentIntent(
                 PendingIntent.getActivity(
                     context,
-                    tag(accountId, chatId).hashCode(),
+                    tag(accountId, chatId, profileId).hashCode(),
                     open,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 ),
@@ -269,8 +360,18 @@ object AndroidChatNotifications {
                     putString(EXTRA_CHAT_ACCOUNT, accountId)
                     putLong(EXTRA_CHAT_ID, chatId)
                     putLong(EXTRA_CHAT_MESSAGE, messageId)
+                    if (profileId != LOCAL_PROFILE_ID) putString(EXTRA_CHAT_PROFILE, profileId)
                 },
             )
+    }
+
+    private fun Intent.putProfile(
+        context: Context,
+        profileId: String,
+    ): Intent {
+        if (profileId == LOCAL_PROFILE_ID) return this
+        return putExtra(EXTRA_CHAT_PROFILE, profileId)
+            .putExtra(EXTRA_CHAT_IDENTITY, ServerProfiles.identity(context, profileId).orEmpty())
     }
 
     private fun show(
@@ -289,23 +390,24 @@ object AndroidChatNotifications {
     private fun post(
         context: Context,
         arrival: ChatArrival,
+        profileId: String,
     ) {
         val fallback = context.getString(R.string.chats_title)
         val title = chatNotificationTitle(arrival, fallback)
         val text = chatNotificationText(arrival, kindWords(context, arrival.kind), fallback)
         val built =
-            builder(context, arrival.accountId, arrival.chatId, arrival.messageId)
+            builder(context, arrival.accountId, arrival.chatId, arrival.messageId, profileId)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-        if (arrival.canSend) built.addAction(replyAction(context, arrival))
+        if (arrival.canSend) built.addAction(replyAction(context, arrival, profileId))
         built.addAction(
             R.drawable.ic_action_mark_read,
             context.getString(R.string.notification_action_mark_read),
-            actionIntent(context, ACTION_CHAT_READ, arrival, PendingIntent.FLAG_IMMUTABLE),
+            actionIntent(context, ACTION_CHAT_READ, arrival, profileId, PendingIntent.FLAG_IMMUTABLE),
         )
-        show(context, tag(arrival.accountId, arrival.chatId), built.build())
+        show(context, tag(arrival.accountId, arrival.chatId, profileId), built.build())
     }
 
     /** Says that a reply may not have gone out, and what it was. */
@@ -316,29 +418,31 @@ object AndroidChatNotifications {
         title: String,
         text: String,
         reason: Int,
+        profileId: String,
     ) {
         val context = localizedAppContext(base)
         val words = "${context.getString(reason)}: $text"
         val built =
             // Of no message, so it stays when the chat is read: the words are nowhere else.
-            builder(context, accountId, chatId, 0)
+            builder(context, accountId, chatId, 0, profileId)
                 .setContentTitle(title)
                 .setContentText(words)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(words))
         // One of its own, or the chat's next message would take its place.
-        show(context, "${tag(accountId, chatId)}:unsent:${System.currentTimeMillis()}", built.build())
+        show(context, "${tag(accountId, chatId, profileId)}:unsent:${System.currentTimeMillis()}", built.build())
     }
 
     private fun replyAction(
         context: Context,
         arrival: ChatArrival,
+        profileId: String,
     ): NotificationCompat.Action {
         val label = context.getString(R.string.chats_reply)
         // The system puts what was typed in it.
         val mutable = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
         return NotificationCompat
             .Action
-            .Builder(R.drawable.ic_stat_mail, label, actionIntent(context, ACTION_CHAT_REPLY, arrival, mutable))
+            .Builder(R.drawable.ic_stat_mail, label, actionIntent(context, ACTION_CHAT_REPLY, arrival, profileId, mutable))
             .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(label).build())
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             .setShowsUserInterface(false)
@@ -349,17 +453,19 @@ object AndroidChatNotifications {
         context: Context,
         action: String,
         arrival: ChatArrival,
+        profileId: String,
         flags: Int,
     ): PendingIntent =
         PendingIntent.getBroadcast(
             context,
-            tag(arrival.accountId, arrival.chatId).hashCode(),
+            tag(arrival.accountId, arrival.chatId, profileId).hashCode(),
             Intent(context, AndroidChatActionReceiver::class.java)
                 .setAction(action)
                 .putExtra(EXTRA_CHAT_ACCOUNT, arrival.accountId)
                 .putExtra(EXTRA_CHAT_ID, arrival.chatId)
                 .putExtra(EXTRA_CHAT_MESSAGE, arrival.messageId)
-                .putExtra(EXTRA_CHAT_TITLE, arrival.title),
+                .putExtra(EXTRA_CHAT_TITLE, arrival.title)
+                .putProfile(context, profileId),
             PendingIntent.FLAG_UPDATE_CURRENT or flags,
         )
 }
@@ -388,6 +494,7 @@ class AndroidChatActionReceiver : BroadcastReceiver() {
     ) {
         val account = intent.getStringExtra(EXTRA_CHAT_ACCOUNT) ?: return
         val chat = intent.getLongExtra(EXTRA_CHAT_ID, 0)
+        val profile = intent.getStringExtra(EXTRA_CHAT_PROFILE) ?: LOCAL_PROFILE_ID
         val reply =
             if (intent.action == ACTION_CHAT_REPLY) {
                 val typed = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()
@@ -395,11 +502,13 @@ class AndroidChatActionReceiver : BroadcastReceiver() {
             } else {
                 ""
             }
-        AndroidChatNotifications.cancel(context, account, chat)
+        AndroidChatNotifications.cancel(context, account, chat, profile)
         val request =
             OneTimeWorkRequestBuilder<AndroidChatActionWorker>()
                 .setInputData(
                     workDataOf(
+                        EXTRA_CHAT_PROFILE to profile,
+                        EXTRA_CHAT_IDENTITY to intent.getStringExtra(EXTRA_CHAT_IDENTITY).orEmpty(),
                         EXTRA_CHAT_ACCOUNT to account,
                         EXTRA_CHAT_ID to chat,
                         EXTRA_CHAT_MESSAGE to intent.getLongExtra(EXTRA_CHAT_MESSAGE, 0),
@@ -408,12 +517,15 @@ class AndroidChatActionReceiver : BroadcastReceiver() {
                         KEY_REPLY to reply.take(MAX_REPLY),
                     ),
                 ).apply {
+                    if (profile != LOCAL_PROFILE_ID) {
+                        setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    }
                     // Before Android 12 an expedited one needs a notification of its own.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 }.build()
         WorkManager
             .getInstance(context)
-            .enqueueUniqueWork("meron-chat-action:$account:$chat", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+            .enqueueUniqueWork("meron-chat-action:${AndroidChatNotifications.tag(account, chat, profile)}", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
     private companion object {
@@ -425,30 +537,54 @@ class AndroidChatActionWorker(
     appContext: Context,
     workerParams: WorkerParameters,
 ) : CoroutineWorker(appContext, workerParams) {
+    private val profile get() = inputData.getString(EXTRA_CHAT_PROFILE) ?: LOCAL_PROFILE_ID
+
+    /** Runs a command where the chat is; null once signed out of there. */
+    private suspend fun run(
+        method: String,
+        params: JSONObject,
+    ): JSONObject? {
+        if (profile == LOCAL_PROFILE_ID) return invokeChat(method, params)
+        return ServerCalls.invoke(applicationContext, profile, inputData.getString(EXTRA_CHAT_IDENTITY).orEmpty(), method, params)
+    }
+
     override suspend fun doWork(): Result {
-        if (!MeronCoreNative.isLoaded()) return Result.success()
-        MeronCoreNative.initJson(applicationContext.filesDir.absolutePath, MeronDbKey.get(applicationContext))
+        if (profile == LOCAL_PROFILE_ID) {
+            if (!MeronCoreNative.isLoaded()) return Result.success()
+            MeronCoreNative.initJson(applicationContext.filesDir.absolutePath, MeronDbKey.get(applicationContext))
+        }
         val account = inputData.getString(EXTRA_CHAT_ACCOUNT).orEmpty()
         val chat = inputData.getLong(EXTRA_CHAT_ID, 0)
         val title = inputData.getString(EXTRA_CHAT_TITLE).orEmpty()
         val reply = inputData.getString(KEY_REPLY).orEmpty()
         val params = JSONObject().put("account_id", account)
         val message = inputData.getLong(EXTRA_CHAT_MESSAGE, 0)
+
+        fun notSent(reason: Int) = AndroidChatNotifications.notSent(applicationContext, account, chat, title, reply, reason, profile)
         // Whoever answers has read it.
-        val read = invokeChat("chat.markRead", JSONObject(params.toString()).put("message_id", message))
-        logError("chat.markRead", read)
-        if (reply.isEmpty()) return Result.success()
+        val read = run("chat.markRead", JSONObject(params.toString()).put("message_id", message))
+        val unread = read != null && logError("chat.markRead", read)
+        if (reply.isEmpty()) {
+            // A server out of reach for now; the notification is gone already.
+            val again = unread && isTransient(read) && runAttemptCount < MAX_READ_ATTEMPTS
+            return if (again) Result.retry() else Result.success()
+        }
         // Stopped halfway, it may have been sent.
         if (runAttemptCount > 0) {
-            AndroidChatNotifications.notSent(applicationContext, account, chat, title, reply, R.string.chats_uncertain)
+            notSent(R.string.chats_uncertain)
             return Result.success()
         }
-        val sent = invokeChat("chat.send", params.put("chat_id", chat).put("text", reply))
-        if (logError("chat.send", sent)) {
-            AndroidChatNotifications.notSent(applicationContext, account, chat, title, reply, R.string.chats_failed)
+        val sent = run("chat.send", params.put("chat_id", chat).put("text", reply))
+        when {
+            sent == null -> notSent(R.string.chats_failed)
+
+            // A server may have got it, and its answer been lost.
+            logError("chat.send", sent) -> notSent(if (isTransient(sent)) R.string.chats_uncertain else R.string.chats_failed)
         }
         return Result.success()
     }
+
+    private fun isTransient(answer: JSONObject?): Boolean = answer?.optJSONObject("error")?.optBoolean("transient") == true
 
     private fun logError(
         method: String,

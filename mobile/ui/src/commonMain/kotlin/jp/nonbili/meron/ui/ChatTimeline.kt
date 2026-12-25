@@ -19,8 +19,6 @@ import jp.nonbili.meron.shared.protocol.ChatSendParams
 import jp.nonbili.meron.shared.protocol.CoreCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.withContext
 import jp.nonbili.meron.shared.protocol.ChatDraft as KeptDraft
 
 private const val PAGE = 50
@@ -272,8 +270,7 @@ internal class ChatTimeline(
         val staged = mutableListOf<ChatSendFile>()
         try {
             for (file in files) {
-                val path = withContext(ioDispatcher) { writeTemporaryBytes(file.bytes) }
-                staged += ChatSendFile(path, file.name, file.mimeType, file.width, file.height)
+                staged += ChatSendFile(chats.stage(file), file.name, file.mimeType, file.width, file.height)
             }
             val params =
                 ChatSendParams(
@@ -296,7 +293,7 @@ internal class ChatTimeline(
             chats.say(error.message.orEmpty())
         } finally {
             // The core has its own copies.
-            withContext(ioDispatcher + NonCancellable) { staged.forEach { deleteTemporaryBytes(it.path) } }
+            chats.unstage(staged.map { it.path })
         }
     }
 }

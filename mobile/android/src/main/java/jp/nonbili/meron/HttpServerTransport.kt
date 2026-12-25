@@ -49,6 +49,27 @@ class HttpServerTransport : ServerTransport {
             }
         }
 
+    override suspend fun upload(
+        url: String,
+        bytes: ByteArray,
+        mime: String,
+        token: String,
+    ): ServerReply =
+        withContext(Dispatchers.IO) {
+            retryingLookup {
+                val connection = open(url, "POST", token, READ_TIMEOUT_MS)
+                try {
+                    connection.doOutput = true
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.setRequestProperty("Content-Type", mime.ifBlank { "application/octet-stream" })
+                    connection.outputStream.use { it.write(bytes) }
+                    reply(connection)
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+
     override fun stream(
         url: String,
         token: String,
@@ -148,13 +169,16 @@ class HttpServerTransport : ServerTransport {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
             }
-            val status = connection.responseCode
-            val stream = if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            return ServerReply(status, body)
+            return reply(connection)
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun reply(connection: HttpURLConnection): ServerReply {
+        val status = connection.responseCode
+        val stream = if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream
+        return ServerReply(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
     }
 
     private fun open(

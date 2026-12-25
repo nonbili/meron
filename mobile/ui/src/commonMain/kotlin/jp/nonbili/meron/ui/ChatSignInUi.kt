@@ -36,8 +36,8 @@ private const val POLL_MS = 1_000L
 /** The chat page among those for adding an account (`addSection`). */
 internal const val CHAT_SECTION = 2
 
-/** Chats are for profiles kept on this device. Untried on iOS. */
-internal val MeronMobileState.chatsAvailable get() = platformName == "android" && core.remote == null
+/** A server keeps chats only where its administrator offers it. Untried on iOS. */
+internal val MeronMobileState.chatsAvailable get() = platformName == "android" && (core.remote == null || serverChatsOffered)
 
 /** What an answer is called, and what to say if the service asks for it again. */
 private enum class SignInField(
@@ -205,6 +205,13 @@ internal fun ChatSignInPanel(state: MeronMobileState) {
             }
         }
         if (service in chats.services) {
+            if (state.core.remote != null) {
+                Text(
+                    chatText("keptOnServer"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             key(service, round) {
                 val signIn =
                     remember {

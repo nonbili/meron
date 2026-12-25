@@ -80,6 +80,7 @@ internal fun CoreEventSubscription(
             val handle =
                 if (coreLoaded) {
                     core.events().subscribe { event ->
+                        if (event.name.startsWith("chat.") && chatsAvailable) scope.launch { chats.on(event) }
                         when (event.name) {
                             "scheduled.changed" -> {
                                 scope.launch { scheduledMailRevision++ }
@@ -208,7 +209,12 @@ internal fun CoreEventSubscription(
                             "gateway.accountChanged", "gateway.prefsChanged", "gateway.streamOpened" -> {
                                 onGatewayEvent(event.name, event.detailJson)
                                 // What was sent while the stream was down.
-                                if (event.name == "gateway.streamOpened") scope.launch { scheduledMailRevision++ }
+                                if (event.name == "gateway.streamOpened") {
+                                    scope.launch {
+                                        scheduledMailRevision++
+                                        if (chatsAvailable) chats.catchUp()
+                                    }
+                                }
                             }
 
                             "error" -> {

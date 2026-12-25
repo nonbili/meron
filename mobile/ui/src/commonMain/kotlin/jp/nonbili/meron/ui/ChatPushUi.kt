@@ -16,6 +16,8 @@ internal fun MeronMobileState.setLivePush(on: Boolean) {
 internal val MeronMobileState.offersLivePush
     get() =
         mobileHost.supportsBackgroundPush &&
+            // A server stays connected instead, and pushes.
+            core.remote == null &&
             !liveMailPushEnabled &&
             !chatPushAsked &&
             chats.accounts.any { !it.paused && !it.signedOut }

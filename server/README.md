@@ -316,10 +316,10 @@ that failed is tried again, a password that was refused isn't.
 ### Chat
 
 With `MERON_SERVER_CHAT=on` a user signs in to a chat service once, and has the
-account wherever they use the gateway's page. A service only tells what is new to
-who is connected, so each user with chat accounts has a `meron-core` process of
-their own that stays (`MERON_WORKER_CHAT=1`), from when the gateway starts and
-whether or not they are signed in. It doesn't count towards
+account wherever they use the gateway: its page, and the Android app. A service
+only tells what is new to who is connected, so each user with chat accounts has
+a `meron-core` process of their own that stays (`MERON_WORKER_CHAT=1`), from
+when the gateway starts and whether or not they are signed in. It doesn't count towards
 `MERON_SERVER_MAX_WORKERS`, holds none of the user's mailboxes' secrets, and has
 the workers' sandbox and `MERON_SERVER_WORKER_MEMORY`. One that ends is started
 again.
@@ -330,6 +330,8 @@ again.
 - Only Matrix is offered: Telegram's and Signal's libraries open connections of
   their own, which the sandbox doesn't let them. A homeserver on a private
   network needs `MERON_SERVER_ALLOW_PRIVATE_HOSTS=1`.
+- New messages are [pushed](#push) to the user's Android devices, so nothing has
+  to stay connected on the phone. That needs `MERON_SERVER_BACKGROUND`.
 
 ### Reminders
 
@@ -511,6 +513,10 @@ gateway offers it, `/api/info` carries
   (RFC 8291), so the push service can't read it, and signed with the
   gateway's VAPID key (RFC 8292), derived from the master key. A device also
   streaming events tells the two apart by account and uid.
+- [Chat](#chat) messages go to the devices that register with `"chats":true`, in
+  order: `chat.arrived` with the chat, sender and text, and `chat.settled` once
+  it was read or deleted, for its notification to go. None are pushed in the
+  user's quiet hours.
 - A push service that no longer knows a subscription has it dropped. One
   that can't take a push now (unreachable, busy, 5xx, or ntfy's 507 before
   its app has subscribed) gets it again after 5 s, 30 s and 2 min, or the
@@ -518,6 +524,6 @@ gateway offers it, `/api/info` carries
 
 ## Not yet
 
-- Chat in the Android and desktop apps signed in to a gateway, notifications of
-  chat messages, and Telegram and Signal.
+- Chat in the desktop app signed in to a gateway, notifications of chat messages
+  in browsers, and Telegram and Signal.
 - Encrypting cached attachments: they are kept in the clear, in the cache.

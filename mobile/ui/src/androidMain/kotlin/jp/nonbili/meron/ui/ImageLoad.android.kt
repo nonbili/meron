@@ -28,7 +28,10 @@ actual suspend fun loadImageBytes(ref: String): ByteArray? =
                     val ctx = androidImageContext ?: return@withContext null
                     val relative = ref.removePrefix("/media/").trimStart('/')
                     if (relative.isBlank() || relative.split('/').any { it == ".." || it.isBlank() }) return@withContext null
-                    if (relative.startsWith("chats/")) return@withContext androidChatFile(ctx, relative)?.readBytes()
+                    if (relative.startsWith("chats/")) {
+                        val fromServer = serverChatFiles
+                        return@withContext if (fromServer != null) fromServer(relative) else androidChatFile(ctx, relative)?.readBytes()
+                    }
                     val root = androidMediaRoot(ctx, relative)
                     val file = File(root, relative).canonicalFile
                     if (!file.startsWith(root)) return@withContext null

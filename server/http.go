@@ -159,6 +159,8 @@ type Server struct {
 	mcp *MCP
 	// chats runs users' chat accounts; nil where chat isn't offered.
 	chats *Chats
+	// chatPushes keeps each device's pushes of chat messages in order.
+	chatPushes queues
 	// reminders has whose tasks and events are reminded of, and when.
 	reminders *Reminders
 	// neverEnded is the end of the sessions background work runs as.
@@ -200,6 +202,7 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 	srv.watchers.accessToken = srv.accessToken
 	if cfg.Chat {
 		srv.chats = newChats(cfg, pool.keys, users, events)
+		srv.chats.onEvent = srv.chatEvent
 	}
 	pool.onSecrets = srv.keepRenewed
 	pool.onEvent = srv.workerEvent

@@ -35,6 +35,16 @@ private class FakeTransport(
         token: String,
     ): ServerFile = files[url] ?: ServerFile(404, ByteArray(0))
 
+    override suspend fun upload(
+        url: String,
+        bytes: ByteArray,
+        mime: String,
+        token: String,
+    ): ServerReply {
+        posts += Triple(url, "$mime ${bytes.decodeToString()}", token)
+        return replies[url] ?: ServerReply(404, "")
+    }
+
     override fun stream(
         url: String,
         token: String,
@@ -56,6 +66,31 @@ private fun <T> runServer(block: suspend () -> T): T {
 }
 
 class ServerClientTest {
+    @Test
+    fun leavesFilesWithTheServer() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        val url = "https://example.org/composer/upload?name=my%20oars.png"
+        transport.replies[url] = ServerReply(200, """{"key":"outgoing/ab.png","size":4}""")
+        assertEquals("outgoing/ab.png", runServer { core.stageFile("oars".encodeToByteArray(), "my oars.png", "image/png") })
+        assertEquals(Triple(url, "image/png oars", "t0k"), transport.posts.last())
+        transport.replies[url] = ServerReply(413, "oars.png is larger than 25 MB\n")
+        val refused = assertFailsWith<ServerException> { runServer { core.stageFile(ByteArray(1), "my oars.png", "image/png") } }
+        assertEquals("oars.png is larger than 25 MB", refused.message)
+    }
+
+    @Test
+    fun asksWhetherTheServerHasChats() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        val url = "https://example.org/api/info"
+        assertEquals(null, runServer { core.offersChat() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"commands":["account.list"]}""")
+        assertEquals(false, runServer { core.offersChat() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"commands":["chat.accounts"]}""")
+        assertEquals(true, runServer { RemoteMeronCore("https://example.org", "t0k", transport).offersChat() })
+    }
+
     @Test
     fun normalizesServerUrls() {
         assertEquals("https://mail.example.org", normalizeServerUrl(" mail.example.org/ "))

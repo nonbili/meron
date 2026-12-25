@@ -59,6 +59,8 @@ type Chats struct {
 	users  *Users
 	events *Hub
 	guard  *netGuard
+	// onEvent sees each event of a user's process, in order; it must not wait.
+	onEvent func(user, event string, detail json.RawMessage)
 	// retryMin is chatRetryMin; shorter in tests.
 	retryMin time.Duration
 
@@ -316,14 +318,10 @@ func (c *Chats) run(p *chatProcess) (err error) {
 			Error  *struct {
 				Message string `json:"message"`
 			} `json:"error"`
-			Event  string `json:"event"`
-			Detail struct {
-				Message string `json:"message"`
-			} `json:"detail"`
+			Event  string          `json:"event"`
+			Detail json.RawMessage `json:"detail"`
 		}
-		// An event's detail may have a message that is no text: only what
-		// was read of it is lost.
-		if err := json.Unmarshal(lines.Bytes(), &line); err != nil && line.Event == "" {
+		if err := json.Unmarshal(lines.Bytes(), &line); err != nil {
 			continue
 		}
 		switch {
@@ -338,9 +336,16 @@ func (c *Chats) run(p *chatProcess) (err error) {
 			stalled.Stop()
 			close(p.ready)
 		case line.Event == "core.fatal":
-			fatal = errors.New(line.Detail.Message)
+			var detail struct {
+				Message string `json:"message"`
+			}
+			_ = json.Unmarshal(line.Detail, &detail)
+			fatal = errors.New(detail.Message)
 		case strings.HasPrefix(line.Event, "chat."):
 			c.events.publish(p.user, lines.Bytes())
+			if c.onEvent != nil {
+				c.onEvent(p.user, line.Event, line.Detail)
+			}
 		}
 	}
 	if err := lines.Err(); err != nil {
@@ -506,7 +511,8 @@ func (s *Server) chatCommand(w http.ResponseWriter, r *http.Request, session *Se
 
 // withChatFiles is a chat.send's params with its files, which the page names by
 // key, copied to where the chat process can read them; remove deletes the
-// copies. A path in them is the gateway's only: one from the page is dropped.
+// copies. A path in them is the gateway's only: one from outside is taken for a
+// key, or dropped.
 func withChatFiles(profile string, params json.RawMessage) (_ json.RawMessage, remove func(), err error) {
 	var copies []string
 	remove = func() {
@@ -554,6 +560,10 @@ func withChatFiles(profile string, params json.RawMessage) (_ json.RawMessage, r
 	}
 	for i := range files {
 		file := &files[i]
+		if file.Key == "" {
+			// The Android app has only the core's name for it.
+			file.Key = file.Path
+		}
 		if !strings.HasPrefix(file.Key, outgoingMediaPrefix) {
 			return nil, remove, userErrorf("%q can't be sent", file.Name)
 		}

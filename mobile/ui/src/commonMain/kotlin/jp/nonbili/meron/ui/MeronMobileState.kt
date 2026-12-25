@@ -663,6 +663,9 @@ internal class MeronMobileState(
     // Whether the open profile's core keeps mail to send later.
     var sendLaterOffered by mutableStateOf(false)
 
+    // Whether the open profile's server keeps chats.
+    var serverChatsOffered by mutableStateOf(false)
+
     // The queue, read again on each scheduled.changed: the drawer shows its row
     // only while this holds something, and the Scheduled screen lists it.
     var scheduledMessages by mutableStateOf<List<jp.nonbili.meron.shared.ScheduledMessage>?>(null)

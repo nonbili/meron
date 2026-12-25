@@ -41,6 +41,14 @@ interface ServerTransport {
         token: String,
     ): ServerFile
 
+    /** POSTs [bytes], a file of type [mime], to [url] with [token]. */
+    suspend fun upload(
+        url: String,
+        bytes: ByteArray,
+        mime: String,
+        token: String,
+    ): ServerReply
+
     /** Reads the server-sent events at [url] until closed, giving each
      *  `data:` line to [onData]; [onEnd] runs once the stream ends for good,
      *  with why, if it failed. */
@@ -208,12 +216,26 @@ class RemoteMeronCore(
      *  command is tried and fails on its own. */
     override suspend fun offers(command: String): Boolean {
         if (command == MobileCommand.AttachmentRead) return true
-        val known =
-            commands ?: runCatching { ServerApi(base, transport).info().commands.toSet() }
-                .getOrNull()
-                ?.also { commands = it }
+        val known = knownCommands()
         return known == null || command in known
     }
+
+    private suspend fun knownCommands(): Set<String>? =
+        commands ?: try {
+            ServerApi(base, transport)
+                .info()
+                .commands
+                .toSet()
+                .also { commands = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+
+    /** Whether the server keeps chat accounts for its users; null when it
+     *  can't be asked now. */
+    suspend fun offersChat(): Boolean? = knownCommands()?.contains("chat.accounts")
 
     /** Whether the server sends mail later for this user: it may be off for
      *  them alone. When it doesn't say, scheduling is tried. */
@@ -270,11 +292,17 @@ class RemoteMeronCore(
                 .getOrNull()
                 .orEmpty()
         if (key.isBlank()) throw RuntimeException("invalid attachment key")
+        val bytes = media(key)
+        return """{"id":${nextId++},"result":{"data":${Base64.Default.encode(bytes).jsonString()}}}"""
+    }
+
+    /** The bytes of a file of the user's, which the server serves at
+     *  /media/<key>. */
+    suspend fun media(key: String): ByteArray {
         val file = transport.fetch("$base/media/${encodeMediaKey(key)}", token)
-        val id = nextId++
         return when (file.status) {
             200 -> {
-                """{"id":$id,"result":{"data":${Base64.Default.encode(file.bytes).jsonString()}}}"""
+                file.bytes
             }
 
             401 -> {
@@ -286,6 +314,37 @@ class RemoteMeronCore(
                 throw ServerException(file.status, "The attachment can't be read (HTTP ${file.status})")
             }
         }
+    }
+
+    /** Leaves a file with the server, to be sent: the key it goes by there,
+     *  until [releaseFiles] or for a day. */
+    suspend fun stageFile(
+        bytes: ByteArray,
+        name: String,
+        mime: String,
+    ): String {
+        val reply = transport.upload("$base/composer/upload?name=${encodeMediaKey(name)}", bytes, mime, token)
+        return when (reply.status) {
+            200 -> {
+                runCatching { (serverJson.parseToJsonElement(reply.body) as JsonObject)["key"]?.stringOrNull() }
+                    .getOrNull()
+                    ?: throw RuntimeException("The server didn't take the file")
+            }
+
+            401 -> {
+                onSignedOut()
+                throw ServerSignedOutException()
+            }
+
+            else -> {
+                // Why, in plain words.
+                throw ServerException(reply.status, reply.body.trim().ifEmpty { "The server answered HTTP ${reply.status}" })
+            }
+        }
+    }
+
+    suspend fun releaseFiles(keys: List<String>) {
+        invoke("composer.releaseFiles", """{"keys":[${keys.joinToString(",") { it.jsonString() }}]}""")
     }
 
     override fun events(): CoreEventStream = eventStream

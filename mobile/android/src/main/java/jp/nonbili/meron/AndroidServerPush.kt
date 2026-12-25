@@ -411,11 +411,17 @@ object ServerPush {
     private data class Shown(
         val mail: Boolean,
         val reminders: Boolean,
+        val chats: Boolean,
     ) {
-        val any get() = mail || reminders
+        val any get() = mail || reminders || chats
     }
 
-    private fun shown(context: Context) = Shown(AndroidNotificationService.canNotifyNewMail(context), AndroidReminders.canShow(context))
+    private fun shown(context: Context) =
+        Shown(
+            mail = AndroidNotificationService.canNotifyNewMail(context),
+            reminders = AndroidReminders.canShow(context),
+            chats = AndroidChatNotifications.canShow(context),
+        )
 
     /** Whether anything a server pushes can be shown. */
     internal fun canShow(context: Context): Boolean = shown(context).any
@@ -536,6 +542,7 @@ class PushRegisterWorker(
                     .put("p256dh", inputData.getString(KEY_P256DH).orEmpty())
                     .put("auth", inputData.getString(KEY_AUTH).orEmpty())
                     .put("reminders", AndroidReminders.canShow(applicationContext))
+                    .put("chats", AndroidChatNotifications.canShow(applicationContext))
             }
         // Signed out, or forgotten: nothing to tell.
         val response = ServerCalls.invoke(applicationContext, profileId, identity, method, params) ?: return Result.success()
@@ -662,6 +669,10 @@ class MeronPushService : PushService() {
                 AndroidNotificationService.notifyNewMail(this, fillShortenedPush(detail), instance)
             }
 
+            "chat.arrived", "chat.settled" -> {
+                AndroidChatNotifications.onPush(this, push.getString("event"), push.optJSONObject("detail") ?: return, instance)
+            }
+
             REMINDER_EVENT -> {
                 AndroidReminders.showFromServer(this, push.optJSONObject("detail") ?: return, instance)
             }
@@ -724,7 +735,7 @@ object ServerLocalEvents {
 }
 
 /** A server profile's core, its events joined by [ServerLocalEvents]', and
- *  the reminders among them shown. */
+ *  the reminders and chat messages among them shown. */
 internal class ServerProfileCore(
     private val context: Context,
     private val core: MeronCore,
@@ -737,6 +748,9 @@ internal class ServerProfileCore(
                     core.events().subscribe { event ->
                         if (event.name == REMINDER_EVENT) {
                             AndroidReminders.showFromServer(context, JSONObject(event.detailJson), profileId)
+                        }
+                        if (event.name.startsWith("chat.") || event.name == "gateway.streamOpened") {
+                            AndroidChatNotifications.onCoreEvent(context, event.name, JSONObject(event.detailJson), profileId)
                         }
                         listener(event)
                     }

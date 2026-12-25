@@ -376,7 +376,7 @@ private fun MeronMobileScreenContent(
                 }
             }
             CoreEventSubscription(state)
-            ChatEventSubscription(state)
+            ChatLoading(state)
             CoreSyncEffects(state)
             val importOpml: (PickedFile?) -> Unit = { importOpmlFile(it) }
             installFileSaveLaunchers()

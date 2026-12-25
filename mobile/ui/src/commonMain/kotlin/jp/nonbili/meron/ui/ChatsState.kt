@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -213,6 +214,20 @@ internal class ChatsState(
             }
         }
 
+    /** Put a file where the core can send it from: what it goes by there. A
+     *  server takes it first. */
+    suspend fun stage(file: ChatDraftFile): String = withContext(ioDispatcher) { core.remote?.stageFile(file.bytes, file.name, file.mimeType) ?: writeTemporaryBytes(file.bytes) }
+
+    /** Files that [stage] put somewhere are done with. */
+    suspend fun unstage(files: List<String>) {
+        if (files.isEmpty()) return
+        withContext(ioDispatcher + NonCancellable) {
+            val remote = core.remote
+            // A server drops them by itself after a while.
+            if (remote != null) runCatching { remote.releaseFiles(files) } else files.forEach(::deleteTemporaryBytes)
+        }
+    }
+
     suspend fun <P, R> run(
         command: CoreCommand<P, R>,
         params: P,
@@ -238,6 +253,13 @@ internal class ChatsState(
     fun reload() {
         accountsReader.ask()
         listReader.ask()
+    }
+
+    /** Read again what events that were missed may have changed. */
+    fun catchUp() {
+        reload()
+        changes++
+        timeline?.refresh()
     }
 
     /** Wait for the accounts to be read. */
