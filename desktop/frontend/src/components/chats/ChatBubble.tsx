@@ -169,8 +169,10 @@ export function ChatBubble({
           setMenu({ x: event.clientX || box.left, y: event.clientY || box.bottom, link })
         }}
         className={clsx(
-          'max-w-[min(80%,36rem)] rounded-2xl px-3 py-1.5 text-primary transition-shadow focus-visible:outline-2 focus-visible:outline-accent/50',
-          message.outgoing ? 'bg-accent/15' : 'bg-raised',
+          'max-w-[min(80%,36rem)] rounded-2xl border px-3 py-1.5 transition-shadow focus-visible:outline-2 focus-visible:outline-accent/50',
+          message.outgoing
+            ? 'border-border/35 bg-bubble-out text-bubble-out-text shadow-bubble-out'
+            : 'border-border/40 bg-bubble-in text-bubble-in-text shadow-bubble-in',
           highlighted && 'ring-2 ring-accent/60',
         )}
       >
