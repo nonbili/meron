@@ -1,9 +1,9 @@
-import { Paperclip, Smile, X } from 'lucide-react'
+import { Mic, Paperclip, Smile, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Chat, ChatMention, ChatMessage } from '../../generated/protocol'
 import { chatCommand, chatKey, chats$, draftKey } from '../../states/chats'
-import { addAttachments, attached$, attachToChat, detachFromChat } from '../../states/chatFiles'
+import { addAttachments, attached$, attachToChat, detachFromChat, sentFile } from '../../states/chatFiles'
 import { drafts$, keepDraft } from '../../states/chatDrafts'
 import { showToast } from '../../states/ui'
 import { errorMessage } from '../../lib/errors'
@@ -24,6 +24,8 @@ import { ComposerMenu } from './ComposerMenu'
 import { useChatLabels } from './labels'
 import { useMentions } from './useMentions'
 import { useTyping } from './useTyping'
+import { useVoiceMessage } from './useVoiceMessage'
+import { VoiceStrip } from './VoiceStrip'
 
 /** What the next message is about. */
 export type Composing = { kind: 'reply' | 'edit'; message: ChatMessage } | null
@@ -70,6 +72,8 @@ export function ChatComposer({
   // An edit leaves them for the next message.
   const files = editing ? NONE : attached
   const ready = (!!text.trim() || files.length > 0) && !busy && (!!editing || !reading)
+
+  const voice = useVoiceMessage({ chat, thread, composing, onDone, onSent })
 
   const typing = useTyping(chat)
   const change = (value: string) => {
@@ -152,7 +156,7 @@ export function ChatComposer({
   }, [text])
 
   const submit = async () => {
-    if (!ready) return
+    if (!ready || voice.recording) return
     mentions.close()
     typing.stop()
     drafts$.sending[key].set(true)
@@ -173,13 +177,7 @@ export function ChatComposer({
           mentions: (drafts$.mentions[key].peek() ?? []).filter((mention) => text.includes(mention.text)),
           reply_to: composing?.message.id ?? 0,
           ...(thread && { thread }),
-          files: files.map(({ key, filename, mime, width = 0, height = 0 }) => ({
-            key,
-            name: filename,
-            mime,
-            width,
-            height,
-          })),
+          files: files.map(sentFile),
         })
     drafts$.sending[key].delete()
     if (!done) return
@@ -302,40 +300,58 @@ export function ChatComposer({
           className={COMPOSER_TEXT}
         />
       </div>
-      <div className="-mb-1 flex w-full min-w-0 items-center gap-1">
-        {canAttach && (
-          <IconButton
-            icon={Paperclip}
-            iconSize={17}
-            label={label('attach')}
-            disabled={busy}
-            onClick={() => void pick()}
-          />
-        )}
-        <IconButton
-          icon={Smile}
-          iconSize={18}
-          label={label('emoji')}
-          disabled={busy}
-          aria-haspopup="dialog"
-          aria-expanded={!!emojiAt}
-          onClick={(event) => {
-            const box = event.currentTarget.getBoundingClientRect()
-            // Above the text, to see it get there.
-            const top = input.current?.getBoundingClientRect().top ?? box.top
-            setEmojiAt({ x: box.left, y: top - 12 })
+      {voice.recording ? (
+        <VoiceStrip
+          startedAt={voice.recording.startedAt}
+          onDiscard={() => {
+            voice.discard()
+            input.current?.focus()
+          }}
+          onSend={() => {
+            void voice.send()
+            input.current?.focus()
           }}
         />
-        {marked && <ComposerMenu blocks={quotes} disabled={busy} onPick={look} />}
-        <div className="ml-auto">
-          <SendButton
-            label={label(editing ? 'save' : 'send')}
-            sending={busy}
-            disabled={!ready}
-            onClick={() => void submit()}
+      ) : (
+        <div className="-mb-1 flex w-full min-w-0 items-center gap-1">
+          {canAttach && (
+            <IconButton
+              icon={Paperclip}
+              iconSize={17}
+              label={label('attach')}
+              disabled={busy}
+              onClick={() => void pick()}
+            />
+          )}
+          <IconButton
+            icon={Smile}
+            iconSize={18}
+            label={label('emoji')}
+            disabled={busy}
+            aria-haspopup="dialog"
+            aria-expanded={!!emojiAt}
+            onClick={(event) => {
+              const box = event.currentTarget.getBoundingClientRect()
+              // Above the text, to see it get there.
+              const top = input.current?.getBoundingClientRect().top ?? box.top
+              setEmojiAt({ x: box.left, y: top - 12 })
+            }}
           />
+          {marked && <ComposerMenu blocks={quotes} disabled={busy} onPick={look} />}
+          <div className="ml-auto">
+            {canAttach && voice.available && !busy && !reading && !ready ? (
+              <IconButton icon={Mic} iconSize={18} label={label('recordVoice')} onClick={() => void voice.start()} />
+            ) : (
+              <SendButton
+                label={label(editing ? 'save' : 'send')}
+                sending={busy}
+                disabled={!ready}
+                onClick={() => void submit()}
+              />
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {emojiAt && (
         <FloatingContextMenu
           {...emojiAt}

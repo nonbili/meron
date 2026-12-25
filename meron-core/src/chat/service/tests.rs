@@ -1081,6 +1081,19 @@ async fn attachments_are_fetched_and_sent() {
     answer["reply_to"] = json!(thread()[0].id);
     f.ask("chat.send", answer).await;
     assert_eq!(thread().len(), 3);
+
+    // Only a sound can be a voice message.
+    let mut voices = paths.clone();
+    voices[0]["mime"] = json!("audio/mp4");
+    for file in &mut voices {
+        file["voice"] = json!(true);
+        file["duration_ms"] = json!(1500);
+    }
+    f.ask("chat.send", send("", json!(voices))).await;
+    let sent = f.messages(&chat).await;
+    let kinds = [&sent[1], &sent[0]].map(|message| message["media"][0]["kind"].clone());
+    assert_eq!(kinds, ["voice", "file"]);
+    assert_eq!(sent[1]["media"][0]["duration_ms"], 1500);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

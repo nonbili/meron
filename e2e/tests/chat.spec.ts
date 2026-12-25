@@ -7,6 +7,7 @@ import { solidPng } from '../support/imageServer'
 import { TEST_PASSWORD } from '../support/mailServer'
 import { WEB_PASSWORD, startMeronWeb, type MeronWeb } from '../support/meronWeb'
 import { signedOut } from '../support/signIn'
+import { giveMicrophone, sendVoiceMessage } from '../support/voice'
 
 // Chats, on a real Matrix server: Telegram and Signal have none that tests could
 // use. Alice uses Meron, Bob another app. They have a Meron of their own, as
@@ -138,6 +139,35 @@ test('signs in to Matrix, and shows a chat with its messages', async ({ page }) 
   await expect(said(page, 'The boats are back in the water.')).toBeVisible()
 })
 
+test('searches the open chat, back to a message that is not loaded', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Allotment')
+  await bob.say(room, 'The shed key is under the blue pot.')
+  for (let i = 1; i <= 70; i++) await bob.say(room, `Row ${i} is weeded.`)
+  await bob.say(room, 'Who has the shed key now?')
+  await expect(said(page, 'Who has the shed key now?')).toBeVisible()
+  // Opened anew, it has the newest ones only.
+  await page.reload()
+  await accountTile(page).click()
+  await chatNamed(page, 'Allotment').click()
+  await expect(said(page, 'Who has the shed key now?')).toBeVisible()
+  await expect(said(page, 'under the blue pot')).toHaveCount(0)
+
+  await composer(page).click()
+  await page.keyboard.press(`${modKey()}+f`)
+  const search = page.getByRole('search')
+  await expect(search.getByRole('textbox')).toBeFocused()
+  await page.keyboard.type('shed key')
+  await expect(search.getByRole('status')).toHaveText('1/2')
+  await page.keyboard.press('Enter')
+  await expect(search.getByRole('status')).toHaveText('2/2')
+  await expect(said(page, 'under the blue pot')).toBeInViewport()
+  await search.getByRole('button', { name: 'Next match' }).click()
+  await expect(said(page, 'Who has the shed key now?')).toBeInViewport()
+  await search.getByRole('textbox').press('Escape')
+  await expect(search).toHaveCount(0)
+})
+
 test('sends messages, and shows the answers as they come', async ({ page }) => {
   await openChats(page)
   const room = await joinRoom(page, 'Seed swap')
@@ -148,6 +178,14 @@ test('sends messages, and shows the answers as they come', async ({ page }) => {
 
   await bob.say(room, 'I will take six.')
   await expect(said(page, 'I will take six.')).toBeVisible()
+})
+
+test('records a voice message', async ({ page }) => {
+  // Playwright's WebKit for Linux can't. Chromium does in tests/server/chat.spec.ts.
+  test.skip(await page.evaluate(() => typeof MediaRecorder === 'undefined'), 'this browser has no recorder')
+  await giveMicrophone(page)
+  await openChats(page)
+  await sendVoiceMessage(page, bob, await joinRoom(page, 'Bell ringers'))
 })
 
 test('shows pictures of people and chats, and what a link leads to', async ({ page }) => {

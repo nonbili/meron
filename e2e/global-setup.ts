@@ -2,7 +2,7 @@
 // for the whole run, seeds the mailbox, and signs in to them. Tests read their
 // app's address from MERON_E2E_BASE_URL or MERON_E2E_SERVER_BASE_URL, which
 // playwright.config.ts passes on as `baseURL`.
-import { webkit, type FullConfig } from '@playwright/test'
+import { chromium, firefox, webkit, type FullConfig } from '@playwright/test'
 import { invoke } from './support/app'
 import { cleanupAll, cleanupAllNow } from './support/cleanup'
 import { withImap } from './support/imap'
@@ -64,7 +64,8 @@ async function setUpWeb(mail: MailServer) {
 
   // The same remote browser the tests use, when there is one.
   const endpoint = process.env.PW_TEST_CONNECT_WS_ENDPOINT
-  const browser = endpoint ? await webkit.connect(endpoint) : await webkit.launch()
+  const type = { chromium, firefox, webkit }[process.env.MERON_E2E_BROWSER || 'webkit'] ?? webkit
+  const browser = endpoint ? await type.connect(endpoint) : await type.launch()
   try {
     const context = await browser.newContext({ baseURL: web.baseURL })
     const page = await context.newPage()

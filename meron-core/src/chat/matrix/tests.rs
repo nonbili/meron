@@ -500,6 +500,42 @@ async fn files_go_both_ways() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_voice_message_is_sent_as_one() {
+    let mut fixture = fixture(false).await;
+    let picked = fixture.account.dir.join("note.m4a");
+    std::fs::write(&picked, b"hello").unwrap();
+    let media = fixture
+        .store
+        .import_file(&picked, "note.m4a", "audio/mp4")
+        .unwrap();
+    fixture.enqueue(Command::Send {
+        conversation: LOBBY.into(),
+        content: Content {
+            media: vec![Media {
+                kind: MediaKind::Voice,
+                duration_ms: 1500,
+                ..media
+            }],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    });
+    fixture.sent().await;
+    let content = fixture.server.last_event(LOBBY)["content"].clone();
+    assert_eq!(content["msgtype"], "m.audio");
+    assert_eq!(content["info"]["duration"], 1500);
+    assert_eq!(content["org.matrix.msc3245.voice"], json!({}));
+    assert_eq!(content["org.matrix.msc1767.audio"]["duration"], 1500);
+    eventually("the server's copy is one too", || {
+        let media = &fixture.messages(LOBBY)[0].content.media[0];
+        media.source.contains("mxc://") && media.kind == MediaKind::Voice
+    })
+    .await;
+    fixture.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_file_too_large_is_refused() {
     let mut fixture = fixture(false).await;
     let picked = fixture.account.dir.join("big");

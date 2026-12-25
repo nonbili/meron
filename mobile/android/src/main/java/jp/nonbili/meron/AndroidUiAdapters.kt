@@ -138,6 +138,8 @@ class AndroidPlatformServices(
     override val voiceRecorder =
         if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) AndroidVoiceRecorder(activity) else null
 
+    override val soundPlayer = AndroidSoundPlayer(activity.applicationContext)
+
     override fun openUrl(url: String) {
         if (!tryOpenUrl(url)) Toast.makeText(activity, R.string.mobile_android_link_open_failed, Toast.LENGTH_SHORT).show()
     }

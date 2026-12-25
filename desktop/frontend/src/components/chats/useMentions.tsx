@@ -65,7 +65,10 @@ export function useMentions(chat: Chat, put: (start: number, end: number, member
     close()
   }
 
-  useEffect(() => active.current?.scrollIntoView?.({ block: 'nearest' }), [suggested?.active])
+  useEffect(() => {
+    // Not returned: newer browsers answer with a promise, which isn't a cleanup.
+    active.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [suggested?.active])
 
   /** Whether the key was for the list. */
   const onKey = (event: KeyboardEvent) => {

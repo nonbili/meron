@@ -1177,6 +1177,39 @@ async fn a_file_is_sent_and_stays_here() {
 }
 
 #[tokio::test]
+async fn a_voice_message_is_sent_as_one() {
+    let server = Server::new("u");
+    let (account, store) = synced(&server, "u5").await;
+    let picked = account.dir.join("note.m4a");
+    std::fs::write(&picked, bytes(5)).unwrap();
+    let media = store.import_file(&picked, "note.m4a", "audio/mp4").unwrap();
+    let command = Command::Send {
+        conversation: "u5".into(),
+        content: Content {
+            media: vec![Media {
+                kind: MediaKind::Voice,
+                duration_ms: 1500,
+                ..media
+            }],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    };
+    let id = store.enqueue(command, now_ms()).unwrap().unwrap();
+    let runtime = AccountRuntime::start(store.clone(), server.adapter(&store))
+        .await
+        .unwrap();
+    same_as_service(&store, &server).await;
+    let row = store.message(id).unwrap().unwrap();
+    let media = &row.content.media[0];
+    assert!(media.source.contains("access_hash"), "{}", media.source);
+    assert_eq!((media.kind, media.duration_ms), (MediaKind::Voice, 2000));
+    assert!(store.file(id, media).is_some());
+    runtime.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn where_a_photo_was_taken_stays_here() {
     let server = Server::new("u");
     let (account, store) = synced(&server, "u5").await;

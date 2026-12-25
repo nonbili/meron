@@ -742,6 +742,25 @@ fn search_finds_words_of_any_length_and_script() {
     assert!(find("  ").is_empty());
 }
 
+#[test]
+fn search_in_a_conversation_finds_only_its_messages() {
+    let f = fixture();
+    f.commit(vec![
+        Change::Message(message(1, "tea at the harbor")),
+        Change::Message(message(2, "nothing here")),
+        Change::Message(message(3, "more tea at the harbor")),
+    ]);
+    let all = f.store.search("harbor", None, 10).unwrap();
+    let here = all[0].conversation_id;
+    // Words that the index finds, that it doesn't, and both.
+    for query in ["harbor", "te", "harbor at"] {
+        let found = f.store.search_in(here, query, 10).unwrap();
+        assert_eq!(found, all, "{query}");
+        assert!(f.store.search_in(here + 1, query, 10).unwrap().is_empty());
+    }
+    assert_eq!(f.store.search_in(here, "harbor", 1).unwrap(), all[..1]);
+}
+
 #[tokio::test]
 async fn pages_across_accounts_neither_skip_nor_repeat() {
     let (a, b) = (fixture(), fixture());

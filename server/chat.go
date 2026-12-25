@@ -583,6 +583,9 @@ func withChatFiles(profile string, params json.RawMessage) (_ json.RawMessage, r
 		Mime   string `json:"mime"`
 		Width  int64  `json:"width"`
 		Height int64  `json:"height"`
+		// A recording to go as a voice message, and how long it is.
+		Voice      bool  `json:"voice"`
+		DurationMs int64 `json:"duration_ms"`
 	}
 	var files []chatFile
 	if raw, ok := request["files"]; ok {

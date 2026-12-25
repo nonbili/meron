@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.FolderSummary
@@ -85,8 +86,8 @@ private data class DestinationAccount(
 /**
  * Recent targets of this action first, then one row per account (the first
  * thread's own first) that expands to that account's folders. A lone account's
- * folders are listed directly. A folder is left out only when every thread is
- * already in it.
+ * folders are listed directly. Nested folders are indented under their parent.
+ * A folder can't be picked only when every thread is already in it.
  */
 @Composable
 private fun ThreadDestinationDialog(
@@ -113,8 +114,10 @@ private fun ThreadDestinationDialog(
     fun targetFolders(accountId: String) =
         foldersByAccount[accountId]
             .orEmpty()
-            .filterNot { folder ->
-                threads.all { accountId == it.accountId && folder.name.equals(it.folder, ignoreCase = true) }
+            .let { accountFolders ->
+                destinationFolderRows(accountFolders) { folder ->
+                    threads.all { accountId == it.accountId && folder.name.equals(it.folder, ignoreCase = true) }
+                }
             }
     val inlineAccount = accountGroups.singleOrNull()
     val targetCount = accountGroups.sumOf { targetFolders(it.id).size }
@@ -176,8 +179,8 @@ private fun ThreadDestinationDialog(
                     if (accountFolders.isEmpty()) {
                         item(key = "empty:${inlineAccount.id}") { NoFoldersText() }
                     } else {
-                        items(accountFolders, key = { "${inlineAccount.id}\n${it.name}" }) { folder ->
-                            FolderDestinationAction(folder) { onPick(folder) }
+                        items(accountFolders, key = { "${inlineAccount.id}\n${it.node.path}" }) { row ->
+                            FolderDestinationAction(row, onPick = onPick)
                         }
                     }
                     return@LazyColumn
@@ -198,8 +201,8 @@ private fun ThreadDestinationDialog(
                         if (accountFolders.isEmpty()) {
                             item(key = "empty:${account.id}") { NoFoldersText(Modifier.padding(start = 16.dp)) }
                         } else {
-                            items(accountFolders, key = { "${account.id}\n${it.name}" }) { folder ->
-                                FolderDestinationAction(folder, Modifier.padding(start = 16.dp)) { onPick(folder) }
+                            items(accountFolders, key = { "${account.id}\n${it.node.path}" }) { row ->
+                                FolderDestinationAction(row, indent = 16.dp, onPick = onPick)
                             }
                         }
                     }
@@ -223,12 +226,18 @@ private fun NoFoldersText(modifier: Modifier = Modifier) {
 }
 
 @Composable
-internal fun FolderDestinationAction(
-    folder: FolderSummary,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+private fun FolderDestinationAction(
+    row: DestinationFolderRow,
+    indent: Dp = 0.dp,
+    onPick: (FolderSummary) -> Unit,
 ) {
-    DestinationAction({ DestinationIcon(folderIcon(folder)) }, folder.displayName.replaceFirstChar { it.uppercase() }, modifier, onClick = onClick)
+    val folder = row.node.folder
+    DestinationAction(
+        { DestinationIcon(folder?.let { folderIcon(it) } ?: folderIcon(row.node.name)) },
+        row.node.name.replaceFirstChar { it.uppercase() },
+        Modifier.padding(start = indent + (row.depth * 16).dp),
+        enabled = row.pickable,
+    ) { folder?.let(onPick) }
 }
 
 @Composable
@@ -247,16 +256,18 @@ private fun DestinationAction(
     label: String,
     modifier: Modifier = Modifier,
     trailing: ImageVector? = null,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth()) {
         leading()
         Spacer(Modifier.width(10.dp))
         Text(
             label,
             modifier = Modifier.weight(1f),
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            // A recent target is a path: its end names the folder.
+            overflow = TextOverflow.MiddleEllipsis,
         )
         if (trailing != null) {
             Icon(

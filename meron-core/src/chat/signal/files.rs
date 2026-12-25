@@ -15,7 +15,7 @@ use super::account::{self, Account, UPLOADED};
 use super::keys::{Identity, Keys, hex, unhex};
 use super::network::UploadError;
 use crate::chat::adapter::{Outcome, Prepared};
-use crate::chat::model::{Command, Content, Media};
+use crate::chat::model::{Command, Content, Media, MediaKind};
 use crate::chat::photo::without_metadata;
 use crate::chat::runtime::now_ms;
 use crate::chat::store::PrivateWrite;
@@ -122,12 +122,14 @@ impl Shared {
                 Err(err) => return Ok(Some(Outcome::Rejected(format!("{err:#}")))),
             };
             let pixels = |size: i32| u32::try_from(size).ok().filter(|size| *size > 0);
+            let voice = media.kind == MediaKind::Voice;
             let spec = AttachmentSpec {
                 content_type: media.mime.clone(),
                 length: bytes.len(),
-                file_name: Some(media.name.clone()),
+                // Voice messages have no name in Signal's own apps.
+                file_name: (!voice).then(|| media.name.clone()),
                 preview: None,
-                voice_note: None,
+                voice_note: Some(voice),
                 borderless: None,
                 width: pixels(media.width),
                 height: pixels(media.height),

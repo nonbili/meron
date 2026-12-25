@@ -61,6 +61,8 @@ export type ComposerAttachment = {
   /** An image's pixel size, when known. */
   width?: number
   height?: number
+  /** How long a voice message recorded here is; other files have none. */
+  voiceMs?: number
   /** Content-ID for images embedded in the rich-text body. */
   inlineId?: string
 }

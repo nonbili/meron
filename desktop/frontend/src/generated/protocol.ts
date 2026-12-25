@@ -886,6 +886,8 @@ export type ChatHit = {
 
 export type ChatHits = {
   hits: ChatHit[]
+  /** Whether there are older ones that were left out. */
+  more: boolean
 }
 
 /**
@@ -1153,10 +1155,12 @@ export type ChatSaveDraftParams = {
 
 /**
  * `chat.search`: messages with these words, in the chats of one account, or
- * of all.
+ * of all, or in a single chat.
  */
 export type ChatSearchParams = {
   account_id?: string
+  /** The only chat to look in, one of the account's, or 0. */
+  chat_id?: number
   query: string
 }
 
@@ -1168,6 +1172,10 @@ export type ChatSendFile = {
   /** In pixels, for a picture, or 0 when unknown. */
   width?: number
   height?: number
+  /** Whether it is a sound recorded to be sent as a voice message. */
+  voice?: boolean
+  /** How long a sound is, or 0 when unknown. */
+  duration_ms?: number
 }
 
 /** `chat.send`: write in a chat. */

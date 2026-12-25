@@ -1728,12 +1728,15 @@ impl Params for ChatVerifyParams {
 }
 
 /// `chat.search`: messages with these words, in the chats of one account, or
-/// of all.
+/// of all, or in a single chat.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatSearchParams {
     #[serde(default)]
     pub account_id: String,
+    /// The only chat to look in, one of the account's, or 0.
+    #[serde(default)]
+    pub chat_id: i64,
     pub query: String,
 }
 
@@ -1860,6 +1863,12 @@ pub struct ChatSendFile {
     pub width: i32,
     #[serde(default)]
     pub height: i32,
+    /// Whether it is a sound recorded to be sent as a voice message.
+    #[serde(default)]
+    pub voice: bool,
+    /// How long a sound is, or 0 when unknown.
+    #[serde(default)]
+    pub duration_ms: i64,
 }
 
 /// `chat.download`: fetch an attachment, unless it is here.

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
@@ -80,11 +81,13 @@ internal fun VoiceNoteMenuItem(
     )
 }
 
-/** The note under way: how long it is, dropping it, and attaching it. */
+/** The note under way: how long it is, dropping it, and attaching or sending it. */
 @Composable
 internal fun VoiceNoteStrip(
     notes: VoiceNotes,
     modifier: Modifier = Modifier,
+    /** In place of attaching it. */
+    onSend: (() -> Unit)? = null,
 ) {
     val recordingLabel = tr("composer.voiceNote.recording")
     // A screen that turns off would end the note.
@@ -105,16 +108,22 @@ internal fun VoiceNoteStrip(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        FilledIconButton(
-            onClick = notes::finish,
-            modifier = Modifier.padding(start = 4.dp).size(40.dp),
-            colors =
-                IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-        ) {
-            Icon(Icons.Filled.Stop, contentDescription = tr("composer.voiceNote.finish"), modifier = Modifier.size(20.dp))
+        if (onSend != null) {
+            FilledIconButton(onClick = onSend, modifier = Modifier.padding(start = 4.dp).size(40.dp)) {
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = chatText("send"), modifier = Modifier.size(20.dp))
+            }
+        } else {
+            FilledIconButton(
+                onClick = notes::finish,
+                modifier = Modifier.padding(start = 4.dp).size(40.dp),
+                colors =
+                    IconButtonDefaults.filledIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+            ) {
+                Icon(Icons.Filled.Stop, contentDescription = tr("composer.voiceNote.finish"), modifier = Modifier.size(20.dp))
+            }
         }
     }
 }

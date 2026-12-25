@@ -408,6 +408,9 @@ internal fun ConversationSearchChip(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = tr("chat.searchThread"),
+    /** The keyboard's search key. */
+    onSearch: () -> Unit = onNext,
 ) {
     val colors = MaterialTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
@@ -432,7 +435,7 @@ internal fun ConversationSearchChip(
                     onValueChange = onQueryChange,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { if (canNavigate) onNext() }),
+                    keyboardActions = KeyboardActions(onSearch = { if (canNavigate) onSearch() }),
                     cursorBrush = SolidColor(colors.primary),
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
                     modifier = Modifier.weight(1f).padding(start = if (showIcon) 12.dp else 0.dp, end = 4.dp).focusRequester(focusRequester),
@@ -440,7 +443,7 @@ internal fun ConversationSearchChip(
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {
                                 Text(
-                                    tr("chat.searchThread"),
+                                    placeholder,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = colors.onSurfaceVariant,
                                     maxLines = 1,

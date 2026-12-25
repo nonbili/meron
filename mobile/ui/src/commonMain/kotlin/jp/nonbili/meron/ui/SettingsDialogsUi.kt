@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -478,6 +479,7 @@ internal fun BackupPassphraseDialog(
                     singleLine = true,
                     enabled = !busy,
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (exporting) {
@@ -489,6 +491,7 @@ internal fun BackupPassphraseDialog(
                         enabled = !busy,
                         isError = mismatched && confirmation.isNotEmpty(),
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

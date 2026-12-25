@@ -73,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -162,9 +163,13 @@ internal class ThreadScreenUi {
     // layout change. Cleared once the anchor is released.
     var anchorItem by mutableStateOf<ThreadListAnchor?>(null)
 
-    // Expand all / collapse all with the reader at the end of the thread: see
+    // Expand all / collapse all, or a new reaction, with the reader at the end: see
     // the effect it drives in ThreadScrollEffects.
     var endHoldRequest by mutableStateOf(0)
+
+    // The newest message and how many reactions it last showed, to tell when it
+    // gets another.
+    var newestReactions: Pair<String?, Int>? = null
 
     // Message the reader just expanded by tapping its summary. Expanding in
     // place leaves the body wherever the tap happened to be; bring its header
@@ -768,6 +773,7 @@ internal fun ThreadScrollEffects(
             }
         }
     }
+    HoldEndOnReaction(ui, listState, messages.lastOrNull(), replyOverlayPx)
     LaunchedEffect(messages.lastOrNull()?.id) {
         if (!ui.followNextLocalSend || messages.lastOrNull()?.id?.startsWith("local-send-") != true) return@LaunchedEffect
         ui.followNextLocalSend = false
@@ -893,6 +899,38 @@ internal fun ThreadScrollEffects(
         if (messageIndex >= 0) {
             listState.animateScrollToItem(messageIndex + threadHeaderItemCount(canLoadOlder || loadingOlder))
         }
+    }
+}
+
+/** A reaction makes the newest message taller, and the list, holding its top,
+ *  would grow it down behind the reply card. A reader at the end stays there. */
+@Composable
+private fun HoldEndOnReaction(
+    ui: ThreadScreenUi,
+    listState: LazyListState,
+    newest: MessageBody?,
+    replyOverlayPx: Int,
+) {
+    val newestId = newest?.id
+    val newestReactions = newest?.let { shownReactions(it, LocalOwnReactions.current).size } ?: 0
+    val endSlackPx = with(LocalDensity.current) { 24.dp.roundToPx() }
+    // Read while composing, when the layout is still the one without the reaction.
+    val atEndBeforeReaction =
+        remember(newestId, newestReactions) {
+            Snapshot.withoutReadObservation {
+                val info = listState.layoutInfo
+                listViewedToBottom(
+                    visible = info.visibleItemsInfo.map { ListItemGeometry(it.index, it.offset, it.size) },
+                    totalItemCount = info.totalItemsCount,
+                    viewportEndOffset = info.viewportEndOffset - replyOverlayPx,
+                    bottomSlackPx = endSlackPx,
+                )
+            }
+        }
+    LaunchedEffect(newestId, newestReactions) {
+        val before = ui.newestReactions
+        ui.newestReactions = newestId to newestReactions
+        if (atEndBeforeReaction && before?.first == newestId && newestReactions > (before?.second ?: 0)) ui.endHoldRequest += 1
     }
 }
 
@@ -1284,6 +1322,7 @@ internal fun BoxScope.ThreadMessageList(
         fadeAtBottomPx = if (pinnedHeaderHeightPx > 0) 0f else fadePx,
         // A little heavier: the status bar's icons sit on it.
         tintAlpha = 0.4f,
+        statusBarPx = statusBarHeightPx(),
         modifier = Modifier.align(Alignment.TopCenter),
     )
     FrostedBand(

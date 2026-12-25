@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.FormatItalic
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.FormatStrikethrough
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -68,6 +69,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.io.encoding.Base64
 
 /** How often to say again that the user is typing. */
 private const val AGAIN_AFTER_MS = 4_000L
@@ -123,8 +125,11 @@ internal fun ChatComposer(
     DisposableEffect(notice) { onDispose { notice.stop() } }
     val about = draft.editing ?: draft.reply
     LaunchedEffect(about) { if (about != null) focus.requestFocus() }
+    val voice = voiceMessageInput(state, timeline)
+    voice?.let { VoiceNoteEffects(it) }
+    val recording = voice?.notes?.recording == true
     val submit = {
-        if (draft.ready) {
+        if (draft.ready && !recording) {
             notice.stop()
             // Goes on when the chat is left meanwhile.
             chats.scope.launch { timeline.submit() }
@@ -148,30 +153,71 @@ internal fun ChatComposer(
                     Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.weight(1f)) {
-                        ComposerMenu(
-                            attach = chat.canSendFiles && draft.editing == null,
-                            formats = draft.editing?.canRetype != false,
-                            blocks = chats.account(chat.accountId)?.canQuote == true,
-                            enabled = !draft.sending,
-                            onAttach = { attachFiles(state, draft) },
-                            onPick = { look ->
-                                draft.write(formatChat(draft.shown, look))
-                                focus.requestFocus()
-                            },
-                        )
-                    }
-                    FilledIconButton(onClick = submit, enabled = draft.ready, modifier = Modifier.size(40.dp)) {
-                        if (draft.editing != null) {
-                            Icon(Icons.Filled.Check, contentDescription = chatText("save"), modifier = Modifier.size(20.dp))
+                    if (voice != null && recording) {
+                        VoiceNoteStrip(voice.notes, Modifier.weight(1f)) {
+                            // It is in the draft once this returns, and stays there if it can't go.
+                            voice.notes.finish()
+                            chats.scope.launch { timeline.submitVoice() }
+                        }
+                    } else {
+                        Box(Modifier.weight(1f)) {
+                            ComposerMenu(
+                                attach = chat.canSendFiles && draft.editing == null,
+                                formats = draft.editing?.canRetype != false,
+                                blocks = chats.account(chat.accountId)?.canQuote == true,
+                                enabled = !draft.sending,
+                                onAttach = { attachFiles(state, draft) },
+                                onPick = { look ->
+                                    draft.write(formatChat(draft.shown, look))
+                                    focus.requestFocus()
+                                },
+                            )
+                        }
+                        if (voice != null && chat.canSendFiles && draft.isEmpty) {
+                            FilledIconButton(
+                                onClick = {
+                                    // Or it would be heard in the message.
+                                    chats.sounds?.pause()
+                                    voice.start()
+                                },
+                                enabled = !draft.sending,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(Icons.Filled.Mic, contentDescription = chatText("recordVoice"), modifier = Modifier.size(20.dp))
+                            }
                         } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = chatText("send"), modifier = Modifier.size(20.dp))
+                            FilledIconButton(onClick = submit, enabled = draft.ready, modifier = Modifier.size(40.dp)) {
+                                if (draft.editing != null) {
+                                    Icon(Icons.Filled.Check, contentDescription = chatText("save"), modifier = Modifier.size(20.dp))
+                                } else {
+                                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = chatText("send"), modifier = Modifier.size(20.dp))
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** Recording a voice message, or null without a microphone. One that isn't sent
+ *  waits among the draft's files, as when the chat is left meanwhile. */
+private fun voiceMessageInput(
+    state: MeronMobileState,
+    timeline: ChatTimeline,
+): VoiceNoteInput? {
+    val notes = state.voiceNotes ?: return null
+    val draft = timeline.draft
+    val ref = timeline.ref
+    return VoiceNoteInput(
+        notes,
+        target = "${ref.accountId}:${ref.id}#${timeline.thread}",
+        onRecorded = { note ->
+            draft.files +=
+                ChatDraftFile(note.displayName, note.mimeType, Base64.Default.decode(note.dataBase64), voice = true, durationMs = notes.elapsedMs)
+        },
+    )
 }
 
 @Composable
@@ -254,7 +300,7 @@ private fun DraftFiles(draft: ChatDraft) {
                 onClick = remove,
                 label = {
                     Text(
-                        "${file.name} · ${formatBytes(file.bytes.size.toLong())}",
+                        if (file.voice) "${chatText("mediaVoice")} · ${chatDuration(file.durationMs)}" else "${file.name} · ${formatBytes(file.bytes.size.toLong())}",
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
                         modifier = Modifier.widthIn(max = 200.dp),

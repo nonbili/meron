@@ -653,6 +653,21 @@ impl ChatStore {
         before: Option<(i64, i64)>,
         limit: u32,
     ) -> Result<Vec<SearchRow>> {
+        self.find(None, query, before, limit)
+    }
+
+    /// The same in one conversation, from its newest message on.
+    pub fn search_in(&self, conversation: i64, query: &str, limit: u32) -> Result<Vec<SearchRow>> {
+        self.find(Some(conversation), query, None, limit)
+    }
+
+    fn find(
+        &self,
+        conversation: Option<i64>,
+        query: &str,
+        before: Option<(i64, i64)>,
+        limit: u32,
+    ) -> Result<Vec<SearchRow>> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         if words.is_empty() {
             return Ok(Vec::new());
@@ -674,6 +689,10 @@ impl ChatStore {
                 .map(|word| format!("\"{}\"", word.replace('"', "\"\"")))
                 .collect();
             args.push(phrases.join(" AND ").into());
+        }
+        if let Some(conversation) = conversation {
+            args.push(conversation.into());
+            filter.push_str(&format!(" AND m.conversation_id = ?{}", args.len()));
         }
         let conn = self.conn();
         let mut stmt = conn.prepare_cached(&format!(

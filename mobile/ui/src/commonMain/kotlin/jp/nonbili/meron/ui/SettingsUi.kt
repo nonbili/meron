@@ -814,7 +814,7 @@ internal fun SettingsScreen(
                             icon = Icons.Filled.ViewKanban,
                             leading = { KanbanBoardTile(board, 40.dp) },
                             title = board.name,
-                            subtitle = trf("settings.kanban.boardColumns", board.columns.size),
+                            subtitle = tr("settings.kanban.boardColumns", mapOf("count" to board.columns.size)),
                             onClick = {
                                 selectedSettingsBoardId = board.id
                                 settingsNavController.navigate(SettingsRoutes.KanbanBoard)

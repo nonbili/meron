@@ -2,7 +2,9 @@ use libsignal_service::content::{
     ContentBody, DataMessage, DataMessageFlags, DecryptionErrorMessage, EditMessage,
     GroupContextV2, Reaction, ReceiptMessage, SyncMessage, TypingMessage, sync_message,
 };
-use libsignal_service::proto::attachment_pointer::AttachmentIdentifier;
+use libsignal_service::proto::attachment_pointer::{
+    AttachmentIdentifier, Flags as AttachmentPointerFlags,
+};
 use libsignal_service::proto::content::Content as Proto;
 use libsignal_service::proto::data_message::{AdminDelete, Delete, PollCreate};
 use libsignal_service::proto::{
@@ -1499,6 +1501,35 @@ async fn a_file_is_uploaded_once_and_stays_with_its_message() {
         f.store.message(id).unwrap().unwrap().state == MessageState::Failed
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_voice_message_is_sent_as_one() {
+    let f = fixture().await;
+    f.say(ALICE, "hi");
+    f.settled().await;
+    let picked = f.account.dir.join("note.m4a");
+    std::fs::write(&picked, b"hello").unwrap();
+    let media = f.store.import_file(&picked, "note.m4a", "audio/mp4");
+    let media = Media {
+        kind: MediaKind::Voice,
+        duration_ms: 1500,
+        ..media.unwrap()
+    };
+    f.enqueue(Command::Send {
+        conversation: ALICE.into(),
+        content: Content {
+            media: vec![media],
+            ..Content::default()
+        },
+        reply_to: None,
+        thread: None,
+    });
+    f.sent().await;
+    let (_, message) = f.server.sent_to(ALICE).remove(0);
+    let file = &message.attachments[0];
+    let voice = AttachmentPointerFlags::VoiceMessage as u32;
+    assert_eq!((file.flags(), file.file_name()), (voice, ""));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

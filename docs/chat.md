@@ -55,10 +55,11 @@ gains something.
 | View and download | ✅ | ✅ | ✅ |
 | Send files | ✅ up to 2 GB | ✅ up to 100 MB | ✅ up to the server's limit |
 | Several files at once | 🟡 one message each | 🟡 one message each | 🟡 one message each |
-| Record voice, send stickers | ❌ | ❌ | ❌ |
+| Record voice messages | ✅ | ✅ | ✅ |
+| Send stickers | ❌ | ❌ | ❌ |
 | Animated stickers | 🟡 only image or video formats show inline | 🟡 same | 🟡 same |
 | **App** | | | |
-| Search downloaded messages | ✅ | ✅ | ✅ |
+| Search downloaded messages, of all chats or the open one | ✅ | ✅ | ✅ |
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
 | Mute an account, on this computer only | ✅ | ✅ | ✅ |
 | Pause an account: disconnected, and only read | ✅ | ✅ | ✅ |

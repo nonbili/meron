@@ -13,7 +13,9 @@ use libsignal_service::envelope::Envelope;
 use libsignal_service::master_key::StorageServiceKey;
 use libsignal_service::pre_keys::{KyberPreKeyStoreExt, PreKeysStore};
 use libsignal_service::prelude::{ProfileKey, ProtobufMessage};
-use libsignal_service::proto::attachment_pointer::AttachmentIdentifier;
+use libsignal_service::proto::attachment_pointer::{
+    AttachmentIdentifier, Flags as AttachmentPointerFlags,
+};
 use libsignal_service::proto::envelope::Type;
 use libsignal_service::proto::{
     AttachmentPointer, Content as Proto, StorageRecord, content, data_message,
@@ -779,7 +781,10 @@ impl Link for FakeLink {
             return Err(UploadError::TooLarge);
         }
         self.0.state().uploads += 1;
-        Ok(self.0.store_file(&spec.content_type, spec.file_name, bytes))
+        let voice = spec.voice_note == Some(true);
+        let mut pointer = self.0.store_file(&spec.content_type, spec.file_name, bytes);
+        pointer.flags = voice.then_some(AttachmentPointerFlags::VoiceMessage as u32);
+        Ok(pointer)
     }
 
     async fn ask_again(

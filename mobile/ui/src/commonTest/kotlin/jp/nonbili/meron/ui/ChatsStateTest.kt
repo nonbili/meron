@@ -6,6 +6,7 @@ import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.protocol.Chat
+import jp.nonbili.meron.shared.protocol.ChatHit
 import jp.nonbili.meron.shared.protocol.ChatMedia
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -72,7 +74,7 @@ class ChatsStateTest {
                     }
 
                     "chat.search" -> {
-                        """{"hits":[]}"""
+                        """{"hits":[],"more":false}"""
                     }
 
                     "chat.join" -> {
@@ -118,7 +120,7 @@ class ChatsStateTest {
     ) {
         val core = FakeCore()
         val said = mutableListOf<String>()
-        val chats = ChatsState(core, scope, text = { key, _ -> key }, say = { said += it })
+        val chats = ChatsState(core, scope, text = { key, _ -> key }, say = { said += it }, writeTemporary = { "/nowhere/file" })
         val ref = ChatRef("a", 1)
 
         suspend fun until(done: () -> Boolean) = withTimeout(5_000) { while (!done()) delay(5) }
@@ -146,6 +148,66 @@ class ChatsStateTest {
             assertEquals("a", core.last("chat.search")["account_id"]!!.jsonPrimitive.content)
             assertEquals("lunch", core.last("chat.search")["query"]!!.jsonPrimitive.content)
         }
+
+    @Test
+    fun aSearchCanBeOfOneChat() =
+        test {
+            chats.search("lunch", "a", 1)
+            assertEquals(1, core.last("chat.search")["chat_id"]!!.jsonPrimitive.long)
+        }
+
+    @Test
+    fun goingToAMessageLoadsTheChatUpToIt() =
+        test {
+            val timeline = opened()
+            timeline.goTo(390)
+            until { timeline.target == 390L }
+            assertEquals(50, timeline.messages.size)
+            // The last one asked for wins.
+            timeline.goTo(20)
+            timeline.goTo(120)
+            until { timeline.target == 120L && !timeline.seeking }
+            assertTrue(timeline.messages.any { it.id == 120L })
+            assertTrue(chats.timeline === timeline)
+        }
+
+    @Test
+    fun aSearchGoesThroughWhatItFound() {
+        val shown = mutableListOf<Long>()
+        val search = ChatSearch { shown += it }
+
+        fun found(
+            query: String,
+            vararg ids: Long,
+        ) = FoundMessages(query, ids.map { ChatHit(accountId = "a", chatId = 1, messageId = it) })
+        search.begin()
+        search.typed = "tea"
+        search.take(found("te", 9))
+        assertEquals("", search.label)
+        search.take(found("tea", 9, 5, 2))
+        assertEquals("1/3", search.label)
+        search.step(1)
+        assertEquals("2/3", search.label)
+        // A new message with the words doesn't move the chat.
+        search.take(found("tea", 11, 9, 5, 2))
+        assertEquals("3/4", search.label)
+        search.step(1)
+        search.step(1)
+        search.step(-1)
+        assertEquals(listOf(9L, 5, 2, 11, 2), shown)
+        search.typed = "teapot"
+        search.take(found("teapot"))
+        assertEquals("0/0", search.label)
+        assertFalse(search.canStep)
+        // Begun again, it shows the newest one again.
+        search.close()
+        search.begin()
+        search.typed = "tea"
+        search.take(found("tea", 11, 9, 5, 2))
+        assertEquals("1/4", search.label)
+        assertEquals(11, shown.last())
+        assertEquals(6, shown.size)
+    }
 
     @Test
     fun writingToSomebodyOpensTheChatWithThem() =
@@ -256,6 +318,44 @@ class ChatsStateTest {
             assertEquals("", timeline.draft.text.text)
             assertEquals("hello", core.last("chat.send")["text"]!!.jsonPrimitive.content)
             assertEquals(false, timeline.draft.sending)
+        }
+
+    @Test
+    fun aRecordingGoesAsAVoiceMessage() =
+        test {
+            val timeline = opened()
+            assertTrue(timeline.draft.isEmpty)
+            timeline.draft.files += ChatDraftFile("note.m4a", "audio/mp4", byteArrayOf(1), voice = true, durationMs = 1_500)
+            assertFalse(timeline.draft.isEmpty)
+            // It can be sent again.
+            core.fails = "chat.send"
+            timeline.submit()
+            assertEquals(1, timeline.draft.files.size)
+            core.fails = ""
+            timeline.submit()
+            assertTrue(timeline.draft.isEmpty)
+            val file =
+                core
+                    .last("chat.send")["files"]!!
+                    .jsonArray
+                    .single()
+                    .jsonObject
+            assertEquals("true", file["voice"]!!.jsonPrimitive.content)
+            assertEquals(1_500, file["duration_ms"]!!.jsonPrimitive.long)
+        }
+
+    @Test
+    fun aVoiceMessageGoesWhileAnotherMessageIsEdited() =
+        test {
+            val timeline = opened()
+            val edited = timeline.messages.first()
+            timeline.draft.editing = edited
+            timeline.draft.files += ChatDraftFile("note.m4a", "audio/mp4", byteArrayOf(1), voice = true, durationMs = 1_500)
+            timeline.submitVoice()
+            assertEquals(1, core.count("chat.send"))
+            assertEquals(0, core.count("chat.edit"))
+            assertEquals(edited, timeline.draft.editing)
+            assertTrue(timeline.draft.files.isEmpty())
         }
 
     @Test

@@ -217,5 +217,32 @@ internal fun flattenFolderTree(
         listOf(FolderTreeRow(node, depth)) + children
     }
 
+/** A row of a destination picker; one that can't be picked only names a parent. */
+internal data class DestinationFolderRow(
+    val node: FolderTreeNode,
+    val depth: Int,
+    val pickable: Boolean,
+)
+
+/**
+ * The folder tree as a move or copy picker lists it. A folder that is
+ * [excluded], or a parent that is no folder itself, stays only while something
+ * under it can be picked.
+ */
+internal fun destinationFolderRows(
+    folders: List<FolderSummary>,
+    excluded: (FolderSummary) -> Boolean,
+): List<DestinationFolderRow> {
+    fun rows(
+        node: FolderTreeNode,
+        depth: Int,
+    ): List<DestinationFolderRow> {
+        val pickable = node.folder?.let { !excluded(it) } ?: false
+        val nested = node.children.flatMap { rows(it, depth + 1) }
+        return if (pickable || nested.isNotEmpty()) listOf(DestinationFolderRow(node, depth, pickable)) + nested else emptyList()
+    }
+    return buildFolderTree(folders).flatMap { rows(it, 0) }
+}
+
 /** Unread mail in the folders nested under [node], which a collapsed row stands for. */
 internal fun nestedUnread(node: FolderTreeNode): Int = node.children.sumOf { (it.folder?.unread ?: 0) + nestedUnread(it) }

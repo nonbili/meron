@@ -10,6 +10,7 @@ import { MATRIX_PASSWORD, MatrixUser, startMatrixServer } from '../../support/ma
 import { startMeronServer, type MeronServer } from '../../support/meronServer'
 import { ALICE } from '../../support/messages'
 import { signedOut, submitSignIn } from '../../support/signIn'
+import { giveMicrophone, sendVoiceMessage } from '../../support/voice'
 
 test.use(signedOut)
 
@@ -65,6 +66,7 @@ test('signs in to a chat account once, and has it in every browser', async ({ br
   // Another browser, where nobody signs in to Matrix.
   const context = await browser.newContext(signedOut)
   const other = await context.newPage()
+  await giveMicrophone(other)
   await other.goto(`${meron.baseURL}/sign-in`)
   await submitSignIn(other, ALICE, TEST_PASSWORD)
   await other.waitForURL(`${meron.baseURL}/`)
@@ -90,5 +92,6 @@ test('signs in to a chat account once, and has it in every browser', async ({ br
   const picture = other.getByRole('button', { name: 'pier.png' }).locator('img')
   await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
   if (process.env.MERON_E2E_SHOT) await other.screenshot({ path: `${process.env.MERON_E2E_SHOT}-chat.png` })
+  await sendVoiceMessage(other, bob, room)
   await context.close()
 })

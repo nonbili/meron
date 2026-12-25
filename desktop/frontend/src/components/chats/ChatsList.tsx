@@ -12,11 +12,10 @@ import {
   UserPlus,
   X,
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CSSProperties, PointerEventHandler } from 'react'
 import type { Chat, ChatFolder, ChatHit } from '../../generated/protocol'
 import { formatThreadDate } from '../../lib/date'
-import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
 import { draftOf } from '../../states/chatDrafts'
 import { useNarrowWindow } from '../../lib/useNarrowWindow'
@@ -28,7 +27,6 @@ import {
   listedAccount,
   newsIn,
   openChat,
-  searchChats,
   serviceOf,
   showArchivedChats,
   titleOf,
@@ -42,9 +40,7 @@ import { TextInput } from '../field/Field'
 import { ChatAvatar } from './ChatAvatar'
 import { useChatMenu } from './ChatMenu'
 import { chatTitle, kindText, serviceName, useChatLabels, type ChatLabels } from './labels'
-
-const SEARCH_DELAY_MS = 250
-const SEARCH_AGAIN_MS = 1_000
+import { useHits } from './useHits'
 
 /** A chat's newest message in a line. */
 function previewText(label: ChatLabels, chat: Chat): string {
@@ -201,48 +197,6 @@ export function ChatRow({
       {menu}
     </>
   )
-}
-
-/** Messages with the words typed, looked up once the typing pauses. */
-function useHits(query: string, account: string) {
-  const [state, setState] = useState({ query: '', account: '', hits: [] as ChatHit[], error: '' })
-  // How much had changed when the newest search began.
-  const searched = useRef(0)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const asked = JSON.stringify([account, query])
-  const current = useRef(asked)
-  current.current = asked
-  const busy = useRef(false)
-  const search = () => {
-    busy.current = true
-    searched.current = chats$.changes.peek()
-    const wanted = () => current.current === asked
-    searchChats(query, account)
-      .then(
-        (hits) => wanted() && setState({ query, account, hits, error: '' }),
-        (error) => wanted() && setState({ query, account, hits: [], error: errorMessage(error, '') }),
-      )
-      .finally(() => {
-        if (wanted()) busy.current = false
-      })
-  }
-  useEffect(() => {
-    busy.current = false
-    clearTimeout(timer.current)
-    if (query) timer.current = setTimeout(search, SEARCH_DELAY_MS)
-    return () => clearTimeout(timer.current)
-  }, [asked])
-  const done = state.query === query && state.account === account
-  // What was found may be gone since, and there may be more. Looked up now and
-  // then, not each time: a first sync changes something all the while.
-  useEffect(() => {
-    if (!query || !done) return
-    const again = setInterval(() => {
-      if (!busy.current && searched.current !== chats$.changes.peek()) search()
-    }, SEARCH_AGAIN_MS)
-    return () => clearInterval(again)
-  }, [asked, done])
-  return { ...state, done }
 }
 
 /** The chats of one account or of all, in the thread list's place and width. */

@@ -16,6 +16,7 @@ use crate::chat::adapter::{Action, VerifyInput, VerifyStep};
 use crate::chat::forward;
 use crate::chat::markup;
 use crate::chat::model::{Forwarded, Original};
+use crate::chat::search::{self, SearchHit};
 use crate::chat::service::Chats;
 use crate::chat::store::{Draft, name_of, source_id};
 use crate::chat::text::keep_entities;
@@ -24,14 +25,16 @@ use crate::chat::view::{
     ChatJoined, ChatList, ChatMember, ChatMembers, ChatSignInStep, ChatVerifyStep,
 };
 use crate::chat::{
-    AuthInput, AuthStep, ChatStore, Command, Content, Entity, EntityKind, Media, MessageRow,
-    RemoteRef,
+    AuthInput, AuthStep, ChatStore, Command, Content, Entity, EntityKind, Media, MediaKind,
+    MessageRow, RemoteRef,
 };
 use crate::engine::Engine;
 use crate::log::Level;
 
 /// How many messages to ask the service for at a time.
 const FETCH: u32 = 50;
+/// How many messages a search in one chat finds, to step through.
+const FOUND_IN_CHAT: u32 = 1000;
 const MAX_PAGE: u32 = 200;
 /// How many characters every service takes along with a file.
 const LONGEST_CAPTION: usize = 1024;
@@ -356,8 +359,10 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
     for file in &p.files {
         match store.import_file(Path::new(&file.path), &file.name, &file.mime) {
             Ok(media) => files.push(Media {
+                kind: sound_kind(media.kind, file.voice),
                 width: file.width,
                 height: file.height,
+                duration_ms: file.duration_ms.max(0),
                 ..media
             }),
             Err(err) => {
@@ -389,6 +394,14 @@ fn send(store: &ChatStore, p: ChatSendParams, blocks: bool) -> Result<i64> {
         crate::mlog!(Level::Warn, "chat", "a sent draft stays: {err:#}");
     }
     Ok(ids.into_iter().flatten().next().unwrap_or(0))
+}
+
+/// What to send a file as: its type doesn't tell a voice message from music.
+fn sound_kind(kind: MediaKind, voice: bool) -> MediaKind {
+    match kind {
+        MediaKind::Audio if voice => MediaKind::Voice,
+        _ => kind,
+    }
 }
 
 /// The messages it takes to say something with files: one to each.
@@ -459,6 +472,7 @@ async fn forward_message(chats: &Chats, p: ChatForwardParams) -> Result<()> {
             };
             match copy {
                 Ok(copy) => files.push(Media {
+                    kind: sound_kind(copy.kind, media.kind == MediaKind::Voice),
                     width: media.width,
                     height: media.height,
                     duration_ms: media.duration_ms,
@@ -708,10 +722,28 @@ async fn fetch(chats: &Chats, p: ChatFetchParams) -> Result<()> {
 }
 
 async fn search(chats: &Chats, p: ChatSearchParams) -> Result<ChatHits> {
-    let account = (!p.account_id.is_empty()).then_some(p.account_id.as_str());
-    let stores = chats.stores(account)?;
-    let hits = crate::chat::search::search(&stores, &p.query, None, FETCH).await?;
+    let limit = if p.chat_id == 0 { FETCH } else { FOUND_IN_CHAT };
+    // One more than wanted tells whether there are more.
+    let mut hits = if p.chat_id == 0 {
+        let account = (!p.account_id.is_empty()).then_some(p.account_id.as_str());
+        let stores = chats.stores(account)?;
+        search::search(&stores, &p.query, None, limit + 1).await?
+    } else {
+        let store = chats.store(&p.account_id)?;
+        let rows =
+            tokio::task::spawn_blocking(move || store.search_in(p.chat_id, &p.query, limit + 1))
+                .await??;
+        rows.into_iter()
+            .map(|row| SearchHit {
+                account: p.account_id.clone(),
+                row,
+            })
+            .collect()
+    };
+    let more = hits.len() > limit as usize;
+    hits.truncate(limit as usize);
     Ok(ChatHits {
+        more,
         hits: hits
             .into_iter()
             .map(|hit| ChatHit {

@@ -36,6 +36,14 @@ class SignatureTest {
     }
 
     @Test
+    fun editedTextKeepsItsBlankLines() {
+        val text = "Ada Example\n\nR&D <lab>\n\n\nTokyo\nJapan"
+        assertEquals("<p>Ping<br><br>Pong</p>", signatureTextToHtml("Ping\n\nPong\n"))
+        assertEquals(text, signaturePlainText(signatureTextToHtml(text)))
+        assertEquals("", signatureTextToHtml(" \n\n"))
+    }
+
+    @Test
     fun signatureSitsBelowTypedTextAndAboveAQuote() {
         assertEquals("\n\nPing", bodyWithSignature("", "Ping"))
         assertEquals("typed\n\nPing", bodyWithSignature("typed", "Ping"))

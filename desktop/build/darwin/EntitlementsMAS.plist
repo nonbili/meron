@@ -35,5 +35,9 @@
     <!-- "Save attachment" defaults to Downloads. -->
     <key>com.apple.security.files.downloads.read-write</key>
     <true/>
+
+    <!-- Recording voice messages; macOS asks the user first. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
 </dict>
 </plist>

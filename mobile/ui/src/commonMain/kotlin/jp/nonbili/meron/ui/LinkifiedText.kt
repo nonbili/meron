@@ -32,7 +32,9 @@ internal data class BareUrl(
 
 // The same rules as desktop's lib/linkify.ts and the core's reader-side pass:
 // `http(s)://` and `www.` only, never a bare domain.
-private val bareUrl = Regex("""(^|[^\p{L}\p{N}./@_-])((?:https?://|www\.)[^\s<>"'`]+)""", RegexOption.IGNORE_CASE)
+// The character before is ruled out by a lookahead, not by `[^\p{L}@]`: Kotlin's
+// iOS regex ignores the plain characters of a negated class that has a `\p{}`.
+private val bareUrl = Regex("""(^|(?![\p{L}\p{N}./@_-])[\s\S])((?:https?://|www\.)[^\s<>"'`]+)""", RegexOption.IGNORE_CASE)
 private val closers = mapOf(')' to '(', ']' to '[', '}' to '{')
 private val scheme = Regex("""^(https?://|www\.)""", RegexOption.IGNORE_CASE)
 private val wwwHost = Regex("""^[^./?#]+\.[^/?#]""")

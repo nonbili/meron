@@ -60,6 +60,16 @@ export function addAttachments(chat: string, attachments: ComposerAttachment[]) 
   attached$.files[chat].set((files) => [...(files ?? []), ...attachments])
 }
 
+/** What `chat.send` takes for an attachment. */
+export const sentFile = ({ key, filename, mime, width = 0, height = 0, voiceMs }: ComposerAttachment) => ({
+  key,
+  name: filename,
+  mime,
+  width,
+  height,
+  ...(voiceMs !== undefined && { voice: true, duration_ms: voiceMs }),
+})
+
 /** Attach files that were picked, pasted or dropped. */
 export function attachToChat(chat: string, files: AttachableFile[]) {
   const before = (attached$.files[chat].peek() ?? []).reduce((bytes, { size }) => bytes + size, 0)

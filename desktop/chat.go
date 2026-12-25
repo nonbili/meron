@@ -28,7 +28,7 @@ func withChatFiles(payload map[string]any) (map[string]any, []string, error) {
 		return payload, nil, nil
 	}
 	attachments := make([]AttachmentInput, 0, len(files))
-	sizes := make([][2]int, 0, len(files))
+	about := make([]map[string]any, 0, len(files))
 	for _, file := range files {
 		fields, _ := file.(map[string]any)
 		key, _ := fields["key"].(string)
@@ -39,7 +39,11 @@ func withChatFiles(payload map[string]any) (map[string]any, []string, error) {
 		}
 		width, _ := fields["width"].(float64)
 		height, _ := fields["height"].(float64)
-		sizes = append(sizes, [2]int{int(width), int(height)})
+		voice, _ := fields["voice"].(bool)
+		duration, _ := fields["duration_ms"].(float64)
+		about = append(about, map[string]any{
+			"width": int(width), "height": int(height), "voice": voice, "duration_ms": int64(duration),
+		})
 		attachments = append(attachments, AttachmentInput{Key: key, Filename: name, Mime: mime})
 	}
 	resolved, err := sidecarAttachments(attachments)
@@ -52,10 +56,9 @@ func withChatFiles(payload map[string]any) (map[string]any, []string, error) {
 	}
 	paths := make([]any, 0, len(resolved))
 	for i, file := range resolved {
-		paths = append(paths, map[string]any{
-			"path": file["path"], "name": file["filename"], "mime": file["mime"],
-			"width": sizes[i][0], "height": sizes[i][1],
-		})
+		sent := about[i]
+		sent["path"], sent["name"], sent["mime"] = file["path"], file["filename"], file["mime"]
+		paths = append(paths, sent)
 	}
 	call["files"] = paths
 	return call, composerKeys(attachments), nil

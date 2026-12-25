@@ -523,15 +523,9 @@ impl State {
 
     fn take_file(&mut self, request: f::messages::SendMedia) {
         use tl::enums::InputMedia as Media;
-        let (file, mime, name) = match request.media {
-            Media::UploadedPhoto(media) => (media.file, "image/jpeg".into(), String::new()),
-            Media::UploadedDocument(mut media) => {
-                let tl::enums::DocumentAttribute::Filename(name) = media.attributes.remove(0)
-                else {
-                    panic!("no name");
-                };
-                (media.file, media.mime_type, name.file_name)
-            }
+        let (file, mime, attributes) = match request.media {
+            Media::UploadedPhoto(media) => (media.file, "image/jpeg".into(), Vec::new()),
+            Media::UploadedDocument(media) => (media.file, media.mime_type, media.attributes),
             other => panic!("no such media: {other:?}"),
         };
         let (id, parts) = match file {
@@ -542,7 +536,13 @@ impl State {
         let pieces = &self.pieces[&id];
         assert!(pieces.keys().copied().eq(0..parts));
         let bytes = pieces.values().flatten().copied().collect::<Vec<_>>();
-        self.attach = Some(document(id, 2, &name, &mime, bytes.len()));
+        let mut attach = document(id, 2, "", &mime, bytes.len());
+        if let tl::enums::MessageMedia::Document(media) = &mut attach
+            && let Some(tl::enums::Document::Document(document)) = &mut media.document
+        {
+            document.attributes = attributes;
+        }
+        self.attach = Some(attach);
         self.files.insert(id, bytes);
     }
 

@@ -11,7 +11,7 @@ import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatAnswerParams
 import jp.nonbili.meron.shared.protocol.ChatDownloadParams
 import jp.nonbili.meron.shared.protocol.ChatFolder
-import jp.nonbili.meron.shared.protocol.ChatHit
+import jp.nonbili.meron.shared.protocol.ChatHits
 import jp.nonbili.meron.shared.protocol.ChatJoinParams
 import jp.nonbili.meron.shared.protocol.ChatLeaveParams
 import jp.nonbili.meron.shared.protocol.ChatListParams
@@ -139,6 +139,9 @@ internal class ChatsState(
     private val text: (String, Map<String, Any?>) -> String,
     /** Tells the user something in passing. */
     val say: (String) -> Unit,
+    /** Plays the sounds in messages; null where only other apps can. */
+    val sounds: SoundPlayback? = null,
+    private val writeTemporary: (ByteArray) -> String = ::writeTemporaryBytes,
 ) {
     /** The services an account can be added on; none where chat isn't available. */
     var services by mutableStateOf(emptyList<String>())
@@ -216,7 +219,7 @@ internal class ChatsState(
 
     /** Put a file where the core can send it from: what it goes by there. A
      *  server takes it first. */
-    suspend fun stage(file: ChatDraftFile): String = withContext(ioDispatcher) { core.remote?.stageFile(file.bytes, file.name, file.mimeType) ?: writeTemporaryBytes(file.bytes) }
+    suspend fun stage(file: ChatDraftFile): String = withContext(ioDispatcher) { core.remote?.stageFile(file.bytes, file.name, file.mimeType) ?: writeTemporary(file.bytes) }
 
     /** Files that [stage] put somewhere are done with. */
     suspend fun unstage(files: List<String>) {
@@ -447,10 +450,12 @@ internal class ChatsState(
         scope.launch { runCatching { signIn("cancel", attempt = attempt) } }
     }
 
+    /** Find messages in an account's chats, in all without one, or only in one chat. */
     suspend fun search(
         query: String,
         accountId: String,
-    ): List<ChatHit> = run(CoreCommands.chatSearch, ChatSearchParams(accountId = accountId, query = query)).hits
+        chatId: Long = 0,
+    ): ChatHits = run(CoreCommands.chatSearch, ChatSearchParams(accountId = accountId, chatId = chatId, query = query))
 
     fun downloadKey(
         accountId: String,

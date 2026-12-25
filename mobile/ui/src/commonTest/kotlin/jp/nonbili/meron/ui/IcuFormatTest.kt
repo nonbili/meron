@@ -17,6 +17,17 @@ class IcuFormatTest {
     }
 
     @Test
+    fun boardColumnsAgreeWithTheirCount() {
+        fun columns(
+            locale: String,
+            count: Int,
+        ) = localizedString(locale, "settings.kanban.boardColumns", mapOf("count" to count))
+        assertEquals("1 column", columns("en", 1))
+        assertEquals("3 columns", columns("en", 3))
+        assertEquals("5 kolumn", columns("pl", 5))
+    }
+
+    @Test
     fun multiplePluralsReplacePound() {
         assertEquals(
             "1 event to import into Work. 2 duplicates and 0 unsupported or invalid entries will be skipped.",

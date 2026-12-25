@@ -767,6 +767,8 @@ type ChatHit struct {
 
 type ChatHits struct {
 	Hits []ChatHit `json:"hits"`
+	// Whether there are older ones that were left out.
+	More bool `json:"more"`
 }
 
 // `chat.join`: join a chat by its address, or a link to it, or begin one with
@@ -1011,10 +1013,12 @@ type ChatSaveDraftParams struct {
 }
 
 // `chat.search`: messages with these words, in the chats of one account, or
-// of all.
+// of all, or in a single chat.
 type ChatSearchParams struct {
 	AccountID *string `json:"account_id,omitempty"`
-	Query     string  `json:"query"`
+	// The only chat to look in, one of the account's, or 0.
+	ChatID *int64 `json:"chat_id,omitempty"`
+	Query  string `json:"query"`
 }
 
 // A file on this machine, which is copied.
@@ -1025,6 +1029,10 @@ type ChatSendFile struct {
 	// In pixels, for a picture, or 0 when unknown.
 	Width  *int32 `json:"width,omitempty"`
 	Height *int32 `json:"height,omitempty"`
+	// Whether it is a sound recorded to be sent as a voice message.
+	Voice *bool `json:"voice,omitempty"`
+	// How long a sound is, or 0 when unknown.
+	DurationMs *int64 `json:"duration_ms,omitempty"`
 }
 
 // `chat.send`: write in a chat.

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { isMac } from '../../lib/shortcuts'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
@@ -12,6 +12,7 @@ import {
   timeline$,
   watchChats,
   openChat,
+  openChatSearch,
 } from '../../states/chats'
 import { closeChat } from '../../states/chatTabs'
 import { drafts$, forgetDrafts, keepDraft, SAVE_AFTER_MS } from '../../states/chatDrafts'
@@ -187,6 +188,8 @@ afterEach(() => {
     person: null,
     forwarding: null,
     members: '',
+    searching: '',
+    searchFocus: 0,
     markingAll: false,
     returning: false,
     leaving: {},
@@ -657,6 +660,130 @@ it('copies a block of code', async () => {
   fireEvent.click(view.getByRole('button', { name: 'Copy code' }))
   await waitFor(() => expect(copied).toEqual([code]))
   ;(window as any).runtime = runtime
+})
+
+it('keeps the message in view when a scroll is told of amid a resize', async () => {
+  const resized = new Set<() => void>()
+  const original = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    constructor(private readonly listener: () => void) {}
+    observe() {
+      resized.add(this.listener)
+    }
+    unobserve() {}
+    disconnect() {
+      resized.delete(this.listener)
+    }
+  } as unknown as typeof ResizeObserver
+  try {
+    const view = await openBob()
+    const row = (id: number) => view.container.querySelector<HTMLElement>(`[data-message="${id}"]`)!
+    const scroller = row(10).closest<HTMLElement>('.overflow-y-auto')!
+    let width = 800
+    let scrollTop = -300
+    // Where each message is with the chat at its end, by the width.
+    const places: Record<number, Record<number, number>> = {
+      800: { 11: 80, 10: -280 },
+      24: { 11: -5000, 10: -9000 },
+      400: { 11: 80, 10: -480 },
+    }
+    Object.defineProperty(scroller, 'clientWidth', { get: () => width })
+    Object.defineProperty(scroller, 'scrollTop', { get: () => scrollTop, set: (value) => (scrollTop = value) })
+    scroller.getBoundingClientRect = () => ({ top: 0, height: 100 }) as DOMRect
+    for (const id of [11, 10]) row(id).getBoundingClientRect = () => ({ top: places[width][id] - scrollTop }) as DOMRect
+    const top = () => row(10).getBoundingClientRect().top
+    act(() => resized.forEach((listener) => listener()))
+    fireEvent.scroll(scroller)
+    expect(top()).toBe(20)
+    // Squeezed for a moment, which is told of as a scroll first.
+    width = 24
+    fireEvent.scroll(scroller)
+    width = 400
+    act(() => resized.forEach((listener) => listener()))
+    expect(top()).toBe(20)
+  } finally {
+    globalThis.ResizeObserver = original
+  }
+})
+
+it('searches the open chat and goes through what it finds', async () => {
+  const hit = (message_id: number) => ({
+    account_id: 'a1',
+    chat_id: 1,
+    message_id,
+    chat_title: 'Bob',
+    to_self: false,
+    sender_name: 'Bob',
+    date: 1_700_000_000_000 + message_id * 1000,
+    text: 'tea',
+  })
+  answers['chat.search'] = () => ({ hits: [hit(11), hit(3)], more: false })
+  answers['chat.messages'] = ({ before }) =>
+    before
+      ? page([message(3, 'old tea')])
+      : page([message(11, 'See you there'), message(10, 'Hello')], { next: '10:10' })
+  const view = await openBob()
+  fireEvent.click(view.getByRole('button', { name: 'Search this chat' }))
+  const input = view.getByRole('textbox', { name: 'Search this chat' })
+  const ringed = (text: string) => !!view.queryByText(text)?.closest('.ring-2')
+  fireEvent.change(input, { target: { value: 'tea' } })
+  expect(await view.findByText('1/2')).toBeTruthy()
+  expect(called('chat.search')).toEqual([{ query: 'tea', account_id: 'a1', chat_id: 1 }])
+  await waitFor(() => expect(ringed('See you there')).toBe(true))
+  // Further back than what is loaded.
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(view.getByText('2/2')).toBeTruthy()
+  await waitFor(() => expect(ringed('old tea')).toBe(true))
+  expect(view.getByRole('textbox', { name: 'Search this chat' })).toBe(input)
+  fireEvent.click(view.getByRole('button', { name: 'Next match' }))
+  expect(view.getByText('1/2')).toBeTruthy()
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(view.queryByRole('textbox', { name: 'Search this chat' })).toBeNull()
+})
+
+it('searches anew once the words are cleared, and focuses the search again when asked', async () => {
+  answers['chat.search'] = () => ({
+    hits: [11, 10].map((message_id) => ({ ...greenhouse, chat_id: 1, message_id })),
+    more: false,
+  })
+  const view = await openBob()
+  act(() => void openChatSearch())
+  const input = view.getByRole('textbox', { name: 'Search this chat' })
+  const type = (value: string) => fireEvent.change(input, { target: { value } })
+  type('tea')
+  await view.findByText('1/2')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(view.getByText('2/2')).toBeTruthy()
+  type('')
+  type('tea')
+  expect(await view.findByText('1/2')).toBeTruthy()
+  view.getByRole('textbox', { name: 'Message' }).focus()
+  act(() => void openChatSearch())
+  expect(document.activeElement).toBe(input)
+})
+
+it('has no search in a chat the user is invited to', async () => {
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { invited: true, invited_by: 'Bob' })] })
+  answers['chat.messages'] = () => page([])
+  stop = watchChats()
+  await waitFor(() => expect(chats$.list.peek()).toBeTruthy())
+  const view = render(<ChatPane />)
+  await act(() => openChat({ account_id: 'a1', id: 1 }))
+  expect(openChatSearch()).toBe(false)
+  expect(chats$.searching.peek()).toBe('')
+  expect(view.queryByRole('button', { name: 'Search this chat' })).toBeNull()
+})
+
+it('says so when the open chat has no such message, or more than it lists', async () => {
+  answers['chat.search'] = () => ({ hits: [], more: false })
+  const view = await openBob()
+  act(() => void openChatSearch())
+  const input = view.getByRole('textbox', { name: 'Search this chat' })
+  fireEvent.change(input, { target: { value: 'zebra' } })
+  expect(await view.findByText('0/0')).toBeTruthy()
+  answers['chat.search'] = () => ({ hits: [{ ...greenhouse, chat_id: 1, message_id: 11 }], more: true })
+  fireEvent.change(input, { target: { value: 'see' } })
+  expect(await view.findByText('1/1+')).toBeTruthy()
 })
 
 it('finds messages and opens the chat at one, pages back', async () => {
@@ -1469,6 +1596,129 @@ it('sends files, with or without words', async () => {
     mentions: [],
     reply_to: 0,
     files: [{ key: 'outgoing/two.txt', name: 'two.txt', mime: 'text/plain', width: 0, height: 0 }],
+  })
+})
+
+describe('voice messages', () => {
+  const globals = globalThis as Record<string, unknown>
+  const fetched = globalThis.fetch
+  let refused = false
+  let stopped = 0
+
+  class Recorder {
+    static isTypeSupported = (type: string) => type === 'audio/mp4;codecs=mp4a.40.2'
+    state = 'inactive'
+    mimeType = 'audio/mp4; codecs=mp4a.40.2'
+    ondataavailable?: (event: { data: Blob }) => void
+    onstop?: () => void
+    start() {
+      this.state = 'recording'
+    }
+    stop() {
+      this.state = 'inactive'
+      queueMicrotask(() => {
+        this.ondataavailable?.({ data: new Blob(['hello']) })
+        this.onstop?.()
+      })
+    }
+  }
+
+  beforeEach(() => {
+    refused = false
+    stopped = 0
+    globals.MediaRecorder = Recorder
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          if (refused) throw new DOMException('no', 'NotAllowedError')
+          return { getTracks: () => [{ stop: () => stopped++ }] }
+        },
+      },
+    })
+    globals.fetch = async () =>
+      new Response(JSON.stringify({ key: 'outgoing/v.m4a', name: 'v.m4a', mime: 'video/mp4', size: 5, digest: 'v' }))
+  })
+  afterEach(() => {
+    delete globals.MediaRecorder
+    Reflect.deleteProperty(navigator, 'mediaDevices')
+    globals.fetch = fetched
+  })
+
+  const record = async () => {
+    const view = await openBob()
+    fireEvent.click(view.getByRole('button', { name: 'Record voice message' }))
+    await view.findByRole('group', { name: 'Recording' })
+    return view
+  }
+
+  it('records and sends one', async () => {
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+    const [file] = called('chat.send')[0]!.files as Record<string, unknown>[]
+    expect(file).toMatchObject({ key: 'outgoing/v.m4a', mime: 'audio/mp4', voice: true })
+    expect(typeof file.duration_ms).toBe('number')
+    expect(stopped).toBe(1)
+    await view.findByRole('button', { name: 'Record voice message' })
+    expect(attached$.files['a1:1'].peek() ?? []).toEqual([])
+  })
+
+  it('keeps one that could not be sent', async () => {
+    answers['chat.send'] = () => {
+      throw new Error('disk full')
+    }
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await view.findByText('v.m4a')
+  })
+
+  it('sends one while a message is being changed, which goes on', async () => {
+    answers['chat.messages'] = () => page([message(11, 'See you there', { outgoing: true })])
+    const view = await record()
+    menuOf(view.getByText('See you there'))
+    fireEvent.click(view.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+    expect(called('chat.send')[0].reply_to).toBe(0)
+    await waitFor(() => expect(drafts$.sending['a1:1'].peek()).toBeFalsy())
+    view.getByRole('button', { name: 'Save changes' })
+    expect((view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).value).toBe('See you there')
+  })
+
+  it('ends when nothing may be sent any more', async () => {
+    const view = await record()
+    answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { can_send: false })] })
+    act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+    await waitFor(() => expect(stopped).toBe(1))
+    await waitFor(() => expect(attached$.files['a1:1'].peek()).toHaveLength(1))
+    expect(view.queryByRole('group', { name: 'Recording' })).toBeNull()
+    expect(called('chat.send')).toEqual([])
+  })
+
+  it('drops one', async () => {
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Discard recording' }))
+    await waitFor(() => expect(stopped).toBe(1))
+    expect(view.queryByRole('group', { name: 'Recording' })).toBeNull()
+    expect(called('chat.send')).toEqual([])
+    expect(attached$.files['a1:1'].peek() ?? []).toEqual([])
+  })
+
+  it('does not send one when the chat is left', async () => {
+    const view = await record()
+    view.unmount()
+    await waitFor(() => expect(attached$.files['a1:1'].peek()).toHaveLength(1))
+    expect(called('chat.send')).toEqual([])
+    expect(stopped).toBe(1)
+  })
+
+  it('says when it may not use the microphone', async () => {
+    refused = true
+    const view = await openBob()
+    fireEvent.click(view.getByRole('button', { name: 'Record voice message' }))
+    await waitFor(() => expect(JSON.stringify(ui$.peek())).toContain('Allow Meron to use the microphone'))
+    view.getByRole('button', { name: 'Record voice message' })
   })
 })
 

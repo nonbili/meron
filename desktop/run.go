@@ -113,7 +113,8 @@ func Run() {
 		Title: appTitle(), Width: app.window.Width, Height: app.window.Height,
 		StartState: startWindowState(startMaximised), Hidden: startWindowHidden || app.startInBackground,
 		Frameless: framelessTitlebar && integrated, EnableFileDrop: nativeFileDrop || runtime.GOOS == "windows",
-		Mac: application.MacWindow{TitleBar: application.MacTitleBarHidden},
+		Mac:         application.MacWindow{TitleBar: application.MacTitleBarHidden},
+		Permissions: chatPermissions,
 	}
 	if roundedWindowCorners {
 		options.BackgroundType = application.BackgroundTypeTransparent
