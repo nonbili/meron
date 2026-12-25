@@ -1728,12 +1728,15 @@ impl Params for ChatVerifyParams {
 }
 
 /// `chat.search`: messages with these words, in the chats of one account, or
-/// of all.
+/// of all, or in a single chat.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatSearchParams {
     #[serde(default)]
     pub account_id: String,
+    /// The only chat to look in, one of the account's, or 0.
+    #[serde(default)]
+    pub chat_id: i64,
     pub query: String,
 }
 

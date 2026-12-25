@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Không có cuộc trò chuyện lưu trữ",
   "chats.select": "Chọn một cuộc trò chuyện để đọc",
   "chats.search": "Tìm cuộc trò chuyện và tin nhắn",
+  "chats.searchInChat": "Tìm trong cuộc trò chuyện này",
   "chats.noResults": "Không tìm thấy kết quả nào",
   "chats.messages": "Tin nhắn",
   "chats.archived": "Đã lưu trữ",

@@ -59,7 +59,7 @@ gains something.
 | Send stickers | ❌ | ❌ | ❌ |
 | Animated stickers | 🟡 only image or video formats show inline | 🟡 same | 🟡 same |
 | **App** | | | |
-| Search downloaded messages | ✅ | ✅ | ✅ |
+| Search downloaded messages, of all chats or the open one | ✅ | ✅ | ✅ |
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |
 | Mute an account, on this computer only | ✅ | ✅ | ✅ |
 | Pause an account: disconnected, and only read | ✅ | ✅ | ✅ |

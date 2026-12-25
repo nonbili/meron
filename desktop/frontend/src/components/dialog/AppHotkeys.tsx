@@ -13,7 +13,7 @@ import {
   showToast,
 } from '../../states/ui'
 import { settings$ } from '../../states/settings'
-import { chats$, openChats } from '../../states/chats'
+import { chats$, openChats, openChatSearch } from '../../states/chats'
 import { railItems } from '../../states/rail'
 import { accounts$ } from '../../states/accounts'
 import {
@@ -79,6 +79,17 @@ import {
 function threadSearchVisible(): boolean {
   if (!ui$.selectedThread.peek()) return false
   return !kanban$.activeBoardId.peek() || !!kanbanPaneThreadId()
+}
+
+// Whether a chat is on screen, with nothing over it.
+function chatSearchable(): boolean {
+  return (
+    !!chatOnScreen() &&
+    !ui$.calendarOpen.peek() &&
+    !ui$.scheduledOpen.peek() &&
+    !calendar$.editor.peek() &&
+    !modalOpen()
+  )
 }
 
 // The full calendar, Scheduled and chats replace mail; the event editor (from either calendar,
@@ -390,6 +401,10 @@ export function AppHotkeys() {
         if (isTyping(event.target) || !bareShortcutsActive()) return
       }
 
+      if (action === 'search.thread' && chatSearchable() && openChatSearch()) {
+        event.preventDefault()
+        return
+      }
       if (MAIL_VIEW_ACTIONS.has(action) && mailCovered()) return
 
       const selected = () => activeThreadId()

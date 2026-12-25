@@ -77,13 +77,9 @@ import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatFolder
 import jp.nonbili.meron.shared.protocol.ChatHit
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-private const val SEARCH_DELAY_MS = 250L
-private const val SEARCH_AGAIN_MS = 1_000L
 
 internal val ChatFolder.ref get() = ChatRef(accountId, id)
 
@@ -333,43 +329,6 @@ private fun ChatAccountNotes(
     }
 }
 
-/** Messages with the words typed, looked up once the typing pauses, and again
- *  now and then while something changes. */
-private class ChatHits(
-    val query: String = "",
-    val hits: List<ChatHit> = emptyList(),
-    val error: String = "",
-)
-
-@Composable
-private fun rememberHits(
-    chats: ChatsState,
-    query: String,
-): ChatHits {
-    var found by remember { mutableStateOf(ChatHits()) }
-    val account = chats.listedAccount?.id.orEmpty()
-    LaunchedEffect(query, account) {
-        if (query.isEmpty()) {
-            found = ChatHits()
-            return@LaunchedEffect
-        }
-        delay(SEARCH_DELAY_MS)
-        while (true) {
-            val changes = chats.changes
-            found =
-                try {
-                    ChatHits(query, chats.search(query, account))
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    ChatHits(query, error = error.message.orEmpty())
-                }
-            do delay(SEARCH_AGAIN_MS) while (chats.changes == changes)
-        }
-    }
-    return found
-}
-
 @Composable
 private fun ChatsBody(
     chats: ChatsState,
@@ -390,7 +349,7 @@ private fun ChatsBody(
     val requests = chats.requests && waiting.isNotEmpty()
     val listed = if (requests) waiting else all?.filter { folder == null || folder.has(it.ref) }
     if (!requests && folders.isNotEmpty()) FolderChips(chats, folders, folder)
-    val hits = rememberHits(chats, query)
+    val hits = rememberHits(chats, query, account?.id.orEmpty())
     if (listed == null) {
         ChatsNote(chats.loadError.ifEmpty { chatText("loading") })
         return

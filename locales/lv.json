@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Nav arhivētu tērzēšanu",
   "chats.select": "Izvēlieties tērzēšanu, lai to lasītu",
   "chats.search": "Meklēt tērzēšanas un ziņas",
+  "chats.searchInChat": "Meklēt šajā tērzēšanā",
   "chats.noResults": "Nekas nav atrasts",
   "chats.messages": "Ziņas",
   "chats.archived": "Arhivētās",

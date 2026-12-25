@@ -6,6 +6,7 @@ import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.protocol.Chat
+import jp.nonbili.meron.shared.protocol.ChatHit
 import jp.nonbili.meron.shared.protocol.ChatMedia
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +74,7 @@ class ChatsStateTest {
                     }
 
                     "chat.search" -> {
-                        """{"hits":[]}"""
+                        """{"hits":[],"more":false}"""
                     }
 
                     "chat.join" -> {
@@ -147,6 +148,66 @@ class ChatsStateTest {
             assertEquals("a", core.last("chat.search")["account_id"]!!.jsonPrimitive.content)
             assertEquals("lunch", core.last("chat.search")["query"]!!.jsonPrimitive.content)
         }
+
+    @Test
+    fun aSearchCanBeOfOneChat() =
+        test {
+            chats.search("lunch", "a", 1)
+            assertEquals(1, core.last("chat.search")["chat_id"]!!.jsonPrimitive.long)
+        }
+
+    @Test
+    fun goingToAMessageLoadsTheChatUpToIt() =
+        test {
+            val timeline = opened()
+            timeline.goTo(390)
+            until { timeline.target == 390L }
+            assertEquals(50, timeline.messages.size)
+            // The last one asked for wins.
+            timeline.goTo(20)
+            timeline.goTo(120)
+            until { timeline.target == 120L && !timeline.seeking }
+            assertTrue(timeline.messages.any { it.id == 120L })
+            assertTrue(chats.timeline === timeline)
+        }
+
+    @Test
+    fun aSearchGoesThroughWhatItFound() {
+        val shown = mutableListOf<Long>()
+        val search = ChatSearch { shown += it }
+
+        fun found(
+            query: String,
+            vararg ids: Long,
+        ) = FoundMessages(query, ids.map { ChatHit(accountId = "a", chatId = 1, messageId = it) })
+        search.begin()
+        search.typed = "tea"
+        search.take(found("te", 9))
+        assertEquals("", search.label)
+        search.take(found("tea", 9, 5, 2))
+        assertEquals("1/3", search.label)
+        search.step(1)
+        assertEquals("2/3", search.label)
+        // A new message with the words doesn't move the chat.
+        search.take(found("tea", 11, 9, 5, 2))
+        assertEquals("3/4", search.label)
+        search.step(1)
+        search.step(1)
+        search.step(-1)
+        assertEquals(listOf(9L, 5, 2, 11, 2), shown)
+        search.typed = "teapot"
+        search.take(found("teapot"))
+        assertEquals("0/0", search.label)
+        assertFalse(search.canStep)
+        // Begun again, it shows the newest one again.
+        search.close()
+        search.begin()
+        search.typed = "tea"
+        search.take(found("tea", 11, 9, 5, 2))
+        assertEquals("1/4", search.label)
+        assertEquals(11, shown.last())
+        assertEquals(6, shown.size)
+    }
 
     @Test
     fun writingToSomebodyOpensTheChatWithThem() =

@@ -11,7 +11,7 @@ import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatAnswerParams
 import jp.nonbili.meron.shared.protocol.ChatDownloadParams
 import jp.nonbili.meron.shared.protocol.ChatFolder
-import jp.nonbili.meron.shared.protocol.ChatHit
+import jp.nonbili.meron.shared.protocol.ChatHits
 import jp.nonbili.meron.shared.protocol.ChatJoinParams
 import jp.nonbili.meron.shared.protocol.ChatLeaveParams
 import jp.nonbili.meron.shared.protocol.ChatListParams
@@ -450,10 +450,12 @@ internal class ChatsState(
         scope.launch { runCatching { signIn("cancel", attempt = attempt) } }
     }
 
+    /** Find messages in an account's chats, in all without one, or only in one chat. */
     suspend fun search(
         query: String,
         accountId: String,
-    ): List<ChatHit> = run(CoreCommands.chatSearch, ChatSearchParams(accountId = accountId, query = query)).hits
+        chatId: Long = 0,
+    ): ChatHits = run(CoreCommands.chatSearch, ChatSearchParams(accountId = accountId, chatId = chatId, query = query))
 
     fun downloadKey(
         accountId: String,

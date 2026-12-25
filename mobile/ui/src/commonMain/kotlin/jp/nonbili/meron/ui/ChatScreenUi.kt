@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -51,7 +52,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -95,6 +98,7 @@ private fun Chat.onlyRead() =
     )
 
 /** An open chat, or a thread in one. */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun ChatScreen(
     state: MeronMobileState,
@@ -106,10 +110,12 @@ internal fun ChatScreen(
     val chat = timeline.chat?.let { if (paused) it.onlyRead() else it }
     var picture by remember { mutableStateOf<ChatPicture?>(null) }
     chats.sounds?.let { SoundEffects(it, timeline) }
+    val search = rememberChatSearch(chats, timeline)
+    BackHandler(enabled = search.open) { search.close() }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
-            topBar = { ChatBar(chats, timeline, onDialog) },
+            topBar = { ChatBar(chats, timeline, search, onDialog) },
         ) { padding ->
             ChatConversation(state, timeline, chat, paused, padding, onDialog) { picture = it }
         }
@@ -249,6 +255,7 @@ internal fun ChatFooterCard(content: @Composable () -> Unit) =
 private fun ChatBar(
     chats: ChatsState,
     timeline: ChatTimeline,
+    search: ChatSearch,
     onDialog: (ChatDialog) -> Unit,
 ) {
     val chat = timeline.chat
@@ -260,12 +267,17 @@ private fun ChatBar(
         colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
         navigationIcon = {
             FloatingBarChip(CircleShape, Modifier.padding(start = 4.dp).width(FLOATING_BAR_CHIP_HEIGHT)) {
-                IconButton(onClick = chats::back) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = chatText("back"))
+                // Searching, back leaves the search, as the system back does.
+                IconButton(onClick = { if (search.open) search.close() else chats.back() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = chatText(if (search.open) "close" else "back"))
                 }
             }
         },
         title = {
+            if (search.open) {
+                ChatSearchChip(search, Modifier.padding(end = 4.dp))
+                return@TopAppBar
+            }
             // Taller where the text is made large.
             FloatingCard(RoundedCornerShape(50), Modifier.padding(end = 8.dp).heightIn(min = FLOATING_BAR_CHIP_HEIGHT)) {
                 Row(
@@ -293,10 +305,15 @@ private fun ChatBar(
             }
         },
         actions = {
-            val actions = if (chat == null || timeline.thread.isNotEmpty()) emptyList() else chatActions(chats, chat, onDialog)
-            if (actions.isNotEmpty()) {
-                var menu by remember { mutableStateOf(false) }
-                FloatingBarChip(CircleShape, Modifier.padding(end = 4.dp).width(FLOATING_BAR_CHIP_HEIGHT)) {
+            if (chat == null || timeline.thread.isNotEmpty() || search.open) return@TopAppBar
+            val actions = chatActions(chats, chat, onDialog)
+            if (chat.invited && actions.isEmpty()) return@TopAppBar
+            FloatingBarChip(RoundedCornerShape(50), Modifier.padding(end = 4.dp)) {
+                if (!chat.invited) {
+                    IconButton(onClick = search::begin) { Icon(Icons.Filled.Search, contentDescription = chatText("searchInChat")) }
+                }
+                if (actions.isNotEmpty()) {
+                    var menu by remember { mutableStateOf(false) }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = chatText("more")) }
                     ChatActionsMenu(actions, menu) { menu = false }
                 }

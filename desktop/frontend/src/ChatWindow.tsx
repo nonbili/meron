@@ -12,11 +12,11 @@ import { errorMessage } from './lib/errors'
 import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i18n'
 import { isMac, setWindowShortcuts } from './lib/shortcuts'
 import { closeTopEscapeLayer } from './lib/useEscapeKey'
-import { chatKey, chats$, openChat, timeline$, titleOf, watchChats } from './states/chats'
+import { chatKey, chats$, openChat, openChatSearch, timeline$, titleOf, watchChats } from './states/chats'
 import { addAttachments } from './states/chatFiles'
 import { saveDrafts } from './states/chatDrafts'
 import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
-import { ui$ } from './states/ui'
+import { modalOpen, ui$ } from './states/ui'
 
 /** A chat in a window of its own. */
 export function ChatWindow({ session }: { session: string }) {
@@ -106,9 +106,12 @@ export function ChatWindow({ session }: { session: string }) {
       if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'w') {
         event.preventDefault()
         void close().catch(console.error)
+      } else if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f' && !modalOpen()) {
+        event.preventDefault()
+        openChatSearch()
       } else if (event.key === 'Escape' && closeTopEscapeLayer()) event.preventDefault()
     }
-    setWindowShortcuts([], ['tab.close'])
+    setWindowShortcuts([], ['tab.close', 'search.thread'])
     window.addEventListener('keydown', onKeyDown)
     return () => {
       stop?.()

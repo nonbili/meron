@@ -19,6 +19,10 @@ import jp.nonbili.meron.shared.protocol.ChatSendParams
 import jp.nonbili.meron.shared.protocol.CoreCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import jp.nonbili.meron.shared.protocol.ChatDraft as KeptDraft
 
 private const val PAGE = 50
@@ -29,6 +33,7 @@ private const val SCREENFUL = 30
 
 /** How far back a search result is looked for: 10,000 messages. */
 private const val TARGET_PAGES = 50
+private const val WAIT_MS = 20L
 
 /** The words of a message. */
 internal val ChatMessage.words get() = runs.joinToString("") { it.text }
@@ -161,6 +166,29 @@ internal class ChatTimeline(
             if (target > 0 && thread.isEmpty()) seek(target) else fetchWhatShows()
         }
         seeking = false
+    }
+
+    private var going: Job? = null
+
+    /** Bring a message of this chat into view, however far back it is. */
+    fun goTo(wanted: Long) {
+        val before = going
+        going =
+            chats.scope.launch {
+                before?.cancelAndJoin()
+                if (messages.any { it.id == wanted }) {
+                    target = wanted
+                    return@launch
+                }
+                seeking = true
+                try {
+                    // Older messages may be on their way.
+                    while (loading) delay(WAIT_MS)
+                    whileLoading { seek(wanted) }
+                } finally {
+                    seeking = false
+                }
+            }
     }
 
     private suspend fun seek(wanted: Long) {

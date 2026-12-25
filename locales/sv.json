@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Inga arkiverade chattar",
   "chats.select": "Välj en chatt för att läsa den",
   "chats.search": "Sök chattar och meddelanden",
+  "chats.searchInChat": "Sök i den här chatten",
   "chats.noResults": "Inget hittades",
   "chats.messages": "Meddelanden",
   "chats.archived": "Arkiverat",

@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "ไม่มีแชตที่เก็บถาวร",
   "chats.select": "เลือกแชตเพื่ออ่าน",
   "chats.search": "ค้นหาแชตและข้อความ",
+  "chats.searchInChat": "ค้นหาในแชตนี้",
   "chats.noResults": "ไม่พบผลลัพธ์",
   "chats.messages": "ข้อความ",
   "chats.archived": "เก็บถาวรแล้ว",

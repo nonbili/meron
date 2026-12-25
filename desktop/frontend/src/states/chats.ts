@@ -77,6 +77,10 @@ export const chats$ = observable({
   /** The chat whose members are listed beside it, as `chatKey` names it, or
    *  empty. */
   members: '',
+  /** The chat that is being searched, as `chatKey` names it, or empty. */
+  searching: '',
+  /** Counts the times its search was asked for, to focus it again. */
+  searchFocus: 0,
   /** Who is typing in each chat. */
   typing: {} as Record<string, string>,
   // An id is one account's own, and isn't told apart by itself.
@@ -350,6 +354,7 @@ async function beginChat(key: string, target = 0, within?: Within, returning = f
   const thread = within?.thread ?? ''
   chats$.selected.set(key)
   if (chats$.members.peek() !== key) chats$.members.set('')
+  if (chats$.searching.peek() !== key || thread) chats$.searching.set('')
   // Going to another message of the same chat leaves what is being written.
   const known = timeline$.key.peek() === key ? timeline$.chat.peek() : null
   session = {
@@ -432,7 +437,7 @@ export function stopSeeking() {
 
 /** Let go of the chat that was open. */
 export function forgetOpenChat() {
-  chats$.assign({ selected: '', members: '' })
+  chats$.assign({ selected: '', members: '', searching: '' })
   session = null
   timeline$.assign({
     key: '',
@@ -527,9 +532,23 @@ export async function chatCommand(command: string, params: Record<string, unknow
   return true
 }
 
-/** Find messages in one account's chats, or in all with an empty `account_id`. */
-export async function searchChats(query: string, account_id: string): Promise<ChatHit[]> {
-  return (await invoke<ChatHits>('chat.search', { query, account_id })).hits
+/** Find messages in one account's chats, in all with an empty `account_id`, or
+ *  only in the chat `chat_id`. */
+export function searchChats(query: string, account_id: string, chat_id = 0): Promise<ChatHits> {
+  return invoke<ChatHits>('chat.search', { query, account_id, ...(chat_id && { chat_id }) })
+}
+
+/** Whether a chat has messages to search: one the user hasn't joined has none. */
+export const isSearchable = (chat: Chat | null | undefined) => !!chat && !chat.invited
+
+/** Search the open chat. False if there is none, or only a thread of it. */
+export function openChatSearch(): boolean {
+  const key = chats$.selected.peek()
+  const chat = timeline$.chat.peek() ?? chats$.list.peek()?.find((chat) => chatKey(chat) === key)
+  if (!key || timeline$.thread.peek() || !isSearchable(chat)) return false
+  chats$.searching.set(key)
+  chats$.searchFocus.set(chats$.searchFocus.peek() + 1)
+  return true
 }
 
 /** Change where a chat is listed, or whether it is announced. */

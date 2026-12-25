@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Arhiveeritud vestlusi pole",
   "chats.select": "Vali vestlus, mida lugeda",
   "chats.search": "Otsi vestlusi ja sõnumeid",
+  "chats.searchInChat": "Otsi sellest vestlusest",
   "chats.noResults": "Midagi ei leitud",
   "chats.messages": "Sõnumid",
   "chats.archived": "Arhiveeritud",

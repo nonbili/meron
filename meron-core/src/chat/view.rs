@@ -391,6 +391,8 @@ pub struct ChatReaction {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatHits {
     pub hits: Vec<ChatHit>,
+    /// Whether there are older ones that were left out.
+    pub more: bool,
 }
 
 /// A message found by its words.

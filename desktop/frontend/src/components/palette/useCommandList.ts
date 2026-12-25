@@ -52,6 +52,7 @@ import {
   setGlobalKanbanAttachmentsOnly,
 } from '../../states/kanban'
 import { thread$ } from '../../states/thread'
+import { chatOnScreen } from '../../states/chatTabs'
 import { mail$, syncMail } from '../../states/mail'
 import { markAllRead, toggleStarWithUndo, markUnreadWithUndo } from '../../states/mailFlags'
 import { archiveThread, deleteThread } from '../../states/mailMoves'
@@ -65,7 +66,7 @@ import {
 import { tabOnScreen } from '../../states/chatTabs'
 import { compose$ } from '../../states/composeState'
 import { canReplyAllToThread } from '../../states/composeReply'
-import { chats$, listedAccount, openChats } from '../../states/chats'
+import { chats$, listedAccount, openChats, openChatSearch } from '../../states/chats'
 import { railItems, railSlot, type RailItem } from '../../states/rail'
 import { serviceName } from '../chats/labels'
 import { RAIL_SHORTCUT_IDS, type ShortcutId } from '../../lib/shortcuts'
@@ -163,6 +164,8 @@ export function useCommandList(): Command[] {
         keywords: 'find conversation in',
         shortcut: 'search.thread',
         run: run(() => {
+          const covered = ui$.calendarOpen.peek() || ui$.scheduledOpen.peek()
+          if (!covered && chatOnScreen()) return void openChatSearch()
           const visible = !!selectedThread && (!activeBoardId || !!kanbanPaneThreadId())
           if (visible) thread$.searchOpen.set(true)
           else focusGlobalSearch()

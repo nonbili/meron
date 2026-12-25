@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Nincsenek archivált csevegések",
   "chats.select": "Válasszon egy csevegést az olvasáshoz",
   "chats.search": "Keresés a csevegésekben és üzenetekben",
+  "chats.searchInChat": "Keresés ebben a csevegésben",
   "chats.noResults": "Nincs találat",
   "chats.messages": "Üzenetek",
   "chats.archived": "Archivált",

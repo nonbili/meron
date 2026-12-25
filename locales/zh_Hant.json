@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "沒有已封存的聊天",
   "chats.select": "選擇聊天即可閱讀",
   "chats.search": "搜尋聊天和訊息",
+  "chats.searchInChat": "在此聊天中搜尋",
   "chats.noResults": "找不到結果",
   "chats.messages": "訊息",
   "chats.archived": "已封存",

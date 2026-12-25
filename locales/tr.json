@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Arşivlenmiş sohbet yok",
   "chats.select": "Okumak için bir sohbet seçin",
   "chats.search": "Sohbetlerde ve mesajlarda ara",
+  "chats.searchInChat": "Bu sohbette ara",
   "chats.noResults": "Hiçbir şey bulunamadı",
   "chats.messages": "Mesajlar",
   "chats.archived": "Arşivlenmiş",

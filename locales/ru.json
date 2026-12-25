@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "В архиве нет чатов",
   "chats.select": "Выберите чат, чтобы прочитать его",
   "chats.search": "Поиск по чатам и сообщениям",
+  "chats.searchInChat": "Поиск в этом чате",
   "chats.noResults": "Ничего не найдено",
   "chats.messages": "Сообщения",
   "chats.archived": "Архив",

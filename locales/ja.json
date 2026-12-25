@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "アーカイブしたチャットはありません",
   "chats.select": "チャットを選択すると、ここに表示されます",
   "chats.search": "チャットとメッセージを検索",
+  "chats.searchInChat": "このチャット内を検索",
   "chats.noResults": "見つかりませんでした",
   "chats.messages": "メッセージ",
   "chats.archived": "アーカイブ済み",

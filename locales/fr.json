@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Aucune discussion archivée",
   "chats.select": "Sélectionnez une discussion pour la lire",
   "chats.search": "Rechercher des discussions et des messages",
+  "chats.searchInChat": "Rechercher dans cette discussion",
   "chats.noResults": "Aucun résultat",
   "chats.messages": "Messages",
   "chats.archived": "Archivées",

@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "لا توجد دردشات مؤرشفة",
   "chats.select": "اختر دردشة لقراءتها",
   "chats.search": "البحث في الدردشات والرسائل",
+  "chats.searchInChat": "البحث في هذه الدردشة",
   "chats.noResults": "لم يتم العثور على شيء",
   "chats.messages": "الرسائل",
   "chats.archived": "المؤرشفة",

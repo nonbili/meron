@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "Tidak ada obrolan yang diarsipkan",
   "chats.select": "Pilih obrolan untuk membacanya",
   "chats.search": "Cari obrolan dan pesan",
+  "chats.searchInChat": "Cari di obrolan ini",
   "chats.noResults": "Tidak ditemukan",
   "chats.messages": "Pesan",
   "chats.archived": "Diarsipkan",

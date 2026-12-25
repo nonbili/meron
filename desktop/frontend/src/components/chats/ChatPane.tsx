@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { ChevronLeft, Ellipsis, MessageCircle, PanelRight, X } from 'lucide-react'
+import { ChevronLeft, Ellipsis, MessageCircle, PanelRight, Search, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
@@ -11,11 +11,13 @@ import {
   hasMembers,
   hasOlder,
   isPaused,
+  isSearchable,
   leaveChatAt,
   loadMissing,
   loadOlder,
   markOpenChatRead,
   openChat,
+  openChatSearch,
   openThread,
   placeIn,
   setAtEnd,
@@ -51,6 +53,7 @@ import { ChatAvatar } from './ChatAvatar'
 import { ChatBubble } from './ChatBubble'
 import { ChatComposer, type Composing } from './ChatComposer'
 import { useChatMenu } from './ChatMenu'
+import { ChatSearch } from './ChatSearch'
 import { MembersPanel } from './ChatPeople'
 import { chatText, chatTitle, serviceName, useChatLabels } from './labels'
 
@@ -249,6 +252,8 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   // A message in view and where, to keep it there when newer ones come in.
   const anchor = useRef<{ id: number; top: number }>(null)
   const low = useRef(true)
+  // The width that place was seen at.
+  const width = useRef(0)
   // Where the chat was left, until it is back there.
   const back = useRef(placeIn(chats$.selected.peek()))
 
@@ -321,10 +326,10 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   useLayoutEffect(() => {
     const element = scroller.current
     if (!element) return
-    let width = element.clientWidth
+    width.current = element.clientWidth
     const observer = new ResizeObserver(() => {
-      if (element.clientWidth === width) return remember()
-      width = element.clientWidth
+      if (element.clientWidth === width.current) return remember()
+      width.current = element.clientWidth
       restore()
     })
     observer.observe(element)
@@ -369,6 +374,8 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   const { open: openMenu, menu } = useChatMenu(chat)
   const listsMembers = !!chat && hasMembers(chat)
   const membersOpen = useValue(() => !!chat && chats$.members.get() === chatKey(chat)) && listsMembers
+  const searchable = isSearchable(chat) && !thread
+  const searching = useValue(() => !!chat && chats$.searching.get() === chatKey(chat)) && searchable
   const gap = (before: number) =>
     !paused && (
       <div className="my-3 flex justify-center">
@@ -402,7 +409,9 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
             const up = Math.abs(scrollTop)
             setAtBottom(isAtBottom(event.currentTarget))
             setAtEnd(isAtBottom(event.currentTarget))
-            remember()
+            // At another width the lines have wrapped anew already, and the place
+            // is yet to be restored.
+            if (event.currentTarget.clientWidth === width.current) remember()
             if (scrollHeight - clientHeight - up < NEAR_TOP && !error && (paused ? next : hasOlder(messages, next)))
               void loadOlder()
           }}
@@ -471,7 +480,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
           className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-between gap-2 pl-3 pr-5 select-none"
           style={{ paddingTop: TOOLBAR_TOP_PX }}
         >
-          <div className={`${GLASS_PILL} min-h-[46px] min-w-0 pr-4`}>
+          <div className={`${GLASS_PILL} min-h-[46px] min-w-0 pr-4 ${searching ? 'max-[768px]:hidden' : ''}`}>
             <IconButton
               icon={ChevronLeft}
               iconSize={20}
@@ -504,8 +513,15 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
               </p>
             </div>
           </div>
-          {(listsMembers || (openMenu && !thread)) && (
-            <div className={`${GLASS_PILL} shrink-0`}>
+          {(searchable || listsMembers || (openMenu && !thread)) && (
+            <div
+              className={`${GLASS_PILL} ${searching ? 'min-w-0 max-[768px]:flex-1 min-[769px]:shrink-0' : 'shrink-0'}`}
+            >
+              {searching ? (
+                <ChatSearch chat={chat!} onShow={show} />
+              ) : (
+                searchable && <IconButton icon={Search} label={label('searchInChat')} onClick={openChatSearch} />
+              )}
               {listsMembers && (
                 <IconButton
                   icon={PanelRight}

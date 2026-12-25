@@ -2459,6 +2459,7 @@
   "chats.emptyArchived": "没有已归档的聊天",
   "chats.select": "选择一个聊天开始阅读",
   "chats.search": "搜索聊天和消息",
+  "chats.searchInChat": "在此聊天中搜索",
   "chats.noResults": "未找到结果",
   "chats.messages": "消息",
   "chats.archived": "已归档",

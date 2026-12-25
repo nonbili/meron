@@ -12,6 +12,7 @@ import {
   timeline$,
   watchChats,
   openChat,
+  openChatSearch,
 } from '../../states/chats'
 import { closeChat } from '../../states/chatTabs'
 import { drafts$, forgetDrafts, keepDraft, SAVE_AFTER_MS } from '../../states/chatDrafts'
@@ -187,6 +188,8 @@ afterEach(() => {
     person: null,
     forwarding: null,
     members: '',
+    searching: '',
+    searchFocus: 0,
     markingAll: false,
     returning: false,
     leaving: {},
@@ -657,6 +660,130 @@ it('copies a block of code', async () => {
   fireEvent.click(view.getByRole('button', { name: 'Copy code' }))
   await waitFor(() => expect(copied).toEqual([code]))
   ;(window as any).runtime = runtime
+})
+
+it('keeps the message in view when a scroll is told of amid a resize', async () => {
+  const resized = new Set<() => void>()
+  const original = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class {
+    constructor(private readonly listener: () => void) {}
+    observe() {
+      resized.add(this.listener)
+    }
+    unobserve() {}
+    disconnect() {
+      resized.delete(this.listener)
+    }
+  } as unknown as typeof ResizeObserver
+  try {
+    const view = await openBob()
+    const row = (id: number) => view.container.querySelector<HTMLElement>(`[data-message="${id}"]`)!
+    const scroller = row(10).closest<HTMLElement>('.overflow-y-auto')!
+    let width = 800
+    let scrollTop = -300
+    // Where each message is with the chat at its end, by the width.
+    const places: Record<number, Record<number, number>> = {
+      800: { 11: 80, 10: -280 },
+      24: { 11: -5000, 10: -9000 },
+      400: { 11: 80, 10: -480 },
+    }
+    Object.defineProperty(scroller, 'clientWidth', { get: () => width })
+    Object.defineProperty(scroller, 'scrollTop', { get: () => scrollTop, set: (value) => (scrollTop = value) })
+    scroller.getBoundingClientRect = () => ({ top: 0, height: 100 }) as DOMRect
+    for (const id of [11, 10]) row(id).getBoundingClientRect = () => ({ top: places[width][id] - scrollTop }) as DOMRect
+    const top = () => row(10).getBoundingClientRect().top
+    act(() => resized.forEach((listener) => listener()))
+    fireEvent.scroll(scroller)
+    expect(top()).toBe(20)
+    // Squeezed for a moment, which is told of as a scroll first.
+    width = 24
+    fireEvent.scroll(scroller)
+    width = 400
+    act(() => resized.forEach((listener) => listener()))
+    expect(top()).toBe(20)
+  } finally {
+    globalThis.ResizeObserver = original
+  }
+})
+
+it('searches the open chat and goes through what it finds', async () => {
+  const hit = (message_id: number) => ({
+    account_id: 'a1',
+    chat_id: 1,
+    message_id,
+    chat_title: 'Bob',
+    to_self: false,
+    sender_name: 'Bob',
+    date: 1_700_000_000_000 + message_id * 1000,
+    text: 'tea',
+  })
+  answers['chat.search'] = () => ({ hits: [hit(11), hit(3)], more: false })
+  answers['chat.messages'] = ({ before }) =>
+    before
+      ? page([message(3, 'old tea')])
+      : page([message(11, 'See you there'), message(10, 'Hello')], { next: '10:10' })
+  const view = await openBob()
+  fireEvent.click(view.getByRole('button', { name: 'Search this chat' }))
+  const input = view.getByRole('textbox', { name: 'Search this chat' })
+  const ringed = (text: string) => !!view.queryByText(text)?.closest('.ring-2')
+  fireEvent.change(input, { target: { value: 'tea' } })
+  expect(await view.findByText('1/2')).toBeTruthy()
+  expect(called('chat.search')).toEqual([{ query: 'tea', account_id: 'a1', chat_id: 1 }])
+  await waitFor(() => expect(ringed('See you there')).toBe(true))
+  // Further back than what is loaded.
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(view.getByText('2/2')).toBeTruthy()
+  await waitFor(() => expect(ringed('old tea')).toBe(true))
+  expect(view.getByRole('textbox', { name: 'Search this chat' })).toBe(input)
+  fireEvent.click(view.getByRole('button', { name: 'Next match' }))
+  expect(view.getByText('1/2')).toBeTruthy()
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(view.queryByRole('textbox', { name: 'Search this chat' })).toBeNull()
+})
+
+it('searches anew once the words are cleared, and focuses the search again when asked', async () => {
+  answers['chat.search'] = () => ({
+    hits: [11, 10].map((message_id) => ({ ...greenhouse, chat_id: 1, message_id })),
+    more: false,
+  })
+  const view = await openBob()
+  act(() => void openChatSearch())
+  const input = view.getByRole('textbox', { name: 'Search this chat' })
+  const type = (value: string) => fireEvent.change(input, { target: { value } })
+  type('tea')
+  await view.findByText('1/2')
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(view.getByText('2/2')).toBeTruthy()
+  type('')
+  type('tea')
+  expect(await view.findByText('1/2')).toBeTruthy()
+  view.getByRole('textbox', { name: 'Message' }).focus()
+  act(() => void openChatSearch())
+  expect(document.activeElement).toBe(input)
+})
+
+it('has no search in a chat the user is invited to', async () => {
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { invited: true, invited_by: 'Bob' })] })
+  answers['chat.messages'] = () => page([])
+  stop = watchChats()
+  await waitFor(() => expect(chats$.list.peek()).toBeTruthy())
+  const view = render(<ChatPane />)
+  await act(() => openChat({ account_id: 'a1', id: 1 }))
+  expect(openChatSearch()).toBe(false)
+  expect(chats$.searching.peek()).toBe('')
+  expect(view.queryByRole('button', { name: 'Search this chat' })).toBeNull()
+})
+
+it('says so when the open chat has no such message, or more than it lists', async () => {
+  answers['chat.search'] = () => ({ hits: [], more: false })
+  const view = await openBob()
+  act(() => void openChatSearch())
+  const input = view.getByRole('textbox', { name: 'Search this chat' })
+  fireEvent.change(input, { target: { value: 'zebra' } })
+  expect(await view.findByText('0/0')).toBeTruthy()
+  answers['chat.search'] = () => ({ hits: [{ ...greenhouse, chat_id: 1, message_id: 11 }], more: true })
+  fireEvent.change(input, { target: { value: 'see' } })
+  expect(await view.findByText('1/1+')).toBeTruthy()
 })
 
 it('finds messages and opens the chat at one, pages back', async () => {

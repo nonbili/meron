@@ -886,6 +886,8 @@ export type ChatHit = {
 
 export type ChatHits = {
   hits: ChatHit[]
+  /** Whether there are older ones that were left out. */
+  more: boolean
 }
 
 /**
@@ -1153,10 +1155,12 @@ export type ChatSaveDraftParams = {
 
 /**
  * `chat.search`: messages with these words, in the chats of one account, or
- * of all.
+ * of all, or in a single chat.
  */
 export type ChatSearchParams = {
   account_id?: string
+  /** The only chat to look in, one of the account's, or 0. */
+  chat_id?: number
   query: string
 }
 
