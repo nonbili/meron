@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "ダウンロードできませんでした。クリックして再試行してください。",
   "chats.saveFile": "名前を付けて保存…",
   "chats.attach": "ファイルを添付",
+  "chats.formatting": "テキストの書式",
   "chats.mention": "メンション",
   "chats.emoji": "絵文字",
   "chats.look_bold": "太字",

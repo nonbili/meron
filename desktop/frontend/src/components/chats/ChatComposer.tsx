@@ -1,4 +1,4 @@
-import { Smile, X } from 'lucide-react'
+import { Paperclip, Smile, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Chat, ChatMention, ChatMessage } from '../../generated/protocol'
@@ -303,13 +303,15 @@ export function ChatComposer({
         />
       </div>
       <div className="-mb-1 flex w-full min-w-0 items-center gap-1">
-        <ComposerMenu
-          formats={marked}
-          blocks={quotes}
-          disabled={busy}
-          onAttach={canAttach ? () => void pick() : undefined}
-          onPick={look}
-        />
+        {canAttach && (
+          <IconButton
+            icon={Paperclip}
+            iconSize={17}
+            label={label('attach')}
+            disabled={busy}
+            onClick={() => void pick()}
+          />
+        )}
         <IconButton
           icon={Smile}
           iconSize={18}
@@ -324,6 +326,7 @@ export function ChatComposer({
             setEmojiAt({ x: box.left, y: top - 12 })
           }}
         />
+        {marked && <ComposerMenu blocks={quotes} disabled={busy} onPick={look} />}
         <div className="ml-auto">
           <SendButton
             label={label(editing ? 'save' : 'send')}

@@ -1,4 +1,5 @@
 import { useValue } from '@legendapp/state/react'
+import { Paperclip } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { isTyping } from '../../lib/shortcuts'
 import { replyQuoteWithheld } from '../../states/compose'
@@ -6,6 +7,7 @@ import { compose$ } from '../../states/composeState'
 import { isQuickReplyBlank, scheduleQuickReplyDraftSave, setQuickReplySign } from '../../states/quickReply'
 import { sendShortcutLabel, settings$ } from '../../states/settings'
 import { useQuickReply } from './useQuickReply'
+import { IconButton } from '../button/IconButton'
 import { usePlainTextLink } from '../composer/usePlainTextLink'
 import { COMPOSER_TEXT, ComposerBox, SendButton } from './ComposerBox'
 import { QuickReplyActions } from './QuickReplyActions'
@@ -105,11 +107,15 @@ export function QuickReplyComposer() {
             follows the buttons on the left, where it is the first to truncate
             when the pane narrows — recipients change from thread to thread. */}
         <div data-tooltip-delay="150" className="-mb-1 flex w-full min-w-0 items-center gap-1">
-          <QuickReplyActions
-            canSend={canSend}
-            onAttach={() => void pickAttachmentFiles()}
-            onSchedule={(time) => void handleSendReply(time)}
+          <IconButton
+            icon={Paperclip}
+            iconSize={16}
+            size="md"
+            radius="xl"
+            label={t('composer.actions.attachFiles')}
+            onClick={() => void pickAttachmentFiles()}
           />
+          <QuickReplyActions canSend={canSend} onSchedule={(time) => void handleSendReply(time)} />
           {target && (
             <EncryptToggle
               key={target.thread_id}

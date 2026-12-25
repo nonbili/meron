@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "ดาวน์โหลดไม่สำเร็จ คลิกเพื่อลองอีกครั้ง",
   "chats.saveFile": "บันทึกเป็น…",
   "chats.attach": "แนบไฟล์",
+  "chats.formatting": "การจัดรูปแบบข้อความ",
   "chats.mention": "กล่าวถึง",
   "chats.emoji": "อีโมจิ",
   "chats.look_bold": "ตัวหนา",

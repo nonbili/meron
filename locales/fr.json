@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "Échec du téléchargement. Cliquez pour réessayer.",
   "chats.saveFile": "Enregistrer sous…",
   "chats.attach": "Joindre des fichiers",
+  "chats.formatting": "Mise en forme du texte",
   "chats.mention": "Mentionner",
   "chats.emoji": "Émojis",
   "chats.look_bold": "Gras",

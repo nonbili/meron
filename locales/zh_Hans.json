@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "下载失败，点击重试。",
   "chats.saveFile": "另存为…",
   "chats.attach": "添加附件",
+  "chats.formatting": "文字格式",
   "chats.mention": "提及",
   "chats.emoji": "表情",
   "chats.look_bold": "加粗",

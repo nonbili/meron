@@ -1,17 +1,5 @@
-import {
-  Bold,
-  Code,
-  EyeOff,
-  Italic,
-  Link,
-  Paperclip,
-  Plus,
-  Strikethrough,
-  TextQuote,
-  type LucideIcon,
-} from 'lucide-react'
+import { Bold, Code, EyeOff, Italic, Link, Strikethrough, TextQuote, Type, type LucideIcon } from 'lucide-react'
 import { useState } from 'react'
-import { useTranslation } from '../../lib/i18n'
 import { isMac } from '../../lib/shortcuts'
 import { IconButton } from '../button/IconButton'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
@@ -30,24 +18,17 @@ const LOOKS: [Look, LucideIcon, string?][] = [
   ['quote', TextQuote],
 ]
 
-/** The + of the composer: attach files, or give what is selected a look. */
+/** The composer's button to give what is selected a look. */
 export function ComposerMenu({
-  formats,
   blocks,
   disabled,
-  onAttach,
   onPick,
 }: {
-  /** Whether the text can have looks. */
-  formats: boolean
   /** Whether there are links and quotes here. */
   blocks: boolean
   disabled: boolean
-  /** Missing where files can't be sent. */
-  onAttach?: () => void
   onPick: (look: Look) => void
 }) {
-  const { t } = useTranslation()
   const label = useChatLabels()
   const [at, setAt] = useState<{ x: number; y: number; keyboard: boolean } | null>(null)
   const { trigger, items, onKeyDown, giveBack } = useMenuKeys(at)
@@ -55,15 +36,14 @@ export function ComposerMenu({
     giveBack()
     setAt(null)
   }
-  if (!formats && !onAttach) return null
-  const looks = formats ? LOOKS.filter(([look]) => blocks || (look !== 'link' && look !== 'quote')) : []
+  const looks = LOOKS.filter(([look]) => blocks || (look !== 'link' && look !== 'quote'))
   return (
     <>
       <IconButton
         ref={trigger}
-        icon={Plus}
-        iconSize={18}
-        label={t('chat.moreActions')}
+        icon={Type}
+        iconSize={16}
+        label={label('formatting')}
         aria-haspopup="menu"
         aria-expanded={!!at}
         disabled={disabled}
@@ -82,17 +62,6 @@ export function ComposerMenu({
           className="fixed z-50 min-w-44 shadow-xl"
         >
           <div ref={items} onKeyDown={onKeyDown}>
-            {onAttach && (
-              <MenuItem
-                icon={<Paperclip size={13} className="text-secondary" />}
-                label={label('attach')}
-                onClick={() => {
-                  close()
-                  onAttach()
-                }}
-              />
-            )}
-            {onAttach && formats && <div className="my-1 border-b border-border/40" />}
             {looks.map(([look, Icon, key]) => (
               <MenuItem
                 key={look}

@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "Не удалось загрузить. Нажмите, чтобы повторить.",
   "chats.saveFile": "Сохранить как…",
   "chats.attach": "Прикрепить файлы",
+  "chats.formatting": "Форматирование текста",
   "chats.mention": "Упомянуть",
   "chats.emoji": "Эмодзи",
   "chats.look_bold": "Полужирный",

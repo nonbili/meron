@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, ChevronRight, Maximize2, Paperclip, Plus } from 'lucide-react'
+import { CalendarClock, ChevronRight, Maximize2, Plus } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { openReplyInFullEditor } from '../../states/compose'
 import { canSendLater } from '../../states/scheduled'
@@ -13,16 +13,8 @@ import { useConversationView } from './conversationView'
 
 const MENU_GAP_PX = 6
 
-/** The quick reply's + menu: attach files, send later, open the full editor. */
-export function QuickReplyActions({
-  canSend,
-  onAttach,
-  onSchedule,
-}: {
-  canSend: boolean
-  onAttach: () => void
-  onSchedule: (time: number) => void
-}) {
+/** The quick reply's + menu: send later, open the full editor. */
+export function QuickReplyActions({ canSend, onSchedule }: { canSend: boolean; onSchedule: (time: number) => void }) {
   const { t } = useTranslation()
   const scheduled = useScheduledTranslation()
   const { active, scope } = useConversationView()
@@ -90,14 +82,6 @@ export function QuickReplyActions({
               />
             ) : (
               <>
-                <MenuItem
-                  icon={<Paperclip size={14} />}
-                  label={t('composer.actions.attachFiles')}
-                  onClick={() => {
-                    close()
-                    onAttach()
-                  }}
-                />
                 {/* Not on a Meron server that works for nobody in the background: it would never go. */}
                 {canSendLater() && (
                   <MenuItem

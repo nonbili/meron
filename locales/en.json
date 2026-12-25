@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "Couldn’t be downloaded. Click to try again.",
   "chats.saveFile": "Save as…",
   "chats.attach": "Attach files",
+  "chats.formatting": "Text formatting",
   "chats.mention": "Mention",
   "chats.emoji": "Emoji",
   "chats.look_bold": "Bold",

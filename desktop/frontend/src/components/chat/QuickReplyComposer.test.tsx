@@ -65,10 +65,10 @@ describe('QuickReplyComposer focus', () => {
     const textarea = view.container.querySelector('textarea')!
     textarea.focus()
 
+    expect(fireEvent.mouseDown(view.getByTitle('Attach files'))).toBe(false)
     const more = view.getByTitle('More actions')
     expect(fireEvent.mouseDown(more)).toBe(false)
     fireEvent.click(more, { detail: 1 })
-    expect(fireEvent.mouseDown(view.getByText('Attach files'))).toBe(false)
     expect(fireEvent.mouseDown(view.getByText('Open full editor'))).toBe(false)
     expect(document.activeElement).toBe(textarea)
   })

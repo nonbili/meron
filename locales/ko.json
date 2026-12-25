@@ -2644,6 +2644,7 @@
   "chats.downloadFailed": "다운로드하지 못했습니다. 다시 시도하려면 클릭하세요.",
   "chats.saveFile": "다른 이름으로 저장…",
   "chats.attach": "파일 첨부",
+  "chats.formatting": "텍스트 서식",
   "chats.mention": "멘션",
   "chats.emoji": "이모지",
   "chats.look_bold": "굵게",
