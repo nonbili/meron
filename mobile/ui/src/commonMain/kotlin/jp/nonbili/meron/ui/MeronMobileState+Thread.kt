@@ -25,7 +25,9 @@ import jp.nonbili.meron.shared.parseThreadReadPage
 import jp.nonbili.meron.shared.rewriteMediaRefsToCid
 import jp.nonbili.meron.shared.splitAddressList
 import jp.nonbili.meron.shared.threadIdIsRss
+import jp.nonbili.meron.shared.withoutQuotedTail
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -46,7 +48,10 @@ private suspend fun MeronMobileState.savedReplyQuote(
     accountId: String,
 ): ReplyQuote? {
     val parent = draftParent(draft) ?: return null
-    return buildReplyQuote(parent, accountId)?.takeIf { it.endsBody(draft.body) }
+    // Whole, or as a message chosen to answer is quoted.
+    return listOf(parent, parent.withoutQuotedTail()).distinct().firstNotNullOfOrNull { quoted ->
+        buildReplyQuote(quoted, accountId)?.takeIf { it.endsBody(draft.body) }
+    }
 }
 
 internal fun MeronMobileState.openDraftCompose(
@@ -315,10 +320,7 @@ internal fun MeronMobileState.readCoreThread(
         quickReplyReferences = ""
         quickReplyFrom = ""
         quickReplyThreadId = backendThreadId
-        // Starts the new thread's bar on the replying account's signature rather
-        // than blank — the bar is what gets sent, so it shows what will go out.
-        // Set after quickReplyThreadId, which the late-signature re-seed keys on.
-        seedQuickReplySignature()
+        clearQuickReplyText()
     }
     if (!readsDraftThread) {
         screen = Screen.Thread
@@ -422,38 +424,71 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     // Only into a bar that is free. Hydration fills an empty reply from a saved
     // draft; it is not entitled to replace a reply the user began before this
     // read came back, nor to drop the id that reply is already saved under.
-    if (!quickReplyIsBlank() || quickReplyDraftId.isNotBlank()) return
-    quickReplyBody = tail.body
+    if (!quickReplyIsBlank() || quickReplyDraftId.isNotBlank() || quickReplyTarget != null) return
+    // A voice note being recorded is a reply begun, too.
+    if (voiceNotes?.recording == true) return
     ++quickReplyGeneration
     quickReplyDraftId = tailDraftId
+    val chosen = savedReplyTarget(tail, mergedMessages)
+    quickReplyTarget = chosen?.message
+    if (chosen == null) {
+        loadQuickReplyDraftText(tail.body, tailDraftId, tail.bodyQuoteStart)
+    } else {
+        // Its quote shows as the message above the box, not as text in it.
+        loadQuickReplyDraftText(chosen.text, tailDraftId, tail.bodyQuoteStart?.takeIf { it < chosen.text.length })
+    }
     quickReplyDraftSaved = true
     quickReplyInReplyTo = tail.inReplyTo
     quickReplyReferences = tail.references
     quickReplyFrom = tail.fromAddr
     quickReplyFailure = ""
-    // The saved body already carries whatever signature it was written with, so
-    // none of it is this app's to strip, re-seed, or discount as "not content".
-    quickReplySignature = null
     if (!tail.hasAttachments) {
         quickReplyAttachments = emptyList()
         return
     }
-    scope.launch {
-        val copied =
+    val load =
+        scope.async {
             runCatching {
                 withContext(ioDispatcher) {
                     val client = MobileMailCommandClient(core)
-                    forwardableAttachments(tail).mapNotNull { attachment ->
+                    forwardableAttachments(tail).map { attachment ->
                         val data = parseAttachmentDataResponse(client.readAttachment(AttachmentReadParams(attachment.key)))
-                        data.takeIf { it.isNotBlank() }?.let { attachmentToDraftAttachment(attachment, it) }
+                        check(data.isNotBlank()) { "attachment unavailable" }
+                        attachmentToDraftAttachment(attachment, data)
                     }
                 }
-            }.getOrElse { emptyList() }
-        if (quickReplyThreadId == threadBackendId && quickReplyDraftId.normalizedComposeDraftId() == normalizedTailId) {
-            quickReplyAttachments = copied
-            ++quickReplyGeneration
+            }.getOrNull()
         }
+    quickReplyAttachmentsLoad = load
+    scope.launch {
+        val copied = load.await()
+        // The bar has moved on, or loaded the draft again.
+        if (quickReplyAttachmentsLoad !== load) return@launch
+        quickReplyAttachmentsLoad = null
+        if (copied == null) {
+            releaseQuickReplyDraft()
+            return@launch
+        }
+        // Any picked while these loaded stay.
+        quickReplyAttachments = copied + quickReplyAttachments
+        ++quickReplyGeneration
     }
+}
+
+/**
+ * Let go of a draft whose attachments can't be read: saved or sent from the bar
+ * it would lose them. It shows as a bubble of its own again, to be opened from
+ * there; what was written meanwhile stays, as a new reply.
+ */
+internal fun MeronMobileState.releaseQuickReplyDraft() {
+    ++quickReplyGeneration
+    quickReplyDraftId = ""
+    quickReplyDraftSaved = false
+    quickReplyInReplyTo = ""
+    quickReplyReferences = ""
+    if (quickReplyBody == quickReplyLoadedText) clearQuickReplyText()
+    if (!quickReplyIsBlank()) autoSaveQuickReplyDraft()
+    status = trs("chat.messageLoadFailed")
 }
 
 internal fun ThreadSummary.backendThreadId(): String = threadId.ifBlank { id }
@@ -732,6 +767,12 @@ internal suspend fun MeronMobileState.refreshOpenThreadFor(eventAccount: String)
 internal fun MeronMobileState.openNotificationThread(target: NotificationThreadTarget) {
     if (!coreLoaded) {
         status = coreUnavailableMessage
+        return
+    }
+    if (target.chatId != 0L) {
+        selectedCoreThread = null
+        chats.open(ChatRef(target.accountId, target.chatId))
+        screen = Screen.Chats
         return
     }
     if (target.threadKey.isBlank()) {

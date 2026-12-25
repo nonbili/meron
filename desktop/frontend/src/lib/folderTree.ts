@@ -1,4 +1,5 @@
 import type { Folder } from '../types'
+import { isChatSource } from './chatSources'
 
 export type AccountGroup = {
   accountId: string
@@ -36,8 +37,9 @@ export function folderLeafName(folder: Folder): string {
 }
 
 export function buildFolderTree(folders: Folder[]): TreeNode[] {
-  // A feed account's folders do not nest: a "/" in one's name is just a "/".
-  const delimiter = folders.some((folder) => folder.account_id?.startsWith('rss-')) ? '' : pickDelimiter(folders)
+  // Those of a feed or chat account do not nest: a "/" in one's name is just a "/".
+  const flat = ({ account_id }: Folder) => !!account_id && (account_id.startsWith('rss-') || isChatSource(account_id))
+  const delimiter = folders.some(flat) ? '' : pickDelimiter(folders)
   const roots: TreeNode[] = []
   const byPath = new Map<string, TreeNode>()
 

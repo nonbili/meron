@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,7 @@ var delivers = map[string]bool{
 	"mail.send":      true,
 	"mail.react":     true,
 	"invite.respond": true,
+	outboxRun:        true,
 }
 
 // gatewayAnswers are the frontend commands the gateway answers itself: what
@@ -101,6 +103,10 @@ var gatewayAnswers = map[string]func(cfg Config) any{
 			"accounts_locked":          true,
 			"mailboxes_addable":        true,
 			"mailbox_hosts":            cfg.MailboxHosts,
+			// Mail to send later goes while its user is away (outbox.go).
+			"send_later": cfg.Background,
+			// AI assistants are given access here (mcp.go).
+			"mcp": !cfg.NoMCP,
 		}
 	},
 }
@@ -142,11 +148,21 @@ type Server struct {
 	oauth  oauthAttempts
 	pushes *Pushes
 	pusher *pusher
+	// outbox keeps when users' mail to send later is due (outbox.go).
+	outbox *Outbox
 	// syncs are the background syncs under way; polled, when each mailbox
 	// no watch covers was last polled (pollUncovered).
 	syncs  coalesce
 	pollMu sync.Mutex
 	polled map[string]time.Time
+	// mcp has users' MCP clients; nil while they may have none.
+	mcp *MCP
+	// chats runs users' chat accounts; nil where chat isn't offered.
+	chats *Chats
+	// chatPushes keeps each device's pushes of chat messages in order.
+	chatPushes queues
+	// reminders has whose tasks and events are reminded of, and when.
+	reminders *Reminders
 	// neverEnded is the end of the sessions background work runs as.
 	neverEnded chan struct{}
 	// syncEnds hands the end of an INBOX's sync to a background sync waiting
@@ -175,6 +191,7 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		},
 		guard:      newNetGuard(cfg),
 		neverEnded: make(chan struct{}),
+		reminders:  newReminders(),
 	}
 	srv.checkAccount = func(ctx context.Context, account MailAccount, password string) error {
 		return checkIMAPLogin(ctx, srv.guard, account.IMAP, account.user(), password)
@@ -183,7 +200,13 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		return dialIMAP(ctx, srv.guard, server, user, secret)
 	}
 	srv.watchers.accessToken = srv.accessToken
+	if cfg.Chat {
+		srv.chats = newChats(cfg, pool.keys, users, events)
+		srv.chats.onEvent = srv.chatEvent
+	}
 	pool.onSecrets = srv.keepRenewed
+	pool.onEvent = srv.workerEvent
+	pool.timeZone = users.timeZone
 	pool.latest = srv.latestSecret
 	srv.watchers.rejected = srv.passwordRefused
 	srv.watchers.changed = srv.mailChanged
@@ -245,6 +268,9 @@ func (s *Server) passwordRefused(session *Session) {
 	if s.devices != nil {
 		s.devices.endSession(session)
 	}
+	if s.mcp != nil {
+		s.mcp.sessions.endSession(session)
+	}
 	if device, ok := s.pushDevice(session); ok && s.pushes != nil {
 		_ = s.unregisterPush(session.User, device, "")
 	}
@@ -262,6 +288,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/sign-out", s.deviceSignOut)
 	mux.HandleFunc("POST /api/call", s.call)
 	mux.HandleFunc("GET /api/events", s.eventStream)
+	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
+		mux.HandleFunc(method+" /mcp", s.mcpEndpoint)
+	}
 	mux.HandleFunc("GET /media/", s.media)
 	mux.HandleFunc("POST /composer/upload", s.composerUpload)
 	mux.HandleFunc("GET /", s.app)
@@ -610,7 +639,14 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if answer, ok := gatewayAnswers[request.Method]; ok {
-		writeJSON(w, http.StatusOK, map[string]any{"result": answer(s.cfg)})
+		cfg := s.cfg
+		// As it is for this user: theirs may be off alone.
+		if allowed, err := s.users.backgroundAllowed(session.User, cfg.Background); err != nil {
+			log.Printf("%s of %s: %v", request.Method, shortUser(session.User), err)
+		} else {
+			cfg.Background = allowed
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": answer(cfg)})
 		return
 	}
 	if len(request.Params) > 0 && request.Params[0] != '{' {
@@ -626,6 +662,18 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	if pushCommands[request.Method] {
 		s.pushCommand(w, r, session, request.Method, request.Params)
+		return
+	}
+	if userCommands[request.Method] {
+		s.userCommand(w, session, request.Params)
+		return
+	}
+	if mcpCommands[request.Method] && s.mcp != nil {
+		s.mcpCommand(w, r, session, request.Method, request.Params)
+		return
+	}
+	if chatCommands[request.Method] && s.chats != nil {
+		s.chatCommand(w, r, session, request.Method, request.Params)
 		return
 	}
 	// The user's cache: where their mail's files and uploads are.
@@ -658,6 +706,17 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		}
 		defer delivered()
 	}
+	// unanswered is set once the worker was given up on, still at work maybe.
+	unanswered := false
+	if schedules[request.Method] {
+		if err := s.beginSchedule(r.Context(), session, request.Params); err != nil {
+			scheduleError(w, session.User, err)
+			return
+		}
+		defer func() { s.endSchedule(session.User, unanswered) }()
+	} else if changesOutbox(request.Method) && s.outbox != nil {
+		defer s.tendOutbox(session.User)
+	}
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads
 		// them in a turn of its own. The core refuses paths from a browser
@@ -678,9 +737,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		request.Params = params
 	}
 	parent := r.Context()
-	if delivers[request.Method] {
+	if delivers[request.Method] || changesOutbox(request.Method) {
 		// A closed tab must not cut the wait short either: the worker would go
-		// idle and stop in the middle of the delivery.
+		// idle and stop in the middle of the delivery, or be asked when the
+		// outbox is due before it has the message.
 		parent = context.WithoutCancel(parent)
 	}
 	ctx, cancel := context.WithTimeout(parent, callTimeout(request.Method))
@@ -693,6 +753,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(params, &pref)
 	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
+	unanswered = ctx.Err() != nil && err != nil
 	var coreErr *CoreError
 	switch {
 	case err == nil:
@@ -701,6 +762,9 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		if pref.Key != "" && !strings.HasPrefix(pref.Key, "session_") {
 			if written, ok := writtenPrefs(pref.Key, result); ok {
 				s.announcePref(session.User, written, pref.Session)
+			}
+			if reminderPrefs[pref.Key] {
+				s.remindersChanged(session.User)
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
@@ -775,7 +839,23 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	ch, ok := s.events.subscribe(session.User)
+	var ch chan []byte
+	subscribe := func() { ch, ok = s.events.subscribe(session.User) }
+	opened := "data: " + streamOpenedLine + "\n\n"
+	// again brings what the app's last stream was sent but never brought it.
+	var again chan []sentReminder
+	reminds := r.URL.Query().Get("reminders") == "1"
+	if reminds {
+		last, _ := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
+		at, missed := s.reminders.missed(session.User, last, subscribe)
+		opened = "data: " + streamOpenedLine + "\nid: " + strconv.FormatInt(at, 10) + "\n\n"
+		if len(missed) > 0 {
+			again = make(chan []sentReminder, 1)
+			go func() { again <- s.stillDue(session, missed) }()
+		}
+	} else {
+		subscribe()
+	}
 	if !ok {
 		apiError(w, http.StatusTooManyRequests, "too many open pages")
 		return
@@ -784,18 +864,27 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.MaxWatchers > 0 {
 		defer s.watchers.attach(session)()
 	}
+	if reminds {
+		// The app shows reminders: those due while none did come now.
+		defer s.reminders.attach(session)()
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	// Opened, or opened again after a drop: what was sent meanwhile is
 	// lost, so the page reads again what it must not miss (its accounts).
-	if _, err := io.WriteString(w, "data: "+streamOpenedLine+"\n\n"); err != nil {
+	if _, err := io.WriteString(w, opened); err != nil {
 		return
 	}
 	flusher.Flush()
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
 	for {
+		live := ch
+		if again != nil {
+			// Those missed first: the app names the last it got.
+			live = nil
+		}
 		select {
 		case <-r.Context().Done():
 			return
@@ -803,9 +892,16 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-session.Ended():
 			return
-		case line := <-ch:
+		case line := <-live:
 			if _, err := io.WriteString(w, "data: "+string(line)+"\n\n"); err != nil {
 				return
+			}
+		case missed := <-again:
+			again = nil
+			for _, sent := range missed {
+				if _, err := io.WriteString(w, "data: "+string(sent.line)+"\n\n"); err != nil {
+					return
+				}
 			}
 		case <-heartbeat.C:
 			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {

@@ -19,6 +19,10 @@ const EDGE = {
   soft: 'bg-chat/75',
 } as const
 
+/** A pill of controls floating over a conversation, drawn like the reader tab's. */
+export const GLASS_PILL =
+  'glass-pill pointer-events-auto flex items-center gap-0.5 rounded-full border border-border/40 p-1 shadow-float'
+
 /**
  * The scroll edge under floating controls: messages stay visible as movement
  * without their text competing with the controls. A soft edge sits under the

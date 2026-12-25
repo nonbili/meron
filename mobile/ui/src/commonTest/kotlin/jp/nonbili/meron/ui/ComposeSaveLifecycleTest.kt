@@ -379,6 +379,178 @@ class ComposeSaveLifecycleTest {
         }
 
     @Test
+    fun schedulingAQuickReplyQueuesItWithoutABubbleAndHandsItsDraftToTheCore() =
+        runBlocking {
+            val core = SaveCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Later")
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+
+            state.sendQuickReply(4_000_000_000)
+            assertTrue(state.quickReplyIsBlank())
+            assertTrue(state.messages.none { it.body.startsWith("Later") })
+            awaitState { core.schedulePayloads.isNotEmpty() && !state.quickReplySendInFlight }
+
+            val payload = core.schedulePayloads.single()
+            assertTrue(payload.contains("\"send_at\":4000000000"))
+            assertTrue(payload.contains("\"source_draft_id\":\"reply-draft@example.com\""))
+            // A Meron server's name for it.
+            assertTrue(payload.contains("\"draft_id\":\"reply-draft@example.com\""))
+            assertTrue(payload.contains("original@example.com"))
+            assertEquals(0, core.sendCalls)
+            assertTrue(core.discardPayloads.isEmpty())
+            assertEquals("", state.quickReplyDraftId)
+            // Its draft may outlive the queuing: it must not fill the bar again.
+            assertTrue("reply-draft@example.com" in state.quickReplyConsumedDraftIds)
+        }
+
+    @Test
+    fun aQuickReplyThatCannotBeScheduledReturnsToTheBar() =
+        runBlocking {
+            val core = SaveCore().apply { scheduleFails = true }
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Later")
+
+            state.sendQuickReply(4_000_000_000)
+            awaitState { core.schedulePayloads.isNotEmpty() && !state.quickReplySendInFlight }
+
+            assertEquals("Later", state.quickReplyBody)
+            assertEquals("", state.quickReplyFailure)
+            assertEquals(null, state.pendingQuickReplySend)
+            assertEquals(1, state.messages.size)
+        }
+
+    @Test
+    fun aReplyThatCannotBeScheduledIsSavedToDraftsOnceTheBarHasMovedOn() =
+        runBlocking {
+            val core =
+                SaveCore().apply {
+                    scheduleFails = true
+                    holdSchedule = CompletableDeferred()
+                }
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Later")
+
+            state.sendQuickReply(4_000_000_000)
+            awaitState { core.schedulePayloads.isNotEmpty() }
+            state.onQuickReplyBodyChange("Next")
+            state.quickReplyAutosaveJob?.cancel()
+            core.holdSchedule?.complete(Unit)
+            awaitState { core.savedPayloads.isNotEmpty() && state.locallyDraftedThreadIds.isNotEmpty() }
+
+            assertTrue(core.savedPayloads.single().contains("\"body\":\"Later\\n\\nFrom A\""))
+            assertEquals("Next", state.quickReplyBody)
+            assertEquals("", state.quickReplyFailure)
+            assertTrue(state.messages.none { it.body.startsWith("Later") })
+        }
+
+    @Test
+    fun rescuingAnUnscheduledReplyLeavesTheDraftOfTheNextOneAlone() =
+        runBlocking {
+            val core =
+                SaveCore().apply {
+                    scheduleFails = true
+                    holdSchedule = CompletableDeferred()
+                    saveFailuresLeft = 1
+                }
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            state.sentDraftDiscardRetryDelaysMs = listOf(20L)
+            prepareQuickReply(state)
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+            state.onQuickReplyBodyChange("Later")
+
+            state.sendQuickReply(4_000_000_000)
+            awaitState { core.schedulePayloads.isNotEmpty() }
+            // The next reply keeps the draft, then its thread is left.
+            state.onQuickReplyBodyChange("Next")
+            state.quickReplyAutosaveJob?.cancel()
+            core.holdSchedule?.complete(Unit)
+            awaitState { core.savedPayloads.size == 1 && state.messages.any { it.body.startsWith("Later") } }
+            // Nothing to retry by hand while the rescue goes on.
+            assertEquals(null, state.pendingQuickReplySend)
+            state.quickReplyDraftId = ""
+            awaitState { core.savedPayloads.size == 2 && state.messages.none { it.body.startsWith("Later") } }
+
+            assertTrue(core.savedPayloads.none { it.contains("reply-draft@example.com") })
+        }
+
+    @Test
+    fun schedulingLeavesADraftTheFullEditorTookOver() =
+        runBlocking {
+            val core = SaveCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+            state.onQuickReplyBodyChange("Later")
+
+            // The next reply goes to the full editor, draft and all, before
+            // the scheduling coroutine has run.
+            state.sendQuickReply(4_000_000_000)
+            ++state.quickReplyGeneration
+            state.quickReplyDraftId = ""
+            state.quickReplyDraftSaved = false
+            state.composeDraftId = "reply-draft@example.com"
+            awaitState { core.schedulePayloads.isNotEmpty() && !state.quickReplySendInFlight }
+
+            assertTrue(!core.schedulePayloads.single().contains("reply-draft@example.com"))
+            assertTrue(core.discardPayloads.isEmpty())
+        }
+
+    @Test
+    fun aReplyWithNoIdentityToScheduleReturnsToTheBarWithoutARetry() =
+        runBlocking {
+            val core = SaveCore().apply { allocationFails = true }
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Later")
+
+            state.sendQuickReply(4_000_000_000)
+            awaitState { !state.quickReplySendInFlight }
+
+            assertEquals("Later", state.quickReplyBody)
+            assertEquals("", state.quickReplyFailure)
+        }
+
+    @Test
+    fun aReplyThatCannotBeScheduledUpdatesItsDraftAfterLeavingTheThread() =
+        runBlocking {
+            val core =
+                SaveCore().apply {
+                    scheduleFails = true
+                    holdSchedule = CompletableDeferred()
+                }
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+            state.onQuickReplyBodyChange("Later, edited")
+
+            state.sendQuickReply(4_000_000_000)
+            awaitState { core.schedulePayloads.isNotEmpty() }
+            state.selectedCoreThread = state.selectedCoreThread?.copy(id = "other")
+            state.quickReplyThreadId = "other"
+            state.quickReplyDraftId = ""
+            state.quickReplyDraftSaved = false
+            ++state.quickReplyGeneration
+            core.holdSchedule?.complete(Unit)
+            awaitState { core.savedPayloads.isNotEmpty() && state.quickReplyConsumedDraftIds.isEmpty() }
+
+            val payload = core.savedPayloads.single()
+            assertTrue(payload.contains("Later, edited"))
+            assertTrue(payload.contains("\"draft_id\":\"reply-draft@example.com\""))
+        }
+
+    @Test
     fun clearingDraftMarkerRemovesRowAndBackendKeys() =
         runBlocking {
             val state = state(SaveCore(), this)
@@ -771,7 +943,7 @@ class ComposeSaveLifecycleTest {
             assertEquals(0, core.allocationCalls)
             assertTrue(state.quickReplyIsBlank())
             assertEquals(SendStatus.Sending, state.messages.last().sendStatus)
-            assertEquals("Reply", state.messages.last().body)
+            assertEquals("Reply\n\nFrom A", state.messages.last().body)
             // The draft stays claimed: a failure falls back on it, and edits
             // made after one have to write into that same copy.
             assertEquals("reply-draft@example.com", state.quickReplyDraftId)
@@ -1337,6 +1509,7 @@ class ComposeSaveLifecycleTest {
         val savedPayloads = mutableListOf<String>()
         val sendPayloads = mutableListOf<String>()
         val discardPayloads = mutableListOf<String>()
+        var saveFailuresLeft = 0
         var saveCalls = 0
         var sendCalls = 0
         var discardFails = false
@@ -1345,6 +1518,9 @@ class ComposeSaveLifecycleTest {
         var discardFailuresLeft = 0
         var allocationFails = false
         var sendFails = false
+        val schedulePayloads = mutableListOf<String>()
+        var scheduleFails = false
+        var holdSchedule: CompletableDeferred<Unit>? = null
         var holdDiscard: CompletableDeferred<Unit>? = null
 
         // Set by tests that need the send itself to stay in flight while they act.
@@ -1378,6 +1554,7 @@ class ComposeSaveLifecycleTest {
                     } else {
                         secondSaveFinished.complete(Unit)
                     }
+                    if (saveFailuresLeft-- > 0) throw RuntimeException("save failed")
                     "{}"
                 }
 
@@ -1397,6 +1574,13 @@ class ComposeSaveLifecycleTest {
                     sendFinished.complete(Unit)
                     holdSend?.await()
                     if (sendFails) throw RuntimeException("send failed")
+                    "{}"
+                }
+
+                MobileCommand.ScheduledCreate -> {
+                    schedulePayloads += payloadJson
+                    holdSchedule?.await()
+                    if (scheduleFails) throw RuntimeException("schedule failed")
                     "{}"
                 }
 

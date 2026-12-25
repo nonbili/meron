@@ -97,6 +97,8 @@ export type Message = {
   bcc?: string
   /** Normalized Message-ID ("id@host", no angle brackets). Replies use this for In-Reply-To. */
   message_id?: string
+  /** The Message-ID this message answers, normalized like `message_id`. */
+  in_reply_to?: string
   /** Normalized References chain (space-separated bare ids). */
   references?: string
   subject: string
@@ -288,11 +290,13 @@ export type ComposeDraft = {
  * reloads `mail$.messages`). */
 export type MessageTab = {
   id: string
-  kind: 'reader' | 'compose' | 'thread'
+  kind: 'reader' | 'compose' | 'thread' | 'chat'
   messageId: string
   threadId: string
   /** Present on thread tabs so they can render outside the currently selected mailbox. */
   accountId?: string
+  /** Present on chat tabs, whose account is one of chats. */
+  chatId?: number
   /** Present on thread tabs so message loading does not depend on side navigation. */
   folderId?: string
   /** Thread tabs opened from a board card: the board column it came from,
@@ -353,4 +357,8 @@ export type SystemCheck = {
   mailboxes_addable?: boolean
   /** On a Meron server: where its mailboxes may be (server/hosts.go). */
   mailbox_hosts?: 'configured' | 'any'
+  /** On a Meron server, whether it sends mail later. */
+  send_later?: boolean
+  /** On a Meron server, whether AI assistants are given access there. */
+  mcp?: boolean
 }

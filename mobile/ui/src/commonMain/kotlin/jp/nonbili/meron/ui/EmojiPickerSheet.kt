@@ -45,7 +45,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import jp.nonbili.meron.shared.MessageBody
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -63,35 +62,53 @@ private val SectionIcons =
         "flags" to Icons.Filled.Flag,
     )
 
-/** Every emoji to react to a message with, behind the usual ones of its menu. */
+/** Every emoji to react to a mail with, behind the usual ones of its menu. */
+@Composable
+internal fun MailEmojiPicker(state: MeronMobileState) {
+    val message = state.emojiPickerMessage ?: return
+    EmojiPickerSheet(
+        state = state,
+        mine = shownReactions(message, LocalOwnReactions.current).filter { it.outgoing }.map { it.emoji },
+        byMail = true,
+        onDismiss = { state.emojiPickerMessage = null },
+        onPick = { state.reactToMessage(message, it) },
+    )
+}
+
+/** Every emoji to react with, but for those that are [mine] already. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun EmojiPickerSheet(state: MeronMobileState) {
-    val message = state.emojiPickerMessage ?: return
-    val onDismiss = { state.emojiPickerMessage = null }
+internal fun EmojiPickerSheet(
+    state: MeronMobileState,
+    mine: List<String>,
+    /** Whether the reaction goes out as an email. */
+    byMail: Boolean,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
     MeronModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
-        EmojiPicker(message, state.recentReactions) { emoji ->
+        EmojiPicker(mine, state.recentReactions, byMail) { emoji ->
             onDismiss()
             state.rememberReaction(emoji)
-            state.reactToMessage(message, emoji)
+            onPick(emoji)
         }
     }
 }
 
 @Composable
 private fun EmojiPicker(
-    message: MessageBody,
+    mine: List<String>,
     recent: List<String>,
+    byMail: Boolean,
     onPick: (String) -> Unit,
 ) {
     var categories by remember { mutableStateOf(emptyList<EmojiCategory>()) }
     var query by remember { mutableStateOf("") }
     val grid = rememberLazyGridState()
-    val mine = shownReactions(message, LocalOwnReactions.current).filter { it.outgoing }.map { it.emoji }
     LaunchedEffect(Unit) {
         try {
             categories = loadEmoji()
@@ -154,7 +171,7 @@ private fun EmojiPicker(
                 }
             }
         }
-        ReactionNote(Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
+        if (byMail) ReactionNote(Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
     }
 }
 

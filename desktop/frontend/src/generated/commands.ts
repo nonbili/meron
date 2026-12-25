@@ -28,6 +28,38 @@ import type {
   CalendarItems,
   CalendarUpdateParams,
   CertificateProbe,
+  ChatAccounts,
+  ChatAnswerParams,
+  ChatDeleteParams,
+  ChatDownloadParams,
+  ChatEditParams,
+  ChatFetchParams,
+  ChatFile,
+  ChatForwardParams,
+  ChatHits,
+  ChatJoinParams,
+  ChatJoined,
+  ChatLeaveParams,
+  ChatList,
+  ChatListParams,
+  ChatMembers,
+  ChatMembersParams,
+  ChatMessageParams,
+  ChatMessagesParams,
+  ChatPage,
+  ChatReactParams,
+  ChatSaveDraftParams,
+  ChatSearchParams,
+  ChatSendParams,
+  ChatSetAccountParams,
+  ChatSetParams,
+  ChatSignInParams,
+  ChatSignInStep,
+  ChatSignOutParams,
+  ChatTypingParams,
+  ChatVerifyParams,
+  ChatVerifyStep,
+  ChatWriteToParams,
   ContactList,
   ContactsNoteGetParams,
   ContactsNoteSetParams,
@@ -170,6 +202,32 @@ export const coreCommands = [
   'scheduled.sendNow',
   'scheduled.cancel',
   'scheduled.dismiss',
+  'chat.accounts',
+  'chat.signIn',
+  'chat.signOut',
+  'chat.list',
+  'chat.messages',
+  'chat.fetch',
+  'chat.join',
+  'chat.writeTo',
+  'chat.answerInvitation',
+  'chat.members',
+  'chat.typing',
+  'chat.set',
+  'chat.setAccount',
+  'chat.leave',
+  'chat.verify',
+  'chat.search',
+  'chat.download',
+  'chat.send',
+  'chat.saveDraft',
+  'chat.forward',
+  'chat.edit',
+  'chat.delete',
+  'chat.react',
+  'chat.markRead',
+  'chat.resend',
+  'chat.discard',
   'tasks.lists',
   'tasks.items',
   'tasks.forThread',
@@ -259,6 +317,13 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'mail.move',
   'mail.copy',
   'mail.archive',
+  'scheduled.create',
+  'scheduled.list',
+  'scheduled.read',
+  'scheduled.reschedule',
+  'scheduled.sendNow',
+  'scheduled.cancel',
+  'scheduled.dismiss',
   'tasks.lists',
   'tasks.items',
   'tasks.forThread',
@@ -358,6 +423,32 @@ export type CoreCommandParams = {
   'scheduled.sendNow': ScheduledRescheduleParams
   'scheduled.cancel': ScheduledIdParams
   'scheduled.dismiss': ScheduledIdParams
+  'chat.accounts': NoParams
+  'chat.signIn': ChatSignInParams
+  'chat.signOut': ChatSignOutParams
+  'chat.list': ChatListParams
+  'chat.messages': ChatMessagesParams
+  'chat.fetch': ChatFetchParams
+  'chat.join': ChatJoinParams
+  'chat.writeTo': ChatWriteToParams
+  'chat.answerInvitation': ChatAnswerParams
+  'chat.members': ChatMembersParams
+  'chat.typing': ChatTypingParams
+  'chat.set': ChatSetParams
+  'chat.setAccount': ChatSetAccountParams
+  'chat.leave': ChatLeaveParams
+  'chat.verify': ChatVerifyParams
+  'chat.search': ChatSearchParams
+  'chat.download': ChatDownloadParams
+  'chat.send': ChatSendParams
+  'chat.saveDraft': ChatSaveDraftParams
+  'chat.forward': ChatForwardParams
+  'chat.edit': ChatEditParams
+  'chat.delete': ChatDeleteParams
+  'chat.react': ChatReactParams
+  'chat.markRead': ChatMessageParams
+  'chat.resend': ChatMessageParams
+  'chat.discard': ChatMessageParams
   'tasks.lists': NoParams
   'tasks.items': TasksItemsParams
   'tasks.forThread': TasksForThreadParams
@@ -419,6 +510,16 @@ export type CoreCommandResults = {
   'mail.replaceTag': TagReplacement
   'scheduled.list': ScheduledList
   'scheduled.read': ScheduledContent
+  'chat.accounts': ChatAccounts
+  'chat.signIn': ChatSignInStep
+  'chat.list': ChatList
+  'chat.messages': ChatPage
+  'chat.join': ChatJoined
+  'chat.writeTo': ChatJoined
+  'chat.members': ChatMembers
+  'chat.verify': ChatVerifyStep
+  'chat.search': ChatHits
+  'chat.download': ChatFile
   'tasks.lists': TaskLists
   'tasks.items': TaskPage
   'tasks.forThread': TaskPage

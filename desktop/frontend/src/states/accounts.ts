@@ -36,6 +36,11 @@ export function mailServersFixed() {
   return onMeronServer() && ui$.system.get()?.mailbox_hosts === 'configured'
 }
 
+/** Whether AI assistants can be given access: a Meron server says so. */
+export function offersMcp() {
+  return !onMeronServer() || ui$.system.get()?.mcp === true
+}
+
 export function getActiveAccount() {
   const accounts = accounts$.get()
   const selected = ui$.selectedAccount.get()

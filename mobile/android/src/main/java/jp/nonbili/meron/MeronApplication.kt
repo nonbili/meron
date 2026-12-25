@@ -27,6 +27,9 @@ class MeronApplication : Application() {
             if (name == "mail.synced" || name == "mail.newMessages") {
                 AndroidNotificationService.requestReconcile(this)
             }
+            if (name.startsWith("chat.")) {
+                event.optJSONObject("detail")?.let { AndroidChatNotifications.onCoreEvent(this, name, it) }
+            }
         }
         AndroidReminders.refresh(this)
         AndroidCrashLog.install(this)

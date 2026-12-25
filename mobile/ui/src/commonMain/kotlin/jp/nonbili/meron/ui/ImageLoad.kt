@@ -11,6 +11,11 @@ import kotlinx.coroutines.withContext
  *  on any failure (caller falls back to a generated avatar). */
 expect suspend fun loadImageBytes(ref: String): ByteArray?
 
+/** Reads a chat's file (`chats/...`) from the server of the open profile, which
+ *  keeps it; null for the local one, whose files are on this device. */
+@kotlin.concurrent.Volatile
+internal var serverChatFiles: (suspend (String) -> ByteArray?)? = null
+
 // Remote actions require a loader that enforces the size limit while reading.
 internal expect val boundedRemoteImageActions: Boolean
 
@@ -81,4 +86,13 @@ internal suspend fun loadCachedKindedImageBitmap(
         }
     }
     return loaded
+}
+
+private val chatFileRef = Regex("^chats/([0-9a-f-]{32,36})/([0-9a-z][0-9a-z.]*)$")
+
+/** Where in the core's data directory a file from a chat is, which the core
+ *  keeps with the chat's account. Null for what is no such file. */
+internal fun chatFilePath(relative: String): String? {
+    val (account, name) = chatFileRef.find(relative)?.destructured ?: return null
+    return "chat/$account/files/$name"
 }

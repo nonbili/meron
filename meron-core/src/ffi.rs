@@ -266,6 +266,7 @@ fn start_foreground() -> Result<Value, String> {
             service.set_foreground(true);
         }
     }
+    crate::ffi_chat::set_foreground(runtime, &data_dir, true);
     ensure_notify_poller(&data_dir);
     start_foreground_idle(&data_dir);
     Ok(json!({ "ok": true }))
@@ -292,6 +293,14 @@ fn engine_background() -> Result<Value, String> {
                 let _ = stop_mobile_idle_watch(&account, &folder);
             }
         }
+    }
+    let data_dir = MOBILE_CONFIG
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(|config| config.data_dir.clone());
+    if let (Some(runtime), Some(data_dir)) = (engine_runtime(), data_dir) {
+        crate::ffi_chat::set_foreground(runtime, &data_dir, false);
     }
     if let Some(engine) = engine {
         engine.clear_all_pools();
@@ -1051,6 +1060,16 @@ fn invoke_mobile_request_json(request: &str) -> serde_json::Value {
         };
     }
     if let Some(data_dir) = data_dir.as_deref()
+        && let Some(req) = req.as_ref()
+        && req.method.starts_with("chat.")
+    {
+        let run = crate::ffi_chat::run(data_dir, &req.method, &req.params);
+        return match engine_block_on(run) {
+            Ok(result) => json!({ "id": req.id, "result": result }),
+            Err(message) => json!({ "id": req.id, "error": { "message": message } }),
+        };
+    }
+    if let Some(data_dir) = data_dir.as_deref()
         && let Some(req) = req
         && matches!(
             req.method.as_str(),
@@ -1207,7 +1226,7 @@ fn watch_key(account: &str, folder: &str) -> String {
     format!("{account}\n{folder}")
 }
 
-fn mobile_db(data_dir: &str) -> Result<rusqlite::Connection, String> {
+pub(crate) fn mobile_db(data_dir: &str) -> Result<rusqlite::Connection, String> {
     let db_path = Path::new(data_dir.trim()).join("meron.db");
     match mobile_db_key() {
         Some(key) => crate::store::open_at_keyed(&db_path, &key),

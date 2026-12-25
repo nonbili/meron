@@ -79,6 +79,8 @@ export const PROVIDERS: ProviderDef[] = [
   },
 ]
 
+export type AccountTab = 'mail' | 'chat' | 'rss'
+
 /** The setup tabs this window offers: on a Meron server, only mailboxes are
  * added, and with a password only where they are on its own mail servers. */
 export function setupProviders(): ProviderDef[] {

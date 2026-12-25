@@ -1,4 +1,3 @@
-import { useValue } from '@legendapp/state/react'
 import {
   Car,
   Clock,
@@ -15,8 +14,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { loadEmoji, searchEmoji, type EmojiCategory } from '../../lib/emoji'
 import { useTranslation } from '../../lib/i18n'
-import { reactToMessage, recentReactions$, rememberReaction, shownReactions } from '../../states/reactions'
-import type { Message } from '../../types'
+import { recentReactions$, rememberReaction } from '../../states/reactions'
 
 const TAB_ICONS: Record<string, LucideIcon> = {
   recent: Clock,
@@ -30,13 +28,33 @@ const TAB_ICONS: Record<string, LucideIcon> = {
   flags: Flag,
 }
 
-/** Every emoji to react to a message with, in place of its menu. */
-export function EmojiPicker({ message, onClose }: { message: Message; onClose: () => void }) {
+const NONE: string[] = []
+
+/** Every emoji there is, to react or write with. */
+export function EmojiPicker({
+  label,
+  taken = NONE,
+  note,
+  onClose,
+  stays = false,
+  onPick,
+}: {
+  /** What picking one does. */
+  label: string
+  /** Those that can't be picked again. */
+  taken?: string[]
+  note?: string
+  onClose: () => void
+  /** Whether it stays open for another. */
+  stays?: boolean
+  onPick: (emoji: string) => void
+}) {
   const { t } = useTranslation()
   const [categories, setCategories] = useState<EmojiCategory[]>([])
   const [query, setQuery] = useState('')
-  const recent = useValue(recentReactions$)
-  const mine = useValue(() => shownReactions(message).flatMap((r) => (r.outgoing ? [r.emoji] : [])))
+  // As it was when opened: nothing moves under the pointer on picking several.
+  const [recent] = useState(() => recentReactions$.peek())
+  const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   // The section at the top of the list, whose tab is lit.
   const [current, setCurrent] = useState('')
@@ -81,15 +99,21 @@ export function EmojiPicker({ message, onClose }: { message: Message; onClose: (
     setCurrent(id)
   }
 
-  const pick = (emoji: string) => {
-    onClose()
+  const pick = (emoji: string, byKeyboard = false) => {
+    if (!stays) onClose()
     rememberReaction(emoji)
-    reactToMessage(message, emoji)
+    const focused = document.activeElement as HTMLElement | null
+    onPick(emoji)
+    if (!stays) return
+    // What it is put in took the focus. Typing goes on to look for another,
+    // also after a click on a button, which Space would else press again.
+    const back = byKeyboard ? focused : search.current
+    back?.focus()
   }
   const grid = (emoji: string[]) => (
     <div className="grid w-[20.75rem] max-w-full grid-cols-9 gap-1">
       {emoji.map((item) => {
-        const reacted = mine.includes(item)
+        const reacted = taken.includes(item)
         return (
           <button
             key={item}
@@ -97,8 +121,8 @@ export function EmojiPicker({ message, onClose }: { message: Message; onClose: (
             disabled={reacted}
             aria-pressed={reacted}
             title={names.get(item)}
-            aria-label={`${t('chat.actions.react')} ${item}`}
-            onClick={() => pick(item)}
+            aria-label={`${label} ${item}`}
+            onClick={(event) => pick(item, event.detail === 0)}
             className={`flex h-8 w-8 items-center justify-center rounded-lg text-lg ${
               reacted ? 'bg-accent/15' : 'cursor-pointer hover:bg-hover'
             }`}
@@ -126,10 +150,11 @@ export function EmojiPicker({ message, onClose }: { message: Message; onClose: (
   )
 
   return (
-    <div role="group" aria-label={t('chat.actions.react')} className="w-[21.5rem] max-w-full px-1.5 py-1">
+    <div role="group" aria-label={label} className="w-[21.5rem] max-w-full px-1.5 py-1">
       <div className="relative">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-secondary" />
         <input
+          ref={search}
           autoFocus
           type="text"
           value={query}
@@ -143,7 +168,7 @@ export function EmojiPicker({ message, onClose }: { message: Message; onClose: (
             // Enter that ends an input method's composition picks nothing.
             // WebKit reports it as composed already, but keeps its key code.
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return
-            const first = found.find((item) => !mine.includes(item.emoji))
+            const first = found.find((item) => !taken.includes(item.emoji))
             if (first) pick(first.emoji)
           }}
           placeholder={t('chat.emoji.search')}
@@ -187,7 +212,7 @@ export function EmojiPicker({ message, onClose }: { message: Message; onClose: (
             : categories.length > 0 && <p className="py-8 text-center text-xs text-secondary">{t('chat.emoji.none')}</p>
           : sections.map(({ id, emoji }) => section(id, t(`chat.emoji.${id}`), emoji))}
       </div>
-      <p className="px-1 pt-1 text-[0.6875rem] text-secondary">{t('chat.reactNote')}</p>
+      {note && <p className="px-1 pt-1 text-[0.6875rem] text-secondary">{note}</p>}
     </div>
   )
 }

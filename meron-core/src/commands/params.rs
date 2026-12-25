@@ -3,8 +3,8 @@
 //! TypeScript, Kotlin and Go twins. A field the frontend may leave out has a
 //! default, the one the command has always taken in its place.
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Read `command`'s params. A key set to null counts as left out, as it
@@ -103,6 +103,9 @@ macro_rules! lenient {
 
 lenient!(
     NoParams,
+    ChatListParams,
+    ChatMessagesParams,
+    ChatSearchParams,
     MailFolderListParams,
     MailThreadListParams,
     MailThreadReadParams,
@@ -1527,4 +1530,409 @@ mod tests {
             ("", 0, Some(i64::MIN), None)
         );
     }
+}
+
+/// `chat.signIn`: the next step in adding a chat account. Not printable: `value`
+/// may be a password.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSignInParams {
+    /// `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers.
+    pub input: String,
+    /// What to sign in to, to start.
+    #[serde(default)]
+    pub service: String,
+    /// Which attempt, after that.
+    #[serde(default)]
+    pub attempt: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+impl Params for ChatSignInParams {
+    const STRICT: &'static [&'static str] = &["value"];
+}
+
+/// `chat.signOut`: end a chat account's session and forget its messages.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSignOutParams {
+    pub account_id: String,
+    /// Forget them even if the service can't be told.
+    #[serde(default)]
+    pub anyway: bool,
+}
+
+impl Params for ChatSignOutParams {
+    const STRICT: &'static [&'static str] = &["anyway"];
+}
+
+/// `chat.list`: the chats of one account, or of all.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatListParams {
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub archived: bool,
+}
+
+/// `chat.messages`: a page of a chat, from what is stored.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMessagesParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    /// The last page's `next`, or empty for the newest messages.
+    #[serde(default)]
+    pub before: String,
+    /// Only a thread, as a message names it, or empty for everything.
+    #[serde(default)]
+    pub thread: String,
+    #[serde(default = "chat_page")]
+    pub limit: u32,
+}
+
+fn chat_page() -> u32 {
+    50
+}
+
+/// `chat.fetch`: get messages that aren't stored from the service.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatFetchParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    /// The message they come right before, or 0 for the newest.
+    #[serde(default)]
+    pub before: i64,
+    /// A thread to get instead, as a message names it.
+    #[serde(default)]
+    pub thread: String,
+}
+
+impl Params for ChatFetchParams {
+    const STRICT: &'static [&'static str] = &["before", "thread"];
+}
+
+/// `chat.join`: join a chat by its address, or a link to it, or begin one with
+/// somebody by theirs.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatJoinParams {
+    pub account_id: String,
+    pub address: String,
+}
+
+impl Params for ChatJoinParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.writeTo`: find the chat with somebody, or begin one. Fails for this
+/// account itself.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatWriteToParams {
+    pub account_id: String,
+    /// As a member or a mention has it, or a Telegram `@name`.
+    pub actor: String,
+}
+
+impl Params for ChatWriteToParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.answerInvitation`: join a chat this account was invited to, or don't.
+/// Or take up the chat a stranger began, or delete it.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatAnswerParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    pub accept: bool,
+    /// Whether to hear nothing from that stranger, or group, again.
+    pub block: Option<bool>,
+}
+
+impl Params for ChatAnswerParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.set`: change where a chat is listed and whether it is announced, on
+/// all of the account's devices. What is left out stays.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSetParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    #[serde(default)]
+    pub muted: Option<bool>,
+    #[serde(default)]
+    pub pinned: Option<bool>,
+    #[serde(default)]
+    pub archived: Option<bool>,
+}
+
+impl Params for ChatSetParams {
+    const STRICT: &'static [&'static str] = &["muted", "pinned", "archived"];
+}
+
+/// `chat.setAccount`: change how Meron treats an account, on this computer only.
+/// What is left out stays.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSetAccountParams {
+    pub account_id: String,
+    /// Whether to leave out notifications.
+    #[serde(default)]
+    pub muted: Option<bool>,
+    /// Whether to stay disconnected: nothing comes in and nothing goes out.
+    #[serde(default)]
+    pub paused: Option<bool>,
+    /// The background of its chats. The preset `plain` is the one without any.
+    #[serde(default)]
+    pub wallpaper: Option<crate::store::ChatWallpaper>,
+}
+
+impl Params for ChatSetAccountParams {
+    const STRICT: &'static [&'static str] = &["muted", "paused", "wallpaper"];
+}
+
+/// `chat.leave`: leave a chat, which goes from the list.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatLeaveParams {
+    pub account_id: String,
+    pub chat_id: i64,
+}
+
+impl Params for ChatLeaveParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.verify`: have this device trusted, a step at a time.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatVerifyParams {
+    pub account_id: String,
+    /// `start` to compare emoji with another device of the account, or answer
+    /// the one that asks; `poll`, `same`, `different` or `cancel` after that, or `cancel` alone to turn it down; or
+    /// `key` with the account's recovery key.
+    pub input: String,
+    #[serde(default)]
+    pub value: String,
+}
+
+impl Params for ChatVerifyParams {
+    const STRICT: &'static [&'static str] = &["value"];
+}
+
+/// `chat.search`: messages with these words, in the chats of one account, or
+/// of all.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSearchParams {
+    #[serde(default)]
+    pub account_id: String,
+    pub query: String,
+}
+
+/// `chat.send`: write in a chat.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSendParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    pub text: String,
+    /// The message it answers, or 0.
+    #[serde(default)]
+    pub reply_to: i64,
+    /// The thread it goes to, as a message names it, or empty.
+    #[serde(default)]
+    pub thread: String,
+    /// What to send with it, each file in a message of its own.
+    #[serde(default)]
+    pub files: Vec<ChatSendFile>,
+    /// Whether marks in the text, as in `**bold**`, are formatting.
+    #[serde(default)]
+    pub markup: bool,
+    /// Who the names in the text are.
+    #[serde(default)]
+    pub mentions: Vec<ChatMention>,
+}
+
+impl Params for ChatSendParams {
+    const STRICT: &'static [&'static str] = &["reply_to", "thread", "files", "markup", "mentions"];
+}
+
+/// `chat.forward`: send a message on to another chat, of this account or of
+/// another, once its attachments are here. Text and attachments go as new
+/// messages where the service can't say whose they were.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatForwardParams {
+    pub account_id: String,
+    pub message_id: i64,
+    pub to_account_id: String,
+    pub to_chat_id: i64,
+}
+
+impl Params for ChatForwardParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
+/// back. It takes the place of the one before, and `chat.send` removes it.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSaveDraftParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    /// The thread it is for, as a message names it, or empty.
+    #[serde(default)]
+    pub thread: String,
+    /// Without text or a message it answers, there is no draft.
+    pub text: String,
+    /// The message it answers, or 0.
+    #[serde(default)]
+    pub reply_to: i64,
+    /// Who the names in the text are.
+    #[serde(default)]
+    pub mentions: Vec<ChatMention>,
+}
+
+impl Params for ChatSaveDraftParams {
+    const STRICT: &'static [&'static str] = &["thread", "reply_to", "mentions"];
+}
+
+/// Somebody named in a text.
+#[derive(Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMention {
+    /// As it is in the text, wherever it is.
+    pub text: String,
+    /// As `chat.members` has it.
+    pub id: String,
+}
+
+/// `chat.typing`: tell the others in a chat that the user is writing, every few
+/// seconds, or has stopped. Never fails for that alone.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatTypingParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    pub typing: bool,
+}
+
+impl Params for ChatTypingParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.members`: whom to mention, for what was typed of a name. Or who is in
+/// the chat.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMembersParams {
+    pub account_id: String,
+    pub chat_id: i64,
+    #[serde(default)]
+    pub typed: String,
+    /// Everybody whose name fits, this account as well, or as many as the
+    /// service lists. Without it, the few likeliest to be mentioned.
+    #[serde(default)]
+    pub all: bool,
+}
+
+impl Params for ChatMembersParams {
+    const STRICT: &'static [&'static str] = &["typed", "all"];
+}
+
+/// A file on this machine, which is copied.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatSendFile {
+    pub path: String,
+    pub name: String,
+    pub mime: String,
+    /// In pixels, for a picture, or 0 when unknown.
+    #[serde(default)]
+    pub width: i32,
+    #[serde(default)]
+    pub height: i32,
+}
+
+/// `chat.download`: fetch an attachment, unless it is here.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatDownloadParams {
+    pub account_id: String,
+    pub message_id: i64,
+    /// Which of the message's attachments, from 0.
+    pub index: usize,
+    /// The attachment's id: an edit can put another in its place.
+    pub id: String,
+}
+
+impl Params for ChatDownloadParams {}
+
+/// `chat.edit`: change a message this account sent.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatEditParams {
+    pub account_id: String,
+    pub message_id: i64,
+    pub text: String,
+    /// Whether the text is what the message's `source` was made into, and not
+    /// its words alone.
+    #[serde(default)]
+    pub markup: bool,
+    /// Who the names put in are.
+    #[serde(default)]
+    pub mentions: Vec<ChatMention>,
+}
+
+impl Params for ChatEditParams {
+    const STRICT: &'static [&'static str] = &["markup", "mentions"];
+}
+
+/// `chat.delete`: delete a message, here or for everyone in the chat.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatDeleteParams {
+    pub account_id: String,
+    pub message_id: i64,
+    pub for_everyone: bool,
+}
+
+impl Params for ChatDeleteParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.react`: add or take back a reaction.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatReactParams {
+    pub account_id: String,
+    pub message_id: i64,
+    /// The emoji.
+    pub key: String,
+    pub added: bool,
+}
+
+impl Params for ChatReactParams {
+    const STRICT: &'static [&'static str] = &[];
+}
+
+/// `chat.markRead` (everything up to a message), `chat.resend` and
+/// `chat.discard` (one that failed).
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChatMessageParams {
+    pub account_id: String,
+    pub message_id: i64,
+}
+
+impl Params for ChatMessageParams {
+    const STRICT: &'static [&'static str] = &[];
 }

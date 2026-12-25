@@ -804,6 +804,793 @@ data class CertificateProbe(
     val certificate: CertInfo,
 )
 
+@Serializable
+data class Chat(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val id: Long = 0L,
+    /** `direct`, `group` or `channel`. */
+    val kind: String = "",
+    val title: String = "",
+    /**
+     * Whether it is this account's chat with itself, which services have
+     * names of their own for.
+     */
+    @SerialName("to_self")
+    val toSelf: Boolean = false,
+    /**
+     * Where its picture is, as with `ChatMedia::file`, or empty. That of the
+     * other person in a chat with one.
+     */
+    val avatar: String = "",
+    val unread: Long = 0L,
+    val muted: Boolean = false,
+    /** Whether only mentions of this account are announced. */
+    @SerialName("mentions_only")
+    val mentionsOnly: Boolean = false,
+    /** How many of the unread messages mention this account. */
+    @SerialName("unread_mentions")
+    val unreadMentions: Long = 0L,
+    /**
+     * Whether this account was invited and hasn't answered: see
+     * `chat.answerInvitation`.
+     */
+    val invited: Boolean = false,
+    /** Who invited it. */
+    @SerialName("invited_by")
+    val invitedBy: String = "",
+    /**
+     * Whether a stranger began it, whom the user hasn't answered: see
+     * `chat.answerInvitation`. Until then it can only be read.
+     */
+    val request: Boolean = false,
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    /** When its newest message was sent, in milliseconds. */
+    @SerialName("last_date")
+    val lastDate: Long = 0L,
+    @SerialName("last_message")
+    val lastMessage: ChatPreview? = null,
+    /**
+     * The beginning of what was written in it and not sent, or empty. Threads
+     * have drafts of their own: see `ChatPage::draft`.
+     */
+    val draft: String = "",
+    @SerialName("can_send")
+    val canSend: Boolean = false,
+    @SerialName("can_send_files")
+    val canSendFiles: Boolean = false,
+    @SerialName("can_reply")
+    val canReply: Boolean = false,
+    @SerialName("can_react")
+    val canReact: Boolean = false,
+    @SerialName("can_edit")
+    val canEdit: Boolean = false,
+    @SerialName("can_delete")
+    val canDelete: Boolean = false,
+    @SerialName("can_delete_others")
+    val canDeleteOthers: Boolean = false,
+    @SerialName("can_delete_for_me")
+    val canDeleteForMe: Boolean = false,
+    /** Whether any message can begin a thread, for those who may write. */
+    @SerialName("can_start_threads")
+    val canStartThreads: Boolean = false,
+    /** Whether this account is in it, and not only was. */
+    val joined: Boolean = false,
+)
+
+@Serializable
+data class ChatAccount(
+    val id: String = "",
+    /** `telegram`, `signal` or `matrix`. */
+    val service: String = "",
+    val name: String = "",
+    /**
+     * Unread messages, leaving out muted and archived chats. Only the mentions
+     * where only those are announced; an invitation counts as one.
+     */
+    val unread: Long = 0L,
+    /** Why it isn't syncing, or empty. */
+    val problem: String = "",
+    /** Whether it needs signing in to again. */
+    @SerialName("signed_out")
+    val signedOut: Boolean = false,
+    /** Whether its messages come without notifications. */
+    val muted: Boolean = false,
+    /**
+     * Whether it is disconnected because the user wants that. Nothing can be
+     * done with it but reading.
+     */
+    val paused: Boolean = false,
+    /** Whether Meron can get attachments from this service. */
+    @SerialName("can_download")
+    val canDownload: Boolean = false,
+    /** Whether `chat.join` works for it. */
+    @SerialName("can_join")
+    val canJoin: Boolean = false,
+    /** What `chat.set` can change. */
+    @SerialName("can_mute")
+    val canMute: Boolean = false,
+    @SerialName("can_pin")
+    val canPin: Boolean = false,
+    @SerialName("can_archive")
+    val canArchive: Boolean = false,
+    /**
+     * Whether `chat.leave` works for groups and channels, and for chats with
+     * one person.
+     */
+    @SerialName("can_leave")
+    val canLeave: Boolean = false,
+    @SerialName("can_leave_direct")
+    val canLeaveDirect: Boolean = false,
+    /** Whether messages can have links under other words, and quotes, in them. */
+    @SerialName("can_quote")
+    val canQuote: Boolean = false,
+    /**
+     * Whether others can know that this device is the account's: `verified`,
+     * `unverified`, `asked` while another device of the account asks to
+     * compare, or empty where there is no such thing. See `chat.verify`.
+     */
+    val trust: String = "",
+    /**
+     * Whether older messages stay closed until `chat.verify` gets the
+     * account's recovery key.
+     */
+    val locked: Boolean = false,
+    /** Where its picture is, as with `ChatMedia::file`, or empty. */
+    val avatar: String = "",
+    /** The background of its chats, if one was picked. */
+    val wallpaper: ChatWallpaper? = null,
+)
+
+/** The chat accounts, and the services another can be added on. */
+@Serializable
+data class ChatAccounts(
+    /** Empty where chat isn't available. */
+    val services: List<String> = emptyList(),
+    val accounts: List<ChatAccount> = emptyList(),
+)
+
+/**
+ * `chat.answerInvitation`: join a chat this account was invited to, or don't.
+ * Or take up the chat a stranger began, or delete it.
+ */
+@Serializable
+data class ChatAnswerParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val accept: Boolean,
+    /** Whether to hear nothing from that stranger, or group, again. */
+    val block: Boolean? = null,
+)
+
+/** `chat.delete`: delete a message, here or for everyone in the chat. */
+@Serializable
+data class ChatDeleteParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    @SerialName("for_everyone")
+    val forEveryone: Boolean,
+)
+
+/** `chat.download`: fetch an attachment, unless it is here. */
+@Serializable
+data class ChatDownloadParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    /** Which of the message's attachments, from 0. */
+    val index: Long,
+    /** The attachment's id: an edit can put another in its place. */
+    val id: String,
+)
+
+/** What was written and not sent: see `chat.saveDraft`. */
+@Serializable
+data class ChatDraft(
+    val text: String = "",
+    /** Who the names in the text are. */
+    val mentions: List<ChatMention> = emptyList(),
+    /** The message it answers. */
+    @SerialName("reply_to")
+    val replyTo: ChatMessage? = null,
+)
+
+/** `chat.edit`: change a message this account sent. */
+@Serializable
+data class ChatEditParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    val text: String,
+    /**
+     * Whether the text is what the message's `source` was made into, and not
+     * its words alone.
+     */
+    val markup: Boolean = false,
+    /** Who the names put in are. */
+    val mentions: List<ChatMention> = emptyList(),
+)
+
+@Serializable
+data class ChatEmoji(
+    val symbol: String = "",
+    /** In English, the same in every app. */
+    val name: String = "",
+)
+
+/** `chat.fetch`: get messages that aren't stored from the service. */
+@Serializable
+data class ChatFetchParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    /** The message they come right before, or 0 for the newest. */
+    val before: Long = 0L,
+    /** A thread to get instead, as a message names it. */
+    val thread: String = "",
+)
+
+/** A file that is here. */
+@Serializable
+data class ChatFile(
+    /** See `ChatMedia::file`. */
+    val file: String = "",
+)
+
+/** A space or folder of one account. */
+@Serializable
+data class ChatFolder(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val id: Long = 0L,
+    val title: String = "",
+    /** The chats in it, some of which may not be in the list. */
+    @SerialName("chat_ids")
+    val chatIds: List<Long> = emptyList(),
+)
+
+/**
+ * `chat.forward`: send a message on to another chat, of this account or of
+ * another, once its attachments are here. Text and attachments go as new
+ * messages where the service can't say whose they were.
+ */
+@Serializable
+data class ChatForwardParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    @SerialName("to_account_id")
+    val toAccountId: String,
+    @SerialName("to_chat_id")
+    val toChatId: Long,
+)
+
+/** A message found by its words. */
+@Serializable
+data class ChatHit(
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("chat_id")
+    val chatId: Long = 0L,
+    @SerialName("message_id")
+    val messageId: Long = 0L,
+    @SerialName("chat_title")
+    val chatTitle: String = "",
+    /** See `Chat::to_self`. */
+    @SerialName("to_self")
+    val toSelf: Boolean = false,
+    @SerialName("sender_name")
+    val senderName: String = "",
+    val date: Long = 0L,
+    val text: String = "",
+)
+
+@Serializable
+data class ChatHits(
+    val hits: List<ChatHit> = emptyList(),
+)
+
+/**
+ * `chat.join`: join a chat by its address, or a link to it, or begin one with
+ * somebody by theirs.
+ */
+@Serializable
+data class ChatJoinParams(
+    @SerialName("account_id")
+    val accountId: String,
+    val address: String,
+)
+
+/** The chat an action led to. */
+@Serializable
+data class ChatJoined(
+    /** 0 if there is nothing to show, as for a space. */
+    @SerialName("chat_id")
+    val chatId: Long = 0L,
+)
+
+/** `chat.leave`: leave a chat, which goes from the list. */
+@Serializable
+data class ChatLeaveParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+)
+
+/** What a link leads to. Any of the words can be empty. */
+@Serializable
+data class ChatLinkPreview(
+    val url: String = "",
+    val site: String = "",
+    val title: String = "",
+    val description: String = "",
+    /** `chat.download` has it after the message's attachments. */
+    val picture: ChatMedia? = null,
+)
+
+@Serializable
+data class ChatList(
+    /** Invitations first, then pinned, then by newest message. */
+    val chats: List<Chat> = emptyList(),
+    val folders: List<ChatFolder> = emptyList(),
+)
+
+/** `chat.list`: the chats of one account, or of all. */
+@Serializable
+data class ChatListParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val archived: Boolean = false,
+)
+
+@Serializable
+data class ChatMedia(
+    /** Tells it from another that takes its place in an edit. */
+    val id: String = "",
+    /** `photo`, `video`, `audio`, `voice`, `sticker`, `animation` or `file`. */
+    val kind: String = "",
+    val name: String = "",
+    val mime: String = "",
+    val size: Long = 0L,
+    /** In pixels, or 0 when unknown. */
+    val width: Int = 0,
+    val height: Int = 0,
+    @SerialName("duration_ms")
+    val durationMs: Long = 0L,
+    /** Whether the sender covered it, to be shown only on request. */
+    val spoiler: Boolean = false,
+    /**
+     * What to ask for under `/media/`, or empty when the file isn't here:
+     * see `chat.download`.
+     */
+    val file: String = "",
+)
+
+@Serializable
+data class ChatMember(
+    /** As `mentions` takes it, or empty where the text is enough. */
+    val id: String = "",
+    val name: String = "",
+    /** What tells them from others of that name, or empty. */
+    val handle: String = "",
+    /** What to put in the message. */
+    val text: String = "",
+    /** As `chat.writeTo` takes it. */
+    val actor: String = "",
+    @SerialName("is_self")
+    val isSelf: Boolean = false,
+    /** As `ChatMessage::sender_avatar`, if it is here already. */
+    val avatar: String = "",
+)
+
+/** Whom to mention. */
+@Serializable
+data class ChatMembers(
+    val members: List<ChatMember> = emptyList(),
+    /** Whether that is everybody, as far as was asked for all. */
+    val complete: Boolean = false,
+)
+
+/**
+ * `chat.members`: whom to mention, for what was typed of a name. Or who is in
+ * the chat.
+ */
+@Serializable
+data class ChatMembersParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val typed: String = "",
+    /**
+     * Everybody whose name fits, this account as well, or as many as the
+     * service lists. Without it, the few likeliest to be mentioned.
+     */
+    val all: Boolean = false,
+)
+
+/** Somebody named in a text. */
+@Serializable
+data class ChatMention(
+    /** As it is in the text, wherever it is. */
+    val text: String = "",
+    /** As `chat.members` has it. */
+    val id: String = "",
+)
+
+@Serializable
+data class ChatMessage(
+    val id: Long = 0L,
+    /** Tells senders apart; empty when unknown. */
+    @SerialName("sender_id")
+    val senderId: String = "",
+    @SerialName("sender_name")
+    val senderName: String = "",
+    /** Where the sender's picture is, as with `ChatMedia::file`, or empty. */
+    @SerialName("sender_avatar")
+    val senderAvatar: String = "",
+    val outgoing: Boolean = false,
+    /** In milliseconds. */
+    val date: Long = 0L,
+    val edited: Boolean = false,
+    /**
+     * `ok`, `undecryptable`, or for this account's own: `pending`, `failed`
+     * or `uncertain`, when nobody can tell whether it was sent.
+     */
+    val state: String = "",
+    /** Why sending failed, or empty. */
+    val error: String = "",
+    /** Whether anybody else has read it, for this account's own. */
+    val seen: Boolean = false,
+    val runs: List<ChatTextRun> = emptyList(),
+    /**
+     * What one would type for this text with its formatting, for this
+     * account's own. Empty where only the words themselves can be changed.
+     */
+    val source: String = "",
+    val media: List<ChatMedia> = emptyList(),
+    /** What a link in it leads to. */
+    val preview: ChatLinkPreview? = null,
+    val notice: ChatNotice? = null,
+    /** A kind of message Meron can't show, or empty. */
+    val unsupported: String = "",
+    /** Whether it is from another chat. */
+    val forwarded: Boolean = false,
+    /** Who said it there first, or empty when that isn't known. */
+    @SerialName("forwarded_from")
+    val forwardedFrom: String = "",
+    /** Whether `chat.forward` takes it. */
+    @SerialName("can_forward")
+    val canForward: Boolean = false,
+    @SerialName("reply_to")
+    val replyTo: ChatQuote? = null,
+    val reactions: List<ChatReaction> = emptyList(),
+    /**
+     * The thread it is in, or else the one it began or would begin: what to
+     * ask `chat.messages` for. Empty where there are none.
+     */
+    val thread: String = "",
+    /** Whether it is an answer in that thread. */
+    @SerialName("in_thread")
+    val inThread: Boolean = false,
+    /** How many answers the thread it began has. */
+    val replies: Long = 0L,
+    /**
+     * Whether the service has messages right before this one that aren't
+     * here.
+     */
+    @SerialName("missing_before")
+    val missingBefore: Boolean = false,
+)
+
+/**
+ * `chat.markRead` (everything up to a message), `chat.resend` and
+ * `chat.discard` (one that failed).
+ */
+@Serializable
+data class ChatMessageParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+)
+
+/** `chat.messages`: a page of a chat, from what is stored. */
+@Serializable
+data class ChatMessagesParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    /** The last page's `next`, or empty for the newest messages. */
+    val before: String = "",
+    /** Only a thread, as a message names it, or empty for everything. */
+    val thread: String = "",
+    val limit: Long = 50L,
+)
+
+/** Something that happened in a chat. */
+@Serializable
+data class ChatNotice(
+    val kind: String = "",
+    /** Who it is about, besides the sender. */
+    val names: List<String> = emptyList(),
+    /** Such as a new title. */
+    val detail: String = "",
+)
+
+/** A page of a chat's messages, newest first. */
+@Serializable
+data class ChatPage(
+    /** The chat itself, or null when it is gone. */
+    val chat: Chat? = null,
+    val messages: List<ChatMessage> = emptyList(),
+    /** Asks for the next, older page; empty when nothing older is stored. */
+    val next: String = "",
+    /** Whether the service has newer messages than the newest one here. */
+    @SerialName("missing_newest")
+    val missingNewest: Boolean = false,
+    /** What was being written here, with the newest messages only. */
+    val draft: ChatDraft? = null,
+)
+
+/** A chat's newest message, in a line. */
+@Serializable
+data class ChatPreview(
+    val text: String = "",
+    @SerialName("sender_name")
+    val senderName: String = "",
+    val outgoing: Boolean = false,
+    /** See `ChatMessage::state`. */
+    val state: String = "",
+    /**
+     * What it is when it has no words: a kind of attachment, of notice, or
+     * of message Meron can't show. Empty for text.
+     */
+    val kind: String = "",
+)
+
+@Serializable
+data class ChatQuote(
+    /** 0 when the message isn't here. */
+    @SerialName("message_id")
+    val messageId: Long = 0L,
+    /** The chat it is in, which can be another one. */
+    @SerialName("chat_id")
+    val chatId: Long = 0L,
+    @SerialName("sender_name")
+    val senderName: String = "",
+    val outgoing: Boolean = false,
+    val text: String = "",
+)
+
+/** `chat.react`: add or take back a reaction. */
+@Serializable
+data class ChatReactParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("message_id")
+    val messageId: Long,
+    /** The emoji. */
+    val key: String,
+    val added: Boolean,
+)
+
+@Serializable
+data class ChatReaction(
+    val key: String = "",
+    val count: Long = 0L,
+    val mine: Boolean = false,
+)
+
+/**
+ * `chat.saveDraft`: keep what is being written, for `chat.messages` to bring
+ * back. It takes the place of the one before, and `chat.send` removes it.
+ */
+@Serializable
+data class ChatSaveDraftParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    /** The thread it is for, as a message names it, or empty. */
+    val thread: String = "",
+    /** Without text or a message it answers, there is no draft. */
+    val text: String,
+    /** The message it answers, or 0. */
+    @SerialName("reply_to")
+    val replyTo: Long = 0L,
+    /** Who the names in the text are. */
+    val mentions: List<ChatMention> = emptyList(),
+)
+
+/**
+ * `chat.search`: messages with these words, in the chats of one account, or
+ * of all.
+ */
+@Serializable
+data class ChatSearchParams(
+    @SerialName("account_id")
+    val accountId: String = "",
+    val query: String,
+)
+
+/** A file on this machine, which is copied. */
+@Serializable
+data class ChatSendFile(
+    val path: String,
+    val name: String,
+    val mime: String,
+    /** In pixels, for a picture, or 0 when unknown. */
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+/** `chat.send`: write in a chat. */
+@Serializable
+data class ChatSendParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val text: String,
+    /** The message it answers, or 0. */
+    @SerialName("reply_to")
+    val replyTo: Long = 0L,
+    /** The thread it goes to, as a message names it, or empty. */
+    val thread: String = "",
+    /** What to send with it, each file in a message of its own. */
+    val files: List<ChatSendFile> = emptyList(),
+    /** Whether marks in the text, as in `**bold**`, are formatting. */
+    val markup: Boolean = false,
+    /** Who the names in the text are. */
+    val mentions: List<ChatMention> = emptyList(),
+)
+
+/**
+ * `chat.setAccount`: change how Meron treats an account, on this computer only.
+ * What is left out stays.
+ */
+@Serializable
+data class ChatSetAccountParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /** Whether to leave out notifications. */
+    val muted: Boolean? = null,
+    /** Whether to stay disconnected: nothing comes in and nothing goes out. */
+    val paused: Boolean? = null,
+    /** The background of its chats. The preset `plain` is the one without any. */
+    val wallpaper: ChatWallpaper? = null,
+)
+
+/**
+ * `chat.set`: change where a chat is listed and whether it is announced, on
+ * all of the account's devices. What is left out stays.
+ */
+@Serializable
+data class ChatSetParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val muted: Boolean? = null,
+    val pinned: Boolean? = null,
+    val archived: Boolean? = null,
+)
+
+/**
+ * `chat.signIn`: the next step in adding a chat account. Not printable: `value`
+ * may be a password.
+ */
+@Serializable
+data class ChatSignInParams(
+    /** `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers. */
+    val input: String,
+    /** What to sign in to, to start. */
+    val service: String = "",
+    /** Which attempt, after that. */
+    val attempt: String = "",
+    val value: String = "",
+)
+
+/** What signing in to a chat service asks for next. */
+@Serializable
+data class ChatSignInStep(
+    /** Names this attempt in the next request. The account's id once done. */
+    val attempt: String = "",
+    /**
+     * `qr`, `phone`, `code`, `password`, `server`, `username`, `browser` or
+     * `done`.
+     */
+    val kind: String = "",
+    /**
+     * What to show with it: the code to scan, where a login code was sent, a
+     * password's hint, or the page to open.
+     */
+    val detail: String = "",
+    /**
+     * Whether signing in on a web page is another way, for a `username` or
+     * `password`.
+     */
+    val browser: Boolean = false,
+)
+
+/** `chat.signOut`: end a chat account's session and forget its messages. */
+@Serializable
+data class ChatSignOutParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /** Forget them even if the service can't be told. */
+    val anyway: Boolean = false,
+)
+
+/** A piece of a message's text with one look. */
+@Serializable
+data class ChatTextRun(
+    val text: String = "",
+    /**
+     * `bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `code`,
+     * `pre`, `quote`, `link` and `mention`.
+     */
+    val styles: List<String> = emptyList(),
+    /** Where a link goes. */
+    val url: String = "",
+    /** Whom a mention means, as `chat.writeTo` takes it. */
+    val actor: String = "",
+)
+
+/**
+ * `chat.typing`: tell the others in a chat that the user is writing, every few
+ * seconds, or has stopped. Never fails for that alone.
+ */
+@Serializable
+data class ChatTypingParams(
+    @SerialName("account_id")
+    val accountId: String,
+    @SerialName("chat_id")
+    val chatId: Long,
+    val typing: Boolean,
+)
+
+/** `chat.verify`: have this device trusted, a step at a time. */
+@Serializable
+data class ChatVerifyParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /**
+     * `start` to compare emoji with another device of the account, or answer
+     * the one that asks; `poll`, `same`, `different` or `cancel` after that, or `cancel` alone to turn it down; or
+     * `key` with the account's recovery key.
+     */
+    val input: String,
+    val value: String = "",
+)
+
+/** How far having this device trusted has come. */
+@Serializable
+data class ChatVerifyStep(
+    /**
+     * `idle`, `waiting` for the other device, `compare`, `confirming` while
+     * the other device has yet to agree, `done`, `cancelled`, `wrong_key`, or
+     * `unlocked` where the key only opens older messages.
+     */
+    val kind: String = "",
+    /** Why it was cancelled. */
+    val detail: String = "",
+    /** What the other device should show as well. */
+    val emoji: List<ChatEmoji> = emptyList(),
+)
+
 /** An account's conversation background. */
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -820,6 +1607,18 @@ sealed class ChatWallpaper {
         val url: String = "",
     ) : ChatWallpaper()
 }
+
+/**
+ * `chat.writeTo`: find the chat with somebody, or begin one. Fails for this
+ * account itself.
+ */
+@Serializable
+data class ChatWriteToParams(
+    @SerialName("account_id")
+    val accountId: String,
+    /** As a member or a mention has it, or a Telegram `@name`. */
+    val actor: String,
+)
 
 /** A correspondent surfaced for recipient autocomplete. */
 @Serializable

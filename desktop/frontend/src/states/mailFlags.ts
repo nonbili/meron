@@ -1,5 +1,6 @@
 import { isMergedAccount, isViewAccount } from '../lib/customViews'
-import { isSavedSearchAccount, viewFoldersOf } from './customViews'
+import { markChatsRead } from './chats'
+import { isSavedSearchAccount, viewFoldersOf, viewSourcesOf } from './customViews'
 import { batch } from '@legendapp/state'
 import type { Message } from '../types'
 import { invoke } from '../lib/bridge'
@@ -358,8 +359,9 @@ export function markAllRead() {
   return afterPendingInboxReads(accounts, () => writeAllRead(accountId, folderId, threads))
 }
 
-/** Mark every folder of the custom view `viewAccount` addresses read. */
+/** Mark every folder of the custom view `viewAccount` addresses read, and its chats. */
 export function markViewRead(viewAccount: string) {
+  void markChatsRead(viewSourcesOf(viewAccount))
   const folders = viewFoldersOf(viewAccount)
   const savedSearch = isSavedSearchAccount(viewAccount)
   const accounts = [...new Set(folders.map((folder) => folder.accountId))]

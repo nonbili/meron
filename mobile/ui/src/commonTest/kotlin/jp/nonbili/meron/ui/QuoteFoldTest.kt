@@ -26,6 +26,24 @@ class QuoteFoldTest {
     }
 
     @Test
+    fun foldsOurSignatureWithTheQuoteUnderIt() {
+        val signed = "See you Friday.\n\nPing\n\n"
+        val split = splitQuotedBody(signed + quote, foldStartWithOwnSignature(signed + quote, signed.length, "Ping"))
+
+        assertEquals("See you Friday.", split.reply)
+        assertEquals("Ping\n\nOn Mon, Jane wrote:\n> Lunch on Friday?", split.quote)
+        assertEquals(17, foldStartWithOwnSignature(signed, null, "Ping"))
+    }
+
+    @Test
+    fun foldsOnlyTheQuoteWithoutASignatureToFold() {
+        for (signature in listOf("", "Jane", "Friday.")) {
+            assertEquals(reply.length, foldStartWithOwnSignature(reply + quote, reply.length, signature))
+        }
+        assertEquals(null, foldStartWithOwnSignature("Ping", null, "Ping"))
+    }
+
+    @Test
     fun opensTheQuoteOnlyForASearchMatchInsideIt() {
         assertTrue(quoteMatchesSearch(quote, "LUNCH"))
         assertFalse(quoteMatchesSearch(quote, "see you"))

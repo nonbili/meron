@@ -1,6 +1,13 @@
+import { mixChats } from '../../lib/chatSources'
+import { chatOnScreen, openChatBeside } from '../../states/chatTabs'
+import { chatKey, chats$, serviceOf, showArchivedChats, titleOf } from '../../states/chats'
+import { viewChatsOf } from '../../states/customViews'
+import { ChatRow } from '../chats/ChatsList'
+import { serviceName, useChatLabels } from '../chats/labels'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, PointerEventHandler } from 'react'
 import { Plus, SquarePen, MoreHorizontal, Loader2 } from 'lucide-react'
+import { ChatsButton } from '../chats/ChatsButton'
 import { ScheduledMailButton } from '../scheduled/ScheduledMail'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
@@ -199,6 +206,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   // toggle narrows the same cursor-paged listing, so it does not stop paging.
   // A saved search view is a search, typed into or not.
   const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
+  const viewChats = useValue(() => viewChatsOf(ui$.selectedAccount.get()))
+  const openChatKey = useValue(chatOnScreen)
   const canLoadMore = !!threadsCursor && (!!query.trim() || savedSearch || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   useFillScroller(scrollerRef, {
@@ -250,6 +259,22 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
           : inLocalFolders
             ? t('settings.sections.noLocalFolders')
             : t('empty.pullLatestMessages')
+  const chatLabel = useChatLabels()
+  const words = query.trim().toLowerCase()
+  const shownChats = viewChats.filter(
+    (chat) =>
+      !attachmentsOnly &&
+      (filterMode === 'all' ||
+        // The open one stays, though it is read by now.
+        (filterMode === 'unread' && (chat.unread > 0 || chat.invited || chatKey(chat) === openChatKey))) &&
+      titleOf(chatLabel, chat).toLowerCase().includes(words),
+  )
+  const rows = mixChats(filteredThreads, shownChats, canLoadMore)
+  // The list may have been left at the archived ones.
+  const archivedChats = useValue(chats$.archived)
+  useEffect(() => {
+    if (archivedChats && isViewAccount(selectedAccount)) showArchivedChats(false)
+  }, [archivedChats, selectedAccount])
   const loadMoreButton = (
     <button
       className="mx-3 my-3 flex h-9 shrink-0 items-center justify-center rounded-lg border border-border text-xs font-semibold text-secondary hover:bg-hover disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer transition-colors"
@@ -411,6 +436,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                   />
                 )}
                 {/* Compose remains in the header when the side navigation is hidden. */}
+                <ChatsButton className="min-[769px]:hidden" />
                 <ScheduledMailButton className="min-[769px]:hidden" />
                 {hasSendableAccount && !isStarredView && !isRSSAccount && (
                   <IconButton
@@ -540,7 +566,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
       >
         {accounts.length === 0 && !coreMigrating ? (
           <EmptyState title={t('empty.welcomeTitle')} text={t('empty.mailSetupText')} />
-        ) : filteredThreads.length === 0 ? (
+        ) : rows.length === 0 ? (
           // An empty list mid-load is "not here yet", not "nothing here": telling
           // the user their folder is empty and then filling it a moment later is
           // the wrong answer twice. Spin until the load lands, same as the
@@ -563,7 +589,19 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
           )
         ) : (
           <>
-            {filteredThreads.map((thread) => {
+            {rows.map((row) => {
+              if (!('thread_id' in row))
+                return (
+                  <div key={chatKey(row)} className="border-b border-border/40">
+                    <ChatRow
+                      chat={row}
+                      active={chatKey(row) === openChatKey}
+                      service={serviceName(serviceOf(row.account_id))}
+                      onOpen={openChatBeside}
+                    />
+                  </div>
+                )
+              const thread = row
               const bulkItem = bulkItemFor(thread)
               return (
                 <ThreadListItem

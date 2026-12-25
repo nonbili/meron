@@ -6,7 +6,7 @@ import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.ThreadReadPage
 import jp.nonbili.meron.shared.ThreadSummary
 
-internal enum class Screen { Mail, Kanban, Tasks, Calendar, Contacts, Thread, Compose, AddAccount, Settings }
+internal enum class Screen { Mail, Kanban, Tasks, Calendar, Contacts, Chats, Thread, Compose, AddAccount, Settings }
 
 internal object AppRoutes {
     const val Mail = "mail"
@@ -14,6 +14,7 @@ internal object AppRoutes {
     const val Tasks = "tasks"
     const val Calendar = "calendar"
     const val Contacts = "contacts"
+    const val Chats = "chats"
     const val Compose = "compose"
     const val AddAccount = "add-account"
     const val Settings = "settings"
@@ -28,6 +29,7 @@ internal fun Screen.route(): String =
         Screen.Tasks -> AppRoutes.Tasks
         Screen.Calendar -> AppRoutes.Calendar
         Screen.Contacts -> AppRoutes.Contacts
+        Screen.Chats -> AppRoutes.Chats
         Screen.Thread -> AppRoutes.Mail
         Screen.Compose -> AppRoutes.Compose
         Screen.AddAccount -> AppRoutes.AddAccount
@@ -41,6 +43,7 @@ internal fun appRouteToScreen(route: String?): Screen? =
         AppRoutes.Tasks -> Screen.Tasks
         AppRoutes.Calendar -> Screen.Calendar
         AppRoutes.Contacts -> Screen.Contacts
+        AppRoutes.Chats -> Screen.Chats
         AppRoutes.Compose -> Screen.Compose
         AppRoutes.AddAccount -> Screen.AddAccount
         AppRoutes.Settings -> Screen.Settings
@@ -107,6 +110,8 @@ data class NotificationThreadTarget(
     val accountId: String,
     val folder: String,
     val threadKey: String = "",
+    /** The chat to open on a chat account, instead of any mail. */
+    val chatId: Long = 0,
     val nonce: Long = currentTimeMillis(),
 )
 
@@ -229,6 +234,10 @@ internal const val CONVERSATION_FOOTER_PREF = "conversation_footer_v1"
 internal const val SWIPE_START_TO_END_PREF = "swipe_start_to_end_v1"
 internal const val SWIPE_END_TO_START_PREF = "swipe_end_to_start_v1"
 
+/** Whether swiping a message left, in a conversation, answers it instead of
+ *  moving to the next conversation. */
+internal const val SWIPE_MESSAGE_TO_REPLY_PREF = "swipe_message_to_reply_v1"
+
 /** Which actions sit on a conversation's top bar, in order (see ConversationToolbarUi.kt). */
 internal const val CONVERSATION_TOOLBAR_PREF = "conversation_toolbar_v1"
 
@@ -238,8 +247,14 @@ internal const val QUOTE_REPLIES_PREF = "quote_replies_v1"
 
 // Which addresses from mail recipient autocomplete offers: everyone, written, none.
 internal const val SUGGEST_CONTACTS_FROM_PREF = "suggest_contacts_from_v1"
+
+// Whether recipient autocomplete also searches the device's own contacts.
+internal const val SUGGEST_DEVICE_CONTACTS_PREF = "suggest_device_contacts_v1"
 internal const val NOTIFICATION_BANNER_DISMISSED_PREF = "notification_banner_dismissed_v1"
 internal const val LIVE_MAIL_PUSH_PREF = "live_mail_push_v1"
+
+/** Whether the user was asked if chats should stay connected. */
+internal const val CHAT_PUSH_ASKED_PREF = "chat_push_asked_v1"
 internal const val BACKGROUND_SYNC_ENABLED_PREF = "background_sync_enabled_v1"
 
 /** Which buttons a new-mail notification carries, as a set of the ids below.
@@ -439,6 +454,8 @@ internal data class KanbanBoardSpec(
     val avatarUrl: String = "",
     val wallpaperPresetId: String = "",
     val wallpaperUrl: String = "",
+    /** The columns of chats, with their places among all. */
+    val chatColumns: List<IndexedValue<KanbanColumnSpec>> = emptyList(),
 )
 
 internal data class KanbanColumnState(

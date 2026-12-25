@@ -5,6 +5,7 @@ import { ui$ } from './states/ui'
 import { mail$ } from './states/mail'
 import { compose$ } from './states/composeState'
 import { accounts$, mailboxesAddable } from './states/accounts'
+import { chatOnScreen } from './states/chatTabs'
 import { kanban$ } from './states/kanban'
 import { settings$ } from './states/settings'
 import { startKanbanResize, startThreadListResize } from './lib/paneResize'
@@ -49,8 +50,11 @@ import { SettingsDialog } from './components/dialog/SettingsDialog'
 import { AddFeedDialog } from './components/dialog/AddFeedDialog'
 import { FeedEditDialog } from './components/dialog/FeedEditDialog'
 import { TagDialog } from './components/dialog/TagDialog'
+import { ChatDialogs } from './components/chats/ChatDialogs'
 import { ContactsView } from './components/contacts/ContactsView'
 import { ScheduledList, ScheduledReader } from './components/scheduled/ScheduledView'
+import { ChatsList } from './components/chats/ChatsList'
+import { ChatPane } from './components/chats/ChatPane'
 import { useNarrowWindow } from './lib/useNarrowWindow'
 
 export default function App() {
@@ -62,6 +66,8 @@ export default function App() {
   const tasksPanelOpen = useValue(ui$.tasksPanelOpen)
   const calendarOpen = useValue(ui$.calendarOpen)
   const scheduledOpen = useValue(ui$.scheduledOpen)
+  const chatsOpen = useValue(ui$.chatsOpen)
+  const chatShown = !!useValue(chatOnScreen)
   const contactsOpen = useValue(ui$.contactsOpen)
   const narrow = useNarrowWindow()
   const fullContacts = contactsOpen && narrow
@@ -133,6 +139,10 @@ export default function App() {
               <ErrorBoundary label="scheduled">
                 <ScheduledList width={threadListWidth} onResizeStart={startThreadListResize} />
               </ErrorBoundary>
+            ) : chatsOpen ? (
+              <ErrorBoundary label="chats">
+                <ChatsList width={threadListWidth} onResizeStart={startThreadListResize} />
+              </ErrorBoundary>
             ) : calendarOpen ? (
               <ErrorBoundary label="calendar">
                 <CalendarView />
@@ -142,14 +152,12 @@ export default function App() {
                 boardId={activeBoardId}
                 aside={
                   <KanbanConversationPane
-                    open={showKanbanMessagePane}
+                    open={chatShown || showKanbanMessagePane}
                     widthPercent={kanbanPaneWidth}
                     resizeTitle={t('layout.resizeConversation')}
                     onResizeStart={startKanbanResize}
                   >
-                    <ErrorBoundary label="conversation">
-                      <MessagePane />
-                    </ErrorBoundary>
+                    <ErrorBoundary label="conversation">{chatShown ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
                   </KanbanConversationPane>
                 }
               />
@@ -163,13 +171,15 @@ export default function App() {
             <ErrorBoundary label="scheduled message">
               <ScheduledReader />
             </ErrorBoundary>
+          ) : !fullContacts && chatsOpen ? (
+            <ErrorBoundary label="chat">
+              <ChatPane />
+            </ErrorBoundary>
           ) : (
             !fullContacts &&
             !activeBoardId &&
             !calendarOpen && (
-              <ErrorBoundary label="conversation">
-                <MessagePane />
-              </ErrorBoundary>
+              <ErrorBoundary label="conversation">{chatShown ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
             )
           )}
 
@@ -218,6 +228,7 @@ export default function App() {
         <VerifyKeyDialog />
         <KeyLookupDialog />
         {tagThreadId && <TagDialog threadId={tagThreadId} />}
+        <ChatDialogs />
 
         <AppToast />
         <EmlExportProgress />

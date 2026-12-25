@@ -6,7 +6,7 @@ import { servedToWebBrowserKnown } from '../../lib/servedToWebBrowser'
 import { isMac } from '../../lib/shortcuts'
 import { offersMonochromeTrayIcon } from '../../lib/monochromeTrayIcon'
 import { isWindowsPlatform } from '../../lib/platform'
-import { isLocalAccountId } from '../../states/accounts'
+import { isLocalAccountId, offersMcp } from '../../states/accounts'
 import type { Account } from '../../types'
 
 /** A Settings dialog page that isn't an account or a board. */
@@ -140,7 +140,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // Pages of their own
   { page: 'rules', titleKey: 'rules.title', keywords: 'filters automation' },
   { page: 'sync', titleKey: 'sync.title', keywords: 'devices folder syncthing dropbox icloud sync' },
-  { page: 'mcp', titleKey: 'mcp.title', keywords: 'ai assistant server' },
+  { page: 'mcp', titleKey: 'mcp.title', keywords: 'ai assistant server', available: offersMcp },
   { page: 'encryption', titleKey: 'crypto.peers.nav', keywords: 'pgp openpgp s/mime smime keys' },
 
   // Calendars & tasks

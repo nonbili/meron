@@ -1,6 +1,8 @@
 import { invoke } from '../lib/bridge'
 import { isSavedSearch, viewIdOf, type CustomView, type CustomViewFolder } from '../lib/customViews'
+import type { Chat } from '../generated/protocol'
 import { accounts$ } from './accounts'
+import { chatsOf } from './chats'
 import { mail$ } from './mail'
 import { hasOnlyBootstrapInbox } from './mailFolders'
 import { hydrateSettings, settings$, settingSaved } from './settings'
@@ -17,6 +19,16 @@ export function viewFoldersOf(accountId: string): CustomViewFolder[] {
   const view = settings$.customViews.get().find((item) => item.id === id)
   return view?.folders.filter((folder) => known.has(folder.accountId) && !folderGone(folder)) ?? []
 }
+
+/** What the view `accountId` addresses lists chats of. A saved search is one of mail. */
+export function viewSourcesOf(accountId: string): CustomViewFolder[] {
+  const id = viewIdOf(accountId)
+  const view = id ? settings$.customViews.get().find((item) => item.id === id) : undefined
+  return view && !isSavedSearch(view) ? view.folders : []
+}
+
+/** The chats that view lists. */
+export const viewChatsOf = (accountId: string): Chat[] => chatsOf(viewSourcesOf(accountId))
 
 /** Whether `accountId` addresses a view that is a saved search. */
 export function isSavedSearchAccount(accountId: string): boolean {

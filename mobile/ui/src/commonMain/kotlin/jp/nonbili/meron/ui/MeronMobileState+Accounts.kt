@@ -632,7 +632,6 @@ internal fun MeronMobileState.saveAppSignature(html: String) {
     }
     val previous = appSignatureHtml
     appSignatureHtml = html
-    reseedUntouchedQuickReply()
     scope.launch {
         runCatching {
             withContext(ioDispatcher) {
@@ -645,7 +644,6 @@ internal fun MeronMobileState.saveAppSignature(html: String) {
             }
         }.onFailure {
             appSignatureHtml = previous
-            reseedUntouchedQuickReply()
             status = trsError("mobile.status.signatureUpdateFailed", it)
         }
     }
@@ -666,10 +664,7 @@ internal fun MeronMobileState.saveAccountSignature(
                 requireCoreOk(MobileMailCommandClient(core).setAccountSignature(AccountSignatureParams(account.id, spec)))
             }
         }.onSuccess {
-            // Joined, not fired and forgotten: the reseed below resolves the
-            // signature off coreAccounts, which this refresh is what updates.
-            listAccounts()?.join()
-            reseedUntouchedQuickReply()
+            listAccounts()
         }.onFailure {
             status = trsError("mobile.status.signatureUpdateFailed", it)
         }

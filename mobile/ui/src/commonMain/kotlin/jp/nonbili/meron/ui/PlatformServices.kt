@@ -1,6 +1,7 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import jp.nonbili.meron.shared.ContactSuggestion
 
 /** Platform services for the current composition, provided by the root. */
 val LocalPlatformServices = staticCompositionLocalOf<PlatformServices> { error("PlatformServices not provided") }
@@ -31,6 +32,52 @@ enum class AttachmentOpenResult {
     Blocked,
 }
 
+/** The contacts kept on the device, which the user has to let the app read. */
+interface DeviceContacts {
+    /** Whether the user lets the app read them now; they may take it back in
+     *  the system settings at any time. */
+    fun allowed(): Boolean
+
+    /** Asks the user, and hands [onResult] the answer on the main thread. The
+     *  system answers no by itself once the user has refused for good. */
+    fun requestAccess(onResult: (Boolean) -> Unit)
+
+    /** Up to [limit] addresses whose contact's name or address matches
+     *  [query]. Blocks, so never call it on the main thread. */
+    fun search(
+        query: String,
+        limit: Int,
+    ): List<ContactSuggestion>
+}
+
+/** The microphone, recording one AAC file (.m4a) at a time. Main thread only. */
+interface VoiceRecorder {
+    /** Whether the user lets the app record now. */
+    fun allowed(): Boolean
+
+    /** Asks the user, and hands [onResult] the answer on the main thread. The
+     *  system answers no by itself once the user has refused for good. */
+    fun requestAccess(onResult: (Boolean) -> Unit)
+
+    /** Whether a recording started goes on; the system may end it by itself. */
+    val running: Boolean
+
+    /** Throws if the microphone can't be used. */
+    fun start()
+
+    /** Ends the recording and answers with the file's bytes. Throws if there is
+     *  nothing to keep; the recording is over all the same. */
+    fun stop(): ByteArray
+
+    /** Ends the recording, if any, and drops it. */
+    fun cancel()
+
+    companion object {
+        const val SAMPLE_RATE = 44_100
+        const val BIT_RATE = 64_000
+    }
+}
+
 /** Platform actions the shared UI triggers but cannot perform itself. Provided by
  *  each host (Android Activity, iOS UIViewController). */
 interface PlatformServices {
@@ -39,6 +86,12 @@ interface PlatformServices {
     fun tryOpenUrl(url: String): Boolean = runCatching { openUrl(url) }.isSuccess
 
     val mailTranslator: MailTranslator? get() = null
+
+    /** Null where the host has no contacts to read. */
+    val deviceContacts: DeviceContacts? get() = null
+
+    /** Null where the host has no microphone to record with. */
+    val voiceRecorder: VoiceRecorder? get() = null
 
     fun openOAuthUrl(
         url: String,
@@ -104,6 +157,12 @@ interface PlatformServices {
         mimeTypes: List<String>,
         onPicked: (PickedFile?) -> Unit,
     )
+
+    /** Several at once where the platform can; none when it was cancelled. */
+    fun pickFiles(
+        mimeTypes: List<String>,
+        onPicked: (List<PickedFile>) -> Unit,
+    ) = pickFile(mimeTypes) { onPicked(listOfNotNull(it)) }
 
     fun pickImage(onPicked: (PickedFile?) -> Unit)
 }

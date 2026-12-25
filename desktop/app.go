@@ -112,6 +112,10 @@ type App struct {
 	notificationClickListened bool
 	pendingNotificationClicks []map[string]string
 
+	// What to do to the chats' notifications, in order.
+	chatNotificationsOnce sync.Once
+	chatNotifications     chan<- func(*chatNotifications)
+
 	updaterOnce        sync.Once
 	updater            *updater
 	updateChannelOnce  sync.Once
@@ -330,6 +334,32 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		return nil, a.engineUnavailable()
 	},
 	"mail.markStarred": answer(map[string]any{"ok": true}),
+	"chat.accounts":    answer(map[string]any{"services": []any{}, "accounts": []any{}}),
+	// The rest of chat is the core's.
+	"chat.signIn":           waitsForCore,
+	"chat.signOut":          waitsForCore,
+	"chat.list":             waitsForCore,
+	"chat.messages":         waitsForCore,
+	"chat.fetch":            waitsForCore,
+	"chat.search":           waitsForCore,
+	"chat.download":         waitsForCore,
+	"chat.edit":             waitsForCore,
+	"chat.delete":           waitsForCore,
+	"chat.react":            waitsForCore,
+	"chat.markRead":         waitsForCore,
+	"chat.resend":           waitsForCore,
+	"chat.discard":          waitsForCore,
+	"chat.join":             waitsForCore,
+	"chat.writeTo":          waitsForCore,
+	"chat.answerInvitation": waitsForCore,
+	"chat.members":          waitsForCore,
+	"chat.forward":          waitsForCore,
+	"chat.saveDraft":        waitsForCore,
+	"chat.typing":           waitsForCore,
+	"chat.set":              waitsForCore,
+	"chat.setAccount":       waitsForCore,
+	"chat.leave":            waitsForCore,
+	"chat.verify":           waitsForCore,
 	// The outbox is the core's: nothing to show or change without it.
 	"scheduled.list":       waitsForCore,
 	"scheduled.read":       waitsForCore,
@@ -532,6 +562,9 @@ func (a *App) InvokeContext(ctx context.Context, command string, payload map[str
 	if err == nil && windowMailMutations[command] && a.hasThreadWindows() {
 		wailsRuntime.EventsEmit(a.ctx, "mail.windowChanged", windowMailChangeDetail(payload))
 	}
+	if err == nil && command == "chat.saveDraft" && a.hasThreadWindows() {
+		wailsRuntime.EventsEmit(a.ctx, "chat.draftSaved", map[string]any{"account_id": payload["account_id"], "chat_id": payload["chat_id"]})
+	}
 	if notify, _ := payload["notify_windows"].(bool); err == nil && command == "app.prefsSet" && notify && a.hasThreadWindows() {
 		if key, ok := payload["key"].(string); ok {
 			wailsRuntime.EventsEmit(a.ctx, "configuration.changed", map[string]any{"keys": []string{key}, "session": payload["session"]})
@@ -539,6 +572,9 @@ func (a *App) InvokeContext(ctx context.Context, command string, payload map[str
 	}
 	if err == nil && notifyReconcileCommands[command] {
 		a.requestNotificationReconcile()
+	}
+	if step, ok := result.(map[string]any); ok && command == "chat.signIn" && step["kind"] == "done" {
+		_, _ = afterAccountAdded(nil, err)
 	}
 	elapsed := time.Since(start)
 	if err == nil && quietCommands[command] && elapsed < slowInvoke {
@@ -781,6 +817,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.watchFolder(command, payload)
 	case "mail.send":
 		return a.mailSend(payload)
+	case "chat.send":
+		return a.chatSend(payload)
 	case "scheduled.create":
 		return a.mailSchedule(payload)
 	case "mail.saveDraft":

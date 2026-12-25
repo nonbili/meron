@@ -20,9 +20,11 @@ import {
   Plus,
   Trash2,
   LogOut,
+  MessageCircle,
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
+import { railOffersAllChats } from '../../states/rail'
 import { invoke } from '../../lib/bridge'
 import { showToast, ui$ } from '../../states/ui'
 import {
@@ -32,6 +34,7 @@ import {
   clampKanbanColumnWidth,
   KANBAN_COLUMN_MAX_WIDTH,
   KANBAN_COLUMN_MIN_WIDTH,
+  setAllChatsSideNavVisible,
   setUnifiedInboxSideNavVisible,
   setCalendarSideNavVisible,
 } from '../../states/settings'
@@ -68,6 +71,8 @@ export function SettingsGeneralSection() {
   const threadPreviewLine = useValue(settings$.threadPreviewLine)
   const showUnreadAccountBadge = useValue(settings$.showUnreadAccountBadge)
   const showUnifiedInbox = useValue(settings$.showUnifiedInboxInSideNav)
+  const showAllChats = useValue(settings$.showAllChatsInSideNav)
+  const offersAllChats = useValue(railOffersAllChats)
   const showCalendarInSideNav = useValue(settings$.showCalendarInSideNav)
   const calendarEnabled = useValue(settings$.calendarEnabled)
   const kanbanColumnWidth = useValue(settings$.kanbanColumnWidth)
@@ -138,6 +143,14 @@ export function SettingsGeneralSection() {
           checked={showUnifiedInbox}
           onChange={() => setUnifiedInboxSideNavVisible(!showUnifiedInbox)}
         />
+        {offersAllChats && (
+          <ToggleRow
+            icon={<MessageCircle size={15} />}
+            title={t('settings.sideNav.showAllChats')}
+            checked={showAllChats}
+            onChange={() => setAllChatsSideNavVisible(!showAllChats)}
+          />
+        )}
         {calendarEnabled && (
           <ToggleRow
             icon={<CalendarDays size={15} />}

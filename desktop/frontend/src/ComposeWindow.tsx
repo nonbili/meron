@@ -10,6 +10,7 @@ import { accounts$ } from './states/accounts'
 import { openComposeTab, updateComposeDraft } from './states/compose'
 import { compose$, newDraftMessageId } from './states/composeState'
 import { closeComposeSessionKeepingDraft } from './states/composeSessions'
+import { loadSendLater } from './states/scheduled'
 import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
 import type { Account } from './types'
 
@@ -35,6 +36,7 @@ export function ComposeWindow() {
       const [accounts, { prefs }] = await Promise.all([
         invokeRetryingTimeout<{ accounts: Account[] }>('account.list'),
         invokeRetryingTimeout<{ prefs: Record<string, unknown> }>('app.prefsGet', { keys: SETTINGS_DB_KEYS }),
+        loadSendLater(),
       ])
       hydrateSettings(prefs)
       accounts$.set(accounts.accounts)

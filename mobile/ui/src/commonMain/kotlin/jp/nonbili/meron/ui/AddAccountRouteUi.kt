@@ -96,6 +96,7 @@ internal fun AddAccountRouteContent(
             onRssDisplayNameChange = { rssDisplayName = it },
             rssAccountAdding = rssAccountAdding,
             onAddRss = ::addRssAccount,
+            chatPanel = if (chats.services.isEmpty()) null else ({ ChatSignInPanel(state) }),
         )
     }
 }

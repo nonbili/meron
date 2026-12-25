@@ -4,6 +4,10 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Meron uses the camera to scan a device sync QR code.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Meron uses the microphone to record the voice notes you attach to messages.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Meron uses your contacts to suggest recipients when you write a message.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

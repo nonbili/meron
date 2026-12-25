@@ -19,7 +19,8 @@ func meronServerCommands(t *testing.T) map[string]bool {
 	t.Helper()
 	sets := map[string]bool{
 		"workerCommands": true, "accountCommands": true, "anyHostCommands": true, "oauthCommands": true,
-		"composerAnswers": true, "gatewayAnswers": true, "pushCommands": true,
+		"composerAnswers": true, "gatewayAnswers": true, "pushCommands": true, "userCommands": true,
+		"mcpCommands": true, "chatCommands": true,
 	}
 	files, err := filepath.Glob(filepath.Join("..", "server", "*.go"))
 	if err != nil || len(files) == 0 {
@@ -107,13 +108,15 @@ func frontendCommands(t *testing.T) map[string]bool {
 var refusedOnServerPrefixes = []string{
 	// Calendars, address books and Google Tasks are this computer's.
 	"caldav.", "carddav.", "googleTasks.",
-	// OpenPGP, MCP, device sync, RSS, backups: not on a server.
-	"pgp.", "mcp.", "sync.", "rss.", "backup.",
+	// OpenPGP, device sync, RSS, backups: not on a server.
+	"pgp.", "sync.", "rss.", "backup.",
 	// The message source window reads this computer's store.
 	"source.",
 }
 
 var refusedOnServer = map[string]bool{
+	// A server's MCP access is always on, at the server's own address.
+	"mcp.enable": true, "mcp.setPort": true,
 	// Accounts on a server are mail accounts, set up by the server's rules.
 	"account.addLocal": true, "account.addRSS": true, "account.localBackup": true,
 	"account.localRestore": true, "account.localStats": true, "account.reorder": true,
@@ -126,10 +129,16 @@ var refusedOnServer = map[string]bool{
 	"calendar.exportIcs": true, "calendar.importIcs": true, "calendar.previewImport": true,
 	"contacts.exportVcf": true, "contacts.importVcf": true,
 	"mail.exportEml": true, "mail.exportEmlCancel": true, "mail.saveEml": true,
-	// Send later needs a scheduler; folder notifications are this computer's.
-	"scheduled.read": true, "mail.folderSetNotify": true,
+	// Folder notifications are this computer's.
+	"mail.folderSetNotify": true,
 	// A browser's push subscription: this app notifies by itself.
 	"notification.webSubscribe": true, "notification.webUnsubscribe": true,
+}
+
+// offOnOlderServers are answered as off by servers from before they took
+// them, or that don't offer them, and forwarded to the others.
+var offOnOlderServers = map[string]bool{
+	"scheduled.list": true, "mcp.pending": true, "chat.accounts": true, "chat.list": true,
 }
 
 func isRefusedOnServer(command string) bool {
@@ -167,7 +176,7 @@ func TestEveryPageCommandHasAPlaceOnAServer(t *testing.T) {
 		}
 		// What runs here or is refused mustn't be the server's too, but
 		// the server's own copies of the composer's file commands are.
-		if server[command] && (isRefusedOnServer(command) || offOnServer[command] != nil) {
+		if server[command] && (isRefusedOnServer(command) || (offOnServer[command] != nil && !offOnOlderServers[command])) {
 			twice = append(twice, command)
 		}
 		if places == 0 && !server[command] {

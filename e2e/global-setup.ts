@@ -36,6 +36,7 @@ export default async function globalSetup(config: FullConfig) {
     const imageBase = await startImageServer()
     const mail = await startMailServer()
     process.env.MERON_E2E_IMAP_PORT = String(mail.imapPort)
+    process.env.MERON_E2E_SMTP_PORT = String(mail.smtpPort)
     for (const message of buildSeed({ imageBase })) {
       await withImap(mail.imapPort, message.user, (imap) => imap.append(message.mailbox, message.raw, message.flags))
     }

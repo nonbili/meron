@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Image as ImageIcon } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
-import type { Account } from '../../types'
+import type { Account, ChatWallpaper } from '../../types'
 import { WALLPAPER_PRESETS, sanitizeChatWallpaper, wallpaperCss } from '../../lib/wallpapers'
 import { readFileData } from '../../lib/readFileData'
 import { setAccountChatWallpaper, writeAccountChatWallpaperFile } from '../../states/accounts'
@@ -10,9 +10,33 @@ import { SettingRow } from './AccountSettingsRows'
 
 // Chat background row; renders inside the account panel's Appearance group.
 export function AccountWallpaperCard({ account }: { account: Account }) {
+  return (
+    <WallpaperRow
+      id={account.id}
+      name={account.display_name || account.email}
+      wallpaper={account.chat_wallpaper}
+      onSelect={(next) => setAccountChatWallpaper(account.id, next)}
+    />
+  )
+}
+
+/** The same for any account, of chats too. */
+export function WallpaperRow({
+  id,
+  name,
+  wallpaper: rawWallpaper,
+  canUpload = true,
+  onSelect,
+}: {
+  id: string
+  name: string
+  wallpaper: ChatWallpaper | null | undefined
+  canUpload?: boolean
+  onSelect: (wallpaper: ChatWallpaper | null) => void | Promise<void>
+}) {
   const { t } = useTranslation()
   const [dialogOpen, setDialogOpen] = useState(false)
-  const wallpaper = sanitizeChatWallpaper(account.chat_wallpaper)
+  const wallpaper = sanitizeChatWallpaper(rawWallpaper)
 
   const presetName =
     wallpaper?.kind === 'preset'
@@ -43,19 +67,23 @@ export function AccountWallpaperCard({ account }: { account: Account }) {
           </button>
           {dialogOpen && (
             <WallpaperDialog
-              title={t('wallpaper.chatTitle', { name: account.display_name || account.email })}
-              previewName={account.display_name}
-              wallpaper={account.chat_wallpaper}
-              onSelect={(next) => setAccountChatWallpaper(account.id, next)}
-              onUploadFile={async (file) => {
-                const data = await readFileData(file)
-                const url = await writeAccountChatWallpaperFile(account.id, {
-                  name: file.name,
-                  mime: file.type,
-                  data,
-                })
-                await setAccountChatWallpaper(account.id, { kind: 'custom', url })
-              }}
+              title={t('wallpaper.chatTitle', { name })}
+              previewName={name}
+              wallpaper={rawWallpaper}
+              onSelect={onSelect}
+              onUploadFile={
+                canUpload
+                  ? async (file) => {
+                      const data = await readFileData(file)
+                      const url = await writeAccountChatWallpaperFile(id, {
+                        name: file.name,
+                        mime: file.type,
+                        data,
+                      })
+                      await onSelect({ kind: 'custom', url })
+                    }
+                  : undefined
+              }
               onClose={() => setDialogOpen(false)}
             />
           )}

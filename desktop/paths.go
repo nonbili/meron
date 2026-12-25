@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -148,7 +149,27 @@ func mediaRootForKey(key string) (string, string) {
 	if isUserMediaKey(key) {
 		return userMediaDir(), key
 	}
+	if dir, name, ok := chatFile(key); ok {
+		return dir, name
+	}
 	return mediaDir(), key
+}
+
+// chatMediaPrefix starts the keys of files attached to chat messages
+// (chats/<account>/<name>, made by the core).
+const chatMediaPrefix = "chats/"
+
+var chatFileKey = regexp.MustCompile(`^chats/([0-9a-f-]{32,36})/([0-9a-z][0-9a-z.]*)$`)
+
+// chatFile finds a chat attachment: the folder, which is next to the account's
+// database so that they go together, and the name in it. Nothing else of the
+// account's can be asked for.
+func chatFile(key string) (string, string, bool) {
+	match := chatFileKey.FindStringSubmatch(key)
+	if match == nil {
+		return "", "", false
+	}
+	return filepath.Join(appConfigDir(), "chat", match[1], "files"), match[2], true
 }
 
 func isUserMediaKey(key string) bool {

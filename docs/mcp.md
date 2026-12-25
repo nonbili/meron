@@ -5,6 +5,9 @@ behavior, and what clients can rely on. For setting it up, permissions, and
 approvals as a user, see
 [Connect an AI assistant](https://meron.im/docs/mcp).
 
+A Meron server offers the mail tools below at its own `/mcp`; what differs there
+is in [its README](../server/README.md#ai-assistants).
+
 ## Transport
 
 The endpoint is `http://127.0.0.1:43827/mcp`, using Streamable HTTP with a bearer

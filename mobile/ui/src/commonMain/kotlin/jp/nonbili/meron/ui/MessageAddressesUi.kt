@@ -129,11 +129,17 @@ internal fun MessageAddressRow(
 ) {
     val items = remember(rawList) { addressChipItems(rawList) }
     if (items.isEmpty()) return
+    // A bubble asks its content for its intrinsic width, which
+    // BoxWithConstraints cannot give, and has no label column to size.
+    if (!labelWidth.isSpecified) {
+        MessageAddressRowContent(label, items, onCopy, onComposeTo, textColor, labelWidth)
+        return
+    }
     BoxWithConstraints {
         // Past a share of the row, as on a narrow screen at a large font scale,
         // the labels wrap between words, leaving the chips room. Every row has
         // the same width, so the column stays aligned.
-        val columnWidth = if (labelWidth.isSpecified) min(labelWidth, maxWidth * 0.35f) else labelWidth
+        val columnWidth = min(labelWidth, maxWidth * 0.35f)
         MessageAddressRowContent(label, items, onCopy, onComposeTo, textColor, columnWidth)
     }
 }

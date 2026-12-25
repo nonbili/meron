@@ -33,6 +33,8 @@ type User struct {
 	// of their sessions is around (background.go); unset, the server's
 	// setting (MERON_SERVER_BACKGROUND) decides.
 	Background *bool `json:"background,omitempty"`
+	// TimeZone is the user's, as their apps last said (timezone.go).
+	TimeZone string `json:"time_zone,omitempty"`
 }
 
 // backgroundAllowed reports whether the gateway may work for user in the

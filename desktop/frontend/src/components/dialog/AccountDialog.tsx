@@ -1,4 +1,8 @@
 import { X, RefreshCw } from 'lucide-react'
+import { useValue } from '@legendapp/state/react'
+import { chats$ } from '../../states/chats'
+import { ChatSignIn } from '../chats/ChatSignIn'
+import { serviceName, useChatLabels } from '../chats/labels'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { FeedSettingsFields } from './FeedSettingsFields'
@@ -12,8 +16,9 @@ import { dialogClasses, type DialogClasses } from './accountDialogStyles'
 import { AccountDialogOAuth } from './AccountDialogOAuth'
 import { AccountDialogCustom } from './AccountDialogCustom'
 import { AccountProviderGrid } from './AccountProviderGrid'
-import { AccountProviderRail } from './AccountProviderRail'
-import { setupProviders } from './providerIcons'
+import { AccountProviderRail, ChatServiceRail } from './AccountProviderRail'
+import { AccountTabs } from './AccountTabs'
+import { setupProviders, type AccountTab } from './providerIcons'
 import { CertificateTrustPanel } from './CertificateTrustPanel'
 import { SignOutButton } from './SignOutButton'
 
@@ -33,6 +38,13 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
   // A Meron server with mail servers of its own offers one way only.
   const choice = setupProviders().length > 1
 
+  // Telegram and the like, in a tab of their own. Not in first-run setup,
+  // which is over once there is a mail account.
+  const chatLabel = useChatLabels()
+  const hasChatServices = useValue(() => chats$.services.get().length > 0)
+  const adding = useValue(chats$.adding)
+  const returning = useValue(chats$.returning)
+
   // OAuth providers sign in *and* save in one step (pollProfile saves the account
   // and closes the dialog on success), so the standalone "Save Account" button is
   // never reachable for them — the in-form sign-in button is the only CTA. Manual
@@ -42,6 +54,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
   const onClose = () => {
     if (isSetup) return
     ui$.reconnectAccountId.set('')
+    chats$.assign({ adding: null, returning: false })
     ui$.setupOpen.set(false)
   }
 
@@ -88,9 +101,27 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
     )
   }
 
-  // The in-app add-account modal: a provider rail on the left, the form for the
-  // selected provider on the right — same shape as the Settings dialog.
-  const active = setupProviders().find((p) => p.isActive(mode))
+  // The in-app add-account modal: a tab for each kind of account. In it, a rail
+  // on the left to pick a provider where there are several, and the form for it
+  // on the right — same shape as the Settings dialog.
+  const providers = setupProviders()
+  const active = providers.find((p) => p.isActive(mode))
+  const mailProviders = providers.filter((p) => p.id !== 'rss')
+  const tabs: AccountTab[] = ['mail']
+  if (hasChatServices) tabs.push('chat')
+  if (mailProviders.length < providers.length) tabs.push('rss')
+  const tab: AccountTab = !reconnecting && adding !== null ? 'chat' : mode === 'rss' ? 'rss' : 'mail'
+  const chatService = tab === 'chat' ? adding : null
+  const selectTab = (next: AccountTab) => {
+    if (next === tab) return
+    chats$.adding.set(next === 'chat' ? '' : null)
+    if (next === 'rss') setMode('rss')
+    // Back from chats, the form is as it was left.
+    else if (next === 'mail' && mode === 'rss') setMode(mailProviders[0].mode)
+  }
+  // An account that is already here has its provider.
+  const picking = !reconnecting && !(tab === 'chat' && returning)
+  const formTitle = chatService ? serviceName(chatService) : active?.label
   return (
     <Dialog
       onClose={onClose}
@@ -105,27 +136,56 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
             ? t('accounts.actions.editAccountTitle', { defaultValue: 'Account server settings' })
             : reconnecting
               ? t('accounts.actions.reconnectAccountTitle', { defaultValue: 'Reconnect account' })
-              : t('accounts.actions.addAccountTitle')}
+              : picking
+                ? t('accounts.actions.addAccountTitle')
+                : chatLabel('signInAgain')}
         </h2>
         <IconButton icon={X} iconSize={15} label={t('buttons.close')} size="sm" onClick={onClose} />
       </div>
 
+      {picking && tabs.length > 1 && <AccountTabs tabs={tabs} active={tab} onSelect={selectTab} />}
+
       {/* Body: add-account shows provider selection; reconnect already knows
             the provider, so it uses the full width for the active form. */}
-      <div className="flex h-[500px] min-h-0">
-        {!reconnecting && choice && <AccountProviderRail mode={mode} setMode={setMode} />}
+      <div
+        className="flex h-[460px] min-h-0"
+        {...(picking && tabs.length > 1
+          ? { role: 'tabpanel', id: 'account-tab-panel', 'aria-labelledby': `account-tab-${tab}` }
+          : {})}
+      >
+        {picking && tab === 'mail' && mailProviders.length > 1 && (
+          <AccountProviderRail providers={mailProviders} mode={mode} setMode={setMode} />
+        )}
+        {picking && tab === 'chat' && <ChatServiceRail />}
         <div className="flex-1 min-w-0 overflow-y-auto p-5 flex flex-col gap-4">
-          <div>
-            <h3 className="text-[0.8125rem] font-bold tracking-tight leading-tight">{active?.label}</h3>
-            <p className="text-[0.65625rem] text-secondary mt-0.5 font-medium">
-              {active ? t(active.descriptionKey, { defaultValue: active.defaultDescription }) : null}
-            </p>
-          </div>
+          {chatService !== '' && (
+            <div>
+              <h3 className="text-[0.8125rem] font-bold tracking-tight leading-tight">{formTitle}</h3>
+              {tab !== 'chat' && active && (
+                <p className="text-[0.65625rem] text-secondary mt-0.5 font-medium">
+                  {t(active.descriptionKey, { defaultValue: active.defaultDescription })}
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex flex-col gap-3.5">
-            <AccountDialogForm ctl={ctl} classes={classes} isSetup={false} />
+            {chatService ? (
+              <ChatSignIn
+                key={chatService}
+                service={chatService}
+                onDone={() => {
+                  onClose()
+                  ui$.settingsOpen.set(false)
+                }}
+              />
+            ) : tab === 'chat' ? (
+              <p className="py-8 text-center text-xs text-secondary">{chatLabel('pickService')}</p>
+            ) : (
+              <AccountDialogForm ctl={ctl} classes={classes} isSetup={false} />
+            )}
           </div>
-          <AccountDialogError error={ctl.error} />
-          {ctl.certPrompt && (
+          {tab !== 'chat' && <AccountDialogError error={ctl.error} />}
+          {tab !== 'chat' && ctl.certPrompt && (
             <CertificateTrustPanel
               prompt={ctl.certPrompt}
               onTrust={ctl.trustCertificate}
@@ -140,7 +200,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
         <Button variant="ghost" onClick={onClose}>
           {t('buttons.cancel')}
         </Button>
-        {!isOAuth && <SaveButton ctl={ctl} isSetup={false} />}
+        {!isOAuth && tab !== 'chat' && <SaveButton ctl={ctl} isSetup={false} />}
       </div>
     </Dialog>
   )

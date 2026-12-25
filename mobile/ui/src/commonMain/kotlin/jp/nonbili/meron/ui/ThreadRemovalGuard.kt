@@ -147,7 +147,12 @@ private fun MeronMobileState.suppressCachedThreads(
     )
 }
 
-internal fun MeronMobileState.suppressRemovedThread(threadId: String): ThreadRemoval = suppressCachedThreads(threadRemovalGuard.suppress(threadId)) { it.id == threadId }
+internal fun MeronMobileState.suppressRemovedThread(threadId: String): ThreadRemoval {
+    // A voice note under way is saved with its reply while the conversation is
+    // still the open one.
+    if (selectedCoreThread?.id == threadId) voiceNotes?.finish()
+    return suppressCachedThreads(threadRemovalGuard.suppress(threadId)) { it.id == threadId }
+}
 
 internal fun MeronMobileState.suppressEmptiedFolder(
     accountId: String,

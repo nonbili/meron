@@ -66,18 +66,53 @@ describe('QuickReplyComposer focus', () => {
     textarea.focus()
 
     expect(fireEvent.mouseDown(view.getByTitle('Attach files'))).toBe(false)
-    expect(fireEvent.mouseDown(view.getByTitle('Open full editor'))).toBe(false)
+    const more = view.getByTitle('More actions')
+    expect(fireEvent.mouseDown(more)).toBe(false)
+    fireEvent.click(more, { detail: 1 })
+    expect(fireEvent.mouseDown(view.getByText('Open full editor'))).toBe(false)
     expect(document.activeElement).toBe(textarea)
+  })
+
+  it('schedules the reply from the + menu', async () => {
+    const calls: { command: string; payload: any }[] = []
+    ;(window as any).go.main.App.Invoke = async (command: string, payload: unknown) => {
+      calls.push({ command, payload })
+      return {}
+    }
+    mail$.messages.set([{ ...thread, message_id: 'root@example.com' }])
+    const view = render(<QuickReplyComposer />)
+    fireEvent.click(view.getByTitle('More actions'))
+    // Nothing written yet: nothing to schedule.
+    expect(view.getByText('Send later').closest('button')!.disabled).toBe(true)
+
+    await act(async () => compose$.composer.set('See you then'))
+    fireEvent.click(view.getByText('Send later'))
+    await act(async () => {
+      fireEvent.click(view.getByText('Tomorrow morning'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+
+    const scheduled = calls.find((call) => call.command === 'scheduled.create')!
+    expect(scheduled.payload.body).toBe('See you then')
+    expect(scheduled.payload.send_at * 1000).toBeGreaterThan(Date.now())
+    expect(calls.some((call) => call.command === 'mail.send')).toBe(false)
+    expect(view.queryByText('Tomorrow morning')).toBeNull()
   })
 
   it('lets a control take the focus when the text did not have it', () => {
     const view = render(<QuickReplyComposer />)
-    expect(fireEvent.mouseDown(view.getByTitle('Attach files'))).toBe(true)
+    expect(fireEvent.mouseDown(view.getByTitle('More actions'))).toBe(true)
   })
 
   it('hands the focus back to the text when an attachment is removed from the keyboard', async () => {
     compose$.composerAttachments.set([
-      { id: 'reply-file', filename: 'notes.txt', mime: 'text/plain', size: 1, data: 'YQ==' },
+      {
+        id: 'reply-file',
+        filename: 'notes.txt',
+        mime: 'text/plain',
+        size: 1,
+        data: 'YQ==',
+      },
     ])
     const view = render(<QuickReplyComposer />)
     const textarea = view.container.querySelector('textarea')!
@@ -91,7 +126,13 @@ describe('QuickReplyComposer focus', () => {
 
   it('takes the focus into an attachment preview and gives it back to the text', async () => {
     compose$.composerAttachments.set([
-      { id: 'reply-image', filename: 'photo.png', mime: 'image/png', size: 1, data: 'YQ==' },
+      {
+        id: 'reply-image',
+        filename: 'photo.png',
+        mime: 'image/png',
+        size: 1,
+        data: 'YQ==',
+      },
     ])
     const view = render(<QuickReplyComposer />)
     const textarea = view.container.querySelector('textarea')!

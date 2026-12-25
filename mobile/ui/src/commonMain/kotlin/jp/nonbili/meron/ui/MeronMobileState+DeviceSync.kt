@@ -36,16 +36,12 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
  */
 internal suspend fun MeronMobileState.reloadSettings() {
     syncedSettingsRevision++
-    val signature = loadAppSignature()
+    loadAppSignature()
     loadRemoteImageSenders()
     loadAlertDefaults()
     loadDetectOneTimeCodes()
     loadQuietHours()
     reloadCustomViews()
-    // An open reply still as seeded takes the signature now set, as after
-    // an edit here: one the user has written in keeps theirs.
-    signature?.join()
-    reseedUntouchedQuickReply()
     if (deviceSync.status.enabled) readOrKeep(Unit) { deviceSync.refreshChoices() }
 }
 

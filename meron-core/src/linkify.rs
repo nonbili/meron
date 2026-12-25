@@ -66,6 +66,20 @@ pub fn plain_body_links(body: &str) -> Vec<BodyLink> {
     links
 }
 
+/// The bare URLs in plain text, by where they are in it, with where they lead.
+pub fn bare_urls(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let mut found = Vec::new();
+    let mut pos = 0;
+    while let Some(c) = text[pos..].chars().next() {
+        let len = url_at(text, pos, Text::Plain).filter(|len| *len > 0);
+        if let Some(len) = len {
+            found.push((pos..pos + len, bare_href(&text[pos..pos + len])));
+        }
+        pos += len.unwrap_or(c.len_utf8());
+    }
+    found
+}
+
 fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }

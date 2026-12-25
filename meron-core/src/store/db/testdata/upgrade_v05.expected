@@ -128,7 +128,7 @@
 
 [rule_log] id, at, rule_id, account, subject, count, failed, detail
 
-[scheduled_draft_cleanup] account, draft_id, retry_at
+[scheduled_draft_cleanup] account, draft_id, retry_at, retry_count
 
 [scheduled_mail] id, send_at, retry_at, status, detail, account, recipients, subject, payload, retry_count
 

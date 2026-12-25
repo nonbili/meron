@@ -3,8 +3,10 @@ import { useValue } from '@legendapp/state/react'
 import { useEffect } from 'react'
 import type { ScheduledContent as CoreScheduledContent, ScheduledItem } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
+import { onMeronServer } from '../lib/gateway'
 import { t } from '../lib/i18n'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
+import type { SystemCheck } from '../types'
 import { showToast, ui$ } from './ui'
 
 export type ScheduledMessage = {
@@ -26,6 +28,21 @@ export type ScheduledMessage = {
   subject: string
   to: string
   account: string
+}
+
+/** Whether mail can be kept to send later: a Meron server says so, one that
+ * works in the background for its users. */
+export function canSendLater(): boolean {
+  return !onMeronServer() || ui$.system.get()?.send_later === true
+}
+
+/** Learns what [canSendLater] says in a window that doesn't boot(). One that
+ * can't tell offers no send later. */
+export async function loadSendLater() {
+  if (!onMeronServer() || ui$.system.peek()) return
+  await invoke<SystemCheck>('system.check')
+    .then((system) => ui$.system.set(system))
+    .catch(console.error)
 }
 
 /** Whether a message is stuck until the user acts on it. */
@@ -134,6 +151,7 @@ export const scheduledView$ = observable({
 export function openScheduled() {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   ui$.calendarOpen.set(false)
+  ui$.chatsOpen.set(false)
   ui$.scheduledOpen.set(true)
 }
 

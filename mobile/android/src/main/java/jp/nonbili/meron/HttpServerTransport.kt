@@ -22,9 +22,10 @@ class HttpServerTransport : ServerTransport {
         url: String,
         bodyJson: String?,
         token: String?,
+        slow: Boolean,
     ): ServerReply =
         withContext(Dispatchers.IO) {
-            retryingLookup { request(url, "POST", bodyJson, token, READ_TIMEOUT_MS) }
+            retryingLookup { request(url, "POST", bodyJson, token, if (slow) SLOW_READ_TIMEOUT_MS else READ_TIMEOUT_MS) }
         }
 
     override suspend fun get(url: String): ServerReply =
@@ -49,6 +50,27 @@ class HttpServerTransport : ServerTransport {
             }
         }
 
+    override suspend fun upload(
+        url: String,
+        bytes: ByteArray,
+        mime: String,
+        token: String,
+    ): ServerReply =
+        withContext(Dispatchers.IO) {
+            retryingLookup {
+                val connection = open(url, "POST", token, READ_TIMEOUT_MS)
+                try {
+                    connection.doOutput = true
+                    connection.setFixedLengthStreamingMode(bytes.size)
+                    connection.setRequestProperty("Content-Type", mime.ifBlank { "application/octet-stream" })
+                    connection.outputStream.use { it.write(bytes) }
+                    reply(connection)
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+
     override fun stream(
         url: String,
         token: String,
@@ -61,6 +83,9 @@ class HttpServerTransport : ServerTransport {
             Thread({
                 var backoffMs = MIN_BACKOFF_MS
                 var failure: Throwable? = null
+                // Of the last event that has an id, a reminder's: the server
+                // sends again those since, lost with a stream that dropped.
+                var lastEvent = ""
                 while (!closed.get()) {
                     try {
                         val opened = open(url, "GET", token, STREAM_READ_TIMEOUT_MS)
@@ -68,6 +93,7 @@ class HttpServerTransport : ServerTransport {
                         // Closed meanwhile, past the handle's disconnect.
                         if (closed.get()) break
                         opened.setRequestProperty("Accept", "text/event-stream")
+                        if (lastEvent.isNotEmpty()) opened.setRequestProperty("Last-Event-ID", lastEvent)
                         when (opened.responseCode) {
                             HttpURLConnection.HTTP_OK -> {
                                 backoffMs = MIN_BACKOFF_MS
@@ -75,6 +101,7 @@ class HttpServerTransport : ServerTransport {
                                     for (line in lines) {
                                         if (closed.get()) break
                                         if (line.startsWith("data:")) onData(line.removePrefix("data:").trim())
+                                        if (line.startsWith("id:")) lastEvent = line.removePrefix("id:").trim()
                                     }
                                 }
                             }
@@ -143,13 +170,16 @@ class HttpServerTransport : ServerTransport {
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
             }
-            val status = connection.responseCode
-            val stream = if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream
-            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            return ServerReply(status, body)
+            return reply(connection)
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun reply(connection: HttpURLConnection): ServerReply {
+        val status = connection.responseCode
+        val stream = if (status >= HttpURLConnection.HTTP_BAD_REQUEST) connection.errorStream else connection.inputStream
+        return ServerReply(status, stream?.bufferedReader()?.use { it.readText() }.orEmpty())
     }
 
     private fun open(
@@ -174,6 +204,9 @@ class HttpServerTransport : ServerTransport {
         // A sync or a send runs as long as the mail server takes; the server
         // gives up on a command after a few minutes.
         const val READ_TIMEOUT_MS = 330_000
+
+        // Longer than the ten minutes the server gives these.
+        const val SLOW_READ_TIMEOUT_MS = 660_000
 
         // The server writes a keep-alive every 25 seconds.
         const val STREAM_READ_TIMEOUT_MS = 90_000

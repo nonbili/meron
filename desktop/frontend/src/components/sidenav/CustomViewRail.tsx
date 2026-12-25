@@ -15,6 +15,7 @@ import { Avatar } from '../avatar/Avatar'
 import { isSavedSearch, viewAccountId, viewUnread, type CustomView } from '../../lib/customViews'
 import { moveCustomView, removeCustomView } from '../../states/customViews'
 import { openMailAccount } from '../../states/kanban'
+import { chatsUnread } from '../../states/chats'
 import { mail$ } from '../../states/mail'
 import { markViewRead } from '../../states/mailFlags'
 import { settings$ } from '../../states/settings'
@@ -40,7 +41,9 @@ function ViewTile({
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: view.id })
   const unread = useValue(() =>
-    settings$.showUnreadAccountBadge.get() ? viewUnread(view, mail$.foldersByAccount.get()) : 0,
+    settings$.showUnreadAccountBadge.get()
+      ? viewUnread(view, mail$.foldersByAccount.get()) + (isSavedSearch(view) ? 0 : chatsUnread(view.folders))
+      : 0,
   )
   return (
     <div
@@ -98,7 +101,7 @@ export function CustomViewRail({
 }: {
   /** The account on screen, '' while something else (a board, the calendar) is. */
   activeAccount: string
-  shortcut: (index: number) => string | undefined
+  shortcut: (id: string) => string | undefined
 }) {
   const { t } = useTranslation()
   const views = useValue(settings$.customViews)
@@ -129,12 +132,12 @@ export function CustomViewRail({
         }}
       >
         <SortableContext items={views.map((view) => view.id)} strategy={verticalListSortingStrategy}>
-          {views.map((view, index) => (
+          {views.map((view) => (
             <ViewTile
               key={view.id}
               view={view}
               active={activeAccount === viewAccountId(view.id)}
-              shortcut={shortcut(index)}
+              shortcut={shortcut(view.id)}
               onMenu={(x, y) => setMenu({ view, x, y })}
             />
           ))}

@@ -224,73 +224,84 @@ pub async fn send_due<F: Future<Output = ()>>(
     mut on_sent: impl FnMut(ScheduledSent),
     mut on_change: impl FnMut() -> F,
 ) -> Result<()> {
+    while send_next_due(engine, accounts, &mut on_sent, &mut on_change).await? {}
+    Ok(())
+}
+
+/// Process the message that is due first, if any is, and report whether one
+/// was. For a host that may close between messages.
+pub async fn send_next_due<F: Future<Output = ()>>(
+    engine: &Arc<Engine>,
+    accounts: Option<&[String]>,
+    on_sent: &mut impl FnMut(ScheduledSent),
+    on_change: &mut impl FnMut() -> F,
+) -> Result<bool> {
     let accounts = accounts.map(serde_json::to_string).transpose()?;
-    loop {
-        let claimed = claim_due(&engine.db.lock().unwrap(), now(), accounts.as_deref())?;
-        let Some((id, payload, retry_count)) = claimed else {
-            return Ok(());
-        };
-        let mut claim = ClaimGuard::new(&engine.db, &id, "sending", "uncertain");
-        let payload: Value = match serde_json::from_str(&payload) {
-            Ok(payload) => payload,
-            Err(err) => {
-                finish(
-                    &engine.db.lock().unwrap(),
-                    &id,
-                    "failed",
-                    &err.to_string(),
-                    0,
-                )?;
-                claim.finish();
-                on_change().await;
-                continue;
-            }
-        };
-        let result = send_message(engine, &payload).await;
-        match result {
-            Ok(sent) => {
-                // Kept, at the time it actually went out, until the host files
-                // it in Sent (see `filed`): a missing copy is the user's to know.
-                let sent_at = now();
-                let detail = partial_detail(&sent.undelivered, &sent.unconfirmed);
-                let status = if detail.is_empty() {
-                    "filing"
-                } else {
-                    "partial"
-                };
-                engine.db.lock().unwrap().execute(
-                    "UPDATE scheduled_mail SET status = ?2, detail = ?3, send_at = ?4, retry_at = 0
-                     WHERE id = ?1",
-                    params![id, status, detail, sent_at],
-                )?;
-                on_sent(ScheduledSent {
-                    id: id.clone(),
-                    subject: payload["subject"].as_str().unwrap_or_default().to_owned(),
-                    to: payload["to"].as_str().unwrap_or_default().to_owned(),
-                    sent_at,
-                    message: sent,
-                });
-            }
-            Err(err) => {
-                let db = engine.db.lock().unwrap();
-                let (status, retry_at) = if err.is::<smtp::UnconfirmedDelivery>() {
-                    ("uncertain", 0)
-                } else if retryable(&err, retry_count) {
-                    ("queued", now() + retry_delay(retry_count))
-                } else {
-                    ("failed", 0)
-                };
-                db.execute(
-                    "UPDATE scheduled_mail SET status = ?2, detail = ?3, retry_at = ?4,
-                             retry_count = min(retry_count + 1, 5)
-                         WHERE id = ?1 AND status = 'sending'",
-                    params![id, status, format!("{err:#}"), retry_at],
-                )?;
-            }
+    let claimed = claim_due(&engine.db.lock().unwrap(), now(), accounts.as_deref())?;
+    let Some((id, payload, retry_count)) = claimed else {
+        return Ok(false);
+    };
+    let mut claim = ClaimGuard::new(&engine.db, &id, "sending", "uncertain");
+    let payload: Value = match serde_json::from_str(&payload) {
+        Ok(payload) => payload,
+        Err(err) => {
+            finish(
+                &engine.db.lock().unwrap(),
+                &id,
+                "failed",
+                &err.to_string(),
+                0,
+            )?;
+            claim.finish();
+            on_change().await;
+            return Ok(true);
         }
-        claim.finish();
-        on_change().await;
+    };
+    let result = send_message(engine, &payload).await;
+    match result {
+        Ok(sent) => {
+            // Kept, at the time it actually went out, until the host files
+            // it in Sent (see `filed`): a missing copy is the user's to know.
+            let sent_at = now();
+            let detail = partial_detail(&sent.undelivered, &sent.unconfirmed);
+            let status = if detail.is_empty() {
+                "filing"
+            } else {
+                "partial"
+            };
+            engine.db.lock().unwrap().execute(
+                "UPDATE scheduled_mail SET status = ?2, detail = ?3, send_at = ?4, retry_at = 0
+                 WHERE id = ?1",
+                params![id, status, detail, sent_at],
+            )?;
+            on_sent(ScheduledSent {
+                id: id.clone(),
+                subject: payload["subject"].as_str().unwrap_or_default().to_owned(),
+                to: payload["to"].as_str().unwrap_or_default().to_owned(),
+                sent_at,
+                message: sent,
+            });
+        }
+        Err(err) => {
+            let db = engine.db.lock().unwrap();
+            let (status, retry_at) = if err.is::<smtp::UnconfirmedDelivery>() {
+                ("uncertain", 0)
+            } else if retryable(&err, retry_count) {
+                ("queued", now() + retry_delay(retry_count))
+            } else {
+                ("failed", 0)
+            };
+            db.execute(
+                "UPDATE scheduled_mail SET status = ?2, detail = ?3, retry_at = ?4,
+                         retry_count = min(retry_count + 1, 5)
+                     WHERE id = ?1 AND status = 'sending'",
+                params![id, status, format!("{err:#}"), retry_at],
+            )?;
+        }
     }
+    claim.finish();
+    on_change().await;
+    Ok(true)
 }
 
 /// Who a partly delivered message missed, apart from who may have it
@@ -379,24 +390,42 @@ fn insert_scheduled(
 /// Discard source drafts once their snapshots are durable. Calls on the same
 /// engine share a lock so they do not race to remove the same draft.
 pub async fn clean_drafts(engine: &Arc<Engine>, accounts: Option<&[String]>) -> Result<()> {
+    // Soon again: a device was most likely offline.
+    discard_drafts(engine, accounts, |_| 30).await
+}
+
+/// [`clean_drafts`] for a multi-user server, which tries further and further
+/// apart, and in the end leaves in Drafts what could not be discarded (a
+/// password refused, no Drafts folder): it would otherwise keep signing in to
+/// the mailbox, and keep its credentials, for this alone.
+pub async fn clean_drafts_on_server(engine: &Arc<Engine>) -> Result<()> {
+    discard_drafts(engine, None, draft_retry_delay).await?;
+    give_up_on_drafts(&engine.db.lock().unwrap())
+}
+
+async fn discard_drafts(
+    engine: &Arc<Engine>,
+    accounts: Option<&[String]>,
+    delay: fn(u32) -> i64,
+) -> Result<()> {
     let Ok(_worker) = engine.scheduled_draft_cleanup.try_lock() else {
         return Ok(());
     };
     let accounts = accounts.map(serde_json::to_string).transpose()?;
     loop {
-        let row: Option<(String, String)> = engine
+        let row: Option<(String, String, u32)> = engine
             .db
             .lock()
             .unwrap()
             .query_row(
-                "SELECT account, draft_id FROM scheduled_draft_cleanup WHERE retry_at <= ?1
+                "SELECT account, draft_id, retry_count FROM scheduled_draft_cleanup WHERE retry_at <= ?1
              AND (?2 IS NULL OR account IN (SELECT value FROM json_each(?2)))
              ORDER BY retry_at, account, draft_id LIMIT 1",
                 params![now(), accounts],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((account, draft_id)) = row else {
+        let Some((account, draft_id, retry_count)) = row else {
             return Ok(());
         };
         let result = discard_draft(engine, &account, &draft_id, None).await;
@@ -408,11 +437,30 @@ pub async fn clean_drafts(engine: &Arc<Engine>, accounts: Option<&[String]>) -> 
             )?;
         } else {
             db.execute(
-                "UPDATE scheduled_draft_cleanup SET retry_at = ?3 WHERE account = ?1 AND draft_id = ?2",
-                params![account, draft_id, now() + 30],
+                "UPDATE scheduled_draft_cleanup SET retry_at = ?3, retry_count = retry_count + 1
+                 WHERE account = ?1 AND draft_id = ?2",
+                params![account, draft_id, now() + delay(retry_count)],
             )?;
         }
     }
+}
+
+/// Apart up to an hour: a draft left a while longer harms nobody, a password
+/// refused over and over may lock its account.
+fn draft_retry_delay(retry_count: u32) -> i64 {
+    (30 * 2_i64.pow(retry_count.min(7))).min(60 * 60)
+}
+
+/// How often a multi-user server tries to discard a draft: for some three
+/// days, longer than a mail server is down.
+const MAX_DRAFT_TRIES: u32 = 80;
+
+fn give_up_on_drafts(db: &Connection) -> Result<()> {
+    db.execute(
+        "DELETE FROM scheduled_draft_cleanup WHERE retry_count >= ?1",
+        [MAX_DRAFT_TRIES],
+    )?;
+    Ok(())
 }
 
 fn finish(db: &Connection, id: &str, status: &str, detail: &str, retry_at: i64) -> Result<()> {
@@ -673,6 +721,15 @@ fn readable(payload: &Value) -> Value {
     })
 }
 
+/// How many messages wait in the queue, and the bytes they take in the store.
+pub fn size(engine: &Engine) -> Result<(i64, i64)> {
+    Ok(engine.db.lock().unwrap().query_row(
+        "SELECT count(*), coalesce(sum(octet_length(payload)), 0) FROM scheduled_mail",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?)
+}
+
 pub fn dismiss(engine: &Engine, id: &str) -> Result<()> {
     let changed = engine.db.lock().unwrap().execute(
         "DELETE FROM scheduled_mail WHERE id = ?1
@@ -913,6 +970,10 @@ mod tests {
             "../store/db/migrations/0042_scheduled_mail.sql"
         ))
         .unwrap();
+        db.execute_batch(include_str!(
+            "../store/db/migrations/0046_draft_cleanup_retries.sql"
+        ))
+        .unwrap();
         db.execute_batch(
             "INSERT INTO scheduled_mail(id, send_at, retry_at, account, recipients, subject, payload) VALUES
             ('due', 10, 0, 'a', 'you@example.com', '', '{}'),
@@ -958,6 +1019,21 @@ mod tests {
             .unwrap(),
             "original@example.com"
         );
+        let drafts = || -> u32 {
+            db.query_row("SELECT COUNT(*) FROM scheduled_draft_cleanup", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        for (tries, left) in [(MAX_DRAFT_TRIES - 1, 1), (MAX_DRAFT_TRIES, 0)] {
+            db.execute(
+                "UPDATE scheduled_draft_cleanup SET retry_count = ?1",
+                [tries],
+            )
+            .unwrap();
+            give_up_on_drafts(&db).unwrap();
+            assert_eq!(drafts(), left);
+        }
         db.execute("DELETE FROM accounts WHERE id = 'a'", [])
             .unwrap();
         assert!(claim_due(&db, 100, None).unwrap().is_none());

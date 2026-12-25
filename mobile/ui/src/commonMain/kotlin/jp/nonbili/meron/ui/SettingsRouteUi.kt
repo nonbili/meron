@@ -189,6 +189,11 @@ internal fun SettingsRouteContent(
                 swipeEndToStartAction = action
                 saveSwipeAction(prefs, SWIPE_END_TO_START_PREF, action)
             },
+            swipeMessageToReply = swipeMessageToReply,
+            onToggleSwipeMessageToReply = {
+                swipeMessageToReply = !swipeMessageToReply
+                saveAppBoolean(prefs, SWIPE_MESSAGE_TO_REPLY_PREF, swipeMessageToReply)
+            },
             conversationToolbar = conversationToolbar,
             onConversationToolbarChange = { actions ->
                 conversationToolbar = actions
@@ -220,6 +225,10 @@ internal fun SettingsRouteContent(
                 suggestContactsFrom = from
                 prefs.putString(SUGGEST_CONTACTS_FROM_PREF, from)
             },
+            // Off when the user took the access back, so turning it on asks again.
+            suggestDeviceContacts = services.deviceContacts?.let { suggestDeviceContacts && it.allowed() },
+            deviceContactsRefused = deviceContactsRefused,
+            onSuggestDeviceContactsChange = { changeSuggestDeviceContacts(it) },
             markAsReadAfter = markAsReadAfter,
             onMarkAsReadAfterChange = { seconds ->
                 markAsReadAfter = seconds
@@ -283,9 +292,7 @@ internal fun SettingsRouteContent(
             liveMailPushEnabled = liveMailPushEnabled,
             onToggleLiveMailPush = {
                 val next = !liveMailPushEnabled
-                liveMailPushEnabled = next
-                saveAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, next)
-                mobileHost.syncLiveMailPush(next)
+                setLivePush(next)
                 status = trs(if (next) "mobile.status.liveMailPushEnabled" else "mobile.ios.liveMailPushDisabled")
             },
             notificationActions = notificationActions,

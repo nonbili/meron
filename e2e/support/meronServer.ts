@@ -13,7 +13,11 @@ export interface MeronServer {
   profile: string
 }
 
-export async function startMeronServer(mail: MailServer): Promise<MeronServer> {
+/** `settings` are more of the gateway's own. */
+export async function startMeronServer(
+  mail: Pick<MailServer, 'imapPort' | 'smtpPort'>,
+  settings: Record<string, string> = {},
+): Promise<MeronServer> {
   const binary = requireBuilt(process.env.MERON_E2E_SERVER_BINARY || SERVER_BINARY, 'build:server')
   const core = coreBinary()
   requireBuilt(path.join(STATIC, 'index.html'), 'build:web')
@@ -34,6 +38,7 @@ export async function startMeronServer(mail: MailServer): Promise<MeronServer> {
     MERON_SERVER_SMTP: `127.0.0.1:${mail.smtpPort}:none`,
     // The run is over plain HTTP.
     MERON_SERVER_INSECURE_COOKIES: '1',
+    ...settings,
   }
   const baseURL = `http://127.0.0.1:${port}`
   await startApp({ name: 'meron-server', binary, profile, env, healthURL: `${baseURL}/healthz` })

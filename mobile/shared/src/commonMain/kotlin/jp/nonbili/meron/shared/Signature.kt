@@ -8,10 +8,12 @@ package jp.nonbili.meron.shared
 // [signaturePlainText]. Rich markup written on desktop survives untouched as
 // long as the text is not edited here (see the settings screen).
 //
-// The thread's quick reply is seeded the same way, matching desktop. It renders
-// as a chat bubble, but what it sends is an ordinary mail that its recipient
-// reads in an ordinary client, so leaving it unsigned reads as inconsistency
-// rather than brevity. Its tracking is simpler — see quickReplySignature.
+// The thread's quick reply is signed too: it renders as a chat bubble, but what
+// it sends is an ordinary mail that its recipient reads in an ordinary client.
+// Its box is kept to what the user writes, though, as on desktop: the signature
+// is added on save and send ([textWithTrailingSignature]), and taken off again
+// when a saved draft is loaded back ([quickReplyDraftSignature]), so a draft
+// never goes out with two.
 
 /** Where a signature lands relative to whatever the draft was seeded with. */
 enum class SignaturePlacement {
@@ -226,4 +228,96 @@ fun bodyWithSignature(
         SignaturePlacement.AboveQuote -> "\n\n$signatureText\n\n${body.trimStart('\n')}"
         SignaturePlacement.BelowText -> "${body.trimEnd('\n')}\n\n$signatureText"
     }
+}
+
+/** Where the quick reply's signature stands. */
+enum class QuickReplySignature {
+    /** Added below the text on save and send. */
+    On,
+
+    /** Left off this reply. */
+    Off,
+
+    /**
+     * The box holds an edited or older copy of it, which goes out as written:
+     * switching it on would put a second one under the first.
+     */
+    Unmanaged,
+}
+
+/**
+ * A quick reply as it goes out: what the user typed, then the signature under
+ * one blank line. With nothing typed (an attachment-only reply), the signature
+ * alone.
+ */
+fun textWithTrailingSignature(
+    text: String,
+    signatureText: String,
+): String {
+    val typed = text.trim()
+    return when {
+        signatureText.isBlank() -> typed
+        typed.isEmpty() -> signatureText
+        else -> "$typed\n\n$signatureText"
+    }
+}
+
+/**
+ * Where [signatureText] starts in [body] when it is the body's last block, or
+ * null. Only an exact copy of its lines, under a blank line, counts: one with
+ * text after it or written into is the user's. Blank lines between its lines
+ * don't matter, as the desktop composer puts one between a signature's
+ * paragraphs. Null too for a body that is nothing but the signature, which
+ * leaves nothing to take it off or fold it away from.
+ */
+fun trailingSignatureStart(
+    body: String,
+    signatureText: String,
+): Int? {
+    val wanted = signatureText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (wanted.isEmpty()) return null
+    var remaining = wanted.size
+    // The start of the line below the one being read.
+    var next = body.length + 1
+    while (next > 0) {
+        val start = if (next < 2) 0 else body.lastIndexOf('\n', next - 2) + 1
+        val line = body.substring(start, next - 1).trim()
+        if (remaining == 0) return next.takeIf { line.isEmpty() && body.substring(0, next).isNotBlank() }
+        if (line.isNotEmpty()) {
+            if (line != wanted[remaining - 1]) return null
+            remaining--
+        }
+        next = start
+    }
+    return null
+}
+
+/**
+ * A saved quick reply's text for the box, and where its signature stands: on,
+ * with the signature taken off, when the draft ends in it; off when no line of
+ * it is there (the draft was saved without); and unmanaged, the text as saved,
+ * when an edited or older copy is.
+ */
+fun quickReplyDraftSignature(
+    body: String,
+    signatureText: String,
+): Pair<String, QuickReplySignature> {
+    trailingSignatureStart(body, signatureText)?.let { start ->
+        return body.substring(0, start).trimEnd() to QuickReplySignature.On
+    }
+    return body to if (hasSignatureLine(body, signatureText)) QuickReplySignature.Unmanaged else QuickReplySignature.Off
+}
+
+/** Whether any whole line of the signature is in [body]. */
+fun hasSignatureLine(
+    body: String,
+    signatureText: String,
+): Boolean {
+    val lines =
+        signatureText
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    return body.lineSequence().any { it.trim() in lines }
 }

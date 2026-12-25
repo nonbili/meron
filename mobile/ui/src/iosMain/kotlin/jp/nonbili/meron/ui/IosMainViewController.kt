@@ -25,6 +25,7 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSThread
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
@@ -310,11 +311,16 @@ private fun topViewController(): UIViewController? {
 }
 
 /** Present the share sheet; [onComplete] hears whether the user finished
- *  an action (saved the file, say) or dismissed it. */
+ *  an action (saved the file, say) or dismissed it. May be called from any
+ *  thread: chats open files off the main one, where UIKit must not be used. */
 private fun presentShareSheet(
     items: List<Any>,
     onComplete: ((Boolean) -> Unit)? = null,
 ) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue()) { presentShareSheet(items, onComplete) }
+        return
+    }
     val presenter =
         topViewController() ?: run {
             onComplete?.invoke(false)
@@ -354,13 +360,23 @@ private fun readPickedFile(url: NSURL): PickedFile? {
     val length = data.length.toInt()
     val bytes = ByteArray(length)
     if (length > 0) bytes.usePinned { memcpy(it.addressOf(0), data.bytes, data.length) }
-    return PickedFile(name = url.lastPathComponent ?: "file", bytes = bytes, mimeType = "application/octet-stream")
+    val name = url.lastPathComponent ?: "file"
+    return PickedFile(name = name, bytes = bytes, mimeType = iosMimeType(name))
 }
+
+/** What a file is by its name: chats send a picture as a file otherwise. Public
+ *  for the Swift tests, as the system only knows types on a booted device. */
+fun iosMimeType(fileName: String): String =
+    fileName
+        .substringAfterLast('.', "")
+        .takeIf { it.isNotEmpty() }
+        ?.let { UTType.typeWithFilenameExtension(it)?.preferredMIMEType }
+        ?: "application/octet-stream"
 
 /** The document picker's answer, held while it is on screen (UIKit keeps
  *  only a weak reference to its delegate). */
 private class DocumentPickerDelegate(
-    private val onPicked: (PickedFile?) -> Unit,
+    private val onPicked: (List<PickedFile>) -> Unit,
     private val onDone: () -> Unit,
 ) : NSObject(),
     UIDocumentPickerDelegateProtocol {
@@ -369,23 +385,24 @@ private class DocumentPickerDelegate(
         didPickDocumentsAtURLs: List<*>,
     ) {
         onDone()
-        val url = didPickDocumentsAtURLs.firstOrNull() as? NSURL
         // A large file is read off the main thread, and answered back on it.
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT.toLong(), 0u)) {
-            val picked = url?.let(::readPickedFile)
+            val picked = didPickDocumentsAtURLs.filterIsInstance<NSURL>().mapNotNull(::readPickedFile)
             dispatch_async(dispatch_get_main_queue()) { onPicked(picked) }
         }
     }
 
     override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) {
         onDone()
-        onPicked(null)
+        onPicked(emptyList())
     }
 }
 
 private class IosPlatformServices(
     override val mailTranslator: MailTranslator?,
 ) : PlatformServices {
+    override val deviceContacts = IosDeviceContacts()
+    override val voiceRecorder = IosVoiceRecorder()
     private val authPresentationContext = IosAuthPresentationContext()
     private var authSession: ASWebAuthenticationSession? = null
 
@@ -481,10 +498,21 @@ private class IosPlatformServices(
     override fun pickFile(
         mimeTypes: List<String>,
         onPicked: (PickedFile?) -> Unit,
+    ) = pickDocuments(mimeTypes, several = false) { onPicked(it.firstOrNull()) }
+
+    override fun pickFiles(
+        mimeTypes: List<String>,
+        onPicked: (List<PickedFile>) -> Unit,
+    ) = pickDocuments(mimeTypes, several = true, onPicked)
+
+    private fun pickDocuments(
+        mimeTypes: List<String>,
+        several: Boolean,
+        onPicked: (List<PickedFile>) -> Unit,
     ) {
         val presenter =
             topViewController() ?: run {
-                onPicked(null)
+                onPicked(emptyList())
                 return
             }
         // The asked-for types, or anything for a wildcard.
@@ -495,6 +523,7 @@ private class IosPlatformServices(
                 mimeTypes.mapNotNull { UTType.typeWithMIMEType(it) }.ifEmpty { listOf(UTTypeItem) }
             }
         val picker = UIDocumentPickerViewController(forOpeningContentTypes = types, asCopy = true)
+        picker.allowsMultipleSelection = several
         val delegate = DocumentPickerDelegate(onPicked) { documentPickerDelegate = null }
         documentPickerDelegate = delegate
         picker.delegate = delegate

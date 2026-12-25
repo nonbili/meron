@@ -55,8 +55,8 @@ internal fun OpenThreadPager(
             prefetchThreadPreviews(listOfNotNull(newerThread, olderThread))
         }
         // Swiping away would drop what is typed in the reply bar, which
-        // only saves once its debounce runs.
-        val swipeable = quickReplyIsBlank()
+        // only saves once its debounce runs, or a voice note being recorded.
+        val swipeable = quickReplyIsBlank() && voiceNotes?.recording != true
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         // The open conversation, with the ones beside it in its list a
         // page to either side: newer towards the start, older towards
@@ -81,6 +81,8 @@ internal fun OpenThreadPager(
                     MessageTranslationScope {
                         val active = slot == 0
                         val pageAccount = pageThread?.accountId?.let { accountId -> coreAccounts.firstOrNull { it.id == accountId } }
+                        val ownSignature =
+                            remember(pageAccount?.signature, appSignatureHtml) { pageAccount?.let { signatureTextFor(it.id) }.orEmpty() }
                         val pagePreferHtml = pageThread?.let { conversationHtmlOverrides[it.id] } ?: pageAccount?.conversationHtml ?: true
                         val preview = pageThread?.let { threadPreviews[it.id]?.page }
                         // Whether the feed's "Move to" dialog is open.
@@ -94,7 +96,11 @@ internal fun OpenThreadPager(
                                 pageThread
                                     ?.takeIf { active && !threadIdIsRss(it.id) }
                                     ?.let { SelectionQuoter { message, selection, fromReader -> quoteSelectionInReply(message, selection, fromReader) } },
+                            LocalReplyFromBar provides
+                                pageThread?.takeIf { active && !threadIdIsRss(it.id) }?.let { ::chooseReplyTarget },
+                            LocalSwipeMessageToReply provides swipeMessageToReply,
                             LocalQuickReplyFocusRequest provides quickReplyFocusRequest.takeIf { active },
+                            LocalOwnSignature provides ownSignature,
                         ) {
                             ThreadScreen(
                                 active = active,

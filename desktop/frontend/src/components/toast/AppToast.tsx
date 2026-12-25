@@ -51,7 +51,7 @@ export function AppToast() {
       <span
         className={
           toastTone === 'error'
-            ? 'min-w-0 whitespace-pre-wrap break-words select-text'
+            ? 'max-h-[50vh] min-w-0 overflow-y-auto whitespace-pre-wrap break-words select-text'
             : overTasks
               ? 'min-w-0 min-[901px]:truncate'
               : undefined

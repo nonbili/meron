@@ -17,13 +17,24 @@ import {
   threadTab,
 } from '../../states/compose'
 import { accountOwning, accounts$ } from '../../states/accounts'
+import { chatKey, chats$, newsIn, serviceOf, timeline$, titleOf } from '../../states/chats'
+import {
+  activateCurrentChat,
+  activateTab,
+  chatOfTab,
+  closeCurrentChat,
+  currentIsChat,
+  openChatTab,
+  tabOnScreen,
+} from '../../states/chatTabs'
 import { compose$ } from '../../states/composeState'
 import { findLocalThread } from '../../states/mail'
 import { closeCurrentConversation, kanban$ } from '../../states/kanban'
 import { settings$ } from '../../states/settings'
-import { ui$ } from '../../states/ui'
 import type { MessageTab } from '../../types'
 import { Avatar } from '../avatar/Avatar'
+import { ChatAvatar } from '../chats/ChatAvatar'
+import { chatText } from '../chats/labels'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { useTaskDragSensors } from '../tasks/taskDrag'
@@ -69,6 +80,24 @@ function revealTab(strip: HTMLElement, tabId: string) {
   else if (tabRect.right > stripRect.right) strip.scrollLeft += tabRect.right - stripRect.right
 }
 
+// What a chat is now, as far as it is listed.
+const chatNamed = (key: string) =>
+  key
+    ? (chats$.list.get()?.find((chat) => chatKey(chat) === key) ??
+      (timeline$.key.get() === key ? (timeline$.chat.get() ?? undefined) : undefined))
+    : undefined
+
+function closeCurrent() {
+  if (currentIsChat()) closeCurrentChat()
+  else closeCurrentConversation()
+}
+
+function keepCurrent() {
+  if (!currentIsChat()) return void keepCurrentTab()
+  const chat = chatNamed(compose$.currentChat.peek())
+  if (chat) openChatTab(chat)
+}
+
 // The tab strip above the conversation: the "Current" tab (when a conversation
 // is open behind the tabs) plus open thread, reader and compose tabs. Renders
 // nothing with neither: a thread window shows its one conversation without a
@@ -77,7 +106,7 @@ function revealTab(strip: HTMLElement, tabId: string) {
 export function ConversationTabs() {
   const { t } = useTranslation()
   const tabs = useValue(compose$.tabs)
-  const activeTab = useValue(compose$.activeTab)
+  const activeTab = useValue(tabOnScreen)
   const conversationThread = useValue(compose$.conversationThread)
   const activeBoardId = useValue(kanban$.activeBoardId)
   const paneThreadId = useValue(kanban$.paneThreadId)
@@ -88,13 +117,18 @@ export function ConversationTabs() {
   // once there is a conversation behind the tabs. Kanban owns its open
   // conversation through paneThreadId; elsewhere it's the remembered thread.
   const currentThreadId = activeBoardId ? paneThreadId : conversationThread
-  const hasCurrentConversation = !!currentThreadId
+  // Or to a chat, while that is what Current holds.
+  const forChat = useValue(currentIsChat)
+  const currentChat = useValue(compose$.currentChat)
+  const chat = useValue(() => (forChat ? chatNamed(currentChat) : undefined))
+  const chatName = useValue(() => chat && titleOf(chatText, chat))
+  const hasCurrentConversation = !!(forChat ? currentChat : currentThreadId)
   // Current shows the conversation's subject, in italics while it follows the
   // list (a preview tab, as in VS Code); a double click keeps it. A thread
   // window's Current is the window's own conversation and never follows.
-  const currentThread = useValue(() => (currentThreadId ? findLocalThread(currentThreadId) : undefined))
+  const currentThread = useValue(() => (currentThreadId && !forChat ? findLocalThread(currentThreadId) : undefined))
   const current = currentThread ? threadTab(currentThread) : null
-  const currentLabel = current?.subject ?? t('chat.current')
+  const currentLabel = chatName ?? current?.subject ?? t('chat.current')
   const following = !threadWindowSession
   // With conversation tabs off (Settings) Current is the only conversation tab,
   // so there is nothing to keep it as, nor anything to tell it apart from.
@@ -173,15 +207,15 @@ export function ConversationTabs() {
         {hasCurrentConversation && (
           <div
             data-tab-id=""
-            onClick={() => activateConversationTab()}
+            onClick={() => (forChat ? activateCurrentChat() : activateConversationTab())}
             onDoubleClick={() => {
-              if (keepable) keepCurrentTab()
+              if (keepable) keepCurrent()
             }}
             onMouseDown={(event) => {
               if (isMiddleButton(event)) event.preventDefault()
             }}
             onAuxClick={(event) => {
-              if (isMiddleButton(event) && !threadWindowSession) closeCurrentConversation()
+              if (isMiddleButton(event) && !threadWindowSession) closeCurrent()
             }}
             onContextMenu={(event) => {
               event.preventDefault()
@@ -193,14 +227,20 @@ export function ConversationTabs() {
             title={keepable ? `${currentLabel}\n${t('chat.previewTabHint')}` : currentLabel}
           >
             <button className="flex min-w-0 flex-1 items-center gap-1.5 self-stretch cursor-pointer">
-              {current ? <TabIcon tab={current} /> : <MessageSquare size={13} className="shrink-0" />}
+              {chat ? (
+                <ChatAvatar chat={chat} service={serviceOf(chat.account_id)} title={currentLabel} size={18} />
+              ) : current ? (
+                <TabIcon tab={current} />
+              ) : (
+                <MessageSquare size={13} className="shrink-0" />
+              )}
               <span className={`${labelClass(activeTab === '')} ${keepable ? 'italic' : ''}`}>{currentLabel}</span>
             </button>
             {!threadWindowSession && (
               <button
                 onClick={(event) => {
                   event.stopPropagation()
-                  closeCurrentConversation()
+                  closeCurrent()
                 }}
                 className={`absolute right-1 top-1/2 z-10 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-full bg-header text-secondary shadow-[-4px_0_4px_var(--color-header)] hover:bg-active hover:text-primary ${
                   activeTab === ''
@@ -254,6 +294,9 @@ function SortableTab({
   onMenu: (x: number, y: number) => void
 }) {
   const { t } = useTranslation()
+  const chat = useValue(() => chatNamed(chatOfTab(tab)))
+  const news = useValue(() => (chat && !active ? newsIn(chat) : 0))
+  const name = useValue(() => (chat ? titleOf(chatText, chat) : tab.subject))
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id })
 
   return (
@@ -261,12 +304,7 @@ function SortableTab({
       ref={setNodeRef}
       data-tab-id={tab.id}
       style={{ transform: DndCSS.Translate.toString(transform), transition: isDragging ? 'none' : transition }}
-      onClick={() => {
-        // Activate the tab before retargeting selectedThread so the Current
-        // tab's remembered thread (conversationThread) isn't overwritten.
-        compose$.activeTab.set(tab.id)
-        if (tab.kind === 'thread') ui$.selectedThread.set(tab.threadId)
-      }}
+      onClick={() => activateTab(tab)}
       className={`group relative flex ${TAB_WIDTH} cursor-pointer items-center gap-1.5 px-3 text-xs border-b-2 transition-colors ${
         active ? ACTIVE_TAB : INACTIVE_TAB
       } ${isDragging ? 'z-20 bg-header' : ''}`}
@@ -274,7 +312,7 @@ function SortableTab({
         event.preventDefault()
         onMenu(event.clientX, event.clientY)
       }}
-      title={tab.subject}
+      title={name}
       {...listeners}
       onMouseDown={(event) => {
         if (isMiddleButton(event)) event.preventDefault()
@@ -287,7 +325,15 @@ function SortableTab({
       }}
     >
       <TabIcon tab={tab} />
-      <span className={labelClass(active)}>{tab.subject}</span>
+      <span className={labelClass(active)}>{name}</span>
+      {news > 0 && (
+        <span
+          aria-label={chatText('unread', { count: news })}
+          className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-accent-badge px-1 text-[0.625rem] leading-none font-semibold text-white group-hover:invisible"
+        >
+          {news > 99 ? '99+' : news}
+        </span>
+      )}
       <button
         data-no-drag
         onClick={(event) => {
@@ -311,6 +357,9 @@ function SortableTab({
 function TabIcon({ tab }: { tab: MessageTab }) {
   // A tab on our own message shows the account's avatar, as the message does.
   const accounts = useValue(accounts$)
+  const chat = useValue(() => chatNamed(chatOfTab(tab)))
+  const service = useValue(() => serviceOf(tab.accountId ?? ''))
+  if (tab.kind === 'chat') return <ChatAvatar chat={chat} service={service} title={tab.subject} size={18} />
   if (tab.kind === 'compose') return <SquarePen size={12} className="shrink-0" />
   const own = tab.feedIcon ? undefined : accountOwning(accounts, tab.fromAddr, tab.accountId)
   return (
@@ -353,7 +402,7 @@ function TabContextMenu({
     onClose()
     // Tabs first: closing Current hands the pane to a tab still open.
     closeMessageTabsKeepingDrafts(ids.filter((id) => id !== ''))
-    if (ids.includes('') && !threadWindowSession) closeCurrentConversation()
+    if (ids.includes('') && !threadWindowSession) closeCurrent()
   }
   const bulk = [
     { label: t('chat.closeOtherTabs'), ids: entries.filter((id) => id !== tabId) },
@@ -375,7 +424,8 @@ function TabContextMenu({
         event.stopPropagation()
       }}
     >
-      {((!threadWindowSession && (tabId === '' || tab?.kind === 'thread')) || tab?.kind === 'compose') && (
+      {((!threadWindowSession && (tabId === '' || tab?.kind === 'thread' || tab?.kind === 'chat')) ||
+        tab?.kind === 'compose') && (
         <MenuItem
           label={t('chat.moveTabToNewWindow')}
           onClick={() => {
@@ -389,7 +439,7 @@ function TabContextMenu({
           label={t('chat.keepTabOpen')}
           onClick={() => {
             onClose()
-            keepCurrentTab()
+            keepCurrent()
           }}
         />
       )}

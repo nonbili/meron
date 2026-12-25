@@ -14,12 +14,14 @@ private class FakeTransport(
 ) : ServerTransport {
     val posts = mutableListOf<Triple<String, String?, String?>>()
     var streamed: ((String) -> Unit)? = null
+    var streamedUrl: String? = null
     var ended: ((Throwable?) -> Unit)? = null
 
     override suspend fun post(
         url: String,
         bodyJson: String?,
         token: String?,
+        slow: Boolean,
     ): ServerReply {
         posts += Triple(url, bodyJson, token)
         return replies[url] ?: ServerReply(404, "")
@@ -34,6 +36,16 @@ private class FakeTransport(
         token: String,
     ): ServerFile = files[url] ?: ServerFile(404, ByteArray(0))
 
+    override suspend fun upload(
+        url: String,
+        bytes: ByteArray,
+        mime: String,
+        token: String,
+    ): ServerReply {
+        posts += Triple(url, "$mime ${bytes.decodeToString()}", token)
+        return replies[url] ?: ServerReply(404, "")
+    }
+
     override fun stream(
         url: String,
         token: String,
@@ -41,6 +53,7 @@ private class FakeTransport(
         onEnd: (Throwable?) -> Unit,
     ): CloseableHandle {
         streamed = onData
+        streamedUrl = url
         ended = onEnd
         return CloseableHandle {}
     }
@@ -54,6 +67,31 @@ private fun <T> runServer(block: suspend () -> T): T {
 }
 
 class ServerClientTest {
+    @Test
+    fun leavesFilesWithTheServer() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        val url = "https://example.org/composer/upload?name=my%20oars.png"
+        transport.replies[url] = ServerReply(200, """{"key":"outgoing/ab.png","size":4}""")
+        assertEquals("outgoing/ab.png", runServer { core.stageFile("oars".encodeToByteArray(), "my oars.png", "image/png") })
+        assertEquals(Triple(url, "image/png oars", "t0k"), transport.posts.last())
+        transport.replies[url] = ServerReply(413, "oars.png is larger than 25 MB\n")
+        val refused = assertFailsWith<ServerException> { runServer { core.stageFile(ByteArray(1), "my oars.png", "image/png") } }
+        assertEquals("oars.png is larger than 25 MB", refused.message)
+    }
+
+    @Test
+    fun asksWhetherTheServerHasChats() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        val url = "https://example.org/api/info"
+        assertEquals(null, runServer { core.offersChat() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"commands":["account.list"]}""")
+        assertEquals(false, runServer { core.offersChat() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"commands":["chat.accounts"]}""")
+        assertEquals(true, runServer { RemoteMeronCore("https://example.org", "t0k", transport).offersChat() })
+    }
+
     @Test
     fun normalizesServerUrls() {
         assertEquals("https://mail.example.org", normalizeServerUrl(" mail.example.org/ "))
@@ -124,6 +162,18 @@ class ServerClientTest {
     }
 
     @Test
+    fun sendLaterMayBeOffForOneUser() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        transport.replies["https://example.org/api/info"] =
+            ServerReply(200, """{"server":"meron","api":1,"commands":["scheduled.create"]}""")
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"send_later":true}}""")
+        assertTrue(runServer { core.sendsLater() })
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"send_later":false}}""")
+        assertFalse(runServer { core.sendsLater() })
+    }
+
+    @Test
     fun remoteCoreReadsAttachmentsFromTheServersMedia() {
         val transport = FakeTransport()
         val core = RemoteMeronCore("https://example.org", "t0k", transport)
@@ -144,5 +194,9 @@ class ServerClientTest {
         transport.streamed!!("""{"event":"mail.newMessages","detail":{"account":"a","folder":"INBOX"}}""")
         transport.streamed!!("not json")
         assertEquals(listOf(CoreEvent("mail.newMessages", """{"account":"a","folder":"INBOX"}""")), events)
+        assertEquals("https://example.org/api/events", transport.streamedUrl)
+
+        RemoteMeronCore("https://example.org", "t0k", transport, showsReminders = { true }).events().subscribe {}
+        assertEquals("https://example.org/api/events?reminders=1", transport.streamedUrl)
     }
 }

@@ -268,11 +268,16 @@ fn addr_of(entry: &ICalendarEntry) -> String {
         .to_string()
 }
 
-/// The device's IANA zone name, when the platform reports one.
+/// The device's IANA zone name, when the platform reports one. A zone named
+/// in `TZ` wins, as it does for chrono's local times: a multi-user server
+/// starts each user's worker in theirs.
 pub(crate) fn local_tzid() -> Option<String> {
-    iana_time_zone::get_timezone()
+    let known = |name: &String| !name.is_empty() && name.parse::<Tz>().is_ok();
+    std::env::var("TZ")
         .ok()
-        .filter(|name| name.parse::<Tz>().is_ok())
+        .map(|name| name.trim_start_matches(':').to_string())
+        .filter(known)
+        .or_else(|| iana_time_zone::get_timezone().ok().filter(known))
 }
 
 /// The zone a floating time (no TZID, no `Z`) is read in: the device's own,

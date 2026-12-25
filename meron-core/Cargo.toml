@@ -32,6 +32,7 @@ serde_path_to_error = "0.1"
 jni = "0.21"
 async-imap = { version = "0.11.2", default-features = false, features = ["runtime-tokio"] }
 async-channel = "2.5.0"
+async-trait = "0.1.89"
 socket2 = "0.6.3"
 tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
@@ -60,6 +61,8 @@ charset = "0.1.5"
 url = "2.5.9"
 percent-encoding = "2"
 memchr = "2"
+# To clean a large video without reading all of it (chat/photo.rs).
+memmap2 = "0.9"
 uuid = { version = "1.23.1", features = ["v4"] }
 hickory-resolver = { version = "0.26.1", features = ["system-config"] }
 ring = "0.17"
@@ -75,6 +78,26 @@ pgp = { version = "=0.21.0", default-features = false }
 rand = "0.8"
 smallvec = "1"
 zeroize = "1"
+# Telegram (chat/telegram). Pinned exactly: receiving updates builds on how these
+# work inside. Not grammers-client, and not grammers-session's own storage, whose
+# libsql brings a second SQLite.
+grammers-crypto = "=0.12.0"
+grammers-mtsender = { version = "=0.12.0", default-features = false, features = ["proxy"] }
+grammers-session = { version = "=0.12.0", default-features = false }
+grammers-tl-types = { version = "=0.12.0", features = ["tl-mtproto"] }
+# Signal: the parts presage is made of, without presage, which acknowledges
+# messages it failed to store. Not on crates.io. No default features: `cdsi`
+# brings BoringSSL, which clashes with SQLCipher's OpenSSL. Building it needs
+# `protoc` on the PATH.
+libsignal-service = { git = "https://github.com/whisperfish/libsignal-service-rs", rev = "e4b545d588102fb21782c88cfef8e2e9f29d45d4", default-features = false, features = ["phonenumber"] }
+# The version libsignal-service has, to tell why a connection was refused.
+reqwest-websocket = { version = "0.6", default-features = false }
+# The version libsignal's interfaces take.
+rand_09 = { package = "rand", version = "0.9" }
+# Matrix (chat/matrix): its encryption and its types. Not matrix-sdk, whose
+# storage needs another version of SQLite's bindings, and only one can be linked.
+matrix-sdk-crypto = { version = "=0.21.0", default-features = false }
+ruma = { version = "=0.18.0", features = ["client-api-c"] }
 regex = "1"
 unicode-normalization = "0.1"
 schemars = { version = "1", optional = true }
@@ -92,12 +115,23 @@ libc = "0.2"
 [target.'cfg(target_os = "android")'.dependencies]
 ndk-context = "0.1.1"
 
+# The tests that every store for matrix-sdk-crypto has to pass.
+[dev-dependencies]
+matrix-sdk-crypto = { version = "=0.21.0", default-features = false, features = ["testing"] }
+matrix-sdk-common = "=0.21.0"
+matrix-sdk-test = "=0.21.0"
+assert_matches = "1.5"
+
 # async-imap fork adds a `gmail_thread_id()` accessor (X-GM-THRID) missing from upstream.
 # imap-proto fork (0.16.7) accepts FETCH items with no SP after a literal (#231)
 # and ID responses split across reads or without parameters (#331).
 [patch.crates-io]
 async-imap = { git = "https://github.com/nonbili/async-imap.git", rev = "d04be74" }
 imap-proto = { git = "https://github.com/nonbili/imap-proto.git", rev = "149810c" }
+
+# Unoptimized, Signal's post-quantum keys need more stack than a thread has.
+[profile.dev.package.libcrux-ml-kem]
+opt-level = 3
 
 # Xcode 27's strip corrupts macOS proc-macro dylibs, and release strips
 # debuginfo by default, so rustc then fails with "can't find crate for

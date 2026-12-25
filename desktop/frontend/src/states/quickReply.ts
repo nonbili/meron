@@ -6,7 +6,7 @@ import { contextualErrorMessage } from '../lib/errors'
 import { draftSaveErrorMessage } from '../lib/draftSaveErrors'
 import { t } from '../lib/i18n'
 import { decryptFailed } from '../lib/crypto'
-import { showToast, ui$ } from './ui'
+import { focusQuickReply, showToast, ui$ } from './ui'
 import { accounts$, isLocalAccountId, isSendableAccount } from './accounts'
 import { getActiveThread, normalizeMessageId } from './mail'
 // From the leaf module: this one subscribes to it while loading, which can be
@@ -31,10 +31,15 @@ import {
   resolveSignatureFor,
   saveComposedDraft,
   signatureOptionsFor,
+  savedReplyChoice,
+  withDraftReplyQuote,
 } from './compose'
 import {
   buildReplyRecipients,
   buildReplyThreading,
+  canAnswerByName,
+  chosenReplyTarget,
+  conversationReplyTarget,
   pickReplyTarget,
   quickReplyEncrypts,
   quickReplySigns,
@@ -133,6 +138,7 @@ export function startFreshQuickReply() {
   hydratedWithoutSignature = null
   compose$.composer.set('')
   compose$.composerAttachments.set([])
+  compose$.quickReplyChosen.set(null)
   compose$.quickReplySignatureOff.set(false)
   compose$.quickReplySignatureUnmanaged.set(false)
   compose$.quickReplySignatureKey.set(null)
@@ -152,7 +158,7 @@ export function isQuickReplyBlank(): boolean {
 /**
  * Whether the conversation shows the quick-reply box: where the
  * conversation-footer setting puts it there, and wherever it still holds a
- * reply, so switching the setting mid-reply hides nothing unsaved. The reply
+ * reply or a message was chosen to answer from it, so switching the setting mid-reply hides nothing unsaved. The reply
  * keeps its box until it is sent, emptied, or left behind with its thread, and
  * while the box still owns a saved draft: emptying the box discards that draft,
  * which the box has to stay mounted (useQuickReply) to do. Reactive.
@@ -162,6 +168,7 @@ export function quickReplyBoxShown(): boolean {
     settings$.conversationFooter.get() === 'reply' ||
     !!compose$.composer.get().trim() ||
     compose$.composerAttachments.get().length > 0 ||
+    !!compose$.quickReplyChosen.get() ||
     !!compose$.quickReplyDraftId.get()
   )
 }
@@ -428,7 +435,7 @@ function snapshotQuickReplyDraft(threadId: string): DraftSaveSnapshot | null {
         threadData$[threadId].messages.peek()?.[0])
       : null)
   if (!activeT || (isQuickReplyBlank() && !loadingQuickReplyAttachments)) return null
-  const text = quickReplyOutgoingText(activeT)
+  const text = withDraftReplyQuote(quickReplyOutgoingText(activeT), chosenReplyTarget(threadId))
   const attachments = compose$.composerAttachments.peek().slice()
 
   const replyAccountId = activeT.account_id || ui$.selectedAccount.peek()
@@ -688,6 +695,9 @@ compose$.quickReplyFrom.onChange(() => {
 compose$.quickReplyAdded.onChange(() => {
   quickReplyBoxGeneration += 1
 })
+compose$.quickReplyChosen.onChange(() => {
+  quickReplyBoxGeneration += 1
+})
 ui$.selectedThread.onChange(() => {
   quickReplyScope += 1
   quickReplyBoxGeneration += 1
@@ -816,6 +826,27 @@ export function addToQuickReply(entry: string) {
   if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
 }
 
+/** Whether the quick-reply box can answer `message` by name: it is in the open
+ * conversation, which has a box or can be given one. */
+export function canChooseReplyTarget(message: Message): boolean {
+  if (threadWindowSession || !canAnswerByName(message) || isLocalAccountId(message.account_id)) return false
+  const tab = compose$.tabs.peek().find((item) => item.id === compose$.activeTab.peek())
+  if (tab && tab.kind !== 'thread') return false
+  const thread = getActiveThread()
+  if (!thread || thread.thread_id !== message.thread_id) return false
+  return isSendableAccount(accounts$.peek().find((account) => account.id === message.account_id) ?? null)
+}
+
+/** Answer `message` from the quick reply, quoting it; null goes back to
+ * answering the conversation. A reply in progress is kept, and saved again. */
+export function chooseReplyTarget(message: Message | null) {
+  compose$.quickReplyChosen.set(message && { threadId: message.thread_id, message })
+  // Added from what Reply all to the previous message would reach.
+  compose$.quickReplyAdded.set([])
+  if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
+  focusQuickReply()
+}
+
 /** Cancel any pending debounced draft save — used when a send, thread switch,
  * or escalation to the full editor should preempt it. */
 export function cancelQuickReplyDraftSave() {
@@ -875,6 +906,7 @@ function rememberDepartingQuickReply(snapshot: DraftSaveSnapshot) {
   const text = compose$.composer.peek()
   const from = compose$.quickReplyFrom.peek()
   const added = compose$.quickReplyAdded.peek()
+  const chosen = compose$.quickReplyChosen.peek()
   const signatureOff = compose$.quickReplySignatureOff.peek()
   const signatureUnmanaged = compose$.quickReplySignatureUnmanaged.peek()
   const signatureKey = compose$.quickReplySignatureKey.peek()
@@ -894,6 +926,7 @@ function rememberDepartingQuickReply(snapshot: DraftSaveSnapshot) {
         compose$.composer.peek() === text &&
         compose$.quickReplyFrom.peek() === from &&
         compose$.quickReplyAdded.peek().join('\u001f') === added.join('\u001f') &&
+        compose$.quickReplyChosen.peek()?.message.id === chosen?.message.id &&
         compose$.quickReplySignatureOff.peek() === signatureOff &&
         compose$.quickReplySignatureUnmanaged.peek() === signatureUnmanaged &&
         compose$.quickReplySignatureKey.peek() === signatureKey &&
@@ -910,6 +943,7 @@ function rememberDepartingQuickReply(snapshot: DraftSaveSnapshot) {
       compose$.composerAttachments.set(snapshot.args.attachments.slice())
       compose$.quickReplyFrom.set(from)
       compose$.quickReplyAdded.set(added)
+      compose$.quickReplyChosen.set(chosen)
       compose$.quickReplySignatureOff.set(signatureOff)
       compose$.quickReplySignatureUnmanaged.set(signatureUnmanaged)
       compose$.quickReplySignatureKey.set(signatureKey)
@@ -932,13 +966,13 @@ const addressesOf = (raw: string | undefined) =>
 // the full composer kept with Esc, or another client wrote. It stays a bubble,
 // which opens in the full composer. Returns the people the box would have
 // added from its recipient line (none for a plain reply).
-function quickReplyCanHoldDraft(draft: Message): { added: string[] } | null {
+function quickReplyCanHoldDraft(draft: Message, chosen: Message | undefined): { added: string[] } | null {
   if (draft.body_html?.trim() || draft.bcc?.trim() || draft.reply_to?.trim()) return null
   const activeT = getActiveThread()
   if (!activeT) return { added: [] }
   const subject = activeT.subject.startsWith('Re:') ? activeT.subject : `Re: ${activeT.subject}`
   if ((draft.subject ?? '').trim() !== subject.trim()) return null
-  const target = pickReplyTarget(activeT)
+  const target = chosen ?? pickReplyTarget(activeT)
   // The extras the draft copies beyond the plain reply, if all are people
   // Reply all would reach; then the box can address it the same way.
   const plainCc = new Set(splitAddressList(buildReplyRecipients(target).cc).map(bareAddr))
@@ -1000,13 +1034,21 @@ function hydrateQuickReplyFromTailDraft(messages: Message[]) {
   // editors on one server draft, and hand this box a draft it may then discard.
   if (draftOpenInComposeTab(tailDraftId)) return
   if (normalizeMessageId(compose$.quickReplyDraftId.peek()) === normalizedTailDraftId) return
-  const holds = quickReplyCanHoldDraft(tail)
+  const parentId = normalizeMessageId(tail.in_reply_to ?? '')
+  const parent = parentId
+    ? inThread.find((message) => canAnswerByName(message) && normalizeMessageId(message.message_id ?? '') === parentId)
+    : undefined
+  const thread = getActiveThread()
+  const choice =
+    parent && thread ? savedReplyChoice(tail, parent, conversationReplyTarget(thread).id === parent.id) : null
+  const chosen = choice ? parent : undefined
+  const holds = quickReplyCanHoldDraft(tail, chosen)
   if (!holds) return
   // Only into a box that is free. Hydration fills an empty quick reply from a
   // saved draft; it is not entitled to replace a reply in progress — one the
   // user began while this very draft was still a header-less row, say — nor to
   // drop the id that reply has already been saved under.
-  if (!isQuickReplyBlank() || compose$.quickReplyDraftId.peek()) return
+  if (!isQuickReplyBlank() || compose$.quickReplyDraftId.peek() || compose$.quickReplyChosen.peek()) return
 
   // The box is taking this draft back from a send that failed and released it
   // (see the selectedThread handler). Ownership moves with it: a retry of that
@@ -1035,6 +1077,7 @@ function hydrateQuickReplyFromTailDraft(messages: Message[]) {
   ownQuickReplyDraft(tailDraftId, activeThreadId, true)
   compose$.quickReplyFrom.set(tail.from_addr ?? '')
   compose$.quickReplyAdded.set(holds.added)
+  compose$.quickReplyChosen.set(chosen ? { threadId: activeThreadId, message: chosen } : null)
   if (tail.has_attachments) {
     loadQuickReplyAttachments({
       // Sized as a new image would be: a reopened one has no data to measure.
@@ -1043,7 +1086,8 @@ function hydrateQuickReplyFromTailDraft(messages: Message[]) {
       ),
     })
   }
-  loadDraftBodyIntoQuickReply(activeThreadId, tail.body ?? '')
+  // The chosen message's quote shows above the box, not as text in it.
+  loadDraftBodyIntoQuickReply(activeThreadId, choice?.text ?? tail.body ?? '')
 }
 
 function loadQuickReplyAttachments(loading: LoadingQuickReplyAttachments) {

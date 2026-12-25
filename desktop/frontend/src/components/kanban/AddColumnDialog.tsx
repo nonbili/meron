@@ -7,6 +7,7 @@ import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { Checkbox } from '../field/Checkbox'
 import { AccountSection } from './AccountSection'
+import { isChatSource } from '../../lib/chatSources'
 import { buildFolderTree, type AccountGroup } from '../../lib/folderTree'
 
 export type { AccountGroup } from '../../lib/folderTree'
@@ -87,7 +88,7 @@ export function AddColumnDialog({
               group={group}
               selected={selected}
               onToggle={toggle}
-              onCreateFolder={onCreateFolder}
+              onCreateFolder={isChatSource(group.accountId) ? undefined : onCreateFolder}
             />
           ))
         )}

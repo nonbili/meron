@@ -40,16 +40,13 @@ import { AddToTasksButton } from '../tasks/AddToTasksButton'
 import { ThreadMoveCopyItems } from '../threads/ThreadMoveCopyItems'
 import { ThreadTagItem } from '../threads/ThreadTagItem'
 import { useConversationMode } from './useMessageView'
+import { GLASS_PILL } from './FrostedBand'
 import { TOOLBAR_TOP_PX } from './conversationScroll'
 import { useConversationActions } from './conversationActions'
 import type { ConversationToolbarAction } from '../../states/settings'
 
 // The only toggle among the actions is the star.
 const STARRED_ICON = 'fill-amber-500 text-amber-500'
-
-// A floating pill of buttons, drawn like the reader tab's.
-const PILL =
-  'glass-pill pointer-events-auto flex shrink-0 items-center gap-0.5 rounded-full border border-border/40 p-1 shadow-float'
 
 // The conversation toolbar, two pills floating over the top of the message
 // list: back/close affordances and the actions pinned in Settings on the left;
@@ -249,7 +246,9 @@ export function ConversationHeader({
         className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-between gap-2 pl-3 pr-5 select-none"
         style={{ paddingTop: TOOLBAR_TOP_PX }}
       >
-        <div className={`${PILL} ${hasDesktopLeftItems ? '' : 'min-[769px]:hidden'} ${hasLeftItems ? '' : 'hidden'}`}>
+        <div
+          className={`${GLASS_PILL} shrink-0 ${hasDesktopLeftItems ? '' : 'min-[769px]:hidden'} ${hasLeftItems ? '' : 'hidden'}`}
+        >
           {!threadWindowSession && (
             <IconButton
               icon={ChevronLeft}
@@ -305,7 +304,7 @@ export function ConversationHeader({
         </div>
 
         {/* ml-auto keeps it right when the left pill is hidden. */}
-        <div className={`${PILL} ml-auto`}>
+        <div className={`${GLASS_PILL} shrink-0 ml-auto`}>
           {!threadSearchOpen ? (
             <IconButton icon={Search} label={t('chat.searchThread')} onClick={() => thread$.searchOpen.set(true)} />
           ) : (

@@ -285,3 +285,24 @@ function emptyGrant() {
     delete_without_confirmation: false,
   }
 }
+
+test("a Meron server's access is for mail alone, at its own address", async () => {
+  status = {
+    server: true,
+    enabled: true,
+    running: true,
+    url: 'https://mail.example.com/mcp',
+    clients: [{ id: 'old', name: 'Old helper', accounts: ['work'], expired: true }],
+    activity: [],
+    error: '',
+  }
+  const view = render(<McpSettingsPanel />)
+  await view.findByText('https://mail.example.com/mcp')
+  expect(view.queryByText('Enable local MCP server')).toBeNull()
+  expect(view.queryByRole('spinbutton')).toBeNull()
+  view.getByText('The credential no longer works. Replace it to restore access.')
+  await openEditor(view)
+  expect(view.queryByText('Manage accounts')).toBeNull()
+  expect(view.queryByText('Manage mail rules')).toBeNull()
+  view.getByText('Organize')
+})

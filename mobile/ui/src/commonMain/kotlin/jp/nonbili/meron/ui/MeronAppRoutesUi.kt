@@ -104,7 +104,7 @@ private fun MeronMobileState.SelectedThreadSpamMenuItem(thread: ThreadSummary) {
 internal fun rootBackDestination(
     screen: Screen,
     threadReturnScreen: Screen,
-): Screen = if (screen == Screen.Contacts) Screen.Mail else threadReturnScreen
+): Screen = if (screen == Screen.Contacts || screen == Screen.Chats) Screen.Mail else threadReturnScreen
 
 internal fun rememberedMailListKeysToEvict(
     existingKeys: List<MailboxCacheKey>,
@@ -290,6 +290,7 @@ internal fun KanbanRouteContent(
                         scope.launch { drawerState.close() }
                     },
                     onOpenScheduled = scheduledMailDrawerAction(drawerState),
+                    chats = drawerChats(drawerState),
                     scheduledBadge = scheduledMailBadge(),
                     onOpenContacts = {
                         previousTopScreen = screen
@@ -912,6 +913,7 @@ private fun MeronMobileState.MailRouteDrawer(
             scope.launch { drawerState.close() }
         },
         onOpenScheduled = scheduledMailDrawerAction(drawerState),
+        chats = drawerChats(drawerState),
         scheduledBadge = scheduledMailBadge(),
         onOpenContacts = {
             previousTopScreen = screen

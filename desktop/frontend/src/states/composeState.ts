@@ -2,7 +2,7 @@ import { standaloneCompose, STANDALONE_COMPOSE_KEY } from '../lib/composeWindow'
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
 import { t } from '../lib/i18n'
-import type { ComposeDraft, ComposerAttachment, MessageTab } from '../types'
+import type { ComposeDraft, ComposerAttachment, Message, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
 import { persistableAttachments } from '../lib/composerMedia'
 
@@ -63,7 +63,8 @@ export type PersistedMailTab = Pick<
   | 'fromAddr'
   | 'feedIcon'
   | 'viewMode'
-> & { kind: 'reader' | 'thread' }
+  | 'chatId'
+> & { kind: 'reader' | 'thread' | 'chat' }
 type PersistedTabView = { activeTab?: unknown; conversationThread?: unknown }
 
 export function hasExtraComposeHeaders(compose: Pick<ComposeDraft, 'cc' | 'bcc'>): boolean {
@@ -78,7 +79,7 @@ export function loadPersistedTabs(key = COMPOSE_TABS_KEY): MessageTab[] {
     return parsed.flatMap<MessageTab>((t) => {
       if (!t) return []
       if ('kind' in t) {
-        if (!t.id || !t.threadId) return []
+        if (!t.id || !(t.kind === 'chat' ? t.accountId && t.chatId : t.threadId)) return []
         return [{ ...t, body: '', bodyMissing: t.kind === 'reader' }]
       }
       if (!t.compose || typeof t.compose.to !== 'string') return []
@@ -139,6 +140,8 @@ export const compose$ = observable({
   // The thread shown by Current while a pinned thread retargets selectedThread
   // for actions and shortcuts. Current keeps its own mounted conversation.
   conversationThread: initialConversationThread,
+  // The chat Current shows instead, while it is for one (see chatTabs.ts).
+  currentChat: '',
   composer: '',
   composerAttachments: [] as ComposerAttachment[],
   // The quick reply's end-to-end encryption: null follows the default (on
@@ -154,6 +157,10 @@ export const compose$ = observable({
   // null follows the account's "Sign unencrypted mail", otherwise the user's
   // choice for this thread (keyed like quickReplyEncrypt).
   quickReplySign: null as null | { threadId: string; on: boolean },
+  // The message the user chose to answer in `threadId` (its menu's Reply),
+  // quoted whatever the setting says. Null answers the conversation (see
+  // pickReplyTarget). Cleared with the reply.
+  quickReplyChosen: null as null | { threadId: string; message: Message },
   // Server-side draft backing the active thread's quick reply, shared with the
   // full composer's saveDraft/discardDraft mechanism (mail.saveDraft/
   // mail.discardDraft) rather than a separate persistence path. Reset on

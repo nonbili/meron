@@ -9,7 +9,8 @@ import { CalendarPickerDialog } from './CalendarPickerDialog'
 import { Dialog } from './Dialog'
 
 export function GoogleCalendarSetupDialog() {
-  const email = useValue(ui$.googleCalendarSetupEmail)
+  // Not over the dialog of another account being added: once that is closed.
+  const email = useValue(() => (ui$.setupOpen.get() ? '' : ui$.googleCalendarSetupEmail.get()))
   return email ? <GoogleCalendarSetupPrompt key={email} email={email} /> : null
 }
 

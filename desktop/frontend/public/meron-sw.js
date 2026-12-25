@@ -1,7 +1,7 @@
 // The service worker of the page meron-server serves (lib/gatewayNotifications.ts):
-// it shows new-mail notifications, both those the gateway pushes while no
-// page is open (with the setting on) and those an open page hears on its
-// event stream, and opens the thread of the one clicked. The desktop app
+// it shows new-mail notifications and reminders, both those the gateway
+// pushes while no page is open (with the setting on) and those an open page
+// hears on its event stream, and opens the thread of the one clicked. The desktop app
 // ships this file in its build too, and never registers it.
 
 const CACHE = 'meron-sw'
@@ -10,6 +10,8 @@ const CACHE = 'meron-sw'
 // out deletes it, and pushes aren't shown without it: one the push service
 // still held for the user who left must not show to the next.
 const LABELS = '/meron-sw/labels'
+// The keys of the reminders shown last.
+const REMINDED = '/meron-sw/reminded'
 
 const fallbackLabels = {
   language: 'en',
@@ -17,6 +19,8 @@ const fallbackLabels = {
   newMessageCount: '{count, plural, one {1 new message} other {{count} new messages}}',
   noSubject: '(No subject)',
   unknownSender: 'Unknown sender',
+  calendar: 'Calendar',
+  tasks: 'Tasks',
   icon: '',
 }
 
@@ -30,13 +34,14 @@ self.addEventListener('push', (event) => {
   } catch {
     return
   }
-  if (!message || message.event !== 'mail.newMessages') return
-  event.waitUntil(showNewMail(message.detail, message.user || '', true))
+  const show = message && { 'mail.newMessages': showNewMail, 'reminder.due': showReminder }[message.event]
+  if (show) event.waitUntil(show(message.detail, message.user || '', true))
 })
 
 self.addEventListener('message', (event) => {
   const data = event.data
-  if (data && data.type === 'meron.newMessages') event.waitUntil(showNewMail(data.detail, data.user || '', false))
+  const show = data && { 'meron.newMessages': showNewMail, 'meron.reminder': showReminder }[data.type]
+  if (show) event.waitUntil(show(data.detail, data.user || '', false))
 })
 
 self.addEventListener('notificationclick', (event) => {
@@ -103,6 +108,49 @@ async function showNewMail(detail, user, pushed) {
   const options = { body, tag, data: { threadId, user } }
   if (l.icon) options.icon = l.icon
   await self.registration.showNotification(title, options)
+}
+
+// Notes that a reminder is shown, and says whether it was already. One at a
+// time, for two that come together.
+let noting = Promise.resolve()
+function noteReminder(key) {
+  const noted = noting.then(async () => {
+    try {
+      const cache = await caches.open(CACHE)
+      const response = await cache.match(REMINDED)
+      const keys = response ? await response.json() : []
+      if (keys.includes(key)) return true
+      await cache.put(REMINDED, new Response(JSON.stringify([...keys, key].slice(-200))))
+    } catch {
+      // No cache storage.
+    }
+    return false
+  })
+  noting = noted
+  return noted
+}
+
+// A task's or an event's reminder, worded as the desktop app's
+// (reminders.go): its title, and which of the two with the event's place. A
+// click only brings Meron to the front.
+async function showReminder(detail, user, pushed) {
+  if (!detail || typeof detail !== 'object' || typeof detail.key !== 'string') return
+  const stored = await storedLabels()
+  if (stored ? stored.user !== user : pushed) return
+  // A page whose stream dropped is sent again what a push may have brought.
+  // Browsers want each push shown.
+  if ((await noteReminder(detail.key)) && !pushed) return
+  const l = stored ?? fallbackLabels
+  const kind = detail.kind === 'tasks' ? l.tasks : l.calendar
+  const place = typeof detail.body === 'string' ? detail.body : ''
+  const options = {
+    body: place ? `${kind} · ${place}` : kind,
+    // One, pushed or heard by however many tabs.
+    tag: `meron-reminder-${detail.key}`,
+    data: { threadId: '', user },
+  }
+  if (l.icon) options.icon = l.icon
+  await self.registration.showNotification(typeof detail.title === 'string' ? detail.title : '', options)
 }
 
 // The thread id the app opens (desktop notify.go notificationThreadID).

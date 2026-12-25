@@ -574,3 +574,62 @@ fn all_day_alerts_fire_at_nine_on_the_day_or_days_before() {
     let value = calendar::events::update_event(&conn, &id, &timed).unwrap();
     assert_eq!(value["event"]["alerts"], Value::Null);
 }
+
+#[test]
+fn a_servers_scheduler_takes_what_is_due_once_and_learns_when_the_next_is() {
+    let (_dir, conn) = db();
+    let now = store::now_unix();
+    assert!(take_due(&conn, now).unwrap().0.is_empty());
+    for (title, at) in [
+        ("Soon", now + 60),
+        ("Sooner", now + 30),
+        ("Later", now + DAY),
+    ] {
+        let task = crate::tasks::create_task(&conn, "", title, "", at, "", "", "").unwrap();
+        store::set_task_due_time(&conn, task["task"]["id"].as_str().unwrap(), true).unwrap();
+    }
+    let (due, next) = take_due(&conn, now).unwrap();
+    assert!(due.is_empty());
+    assert_eq!(next, Some(now + 30));
+    let (due, next) = take_due(&conn, now + 60).unwrap();
+    let titles: Vec<_> = due.iter().map(|due| due.title.as_str()).collect();
+    assert_eq!(titles, ["Sooner", "Soon"]);
+    assert_eq!(next, Some(now + DAY));
+    assert!(take_due(&conn, now + 60).unwrap().0.is_empty());
+    assert_eq!(take_due(&conn, now + DAY).unwrap().1, None);
+}
+
+/// Its morning is another in another time zone, under another key: a task due
+/// on a day is reminded of once all the same, until it is put off.
+#[test]
+fn a_task_due_on_a_day_is_reminded_of_once_whatever_the_time_zone() {
+    let (_dir, conn) = db();
+    let now = store::now_unix();
+    assert!(take_due(&conn, now).unwrap().0.is_empty());
+    let due_at = now + DAY;
+    let task = crate::tasks::create_task(&conn, "", "Dues", "", due_at, "", "", "").unwrap();
+    let id = task["task"]["id"].as_str().unwrap();
+    let at = morning(due_at, false).unwrap().max(now) + DAY / 2;
+    let taken = take_due(&conn, at).unwrap().0;
+    assert_eq!(taken.len(), 1, "{taken:?}");
+    // Claimed, it still stands while the task does.
+    let keys = [taken[0].key.clone(), "task:gone:1".to_string()];
+    assert_eq!(still_due(&conn, &keys, at).unwrap(), keys[..1]);
+    // As it was given in a zone seven hours ahead.
+    let elsewhere = [format!("task:{id}:{}", taken[0].at - 7 * 3600)];
+    assert_eq!(still_due(&conn, &elsewhere, at).unwrap(), elsewhere);
+    // As claimed in another zone: this one's own receipt isn't there.
+    conn.execute(
+        "DELETE FROM reminder_deliveries WHERE key = ?1",
+        [&taken[0].key],
+    )
+    .unwrap();
+    assert!(take_due(&conn, at).unwrap().0.is_empty());
+    conn.execute(
+        "UPDATE tasks SET due_at = due_at + ?1 WHERE id = ?2",
+        params![DAY, id],
+    )
+    .unwrap();
+    assert_eq!(take_due(&conn, at + DAY).unwrap().0.len(), 1);
+    assert!(still_due(&conn, &keys, at + DAY).unwrap().is_empty());
+}

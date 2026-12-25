@@ -15,8 +15,8 @@ import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MessageAttachment
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.ProxySpec
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.QuietRange
-import jp.nonbili.meron.shared.SignatureMark
 import jp.nonbili.meron.shared.SignatureTracking
 import jp.nonbili.meron.shared.StarredItemSummary
 import jp.nonbili.meron.shared.StorageUsage
@@ -30,6 +30,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -54,6 +55,8 @@ internal data class ComposeDraftOwner(
     val threadId: String = "",
 )
 
+private val topScreens = setOf(Screen.Mail, Screen.Kanban, Screen.Tasks, Screen.Calendar, Screen.Contacts, Screen.Chats)
+
 @OptIn(ExperimentalUuidApi::class)
 internal class MeronMobileState(
     val scope: CoroutineScope,
@@ -74,6 +77,24 @@ internal class MeronMobileState(
 
     val snackbarHost = SnackbarHostState()
     val deviceSync = DeviceSyncState(core)
+
+    /** Null where there is no microphone. */
+    val voiceNotes =
+        services.voiceRecorder?.let { recorder ->
+            VoiceNotes(recorder) { problem ->
+                status =
+                    trs(
+                        when (problem) {
+                            VoiceNoteProblem.Refused -> "composer.voiceNote.denied"
+                            VoiceNoteProblem.Failed -> "composer.voiceNote.failed"
+                        },
+                    )
+            }
+        }
+    val chats = ChatsState(core, scope, text = { key, args -> trs(key, args) }, say = { scope.launch { snackbarHost.showSnackbar(it) } })
+
+    /** The service picked to sign in to for chats, or empty. */
+    var chatSignInService by mutableStateOf("")
     var syncedSettingsRevision by mutableStateOf(0)
 
     /** A server's settings reload waits for its turn: news of more writes
@@ -371,6 +392,9 @@ internal class MeronMobileState(
     // Moves focus into the reply bar, with the caret where it says ("Quote in reply").
     var quickReplyFocusRequest by mutableStateOf(QuickReplyFocusRequest(0, 0))
     var quickReplyAttachments by mutableStateOf(emptyList<DraftAttachment>())
+
+    /** While the bar's reply moves to the full editor, which saves it from then on. */
+    var quickReplyHandingOver = false
     var quickReplyFailure by mutableStateOf("")
     var quickReplyDraftId by mutableStateOf("")
     var quickReplyDraftSaved by mutableStateOf(false)
@@ -386,16 +410,26 @@ internal class MeronMobileState(
     // leaks into the next conversation.
     var quickReplyFrom by mutableStateOf("")
 
-    // The signature this app seeded into the reply bar, or null when there is
-    // none to account for — the account sends none, or the body was hydrated
-    // from a saved draft that already carries its own.
-    //
-    // Unlike [composeSignature] this needs no third "inserted nothing, but
-    // managed" state: a quick reply cannot change sending account, since its
-    // From row only offers aliases of the one account and those share a
-    // signature. With nothing to swap, the only question ever asked of this is
-    // which part of the box is the user's.
-    var quickReplySignature by mutableStateOf<SignatureMark?>(null)
+    // Where the reply bar's signature stands. The box holds only what the user
+    // writes: the signature is added on save and send (quickReplyOutgoingText).
+    // Which one needs no tracking, unlike [composeSignature]: the bar's From row
+    // only offers aliases of the one account, and those share a signature.
+    var quickReplySignature by mutableStateOf(QuickReplySignature.On)
+
+    // The quote the draft loaded into the bar ended in, which the signature goes
+    // above while the box still ends in it.
+    var quickReplyQuote = ""
+
+    // The message the user chose to answer (swiped, or its menu's Reply), quoted
+    // whatever the setting says. Null answers the conversation: see quickReplyAnswered.
+    var quickReplyTarget by mutableStateOf<MessageBody?>(null)
+
+    // The box as the draft's text was put in it, to tell what has been written since.
+    var quickReplyLoadedText = ""
+
+    // The attachments of the draft in the bar, while they are being read back;
+    // it gives null when they can't be.
+    var quickReplyAttachmentsLoad by mutableStateOf<Deferred<List<DraftAttachment>?>?>(null)
 
     // Same double-send/autosave-race gate as composeSendInFlight, for the
     // inline reply bar.
@@ -542,7 +576,12 @@ internal class MeronMobileState(
     var pullToClose by mutableStateOf(loadAppBoolean(prefs, PULL_TO_CLOSE_PREF, true))
     var quoteReplies by mutableStateOf(loadAppBoolean(prefs, QUOTE_REPLIES_PREF, false))
     var suggestContactsFrom by mutableStateOf(prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone"))
+    var suggestDeviceContacts by mutableStateOf(loadAppBoolean(prefs, SUGGEST_DEVICE_CONTACTS_PREF, false))
+
+    /** The user just refused access to them, which only the system settings may undo. */
+    var deviceContactsRefused by mutableStateOf(false)
     var liveMailPushEnabled by mutableStateOf(loadAppBoolean(prefs, LIVE_MAIL_PUSH_PREF, false))
+    var chatPushAsked by mutableStateOf(loadAppBoolean(prefs, CHAT_PUSH_ASKED_PREF, false))
     var backgroundSyncEnabled by mutableStateOf(loadAppBoolean(prefs, BACKGROUND_SYNC_ENABLED_PREF, true))
     var notificationActions by mutableStateOf(loadNotificationActions(prefs))
     var pollIntervalMinutes by mutableStateOf(
@@ -554,6 +593,7 @@ internal class MeronMobileState(
     var conversationFooter by mutableStateOf(loadConversationFooter(prefs))
     var swipeStartToEndAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_START_TO_END_PREF))
     var swipeEndToStartAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_END_TO_START_PREF))
+    var swipeMessageToReply by mutableStateOf(loadAppBoolean(prefs, SWIPE_MESSAGE_TO_REPLY_PREF, false))
     var conversationToolbar by mutableStateOf(loadConversationToolbar(prefs))
     var appFontScale by mutableStateOf(loadAppFontScale(prefs))
     var messageFontScale by mutableStateOf(loadMessageFontScale(prefs))
@@ -577,7 +617,7 @@ internal class MeronMobileState(
      *  a reload brings their Sent copy. See [reactToMessage]. */
     var ownReactions by mutableStateOf(emptyMap<String, List<String>>())
 
-    /** The message every emoji is offered for (see [EmojiPickerSheet]). */
+    /** The message every emoji is offered for (see [MailEmojiPicker]). */
     var emojiPickerMessage by mutableStateOf<MessageBody?>(null)
 
     /** The emoji last picked there, latest first. */
@@ -599,7 +639,7 @@ internal class MeronMobileState(
         get() = screenState
         set(value) {
             screenState = value
-            if (value == Screen.Mail || value == Screen.Kanban || value == Screen.Tasks || value == Screen.Calendar || value == Screen.Contacts) {
+            if (value in topScreens) {
                 saveLastTopScreen(prefs, value)
             }
         }
@@ -636,6 +676,12 @@ internal class MeronMobileState(
     var showAboutDialog by mutableStateOf(false)
     var showScheduledMail by mutableStateOf(false)
     var scheduledMailRevision by mutableStateOf(0)
+
+    // Whether the open profile's core keeps mail to send later.
+    var sendLaterOffered by mutableStateOf(false)
+
+    // Whether the open profile's server keeps chats.
+    var serverChatsOffered by mutableStateOf(false)
 
     // The queue, read again on each scheduled.changed: the drawer shows its row
     // only while this holds something, and the Scheduled screen lists it.

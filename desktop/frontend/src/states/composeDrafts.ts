@@ -126,7 +126,7 @@ async function reopenAfterDraftSaves(draft: Message): Promise<boolean> {
   // An auxiliary editor released its ownership when that save closed the tab.
   // Route its later reopen through the main window's ownership checks.
   if (threadWindowSession) return activateOpenDraftCompose(draft)
-  saved?.reopen()
+  if (saved) saved.reopen()
   return !!saved || activateOpenDraftCompose(draft)
 }
 
@@ -304,6 +304,7 @@ export async function openDraftConversationOrCompose(thread: Message) {
       // quick reply by releasing before the messages land, or the hold that was
       // protecting it would suppress the very hydration that takes it over.
       release()
+      ui$.chatBeside.set(false)
       compose$.activeTab.set('')
       ui$.selectedThread.set(thread.thread_id)
       ui$.mobilePane.set('conversation')

@@ -159,7 +159,20 @@ compose$.tabs.onChange(({ value: tabs }) => {
   if (!persisting) return
   const persisted = tabs.flatMap<PersistedComposeTab | PersistedMailTab>((t) => {
     if (t.kind !== 'compose') {
-      const { id, kind, messageId, threadId, accountId, folderId, columnKey, subject, from, fromAddr, feedIcon } = t
+      const {
+        id,
+        kind,
+        messageId,
+        threadId,
+        accountId,
+        folderId,
+        columnKey,
+        subject,
+        from,
+        fromAddr,
+        feedIcon,
+        chatId,
+      } = t
       return [
         {
           id,
@@ -174,6 +187,7 @@ compose$.tabs.onChange(({ value: tabs }) => {
           fromAddr,
           feedIcon,
           viewMode: t.viewMode,
+          chatId,
         },
       ]
     }
@@ -337,7 +351,7 @@ async function reconcileRestoredTabs() {
   const threadIds = new Set(
     compose$.tabs
       .peek()
-      .filter((tab) => tab.kind !== 'compose')
+      .filter((tab) => tab.kind === 'thread' || tab.kind === 'reader')
       .map((tab) => tab.threadId),
   )
   if (compose$.conversationThread.peek()) threadIds.add(compose$.conversationThread.peek())
@@ -409,7 +423,7 @@ export function openThreadTab(thread: Message, { first = false } = {}): boolean 
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The conversation shows in the mail pane, which the calendar replaces —
   // even when its tab is the active one already, so no tab change says so.
-  leaveMainViews()
+  leaveMainViews({ keepCurrent: true })
   if (!first && !conversationTabsEnabled()) return showInCurrent(thread.thread_id)
   const id = `thread-${thread.thread_id}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
@@ -459,6 +473,7 @@ export function currentConversationThread() {
 // Current.
 export function showPickedThread(threadId: string) {
   const kept = compose$.tabs.peek().find((tab) => tab.kind === 'thread' && tab.threadId === threadId)
+  if (!kept) ui$.chatBeside.set(false)
   // Leave any open tab first so the selectedThread retarget is recorded as the
   // Current tab's thread (conversationThread) rather than skipped.
   compose$.activeTab.set(kept?.id ?? '')
@@ -615,7 +630,7 @@ export async function openThreadTabById(
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The conversation shows in the mail pane, which the calendar replaces —
   // even when its tab is the active one already, so no tab change says so.
-  leaveMainViews()
+  leaveMainViews({ keepCurrent: true })
   const id = `thread-${threadId}`
   const existing = compose$.tabs.get().find((tab) => tab.id === id)
   if (existing && !messageId) {
@@ -669,15 +684,31 @@ export function finishClosingMessageTab(id: string) {
   const next = tabs.filter((tab) => tab.id !== id)
   compose$.tabs.set(next)
   if (compose$.activeTab.get() === id) {
-    const target = popToPreviousTab(id, next)
+    const chats = ui$.chatsOpen.peek()
+    // It waited behind the chats view, where another chat stays on screen.
+    if (chats && tabs[index].kind !== 'chat') {
+      popToPreviousTab(id, next)
+      // Before activeTab, so that Current keeps its own.
+      ui$.selectedThread.set('')
+      compose$.activeTab.set('')
+      return
+    }
+    // The chats view has no place for mail.
+    const others = chats ? next.filter((tab) => tab.kind === 'chat') : next
+    const target = popToPreviousTab(id, others)
+    const chatInCurrent = chats || ui$.chatBeside.peek()
     // Falling back to the Current tab needs a conversation to fall back to.
     // With none — a tab opened from tasks or a notification over an empty pane
     // — Current is not even offered in the strip (and in kanban view it would
     // close the pane), so hand over to a tab that's still open instead.
-    const fallback = !target && !compose$.conversationThread.get() ? next[next.length - 1]?.id : ''
+    const current = chatInCurrent ? compose$.currentChat.peek() : compose$.conversationThread.get()
+    const fallback = !target && !current ? others.at(-1)?.id : ''
     const resolved = fallback || target
     const nextTab = resolved ? next.find((tab) => tab.id === resolved) : null
-    if (!nextTab) {
+    if (!nextTab && chatInCurrent) {
+      compose$.activeTab.set('')
+      if (!chats) ui$.selectedThread.set('')
+    } else if (!nextTab) {
       activateConversationTab()
       // Nothing left to show: a narrow window goes back to the list, since the
       // way back lives in the conversation's header.
@@ -687,6 +718,7 @@ export function finishClosingMessageTab(id: string) {
       ui$.selectedThread.set(nextTab.threadId)
     } else {
       compose$.activeTab.set(nextTab.id)
+      if (nextTab.kind === 'chat') ui$.selectedThread.set('')
     }
   }
 }
@@ -696,7 +728,7 @@ export function finishClosingMessageTab(id: string) {
 export function reopenComposeTab(tab: MessageTab, compose: ComposeDraft) {
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   // The composer opens in the mail pane, which the calendar replaces.
-  leaveMainViews()
+  leaveMainViews({ keepCurrent: true })
   const draftId = normalizeMessageId(compose.draftMessageId)
   const open = compose$.tabs
     .peek()
@@ -710,7 +742,7 @@ export function reopenComposeTab(tab: MessageTab, compose: ComposeDraft) {
 // meanwhile, that tab holds an older copy under the same id: this one becomes a
 // draft of its own, so neither can overwrite or discard the other.
 export function restoreComposeTabAfterFailedSave(tab: MessageTab, compose: ComposeDraft) {
-  leaveMainViews()
+  leaveMainViews({ keepCurrent: true })
   const draftId = normalizeMessageId(compose.draftMessageId)
   const held = compose$.tabs.peek().some((t) => t.compose && normalizeMessageId(t.compose.draftMessageId) === draftId)
   const restored = held ? { ...compose, draftMessageId: newDraftMessageId(), sourceDraft: undefined } : compose

@@ -133,6 +133,13 @@ type Config struct {
 	// key opens (background.go). On unless MERON_SERVER_BACKGROUND=off,
 	// which destroys every copy as the gateway starts.
 	Background bool
+	// Chat lets users add chat accounts, each user's run by a process that
+	// stays (chat.go). Off unless MERON_SERVER_CHAT=on: the administrator
+	// could read those chats, encrypted ones too.
+	Chat bool
+	// NoMCP keeps users from giving AI assistants and other MCP clients
+	// access to their mail (mcp.go).
+	NoMCP bool
 	// PushContact is how a push service may reach the administrator (a
 	// mailto: or https: URL), given in each push request. Optional.
 	PushContact string
@@ -181,6 +188,13 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	default:
 		return cfg, fmt.Errorf("MERON_SERVER_BACKGROUND: %q, want on or off", getenv("MERON_SERVER_BACKGROUND"))
 	}
+	switch getenv("MERON_SERVER_MCP") {
+	case "", "on":
+	case "off":
+		cfg.NoMCP = true
+	default:
+		return cfg, fmt.Errorf("MERON_SERVER_MCP: %q, want on or off", getenv("MERON_SERVER_MCP"))
+	}
 	if cfg.PushContact != "" && !strings.HasPrefix(cfg.PushContact, "mailto:") && !strings.HasPrefix(cfg.PushContact, "https://") {
 		return cfg, fmt.Errorf("MERON_SERVER_PUSH_CONTACT: %q, want a mailto: or https: URL", cfg.PushContact)
 	}
@@ -206,6 +220,9 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	}
 	cfg.MediaCap = 100 << 20
 	var err error
+	if cfg.Chat, err = chatOffered(getenv("MERON_SERVER_CHAT")); err != nil {
+		return cfg, err
+	}
 	if value := getenv("MERON_SERVER_MEDIA_CAP"); value != "" {
 		if cfg.MediaCap, err = strconv.ParseInt(value, 10, 64); err != nil || cfg.MediaCap < 1<<20 {
 			return cfg, fmt.Errorf("MERON_SERVER_MEDIA_CAP: %q, in bytes, at least 1 MiB", value)

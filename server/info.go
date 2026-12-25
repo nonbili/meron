@@ -49,12 +49,22 @@ func (s *Server) info(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) serverInfo() serverInfo {
 	commands := map[string]bool{"ping": true}
-	for _, set := range []map[string]bool{workerCommands, accountCommands} {
+	for _, set := range []map[string]bool{workerCommands, accountCommands, userCommands} {
 		maps.Copy(commands, set)
 	}
 	if s.cfg.MailboxHosts == mailboxHostsAny {
 		maps.Copy(commands, anyHostCommands)
 		maps.Copy(commands, oauthCommands)
+	}
+	if s.mcp != nil {
+		maps.Copy(commands, mcpCommands)
+	}
+	if s.chats != nil {
+		maps.Copy(commands, chatCommands)
+	}
+	if !s.cfg.Background {
+		// Nothing queued would go; what waits already can still be taken back.
+		maps.DeleteFunc(commands, func(method string, _ bool) bool { return schedules[method] })
 	}
 	for method := range composerAnswers {
 		commands[method] = true

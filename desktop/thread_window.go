@@ -29,8 +29,10 @@ type threadWindow struct {
 	composeAliases   map[string]string
 	composeTimer     *time.Timer
 	composeWindow
-	threadID        string
-	reference       any
+	threadID  string
+	reference any
+	// The chat it shows instead of mail, with any files not sent yet.
+	chat            map[string]any
 	view            any
 	drafts          map[string]bool
 	identities      map[string]string
@@ -55,6 +57,16 @@ func (a *App) openThreadWindow(payload map[string]any) (any, error) {
 		}
 		id = "composer:" + uuid.NewString()
 	}
+	chat, isChat := payload["chat"].(map[string]any)
+	if isChat {
+		account, _ := chat["account_id"].(string)
+		number, _ := chat["chat_id"].(float64)
+		if account == "" || number == 0 {
+			return nil, fmt.Errorf("invalid chat")
+		}
+		// Not a thread id of mail, which names its account first.
+		id = fmt.Sprintf("chat:%s:%.0f", account, number)
+	}
 	if strings.TrimSpace(id) == "" {
 		return nil, fmt.Errorf("thread id is required")
 	}
@@ -76,10 +88,21 @@ func (a *App) openThreadWindow(payload map[string]any) (any, error) {
 	} else if existing != nil && (existing.closeInProgress || existing.closing.Load()) {
 		existing.reopen = payload
 	}
+	loading := existing != nil && !existing.ready && existing.reopen == nil
 	a.composeMu.Unlock()
 	if existing != nil {
+		if files, _ := chat["files"].([]any); loading && len(files) > 0 {
+			// It may not hear of them yet: they stay where they are.
+			existing.window.Show()
+			existing.window.Focus()
+			return nil, fmt.Errorf("the chat's window is still loading; try again in a moment")
+		}
 		if moveTab {
 			desktopruntime.EventsEmit(a.ctx, "threadWindow.restoreView", map[string]any{"session": existing.session})
+		}
+		if isChat {
+			// It may have gone on to another chat since.
+			desktopruntime.EventsEmit(a.ctx, "threadWindow.showChat", map[string]any{"session": existing.session, "chat": chat})
 		}
 		existing.window.Show()
 		existing.window.Focus()
@@ -90,6 +113,12 @@ func (a *App) openThreadWindow(payload map[string]any) (any, error) {
 		reader.threadID = ""
 		reader.composeTab = composeTab
 	}
+	route := "/?threadWindow=" + url.QueryEscape(reader.session)
+	if isChat {
+		reader.threadID = ""
+		reader.chat = chat
+		route += "&chat=1"
+	}
 
 	subject, _ := payload["subject"].(string)
 	if subject == "" {
@@ -99,7 +128,7 @@ func (a *App) openThreadWindow(payload map[string]any) (any, error) {
 	}
 	reader.window = newComposeWindow(application.WebviewWindowOptions{
 		Name: "thread-" + reader.session, Title: subject,
-		URL: "/?threadWindow=" + url.QueryEscape(reader.session), Width: 900, Height: 760,
+		URL: route, Width: 900, Height: 760,
 		MinWidth: 480, MinHeight: 360, Hidden: true, EnableFileDrop: nativeFileDrop || runtime.GOOS == "windows",
 	}, func() bool { return a.threadWindowCloseRequested(reader) }, func() {
 		a.composeMu.Lock()
@@ -366,7 +395,7 @@ func (a *App) threadWindowCommand(command string, payload map[string]any) (any, 
 		reader.reopen = nil
 		a.composeMu.Unlock()
 	case "threadWindow.get":
-		result := map[string]any{"thread_id": reader.threadID, "thread": reader.reference, "view": reader.view, "compose_tab": reader.composeTab, "compose_activated": reader.composeActivated, "compose_revision": reader.composeRevision}
+		result := map[string]any{"thread_id": reader.threadID, "thread": reader.reference, "view": reader.view, "chat": reader.chat, "compose_tab": reader.composeTab, "compose_activated": reader.composeActivated, "compose_revision": reader.composeRevision}
 		a.composeMu.Unlock()
 		return result, nil
 	case "threadWindow.reserveDraft":

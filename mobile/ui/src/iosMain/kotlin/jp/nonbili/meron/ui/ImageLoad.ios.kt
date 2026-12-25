@@ -3,6 +3,7 @@ package jp.nonbili.meron.ui
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.usePinned
+import kotlinx.coroutines.withContext
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
@@ -25,6 +26,15 @@ actual suspend fun loadImageBytes(ref: String): ByteArray? {
                     NSFileManager.defaultManager
                         .URLsForDirectory(NSApplicationSupportDirectory, NSUserDomainMask)
                         .firstOrNull() as? NSURL ?: return null
+                if (relative.startsWith("chats/")) {
+                    val fromServer = serverChatFiles
+                    if (fromServer != null) return fromServer(relative)
+                    // "Meron" is the core's data directory, as in IosAppPaths.
+                    val path = chatFilePath(relative) ?: return null
+                    val url = base.URLByAppendingPathComponent("Meron")?.URLByAppendingPathComponent(path) ?: return null
+                    // Videos and files come this way too, and can be large.
+                    return withContext(ioDispatcher) { NSData.dataWithContentsOfURL(url)?.toByteArray() }
+                }
                 val url = base.URLByAppendingPathComponent("media")?.URLByAppendingPathComponent(relative)
                 url?.let { NSData.dataWithContentsOfURL(it) }
             }

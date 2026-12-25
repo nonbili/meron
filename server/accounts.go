@@ -401,6 +401,11 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 	if err := s.users.removeAccount(session.User, key, id); err != nil {
 		return nil, refusal(err)
 	}
+	if s.mcp != nil {
+		if err := s.mcp.dropAccount(session.User, id); err != nil {
+			log.Printf("mcp of %s: %v", shortUser(session.User), err)
+		}
+	}
 	s.accountsChanged(session)
 	defer s.announceAccount(session.User, id)
 	// The next worker removes its mail from the store: start it now, so

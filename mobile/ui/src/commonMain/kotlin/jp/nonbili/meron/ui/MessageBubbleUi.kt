@@ -630,6 +630,7 @@ internal fun ColumnScope.MessageBodyContent(
                 html = message.bodyHtml,
                 mediaMissing = message.mediaMissing,
                 quoteKey = foldKey,
+                ownSignature = ownSignatureOf(message),
                 allowRemote = remoteContent.allowRemote,
                 isRss = isRss,
                 maxHeight = bodyMaxHeight,
@@ -666,10 +667,9 @@ internal fun ColumnScope.MessageBodyContent(
         // message text, matching the desktop chat reader.
         // The quoted tail folds behind a toggle (see QuoteFold), and opens on its
         // own while the in-thread search matches inside it.
-        val quoted =
-            remember(message.body, message.bodyQuoteStart, message.bodyLinks) {
-                splitQuotedBody(message.body, message.bodyQuoteStart, plainBodyLinks(message.body, message.bodyLinks))
-            }
+        // So does our own signature.
+        val folded = rememberFoldedBody(message, ownSignatureOf(message), translated = translatedBody != null)
+        val quoted = folded.body
         var quoteOpen by remember(foldKey) { mutableStateOf(QuoteFoldMemory.isOpen(foldKey)) }
         val showQuote = quoteOpen || quoteMatchesSearch(quoted.quote, searchQuery)
         val bodyStyle =
@@ -712,6 +712,7 @@ internal fun ColumnScope.MessageBodyContent(
                             quoteOpen = !showQuote
                             QuoteFoldMemory.setOpen(foldKey, quoteOpen)
                         },
+                        signatureOnly = folded.signatureOnly,
                     )
                     if (showQuote) {
                         SelectableMessageText(

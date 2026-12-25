@@ -39,8 +39,13 @@
 //! (`worker.accessToken`); it forwards none of these from a client. While a rule
 //! forwards a message, which must not be cut short, the worker says so
 //! (`worker.forwarding`, `{"active":true}` and then `false`). Nothing
-//! runs in the background: no IDLE, body prefetch, polls, device sync or
-//! scheduled sending. On closing stdin the worker finishes the requests it was
+//! runs in the background: no IDLE, body prefetch, polls or device sync, and mail
+//! kept to send later goes when the server's own scheduler has a worker send it
+//! (`worker.outboxRun`; `worker.outboxNext` says when, and it forwards neither
+//! from a client). Reminders of tasks and events likewise: `worker.reminders`
+//! claims those due, for the server to show, and says when the next is;
+//! `worker.remindersStill` says which of some claimed still stand. The
+//! user's days and hours are those of the zone in `TZ`. On closing stdin the worker finishes the requests it was
 //! given, and the work they started, then exits.
 
 use std::collections::HashMap;
@@ -48,7 +53,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use meron_core::engine::{Engine, EngineHost};
+use meron_core::engine::{Engine, EngineHost, scheduled};
 use meron_core::protocol::{Request, ready_event};
 use meron_core::secrets::Secrets;
 use meron_core::{imap, store};
@@ -74,21 +79,20 @@ pub(crate) fn enabled() -> bool {
 /// Why a worker refuses `req`, if it does: what the server manages itself
 /// (adding, reconnecting and removing accounts, whose credentials it holds,
 /// and where they connect) or doesn't offer (local folders, backups, IDLE
-/// watches, device sync, the outbox, which needs a scheduler).
+/// watches, device sync).
 pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
     if !enabled() {
         return None;
     }
     let method = req.method.as_str();
     let refused = crate::sidecar::local::handles(req)
-        // A worker runs no scheduler: send-later mail would never go. Nor
-        // does it reach the calendar, contact and task servers a user names.
+        // A worker doesn't reach the calendar, contact and task servers a
+        // user names.
         || [
             "sync.",
             "watch.",
             "backup.",
             "store.",
-            "scheduled.",
             "caldav.",
             "carddav.",
             "googleTasks.",
@@ -596,6 +600,11 @@ pub(crate) async fn run(out: Writer) {
     }
     let _ = ANY_HOST.set(bootstrap.any_host);
 
+    if super::chat_worker::enabled() {
+        super::chat_worker::run(out, lines, bootstrap.db_key).await;
+        return;
+    }
+
     // Decrypted attachments last as long as the worker: the server runs one
     // worker per profile at a time, so none other shows them.
     clear_decrypted_attachments();
@@ -670,6 +679,12 @@ pub(crate) async fn run(out: Writer) {
         }));
     }
 
+    // One worker at a time has the store, so whatever is still being sent in
+    // it was cut short with the last.
+    if let Err(e) = scheduled::recover_interrupted(&engine) {
+        meron_core::elog!("scheduled mail recovery: {e:#}");
+    }
+
     emit(&out, "ready", ready_event()).await;
     let mut tasks = serve(&engine, &out, &mut lines, Default::default()).await;
     // Requests hand work to tasks of their own and answer before it is done (a
@@ -700,7 +715,7 @@ fn clear_decrypted_attachments() {
     }
 }
 
-async fn fatal(out: &Writer, message: &str) {
+pub(super) async fn fatal(out: &Writer, message: &str) {
     meron_core::elog!("meron-core: {message}");
     emit(out, "core.fatal", json!({ "message": message })).await;
 }

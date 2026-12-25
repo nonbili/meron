@@ -1,4 +1,7 @@
 import { isViewAccount } from './customViews'
+import { chatAccountOf, isChatSource, spaceOf } from './chatSources'
+import { chatText, serviceName } from '../components/chats/labels'
+import { chats$ } from '../states/chats'
 import type { StarredPage, SyncResult } from '../generated/protocol'
 import { useRef } from 'react'
 import { useValue } from '@legendapp/state/react'
@@ -178,8 +181,20 @@ export function nextFoldersSnapshot(
 
 export function accountLabel(accountId: string, accounts: { id: string; email: string; display_name: string }[]) {
   if (accountId === 'unified') return 'Unified'
+  if (isChatSource(accountId)) return chatAccountLabel(accountId)
   const account = accounts.find((item) => item.id === accountId)
   return account?.display_name || account?.email || accountId
+}
+
+/** A chat account by its service and name. */
+export function chatAccountLabel(accountId: string): string {
+  const account = chats$.accounts.get().find(({ id }) => id === chatAccountOf(accountId))
+  return account ? `${serviceName(account.service)} · ${account.name}` : chatText('title')
+}
+
+/** What a column of chats lists: a space, or all of an account's. */
+function chatSourceLabel(column: KanbanColumn): string {
+  return spaceOf(column, chats$.folders.get())?.title || chatAccountLabel(column.accountId)
 }
 
 export function isUnifiedStarredColumn(column: KanbanColumn): boolean {
@@ -187,6 +202,7 @@ export function isUnifiedStarredColumn(column: KanbanColumn): boolean {
 }
 
 export function folderLabel(column: KanbanColumn, folders: Folder[], accounts: Account[], t: (key: string) => string) {
+  if (isChatSource(column.accountId)) return chatSourceLabel(column)
   const isInbox = column.folderId.toLowerCase() === 'inbox'
   // The unified view's synthetic folders are named after their role alone
   // ("Sent", "Archive") for the side nav, where the selected account already
@@ -393,6 +409,7 @@ export const KANBAN_DROP_REASONS = {
   unknownOrigin: 'kanban.drop.unknownOrigin',
   feedToMail: 'kanban.drop.feedToMail',
   mailToFeed: 'kanban.drop.mailToFeed',
+  chatTarget: 'kanban.drop.chatTarget',
 } as const
 
 /**
@@ -448,6 +465,7 @@ export function resolveKanbanMove(
   // Before any refusal: a card let go over its own column, unified and saved
   // search columns included, was never going anywhere.
   if (kanbanColumnKey(source) === kanbanColumnKey(target)) return { kind: 'noop' }
+  if (isChatSource(target.accountId)) return { kind: 'blocked', reasonKey: KANBAN_DROP_REASONS.chatTarget }
   const sameColumn = (a: KanbanColumn, b: KanbanColumn) =>
     a.accountId === b.accountId && folderMatches(a.folderId, b.folderId)
   const sourceTag = columnTag(source)
@@ -757,6 +775,8 @@ function showColumnThreads(
 }
 
 export async function loadKanbanColumn(column: KanbanColumn, refresh = false, query = '') {
+  // Those of chats show what `chats$` holds.
+  if (isChatSource(column.accountId)) return
   const key = kanbanColumnKey(column)
   const view = currentColumnView(column, query)
   const trimmedQuery = view.query
@@ -871,6 +891,7 @@ export async function syncFolderAndWait(accountId: string, folder: string) {
 // remote folder to pull, so it just reloads. The reload keeps the board search
 // that covers the column.
 export async function syncKanbanColumn(column: KanbanColumn) {
+  if (isChatSource(column.accountId)) return
   mail$.readThreads.set({})
   if (isUnifiedStarredColumn(column)) {
     await loadKanbanColumn(column, false, activeKanbanColumnQuery(column))

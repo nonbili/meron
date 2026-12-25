@@ -1,4 +1,4 @@
-PRAGMA user_version = 45;
+PRAGMA user_version = 46;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -431,7 +431,7 @@ CREATE TABLE rule_log (
 CREATE TABLE scheduled_draft_cleanup (
     account TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     draft_id TEXT NOT NULL,
-    retry_at INTEGER NOT NULL DEFAULT 0,
+    retry_at INTEGER NOT NULL DEFAULT 0, retry_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (account, draft_id)
 );
 

@@ -15,6 +15,8 @@ import jp.nonbili.meron.shared.parseFolderListResponse
 import jp.nonbili.meron.shared.parseMediaFileUrlResponse
 import jp.nonbili.meron.shared.parseOpmlImportCountResponse
 import jp.nonbili.meron.shared.parseThreadListResponse
+import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
+import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.withAllFeedsLabel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -152,6 +154,33 @@ internal fun MeronMobileState.pickAccountMediaFile() {
                 }
             }.onFailure {
                 status = trsError("mobile.status.mediaReadFailed", it)
+            }
+        }
+    }
+}
+
+/** Has the user pick a picture for behind the chats of an account. */
+@OptIn(ExperimentalEncodingApi::class)
+internal fun MeronMobileState.pickChatWallpaper(accountId: String) {
+    services.pickImage { picked ->
+        if (picked == null) return@pickImage
+        scope.launch {
+            runCatching {
+                withContext(ioDispatcher) {
+                    val params =
+                        AccountMediaFileParams(
+                            accountId = accountId,
+                            filename = picked.name,
+                            mime = picked.mimeType.ifBlank { "application/octet-stream" },
+                            data = Base64.Default.encode(picked.bytes),
+                        )
+                    parseMediaFileUrlResponse(MobileMailCommandClient(core).writeAccountChatWallpaperFile(params))
+                        .ifBlank { error("Media upload returned no URL") }
+                }
+            }.onSuccess { url ->
+                chats.setAccount(ChatSetAccountParams(accountId, wallpaper = ChatWallpaper.Custom(url)))
+            }.onFailure {
+                status = trsError("wallpaper.uploadFailed", it)
             }
         }
     }

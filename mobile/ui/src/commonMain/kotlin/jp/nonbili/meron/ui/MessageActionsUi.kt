@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.ReplyAll
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
@@ -62,6 +63,7 @@ internal fun MessageActionsMenu(
     val printMessage = rememberPrintMessage(preferHtml, allowRemote)
     val showMessageSource = LocalShowMessageSource.current
     val react = LocalReactToMessage.current
+    val replyFromBar = LocalReplyFromBar.current
     val translation = translations?.state(message)
     val messageTextLabel = tr("chat.messageText")
     val linkLabel = tr("composer.toolbar.link")
@@ -138,6 +140,9 @@ internal fun MessageActionsMenu(
             }
         }
         Group(actionsEnabled) {
+            if (!mailActionsInBar && replyFromBar != null && canReplyFromBar(message)) {
+                Item(tr("chat.actions.reply"), Icons.AutoMirrored.Filled.Reply) { replyFromBar(message) }
+            }
             // A draft has no sender to reply to: replying to one would
             // thread a new "Re:" under an unsent message instead of
             // opening it to edit. A message with no other recipients has

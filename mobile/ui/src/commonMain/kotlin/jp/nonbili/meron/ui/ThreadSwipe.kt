@@ -31,7 +31,7 @@ import kotlin.math.sign
  *  claims it. What scrolls inside the conversation (the list vertically, the
  *  attachment strip and a zoomed mail body sideways) claims at the plain slop,
  *  so it always gets the first say. */
-private const val CLAIM_SLOP_FACTOR = 2f
+internal const val CLAIM_SLOP_FACTOR = 2f
 
 /** A drag towards a side with no conversation behind it moves this much. */
 private const val EDGE_RESISTANCE = 0.2f

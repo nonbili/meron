@@ -93,11 +93,29 @@ jobs:
             pkg-config \
             libfuse2 \
             imagemagick \
-            perl
+            perl \
+            protobuf-compiler
           # `perl` (full, not perl-base) is required by openssl-src, which builds
           # the vendored OpenSSL pulled in via rusqlite's
           # bundled-sqlcipher-vendored-openssl feature. Its Configure script needs
           # core modules like FindBin, IPC::Cmd and Time::Piece.
+
+      # Signal's protocol is compiled from its .proto files.
+      - name: install protoc on macOS
+        if: startsWith(matrix.os, 'macos')
+        run: brew install protobuf
+
+      - name: install protoc on Windows
+        if: startsWith(matrix.os, 'windows')
+        shell: pwsh
+        run: |
+          # Same retry as the NSIS install: choco exits 0 when the feed times out.
+          foreach ($attempt in 1..3) {
+            choco install protoc --no-progress -y | Out-Null
+            if (Get-Command protoc -ErrorAction SilentlyContinue) { break }
+            Start-Sleep -Seconds 15
+          }
+          protoc --version
 
       - name: install wails
         shell: bash
@@ -545,12 +563,13 @@ jobs:
 
     steps:
       - name: install build dependencies
-        # libdbus for meron-core, perl for its vendored OpenSSL; git, curl and
-        # unzip for the actions below.
+        # libdbus for meron-core, perl for its vendored OpenSSL, protoc for
+        # Signal; git, curl and unzip for the actions below.
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
-            build-essential ca-certificates curl git libdbus-1-dev perl pkg-config unzip
+            build-essential ca-certificates curl git libdbus-1-dev perl pkg-config \
+            protobuf-compiler unzip
 
       - uses: actions/checkout@v7
 
@@ -638,6 +657,9 @@ jobs:
         with:
           workspaces: meron-core
           key: web-darwin-${{ matrix.target }}
+
+      - name: install protoc
+        run: brew install protobuf
 
       - name: build core
         run: |

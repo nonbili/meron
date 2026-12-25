@@ -34,6 +34,10 @@ pub struct Reminder {
     eligible_after: i64,
     #[serde(skip)]
     expires_at: i64,
+    /// The second receipt of a task due on a day: `key` has the morning it is
+    /// reminded of, which is another in another time zone.
+    #[serde(skip)]
+    day: Option<String>,
 }
 
 fn day_time(at: i64, utc_date: bool, hour: u32) -> Option<i64> {
@@ -150,7 +154,42 @@ fn plan(conn: &Connection, from: i64, to: i64, now: i64) -> Result<Vec<Reminder>
         .collect())
 }
 
-pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
+/// Those of `keys`, reminders claimed in the last days, that are still worth
+/// showing: the task open and due then, the event on and not over. For an app
+/// a multi-user server sends again what it slept through.
+pub fn still_due(conn: &Connection, keys: &[String], now: i64) -> Result<Vec<String>> {
+    let standing: Vec<_> = candidates(conn, now - 2 * DAY, now + DAY)?
+        .into_iter()
+        .filter(|reminder| reminder.expires_at == 0 || reminder.expires_at > now)
+        .collect();
+    Ok(keys
+        .iter()
+        .filter(|key| standing.iter().any(|reminder| same_alert(reminder, key)))
+        .cloned()
+        .collect())
+}
+
+/// Whether `key` is `reminder`'s, or was before the time zone or an alert's
+/// default changed when it is given, which the key ends with.
+fn same_alert(reminder: &Reminder, key: &str) -> bool {
+    if reminder.key == key {
+        return true;
+    }
+    let (Some((own, _)), Some((given, at))) = (reminder.key.rsplit_once(':'), key.rsplit_once(':'))
+    else {
+        return false;
+    };
+    // A task's names no day: one put off by a day is given anew.
+    own == given
+        && (reminder.kind == "calendar"
+            || reminder.day.is_some()
+                && at
+                    .parse::<i64>()
+                    .is_ok_and(|at| (at - reminder.at).abs() < DAY))
+}
+
+/// Every reminder of a time in the range, whether or not it was given.
+fn candidates(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
     let mut reminders = Vec::new();
     let (timed_defaults, all_day_defaults) = default_alerts(conn)?;
     let reach = calendar::events::MAX_ALERT_MINUTES * 60;
@@ -202,6 +241,7 @@ pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
                 } else {
                     event["end"].as_i64().unwrap_or(start).max(start + 1)
                 },
+                day: None,
             });
         }
     }
@@ -216,6 +256,7 @@ pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
         };
         reminders.push(Reminder {
             key: format!("task:{}:{at}", task.id),
+            day: (!task.due_has_time).then(|| format!("task-day:{}:{}", task.id, task.due_at)),
             kind: "tasks".into(),
             item_id: task.id,
             title: task.title,
@@ -225,6 +266,11 @@ pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
             expires_at: 0,
         });
     }
+    Ok(reminders)
+}
+
+pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
+    let reminders = candidates(conn, from, to)?;
     let mut unseen = Vec::new();
     let mut check =
         conn.prepare("SELECT EXISTS(SELECT 1 FROM reminder_deliveries WHERE key = ?1)")?;
@@ -238,6 +284,11 @@ pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
             || check.query_row(params![reminder.key], |r| r.get::<_, bool>(0))?
         {
             continue;
+        }
+        if let Some(day) = &reminder.day {
+            if check.query_row(params![day], |r| r.get::<_, bool>(0))? {
+                continue;
+            }
         }
         // A lead-time change or timezone change can change an alert's trigger
         // without making it a new one. Match existing receipts by the event id
@@ -258,6 +309,17 @@ pub fn list(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
     Ok(unseen)
 }
 
+/// Keep `reminder`'s receipts; false when it had one.
+fn deliver(conn: &Connection, reminder: &Reminder, now: i64) -> Result<bool> {
+    let mut insert = conn.prepare_cached(
+        "INSERT OR IGNORE INTO reminder_deliveries(key, delivered_at) VALUES(?1, ?2)",
+    )?;
+    if let Some(day) = &reminder.day {
+        insert.execute(params![day, now])?;
+    }
+    Ok(insert.execute(params![reminder.key, now])? > 0)
+}
+
 /// Claim only a currently valid, due reminder. Changes and completions between
 /// planning and delivery cannot produce stale alerts; INSERT OR IGNORE also
 /// serializes competing Android receiver / foreground refresh runs.
@@ -267,11 +329,7 @@ pub fn claim(conn: &Connection, key: &str, now: i64) -> Result<Option<Reminder>>
         .into_iter()
         .find(|r| r.key == key);
     if let Some(ref reminder) = reminder {
-        if tx.execute(
-            "INSERT OR IGNORE INTO reminder_deliveries(key, delivered_at) VALUES(?1, ?2)",
-            params![reminder.key, now],
-        )? == 0
-        {
+        if !deliver(&tx, reminder, now)? {
             return Ok(None);
         }
     }
@@ -281,6 +339,32 @@ pub fn claim(conn: &Connection, key: &str, now: i64) -> Result<Option<Reminder>>
     )?;
     tx.commit()?;
     Ok(reminder)
+}
+
+/// The most due reminders one [`take_due`] claims, as a plan lists.
+const MAX_DUE: usize = 64;
+
+/// Claim every reminder due by `now`, and say when the next one is, in the
+/// 30 days a plan covers: what a multi-user server's scheduler asks of a
+/// user's worker once it has somewhere to show them.
+pub fn take_due(conn: &Connection, now: i64) -> Result<(Vec<Reminder>, Option<i64>)> {
+    let tx = conn.unchecked_transaction()?;
+    let mut due = plan(&tx, now - DAY, now + 30 * DAY, now)?;
+    let later = due.split_off(due.partition_point(|reminder| reminder.at <= now));
+    let mut next = later.first().map(|reminder| reminder.at);
+    if due.len() > MAX_DUE {
+        due.truncate(MAX_DUE);
+        next = Some(now);
+    }
+    for reminder in &due {
+        deliver(&tx, reminder, now)?;
+    }
+    tx.execute(
+        "DELETE FROM reminder_deliveries WHERE delivered_at < ?1 AND key <> ?2",
+        params![now - 60 * DAY, START_KEY],
+    )?;
+    tx.commit()?;
+    Ok((due, next))
 }
 
 pub fn dispatch(conn: &Connection, method: &str, p: &Value) -> Result<Value> {

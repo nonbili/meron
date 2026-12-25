@@ -12,6 +12,7 @@ mod account_settings;
 mod accounts;
 mod avatar;
 mod calendar;
+pub(crate) mod chat;
 mod connection_settings;
 mod contacts;
 mod drafts;
@@ -132,6 +133,16 @@ pub fn handles(command: &str) -> bool {
 }
 
 /// Answer a frontend command; an error for one not answered here.
+/// Answer a `chat.*` command from `chats`, for a host that runs the chat
+/// accounts apart from the mail.
+pub async fn run_chat(
+    chats: &crate::chat::service::Chats,
+    command: &str,
+    params: &Value,
+) -> anyhow::Result<Value> {
+    chat::run(chats, command, params).await
+}
+
 pub async fn dispatch(
     engine: &Arc<Engine>,
     host: &dyn CommandHost,
@@ -195,6 +206,7 @@ pub async fn dispatch(
         command if command.starts_with("scheduled.") => {
             outbox::dispatch(engine, host, command, params).await
         }
+        command if command.starts_with("chat.") => chat::dispatch(engine, command, params).await,
         command if command.starts_with("tasks.") => {
             tasks::dispatch(engine, host, command, params).await
         }

@@ -73,15 +73,18 @@ export function forwardedHtmlBody(message: Message): string {
  */
 /** Whether a reply to `message` would quote it but doesn't, because it is
  * decrypted mail its sender isn't shown to have written (`mayQuoteOriginal`).
- * The composer then says why the quote is missing. */
-export function replyQuoteWithheld(message: Message | null | undefined): boolean {
-  if (!message || !settings$.quoteReplies.peek()) return false
+ * The composer then says why the quote is missing. `chosen` as in {@link replyQuote}. */
+export function replyQuoteWithheld(message: Message | null | undefined, chosen = false): boolean {
+  if (!message || !(chosen || settings$.quoteReplies.peek())) return false
   if (!message.body_html && !(message.body ?? '').trim()) return false
   return !mayQuoteOriginal(message.crypto)
 }
 
-export function replyQuote(message: Message): ComposeBody | undefined {
-  if (!settings$.quoteReplies.peek()) return undefined
+/** `chosen`: the user picked this very message to answer. It is then quoted
+ * whatever the setting says, less the earlier mail it quotes itself. */
+export function replyQuote(original: Message, chosen = false): ComposeBody | undefined {
+  if (!chosen && !settings$.quoteReplies.peek()) return undefined
+  const message = chosen ? withoutQuotedTail(original) : original
   if (!mayQuoteOriginal(message.crypto)) return undefined
   const body = message.body ?? ''
   if (!message.body_html && !body.trim()) return undefined
@@ -96,6 +99,56 @@ export function replyQuote(message: Message): ComposeBody | undefined {
     html: `<p>${escapeHtml(attribution)}</p><blockquote type="cite">${(message.body_html && embeddableMailHtml(message.body_html)) || textToHtml(body)}</blockquote>`,
     text: `${attribution}\n${quoted}`,
   }
+}
+
+/**
+ * The message without the earlier mail it quotes under its own text, which the
+ * core marks (`body_quote_start`, `data-meron-quote`), so a reply to it alone
+ * doesn't carry the thread along. Left whole where nothing else would remain.
+ */
+export function withoutQuotedTail(message: Message): Message {
+  const start = message.body_quote_start
+  const own = start != null && start > 0 ? message.body.slice(0, start).replace(/\s+$/, '') : ''
+  let html = message.body_html
+  if (html?.includes('data-meron-quote')) {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    for (const element of Array.from(doc.querySelectorAll('[data-meron-quote]'))) element.remove()
+    if (doc.body.textContent?.trim() || doc.body.querySelector('img')) html = doc.documentElement.outerHTML
+  }
+  return { ...message, body: own || message.body, body_html: html, body_quote_start: own ? null : start }
+}
+
+/**
+ * The quote a draft of a reply to the chosen `message` ends in, which is how it
+ * is known again when reopened ({@link savedReplyChoice}). Empty for encrypted
+ * mail, whose text stays out of the saved draft.
+ */
+function draftReplyQuote(message: Message): string {
+  return message.crypto?.encrypted ? '' : (replyQuote(message, true)?.text ?? '')
+}
+
+/** The reply `text` as its draft holds it: with the chosen message's quote under it. */
+export function withDraftReplyQuote(text: string, chosen: Message | null): string {
+  const quote = chosen ? draftReplyQuote(chosen) : ''
+  if (!quote || bodyHasReplyQuote(text, { rich: false, html: '', text: quote })) return text
+  return text.trim() ? `${text.replace(/\s+$/, '')}\n\n${quote}` : quote
+}
+
+/**
+ * Whether a saved `draft` answers `parent`, the message its In-Reply-To names,
+ * because the user chose it, and its text without the quote. A quote edited
+ * elsewhere is no choice any more: the text is kept whole. A message whose text
+ * a draft doesn't hold can only be told by not being the one the box would
+ * answer anyway (`isDefault`).
+ */
+export function savedReplyChoice(draft: Message, parent: Message, isDefault: boolean): { text: string } | null {
+  const body = (draft.body ?? '').replace(/\r\n/g, '\n')
+  const quote = draftReplyQuote(parent)
+  if (!quote) return isDefault ? null : { text: body }
+  const at = body.lastIndexOf(quote.split('\n', 1)[0])
+  const lines = (text: string) => text.trim().replace(/[^\S\n]+$/gm, '')
+  if (at < 0 || lines(body.slice(at)) !== lines(quote)) return null
+  return { text: body.slice(0, at).replace(/\s+$/, '') }
 }
 
 /**

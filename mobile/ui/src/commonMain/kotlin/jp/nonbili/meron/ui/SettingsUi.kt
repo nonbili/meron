@@ -203,6 +203,8 @@ internal fun SettingsScreen(
     onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
     swipeEndToStartAction: SwipeAction,
     onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
+    swipeMessageToReply: Boolean,
+    onToggleSwipeMessageToReply: () -> Unit,
     conversationToolbar: List<ConversationToolbarAction>,
     onConversationToolbarChange: (List<ConversationToolbarAction>) -> Unit,
     showUnreadBadges: Boolean,
@@ -215,6 +217,10 @@ internal fun SettingsScreen(
     onToggleQuoteReplies: () -> Unit,
     suggestContactsFrom: String,
     onSuggestContactsFromChange: (String) -> Unit,
+    // Null where the host has no contacts to offer.
+    suggestDeviceContacts: Boolean?,
+    deviceContactsRefused: Boolean,
+    onSuggestDeviceContactsChange: (Boolean) -> Unit,
     markAsReadAfter: Int,
     onMarkAsReadAfterChange: (Int) -> Unit,
     conversationLayout: ConversationLayout,
@@ -496,6 +502,8 @@ internal fun SettingsScreen(
                     onSwipeStartToEndActionChange = onSwipeStartToEndActionChange,
                     swipeEndToStartAction = swipeEndToStartAction,
                     onSwipeEndToStartActionChange = onSwipeEndToStartActionChange,
+                    swipeMessageToReply = swipeMessageToReply,
+                    onToggleSwipeMessageToReply = onToggleSwipeMessageToReply,
                     conversationToolbarCount = conversationToolbar.size,
                     onOpenConversationToolbar = { settingsNavController.navigate(SettingsRoutes.ConversationToolbar) },
                     remoteImageSenderCount = remoteImageSenders.size,
@@ -519,6 +527,9 @@ internal fun SettingsScreen(
                     onToggleQuoteReplies = onToggleQuoteReplies,
                     suggestContactsFrom = suggestContactsFrom,
                     onSuggestContactsFromChange = onSuggestContactsFromChange,
+                    suggestDeviceContacts = suggestDeviceContacts,
+                    deviceContactsRefused = deviceContactsRefused,
+                    onSuggestDeviceContactsChange = onSuggestDeviceContactsChange,
                     appSignatureHtml = appSignatureHtml,
                     onSaveAppSignature = onSaveAppSignature,
                     modifier = Modifier.fillMaxSize(),
@@ -1327,6 +1338,8 @@ internal fun SettingsMessagesPage(
     onSwipeStartToEndActionChange: (SwipeAction) -> Unit,
     swipeEndToStartAction: SwipeAction,
     onSwipeEndToStartActionChange: (SwipeAction) -> Unit,
+    swipeMessageToReply: Boolean,
+    onToggleSwipeMessageToReply: () -> Unit,
     conversationToolbarCount: Int,
     onOpenConversationToolbar: () -> Unit,
     remoteImageSenderCount: Int,
@@ -1482,6 +1495,15 @@ internal fun SettingsMessagesPage(
                 onChange = if (rtl) onSwipeStartToEndActionChange else onSwipeEndToStartActionChange,
             )
         }
+        item {
+            SettingsToggleRow(
+                icon = Icons.AutoMirrored.Filled.Reply,
+                title = tr("settings.swipe.messageToReply"),
+                hint = tr("settings.swipe.messageToReplyHint"),
+                checked = swipeMessageToReply,
+                onToggle = onToggleSwipeMessageToReply,
+            )
+        }
 
         section(tr("tags.title"))
         item {
@@ -1532,6 +1554,10 @@ internal fun SettingsComposerPage(
     onToggleQuoteReplies: () -> Unit,
     suggestContactsFrom: String,
     onSuggestContactsFromChange: (String) -> Unit,
+    // Null where the host has no contacts to offer.
+    suggestDeviceContacts: Boolean?,
+    deviceContactsRefused: Boolean,
+    onSuggestDeviceContactsChange: (Boolean) -> Unit,
     appSignatureHtml: String,
     onSaveAppSignature: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -1592,6 +1618,24 @@ internal fun SettingsComposerPage(
                         }
                     }
                 }
+            }
+        }
+        if (suggestDeviceContacts != null) {
+            item {
+                SettingsToggleRow(
+                    icon = Icons.Filled.Contacts,
+                    title = tr("settings.composer.deviceContacts"),
+                    hint =
+                        tr(
+                            if (deviceContactsRefused && !suggestDeviceContacts) {
+                                "settings.composer.deviceContactsDenied"
+                            } else {
+                                "settings.composer.deviceContactsHint"
+                            },
+                        ),
+                    checked = suggestDeviceContacts,
+                    onToggle = { onSuggestDeviceContactsChange(!suggestDeviceContacts) },
+                )
             }
         }
 

@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class AndroidMailPushService :
@@ -87,6 +88,7 @@ class AndroidMailPushService :
         // sitting in the old one until the service is restarted.
         refreshForegroundNotification()
         scope.launch { refreshWatches() }
+        watchChats(true)
         ensureTokenRemintLoop()
         return START_STICKY
     }
@@ -104,6 +106,7 @@ class AndroidMailPushService :
     override fun onDestroy() {
         scope.cancel()
         stopWatches()
+        if (foregroundActive) watchChats(false)
         MeronCoreNative.removeCoreEventListener(this)
         super.onDestroy()
     }
@@ -213,6 +216,17 @@ class AndroidMailPushService :
             }
     }
 
+    /** Chat accounts stay connected for as long as this service runs. */
+    private fun watchChats(on: Boolean) {
+        // Not on this scope, which ends with the service; in order, as one may
+        // stop it and start it again.
+        chatWatcher.execute {
+            if (!MeronCoreNative.isLoaded()) return@execute
+            val error = coreErrorMessage(invokeChat("chat.watch", JSONObject().put("on", on)).toString())
+            if (error != null) logWarn(applicationContext, "not watching chats: $error")
+        }
+    }
+
     private fun stopWatches() {
         watched.toList().forEach { key ->
             val (account, folder) = key.split("\n", limit = 2).let { it[0] to it.getOrElse(1) { INBOX_FOLDER } }
@@ -225,6 +239,8 @@ class AndroidMailPushService :
         private const val TAG = "MeronMailPush"
         private const val CHANNEL_ID = "meron_live_mail_status"
         private const val NOTIFICATION_ID = 2001
+
+        private val chatWatcher = Executors.newSingleThreadExecutor()
 
         /** Re-mint well inside the ~1h token lifetime. */
         private val TOKEN_REMINT_INTERVAL_MS =

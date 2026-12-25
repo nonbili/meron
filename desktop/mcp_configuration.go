@@ -30,6 +30,7 @@ var mcpAppSettings = map[string]mcpSettingSpec{
 	"show_thread_avatars":           {Type: "boolean", Description: "Show avatars in message lists"},
 	"thread_preview_line":           {Type: "boolean", Description: "Give message list previews their own line (sender, subject, preview)"},
 	"show_unread_account_badge":     {Type: "boolean", Description: "Show unread badges on accounts"},
+	"show_all_chats_in_sidenav":     {Type: "boolean", Description: "Show all chats in navigation"},
 	"show_unified_inbox_in_sidenav": {Type: "boolean", Description: "Show unified inbox in navigation"},
 	"font_family":                   {Type: "string", Description: "Interface font family; empty uses default"},
 	"message_font_family":           {Type: "string", Description: "Message font family; empty follows interface"},

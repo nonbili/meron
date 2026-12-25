@@ -1,11 +1,11 @@
 import logo from '../assets/logo.png'
 import { GatewayError, gatewayInvoke } from './gateway'
 
-// New-mail notifications on the page meron-server serves. Its service worker
-// (public/meron-sw.js) shows them all, Chrome on Android having no
+// New-mail notifications and reminders on the page meron-server serves. Its
+// service worker (public/meron-sw.js) shows them all, Chrome on Android having no
 // Notification constructor:
-// - while a page is open, the page hands it each mail.newMessages its event
-//   stream brings;
+// - while a page is open, the page hands it each mail.newMessages and
+//   reminder.due its event stream brings;
 // - with "notify when no tab is open" on, the gateway pushes them to this
 //   browser too (push.register, as an app's device), whether a page is open
 //   or not. The same mail both ways is one notification, its thread's (the
@@ -28,6 +28,8 @@ type Labels = {
   newMessageCount: string
   noSubject: string
   unknownSender: string
+  calendar: string
+  tasks: string
 }
 
 const gatewayUser = () => document.querySelector('meta[name="meron-gateway"]')?.getAttribute('content') ?? ''
@@ -65,6 +67,8 @@ export async function storeNotificationLabels(labels: Labels) {
       newMessageCount: labels.newMessageCount,
       noSubject: labels.noSubject,
       unknownSender: labels.unknownSender,
+      calendar: labels.calendar,
+      tasks: labels.tasks,
       icon: new URL(logo, window.location.href).href,
       // Whose pushes the worker shows: theirs alone.
       user: gatewayUser(),
@@ -188,6 +192,7 @@ async function registerPush() {
     endpoint: subscription.endpoint,
     p256dh: base64url(subscription.getKey('p256dh')),
     auth: base64url(subscription.getKey('auth')),
+    reminders: true,
   })
 }
 
@@ -271,7 +276,11 @@ export function installGatewayNotifications(openThread: (threadId: string) => vo
   if (!gatewayNotificationsSupported()) return
   void serviceWorker()
   navigator.serviceWorker.addEventListener('message', (event) => {
-    const data = event.data as { type?: string; threadId?: string; user?: string } | null
+    const data = event.data as {
+      type?: string
+      threadId?: string
+      user?: string
+    } | null
     if (data?.type !== 'meron.openThread' || !data.threadId) return
     if (data.user !== gatewayUser()) {
       // Not this page's user's: one of theirs left open after they signed
@@ -283,14 +292,17 @@ export function installGatewayNotifications(openThread: (threadId: string) => vo
     openThread(data.threadId)
   })
   const eventsOn = (window as unknown as { runtime?: { EventsOn?: EventsOn } }).runtime?.EventsOn
-  eventsOn?.('mail.newMessages', (detail) => {
-    if (Notification.permission !== 'granted') return
-    // Named as this page's user's: one left open by a user since signed out
-    // must not show theirs to the next.
-    void serviceWorker().then((worker) =>
-      worker?.active?.postMessage({ type: 'meron.newMessages', user: gatewayUser(), detail }),
-    )
-  })
+  for (const [name, type] of [
+    ['mail.newMessages', 'meron.newMessages'],
+    ['reminder.due', 'meron.reminder'],
+  ]) {
+    eventsOn?.(name, (detail) => {
+      if (Notification.permission !== 'granted') return
+      // Named as this page's user's: one left open by a user since signed out
+      // must not show theirs to the next.
+      void serviceWorker().then((worker) => worker?.active?.postMessage({ type, user: gatewayUser(), detail }))
+    })
+  }
   // Turned on or off in another tab, which registered or unregistered this
   // browser for every tab.
   window.addEventListener('storage', (event) => {

@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.RssFeed
@@ -59,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -67,6 +69,8 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.RssFeedSettings
@@ -125,21 +129,25 @@ internal fun AddAccountScreen(
     onRssDisplayNameChange: (String) -> Unit,
     rssAccountAdding: Boolean,
     onAddRss: (RssFeedSettings?) -> Unit,
+    /** Signs in to a chat service, where there are any. */
+    chatPanel: (@Composable () -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
 ) {
-    // Mail (a provider's sign-in, or an address and password) and RSS.
-    val pagerState = rememberPagerState(initialPage = initialSection) { 2 }
+    // Mail (a provider's sign-in, or an address and password), RSS and chat.
+    val pagerState = rememberPagerState(initialPage = initialSection) { if (chatPanel == null) 2 else 3 }
     val coroutineScope = rememberCoroutineScope()
     var feedSettings by remember { mutableStateOf(RssFeedSettings()) }
     val tabs =
-        listOf(
+        listOfNotNull(
             tr("accounts.setup.mailTab"),
             tr("accounts.setup.rssTab"),
+            chatPanel?.let { chatText("tab") },
         )
     val icons =
         listOf(
             Icons.Default.Email,
             Icons.Default.RssFeed,
+            Icons.AutoMirrored.Filled.Chat,
         )
 
     LaunchedEffect(initialSection) {
@@ -280,6 +288,10 @@ internal fun AddAccountScreen(
                                     }
                                 }
                             }
+                        }
+
+                        CHAT_SECTION -> {
+                            item { chatPanel?.invoke() }
                         }
 
                         else -> {
@@ -437,6 +449,10 @@ internal fun SetupField(
     label: String,
     isPassword: Boolean = false,
     placeholder: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Unspecified,
+    /** Keep what is typed as it is: iOS capitalizes and corrects it otherwise,
+     *  a password that is shown too. */
+    verbatim: Boolean = isPassword,
     onFocusLost: (() -> Unit)? = null,
 ) {
     // Compose Multiplatform on iOS doesn't show the long-press paste menu while a
@@ -449,18 +465,30 @@ internal fun SetupField(
     // on iOS) actually takes effect – the value/onValueChange overload ignores it.
     val textFieldState = rememberTextFieldState(initialText = value)
 
+    // What the parent was told, until it comes back as [value]: that can be a few
+    // keys behind what was typed since, and must not undo them.
+    val told = remember { mutableSetOf<String>() }
+
     // Sync external value → internal state (e.g. when the parent clears the form).
     LaunchedEffect(value) {
-        if (textFieldState.text.toString() != value) {
+        val typed = textFieldState.text.toString()
+        if (typed == value) {
+            told.clear()
+        } else if (value !in told) {
+            told.clear()
             textFieldState.edit { replace(0, length, value) }
         }
     }
 
     // Propagate internal edits → external onChange callback.
+    val latestValue by rememberUpdatedState(value)
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }
             .collect { newText ->
-                if (newText != value) onChange(newText)
+                if (newText != latestValue) {
+                    told += newText
+                    onChange(newText)
+                }
             }
     }
 
@@ -469,7 +497,12 @@ internal fun SetupField(
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = nativeTextKeyboardOptions,
+        keyboardOptions =
+            nativeTextKeyboardOptions.copy(
+                keyboardType = keyboardType,
+                capitalization = if (verbatim) KeyboardCapitalization.None else KeyboardCapitalization.Unspecified,
+                autoCorrectEnabled = if (verbatim) false else null,
+            ),
         modifier =
             Modifier.fillMaxWidth().let { m ->
                 if (onFocusLost != null) {

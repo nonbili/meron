@@ -33,3 +33,24 @@ test('sends a reply from quick reply and follows it into view', async ({ page })
     .poll(() => withImap(imapPort(), ALICE, (imap) => imap.search('Sent', search)), { timeout: 30_000 })
     .toHaveLength(1)
 })
+
+test('schedules a reply from the + menu', async ({ page }) => {
+  const { messages } = await openThread(page, SUBJECTS.quickReply, { markAsReadAfter: 0, fullMessages: false })
+  const before = await messages.count()
+  const token = `later-${Date.now()}`
+
+  const composer = page.getByPlaceholder('Write a message...')
+  await composer.fill(`See you next week. ${token}`)
+  const footer = page.locator('footer').filter({ has: composer })
+  await footer.getByTitle('More actions').click()
+  await page.getByRole('button', { name: 'Send later' }).click()
+  await page.getByRole('button', { name: /^Tomorrow morning/ }).click()
+
+  // It waits under Scheduled, not in the conversation, and nothing is sent.
+  await expect(page.getByText('Message scheduled')).toBeVisible()
+  await expect(composer).toHaveValue('')
+  await expect(messages).toHaveCount(before)
+  expect(await withImap(imapPort(), BOB, (imap) => imap.search('INBOX', `BODY "${token}"`))).toHaveLength(0)
+  await page.getByRole('button', { name: /^Scheduled/ }).click()
+  await expect(page.getByText(`Re: ${SUBJECTS.quickReply}`).first()).toBeVisible()
+})

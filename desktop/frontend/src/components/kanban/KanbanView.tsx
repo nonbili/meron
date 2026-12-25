@@ -33,6 +33,7 @@ import {
 import { settings$ } from '../../states/settings'
 import { EmptyState } from '../empty-state/EmptyState'
 import { IconButton } from '../button/IconButton'
+import { useChatSourceGroups } from '../chats/useChatSourceGroups'
 import { AddColumnDialog, type AccountGroup } from './AddColumnDialog'
 import { SortableColumn } from './KanbanBoardColumn'
 import { KanbanDragPreview } from './KanbanThreadCard'
@@ -68,6 +69,7 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
   const foldersByAccount = useFoldersByAccount()
   const boards = useValue(settings$.kanbanBoards)
   const lockScroll = useValue(settings$.kanbanLockScroll)
+  const chatGroups = useChatSourceGroups()
   const globalFilter = useValue(kanban$.globalFilter)
   const attachmentsOnly = useValue(kanban$.globalAttachmentsOnly)
   const searchQuery = useValue(kanban$.searchQuery)
@@ -94,15 +96,17 @@ export function KanbanView({ boardId, aside }: { boardId: string; aside?: ReactN
   // Derived from the folder cache rather than snapshotted when the dialog opens,
   // so a folder LIST that finishes while it is open shows up without reopening.
   const dialogGroups = useMemo<AccountGroup[]>(
-    () =>
-      accounts.map((account) => ({
+    () => [
+      ...accounts.map((account) => ({
         accountId: account.id,
         label: account.display_name || account.email || account.id,
         avatarUrl: account.avatar_url,
         isRSS: isRSSAccount(account.id, accounts),
         folders: foldersByAccount[account.id] ?? [],
       })),
-    [accounts, foldersByAccount],
+      ...chatGroups,
+    ],
+    [accounts, foldersByAccount, chatGroups],
   )
 
   useKanbanBoardSync(boardId, visibleColumns, accounts)

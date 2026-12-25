@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, Rss } from 'lucide-react'
+import { isChatSource } from '../../lib/chatSources'
 import { folderIcon } from '../../lib/folderIcon'
 import { feedInboxName } from '../../lib/threadActions'
 import { useTranslation } from '../../lib/i18n'
@@ -43,7 +44,9 @@ export function FolderTreeRow({
   }, [someChecked])
 
   const isInbox =
-    !!node.folder && (node.folder.id.toLowerCase() === 'inbox' || node.folder.name.toLowerCase() === 'inbox')
+    !!node.folder &&
+    !isChatSource(accountId) &&
+    (node.folder.id.toLowerCase() === 'inbox' || node.folder.name.toLowerCase() === 'inbox')
   const displayName = isInbox ? (isRSS ? feedInboxName() : t('folders.roles.inbox')) : node.name
   const Icon = isRSS && isInbox ? Rss : folderIcon(node.folder)
 

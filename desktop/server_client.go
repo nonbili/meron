@@ -43,6 +43,8 @@ type serverClient struct {
 	http  *http.Client
 	// stream is http without its timeout, for the event stream.
 	stream *http.Client
+	// lastEvent is the id of the last event that had one (events).
+	lastEvent string
 }
 
 func newServerClient(base, token string) *serverClient {
@@ -62,6 +64,9 @@ func newServerClient(base, token string) *serverClient {
 func callTimeout(method string) time.Duration {
 	if method == "mail.send" || method == "mail.react" || method == "invite.respond" {
 		return 31 * time.Minute
+	}
+	if method == "chat.download" || method == "chat.forward" {
+		return 11 * time.Minute
 	}
 	return 2*time.Minute + 30*time.Second
 }
@@ -197,13 +202,25 @@ func (c *serverClient) call(ctx context.Context, method string, params map[strin
 }
 
 // events streams the server's events to onEvent until ctx ends or the stream
-// does, and says why it ended.
-func (c *serverClient) events(ctx context.Context, onEvent func(name string, detail any)) error {
-	req, err := c.request(ctx, http.MethodGet, "/api/events", nil, nil)
+// does, and says why it ended. One stream at a time: the next takes up where
+// the last ended. reminds says that reminders are shown here.
+func (c *serverClient) events(ctx context.Context, reminds bool, onEvent func(name string, detail any)) error {
+	var query url.Values
+	if reminds {
+		query = url.Values{"reminders": {"1"}}
+	} else {
+		// Shown again, they start from then.
+		c.lastEvent = ""
+	}
+	req, err := c.request(ctx, http.MethodGet, "/api/events", query, nil)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "text/event-stream")
+	if c.lastEvent != "" {
+		// The reminders sent since, on a stream this computer slept through.
+		req.Header.Set("Last-Event-ID", c.lastEvent)
+	}
 	resp, err := c.stream.Do(req)
 	if err != nil {
 		return err
@@ -215,6 +232,12 @@ func (c *serverClient) events(ctx context.Context, onEvent func(name string, det
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 64<<10), 16<<20)
 	for scanner.Scan() {
+		if id, ok := strings.CutPrefix(scanner.Text(), "id: "); ok {
+			if reminds {
+				c.lastEvent = id
+			}
+			continue
+		}
 		data, ok := strings.CutPrefix(scanner.Text(), "data: ")
 		if !ok {
 			continue

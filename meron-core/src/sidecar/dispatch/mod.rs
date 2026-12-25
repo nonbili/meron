@@ -5,6 +5,7 @@ mod actions;
 mod backup;
 pub(crate) mod caldav;
 mod calendar;
+pub(crate) mod chat;
 mod compose;
 mod feeds;
 mod folders;
@@ -35,6 +36,9 @@ pub(crate) async fn dispatch(
         return crate::sidecar::local::dispatch(engine, req, out).await;
     }
     let host = CommandHost::new(engine, out);
+    if req.method == "scheduled.create" && crate::sidecar::worker::enabled() {
+        scheduled::check_room(engine, p)?;
+    }
     if meron_core::commands::handles(&req.method) {
         return meron_core::commands::dispatch(engine, &host, &req.method, p).await;
     }
@@ -46,6 +50,30 @@ pub(crate) async fn dispatch(
         "ping" => Ok(ping_response()),
         "worker.accessToken" if crate::sidecar::worker::enabled() => {
             crate::sidecar::worker::access_token(engine, p).await
+        }
+        // The due reminders, claimed, and when the next is (null: none in a
+        // month): the server shows them, a worker coming and going.
+        "worker.reminders" if crate::sidecar::worker::enabled() => {
+            crate::sidecar::db::run(&engine.db, "worker.reminders", move |db| {
+                let (due, next) =
+                    meron_core::reminders::take_due(db, meron_core::store::now_unix())?;
+                Ok(serde_json::json!({ "due": due, "next": next }))
+            })
+            .await
+        }
+        // Which of the reminders named still stand, to show them again.
+        "worker.remindersStill" if crate::sidecar::worker::enabled() => {
+            let keys: Vec<String> = serde_json::from_value(p["keys"].clone())?;
+            crate::sidecar::db::run(&engine.db, "worker.remindersStill", move |db| {
+                let still =
+                    meron_core::reminders::still_due(db, &keys, meron_core::store::now_unix())?;
+                Ok(serde_json::json!({ "keys": still }))
+            })
+            .await
+        }
+        "worker.outboxNext" if crate::sidecar::worker::enabled() => scheduled::next(engine),
+        "worker.outboxRun" if crate::sidecar::worker::enabled() => {
+            scheduled::run_once(engine, out).await
         }
         "eml.read" => {
             let path = crate::sidecar::params::req_str(p, "path")?;

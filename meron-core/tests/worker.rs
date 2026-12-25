@@ -54,6 +54,10 @@ fn profile(name: &str) -> PathBuf {
 }
 
 fn worker(dir: &Path, keyring_off: bool) -> Child {
+    worker_command(dir, keyring_off).spawn().unwrap()
+}
+
+fn worker_command(dir: &Path, keyring_off: bool) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_meron-core"));
     command
         .env_clear()
@@ -69,7 +73,7 @@ fn worker(dir: &Path, keyring_off: bool) -> Child {
     if keyring_off {
         command.env("MERON_KEYRING", "off");
     }
-    command.spawn().unwrap()
+    command
 }
 
 /// Everything the worker wrote, once it has exited.
@@ -225,9 +229,6 @@ fn a_worker_refuses_what_the_server_manages() {
         "watch.start",
         "backup.import",
         "sync.enable",
-        // No scheduler runs in a worker: send-later mail would never go.
-        "scheduled.create",
-        "scheduled.list",
     ]
     .iter()
     .enumerate()
@@ -245,7 +246,114 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 13, "{lines:?}");
+    assert_eq!(refused, 11, "{lines:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Mail to send later stays from one worker to the next, which says when it is
+/// due; a user's outbox has an end.
+#[test]
+fn a_worker_keeps_an_outbox_for_the_servers_scheduler() {
+    let dir = profile("outbox");
+    let bootstrap = || json!({ "accounts": [provided("mail", "Ada")], "secrets": { "mail": { "password": "pw" } } });
+    let later = chrono::Utc::now().timestamp() + 86_400;
+    let create = |id: usize| {
+        json!({ "id": id, "method": "scheduled.create", "params": {
+            "id": format!("later-{id}"), "account_id": "mail", "to": "bob@example.com",
+            "subject": "Tides", "body": "High water at noon", "send_at": later + id as i64,
+        } })
+    };
+    let next = |lines: &[Value]| {
+        lines
+            .iter()
+            .find(|line| line["id"] == 1000)
+            .expect("answered")["result"]
+            .clone()
+    };
+    let ask = json!({ "id": 1000, "method": "worker.outboxNext", "params": {} });
+    let run = json!({ "id": 1000, "method": "worker.outboxRun", "params": {} });
+
+    assert_eq!(
+        next(&run_worker(&dir, bootstrap(), std::slice::from_ref(&ask))),
+        json!({ "next": null })
+    );
+    let lines = run_worker(
+        &dir,
+        bootstrap(),
+        &(1..=200).map(create).collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line["result"]["ok"] == true)
+            .count(),
+        200,
+        "{lines:?}"
+    );
+    // Not due yet: a run sends nothing.
+    for request in [ask, run] {
+        assert_eq!(
+            next(&run_worker(&dir, bootstrap(), &[request])),
+            json!({ "next": later + 1 })
+        );
+    }
+    let lines = run_worker(&dir, bootstrap(), &[create(201)]);
+    let refused = lines
+        .iter()
+        .find(|line| line["id"] == 201)
+        .expect("answered");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("too much mail")),
+        "{refused:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A task due on a day is reminded of at nine in the user's zone, `TZ`,
+/// wherever the server is.
+#[test]
+fn a_worker_reminds_in_the_users_time_zone() {
+    let tokyo = chrono::FixedOffset::east_opt(9 * 3600).unwrap();
+    let day = (chrono::Utc::now().with_timezone(&tokyo) + chrono::Duration::days(3)).date_naive();
+    let at = |hour| {
+        day.and_hms_opt(hour, 0, 0)
+            .unwrap()
+            .and_local_timezone(tokyo)
+            .unwrap()
+            .timestamp()
+    };
+    let dir = profile("reminders");
+    let mut command = worker_command(&dir, true);
+    let mut child = command.env("TZ", "Asia/Tokyo").spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "bootstrap": {} })).unwrap();
+    // One at a time: requests run side by side.
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut ask = |id: u64, method: &str, params: Value| {
+        writeln!(
+            stdin,
+            "{}",
+            json!({ "id": id, "method": method, "params": params })
+        )
+        .unwrap();
+        lines
+            .by_ref()
+            .map(|line| serde_json::from_str::<Value>(&line.unwrap()).unwrap())
+            .find(|line| line["id"] == id)
+            .unwrap()
+    };
+    let created = ask(
+        1,
+        "tasks.create",
+        json!({ "title": "Pay the harbour dues", "due_at": at(0) }),
+    );
+    assert!(created["error"].is_null(), "{created}");
+    let answer = ask(2, "worker.reminders", json!({}));
+    assert_eq!(answer["result"], json!({ "due": [], "next": at(9) }));
+    drop(stdin);
+    assert!(child.wait().unwrap().success());
     let _ = std::fs::remove_dir_all(dir);
 }
 

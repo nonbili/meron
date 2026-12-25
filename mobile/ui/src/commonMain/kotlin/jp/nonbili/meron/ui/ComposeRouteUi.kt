@@ -34,7 +34,17 @@ internal fun ComposeRouteContent(
         BackHandler(
             onBack = { closeCompose() },
         )
+        val generation = composeSessionGeneration
         ComposeScreen(
+            voiceNote =
+                voiceNotes?.let { notes ->
+                    VoiceNoteInput(
+                        notes,
+                        target = generation.toString(),
+                        onRecorded = { note -> if (generation == composeSessionGeneration) attachments = attachments + note },
+                        save = ::autoSaveComposeDraft,
+                    )
+                },
             sendIdentities = composeIdentityCandidates(),
             selectedFromKey = selectedComposeIdentity()?.let { identityKey(it) }.orEmpty(),
             onFromChange = { key ->
@@ -90,7 +100,7 @@ internal fun ComposeRouteContent(
             onAutoSaveDraft = ::autoSaveComposeDraft,
             onDiscardDraft = ::discardComposeDraft,
             onSend = { sendMail() },
-            onSchedule = if (platformName == "android" && coreLoaded) ({ choosingSendTime = true }) else null,
+            onSchedule = if (canScheduleMail()) ({ choosingSendTime = true }) else null,
             onBack = ::closeCompose,
             sending = composeSendInFlight,
             snackbarHost = { SnackbarHost(snackbarHost) },

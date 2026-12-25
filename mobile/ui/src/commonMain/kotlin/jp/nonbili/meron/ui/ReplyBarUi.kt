@@ -20,12 +20,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -54,6 +59,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -66,9 +73,13 @@ import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import jp.nonbili.meron.shared.DraftAttachment
+import jp.nonbili.meron.shared.MessageBody
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.ReplyRecipients
 import jp.nonbili.meron.shared.SendIdentity
 import jp.nonbili.meron.shared.formatSendIdentity
+import jp.nonbili.meron.shared.mayQuoteOriginal
+import jp.nonbili.meron.shared.withoutQuotedTail
 
 internal val REPLY_CARD_TOP_MARGIN = 8.dp
 internal val REPLY_CARD_RADIUS = 24.dp
@@ -179,29 +190,96 @@ internal fun FrostedBand(
     )
 }
 
+/** The signature the reply goes out with, which the bar doesn't show in its box. */
+internal class ReplySignature(
+    val text: String,
+    val state: QuickReplySignature,
+    val onToggle: () -> Unit,
+)
+
+/** The message the user chose to answer, and letting go of it. */
+internal class ReplyingTo(
+    val message: MessageBody,
+    val onCancel: () -> Unit,
+)
+
+/** Whom the reply answers, over its text: the sender and the first of what they
+ *  wrote, or why that won't be quoted. */
+@Composable
+private fun ReplyingToStrip(replyingTo: ReplyingTo) {
+    val message = replyingTo.message
+    val snippet =
+        remember(message.body, message.subject) {
+            message
+                .withoutQuotedTail()
+                .body
+                .take(400)
+                .split(Regex("\\s+"))
+                .joinToString(" ")
+                .trim()
+                .ifBlank { message.subject }
+        }
+    Row(
+        Modifier.fillMaxWidth().padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            Icons.AutoMirrored.Filled.Reply,
+            contentDescription = tr("chat.actions.reply"),
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                message.from.ifBlank { message.fromAddr },
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (message.mayQuoteOriginal()) snippet else tr("crypto.quoteWithheld"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (message.mayQuoteOriginal()) 1 else 4,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = replyingTo.onCancel) {
+            Icon(Icons.Filled.Close, contentDescription = tr("buttons.cancel"), modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
 @Composable
 internal fun ReplyBar(
     value: String,
     onChange: (String) -> Unit,
     attachments: List<DraftAttachment>,
     failureMessage: String,
+    replyingTo: ReplyingTo? = null,
     sendShortcutMode: SendShortcutMode,
     onAttach: () -> Unit,
     onRemoveAttachment: (DraftAttachment) -> Unit,
     onOpenFullEditor: () -> Unit,
     onFocusChange: (Boolean) -> Unit = {},
     onSend: () -> Unit,
+    onSchedule: ((Long) -> Unit)? = null,
     onRetry: () -> Unit = onSend,
-    // Whether the bar holds anything worth sending. Passed in rather than read
-    // off `value`, because a bar seeded with the account's signature is not
-    // blank yet holds nothing the user wrote.
+    // Whether the bar holds anything worth sending.
     hasContent: Boolean = value.isNotBlank() || attachments.isNotEmpty(),
     sending: Boolean = false,
+    signature: ReplySignature? = null,
     fromIdentities: List<SendIdentity> = emptyList(),
     recipients: ReplyRecipients = ReplyRecipients("", ""),
     selectedFrom: SendIdentity? = null,
     onSelectFrom: (SendIdentity) -> Unit = {},
+    voiceNote: VoiceNoteInput? = null,
 ) {
+    voiceNote?.let { VoiceNoteEffects(it) }
+    val recording = voiceNote?.notes?.recording == true
     // One rounded card floating on the conversation, like desktop's composer:
     // the text and its controls read as a single box rather than as a field
     // set into a bar.
@@ -215,6 +293,7 @@ internal fun ReplyBar(
         shadowElevation = FLOATING_CARD_ELEVATION,
     ) {
         Column(Modifier.fillMaxWidth().padding(4.dp)) {
+            replyingTo?.let { ReplyingToStrip(it) }
             if (attachments.isNotEmpty()) {
                 LazyRow(
                     contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 6.dp),
@@ -251,12 +330,12 @@ internal fun ReplyBar(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    TextButton(onClick = onRetry, enabled = !sending) {
+                    TextButton(onClick = onRetry, enabled = !sending && !recording) {
                         Text(tr("chat.retry"))
                     }
                 }
             }
-            val canSend = !sending && hasContent
+            val canSend = !sending && hasContent && !recording
             // The text leads and has the card's full width; everything else
             // shares the one line under it, so a phone's width goes to the
             // reply rather than to the buttons beside it.
@@ -331,58 +410,141 @@ internal fun ReplyBar(
                 },
             )
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onAttach, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        Icons.Filled.AttachFile,
-                        contentDescription = tr("composer.actions.attachFiles"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = onOpenFullEditor, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        Icons.Filled.OpenInFull,
-                        contentDescription = tr("composer.actions.openFullEditor"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                // The recipients sit against the send button and are measured
-                // first — they change from thread to thread — so the send-as
-                // address after the buttons is the one that truncates, down to
-                // a floor that keeps its picker reachable.
-                val showRecipients = addressChipItems(recipients.to).isNotEmpty()
-                val showFrom = selectedFrom != null && fromIdentities.size > 1
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    val recipientsMaxWidth = if (showFrom) (maxWidth - REPLY_FROM_MIN_WIDTH).coerceAtLeast(0.dp) else maxWidth
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            if (showFrom) {
-                                ReplyFromRow(
-                                    identities = fromIdentities,
-                                    selected = selectedFrom,
-                                    onSelect = onSelectFrom,
+                if (recording) {
+                    VoiceNoteStrip(voiceNote.notes, Modifier.weight(1f))
+                } else {
+                    ReplyActionsMenu(canSend = canSend, signature = signature, onAttach = onAttach, voiceNote = voiceNote, sending = sending, onSchedule = onSchedule, onOpenFullEditor = onOpenFullEditor)
+                    // The recipients sit against the send button and are measured
+                    // first — they change from thread to thread — so the send-as
+                    // address after the buttons is the one that truncates, down to
+                    // a floor that keeps its picker reachable.
+                    val showRecipients = addressChipItems(recipients.to).isNotEmpty()
+                    val showFrom = selectedFrom != null && fromIdentities.size > 1
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val recipientsMaxWidth = if (showFrom) (maxWidth - REPLY_FROM_MIN_WIDTH).coerceAtLeast(0.dp) else maxWidth
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                if (showFrom) {
+                                    ReplyFromRow(
+                                        identities = fromIdentities,
+                                        selected = selectedFrom,
+                                        onSelect = onSelectFrom,
+                                    )
+                                }
+                            }
+                            if (showRecipients) {
+                                ReplyRecipientsRow(
+                                    recipients = recipients,
+                                    onOpenFullEditor = onOpenFullEditor,
+                                    modifier = Modifier.widthIn(max = recipientsMaxWidth),
                                 )
                             }
                         }
-                        if (showRecipients) {
-                            ReplyRecipientsRow(
-                                recipients = recipients,
-                                onOpenFullEditor = onOpenFullEditor,
-                                modifier = Modifier.widthIn(max = recipientsMaxWidth),
-                            )
-                        }
                     }
-                }
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    modifier = Modifier.padding(start = 4.dp).size(40.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("reply.send"), modifier = Modifier.size(20.dp))
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = canSend,
+                        modifier = Modifier.padding(start = 4.dp).size(40.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("reply.send"), modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
+    }
+}
+
+// The bar's + menu: attach files, record a voice note, sign or not, send later, open the full editor.
+@Composable
+private fun ReplyActionsMenu(
+    canSend: Boolean,
+    signature: ReplySignature?,
+    onAttach: () -> Unit,
+    voiceNote: VoiceNoteInput?,
+    sending: Boolean,
+    onSchedule: ((Long) -> Unit)?,
+    onOpenFullEditor: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var choosingSendTime by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = tr("chat.moreActions"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        MeronDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(tr("composer.actions.attachFiles")) },
+                leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onAttach()
+                },
+            )
+            if (voiceNote != null) {
+                VoiceNoteMenuItem(enabled = !sending) {
+                    expanded = false
+                    voiceNote.start()
+                }
+            }
+            // An edited copy is in the box, to be changed there.
+            if (signature != null && signature.state != QuickReplySignature.Unmanaged) {
+                val on = signature.state == QuickReplySignature.On
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(tr("composer.signature.menu"))
+                            // What it adds, as the box doesn't show it.
+                            Text(
+                                if (on) signature.text else tr("composer.signature.none"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp),
+                            )
+                        }
+                    },
+                    leadingIcon = { Icon(Icons.Filled.Draw, contentDescription = null) },
+                    trailingIcon = { if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier.semantics { selected = on },
+                    // The menu stays open, to show what the tap changed.
+                    onClick = signature.onToggle,
+                )
+            }
+            if (onSchedule != null) {
+                DropdownMenuItem(
+                    text = { Text(scheduledText("sendLater")) },
+                    leadingIcon = { Icon(Icons.Filled.Schedule, contentDescription = null) },
+                    enabled = canSend,
+                    onClick = {
+                        expanded = false
+                        choosingSendTime = true
+                    },
+                )
+            }
+            DropdownMenuItem(
+                text = { Text(tr("composer.actions.openFullEditor")) },
+                leadingIcon = { Icon(Icons.Filled.OpenInFull, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onOpenFullEditor()
+                },
+            )
+        }
+    }
+    if (choosingSendTime && onSchedule != null) {
+        ScheduledTimeDialog(
+            onDismiss = { choosingSendTime = false },
+            onConfirm = { time ->
+                choosingSendTime = false
+                onSchedule(time)
+            },
+        )
     }
 }
 

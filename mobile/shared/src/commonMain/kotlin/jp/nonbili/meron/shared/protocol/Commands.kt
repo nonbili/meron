@@ -136,19 +136,71 @@ object CoreCommands {
     val mailArchive =
         CoreCommand("mail.archive", remote = true, MailArchiveParams.serializer(), JsonElement.serializer())
     val scheduledCreate =
-        CoreCommand("scheduled.create", remote = false, ScheduledCreateParams.serializer(), JsonElement.serializer())
+        CoreCommand("scheduled.create", remote = true, ScheduledCreateParams.serializer(), JsonElement.serializer())
     val scheduledList =
-        CoreCommand("scheduled.list", remote = false, NoParams.serializer(), ScheduledList.serializer())
+        CoreCommand("scheduled.list", remote = true, NoParams.serializer(), ScheduledList.serializer())
     val scheduledRead =
-        CoreCommand("scheduled.read", remote = false, ScheduledIdParams.serializer(), ScheduledContent.serializer())
+        CoreCommand("scheduled.read", remote = true, ScheduledIdParams.serializer(), ScheduledContent.serializer())
     val scheduledReschedule =
-        CoreCommand("scheduled.reschedule", remote = false, ScheduledRescheduleParams.serializer(), JsonElement.serializer())
+        CoreCommand("scheduled.reschedule", remote = true, ScheduledRescheduleParams.serializer(), JsonElement.serializer())
     val scheduledSendNow =
-        CoreCommand("scheduled.sendNow", remote = false, ScheduledRescheduleParams.serializer(), JsonElement.serializer())
+        CoreCommand("scheduled.sendNow", remote = true, ScheduledRescheduleParams.serializer(), JsonElement.serializer())
     val scheduledCancel =
-        CoreCommand("scheduled.cancel", remote = false, ScheduledIdParams.serializer(), JsonElement.serializer())
+        CoreCommand("scheduled.cancel", remote = true, ScheduledIdParams.serializer(), JsonElement.serializer())
     val scheduledDismiss =
-        CoreCommand("scheduled.dismiss", remote = false, ScheduledIdParams.serializer(), JsonElement.serializer())
+        CoreCommand("scheduled.dismiss", remote = true, ScheduledIdParams.serializer(), JsonElement.serializer())
+    val chatAccounts =
+        CoreCommand("chat.accounts", remote = false, NoParams.serializer(), ChatAccounts.serializer())
+    val chatSignIn =
+        CoreCommand("chat.signIn", remote = false, ChatSignInParams.serializer(), ChatSignInStep.serializer())
+    val chatSignOut =
+        CoreCommand("chat.signOut", remote = false, ChatSignOutParams.serializer(), JsonElement.serializer())
+    val chatList =
+        CoreCommand("chat.list", remote = false, ChatListParams.serializer(), ChatList.serializer())
+    val chatMessages =
+        CoreCommand("chat.messages", remote = false, ChatMessagesParams.serializer(), ChatPage.serializer())
+    val chatFetch =
+        CoreCommand("chat.fetch", remote = false, ChatFetchParams.serializer(), JsonElement.serializer())
+    val chatJoin =
+        CoreCommand("chat.join", remote = false, ChatJoinParams.serializer(), ChatJoined.serializer())
+    val chatWriteTo =
+        CoreCommand("chat.writeTo", remote = false, ChatWriteToParams.serializer(), ChatJoined.serializer())
+    val chatAnswerInvitation =
+        CoreCommand("chat.answerInvitation", remote = false, ChatAnswerParams.serializer(), JsonElement.serializer())
+    val chatMembers =
+        CoreCommand("chat.members", remote = false, ChatMembersParams.serializer(), ChatMembers.serializer())
+    val chatTyping =
+        CoreCommand("chat.typing", remote = false, ChatTypingParams.serializer(), JsonElement.serializer())
+    val chatSet =
+        CoreCommand("chat.set", remote = false, ChatSetParams.serializer(), JsonElement.serializer())
+    val chatSetAccount =
+        CoreCommand("chat.setAccount", remote = false, ChatSetAccountParams.serializer(), JsonElement.serializer())
+    val chatLeave =
+        CoreCommand("chat.leave", remote = false, ChatLeaveParams.serializer(), JsonElement.serializer())
+    val chatVerify =
+        CoreCommand("chat.verify", remote = false, ChatVerifyParams.serializer(), ChatVerifyStep.serializer())
+    val chatSearch =
+        CoreCommand("chat.search", remote = false, ChatSearchParams.serializer(), ChatHits.serializer())
+    val chatDownload =
+        CoreCommand("chat.download", remote = false, ChatDownloadParams.serializer(), ChatFile.serializer())
+    val chatSend =
+        CoreCommand("chat.send", remote = false, ChatSendParams.serializer(), JsonElement.serializer())
+    val chatSaveDraft =
+        CoreCommand("chat.saveDraft", remote = false, ChatSaveDraftParams.serializer(), JsonElement.serializer())
+    val chatForward =
+        CoreCommand("chat.forward", remote = false, ChatForwardParams.serializer(), JsonElement.serializer())
+    val chatEdit =
+        CoreCommand("chat.edit", remote = false, ChatEditParams.serializer(), JsonElement.serializer())
+    val chatDelete =
+        CoreCommand("chat.delete", remote = false, ChatDeleteParams.serializer(), JsonElement.serializer())
+    val chatReact =
+        CoreCommand("chat.react", remote = false, ChatReactParams.serializer(), JsonElement.serializer())
+    val chatMarkRead =
+        CoreCommand("chat.markRead", remote = false, ChatMessageParams.serializer(), JsonElement.serializer())
+    val chatResend =
+        CoreCommand("chat.resend", remote = false, ChatMessageParams.serializer(), JsonElement.serializer())
+    val chatDiscard =
+        CoreCommand("chat.discard", remote = false, ChatMessageParams.serializer(), JsonElement.serializer())
     val tasksLists =
         CoreCommand("tasks.lists", remote = true, NoParams.serializer(), TaskLists.serializer())
     val tasksItems =
@@ -291,6 +343,32 @@ object CoreCommands {
             scheduledSendNow,
             scheduledCancel,
             scheduledDismiss,
+            chatAccounts,
+            chatSignIn,
+            chatSignOut,
+            chatList,
+            chatMessages,
+            chatFetch,
+            chatJoin,
+            chatWriteTo,
+            chatAnswerInvitation,
+            chatMembers,
+            chatTyping,
+            chatSet,
+            chatSetAccount,
+            chatLeave,
+            chatVerify,
+            chatSearch,
+            chatDownload,
+            chatSend,
+            chatSaveDraft,
+            chatForward,
+            chatEdit,
+            chatDelete,
+            chatReact,
+            chatMarkRead,
+            chatResend,
+            chatDiscard,
             tasksLists,
             tasksItems,
             tasksForThread,

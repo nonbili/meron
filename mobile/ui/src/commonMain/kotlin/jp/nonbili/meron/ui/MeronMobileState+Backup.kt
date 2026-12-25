@@ -361,6 +361,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 swipeEndToStartAction = loadSwipeAction(prefs, SWIPE_END_TO_START_PREF)
             }
 
+            settingKeyFor(SWIPE_MESSAGE_TO_REPLY_PREF) -> {
+                swipeMessageToReply = loadAppBoolean(prefs, SWIPE_MESSAGE_TO_REPLY_PREF, false)
+            }
+
             settingKeyFor(CONVERSATION_TOOLBAR_PREF) -> {
                 conversationToolbar = loadConversationToolbar(prefs)
             }
@@ -371,6 +375,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
 
             settingKeyFor(SUGGEST_CONTACTS_FROM_PREF) -> {
                 suggestContactsFrom = prefs.getString(SUGGEST_CONTACTS_FROM_PREF, "everyone")
+            }
+
+            settingKeyFor(SUGGEST_DEVICE_CONTACTS_PREF) -> {
+                suggestDeviceContacts = loadAppBoolean(prefs, SUGGEST_DEVICE_CONTACTS_PREF, false)
             }
 
             settingKeyFor(LIVE_MAIL_PUSH_PREF) -> {

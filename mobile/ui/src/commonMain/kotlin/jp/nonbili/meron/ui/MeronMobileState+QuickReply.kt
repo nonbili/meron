@@ -10,21 +10,21 @@ import jp.nonbili.meron.shared.DiscardDraftParams
 import jp.nonbili.meron.shared.MessageAttachment
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MobileMailCommandClient
+import jp.nonbili.meron.shared.QuickReplySignature
 import jp.nonbili.meron.shared.ReplyRecipients
 import jp.nonbili.meron.shared.SendIdentity
 import jp.nonbili.meron.shared.SendStatus
-import jp.nonbili.meron.shared.SignatureMark
-import jp.nonbili.meron.shared.SignaturePlacement
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.accountSendIdentities
-import jp.nonbili.meron.shared.bodyWithSignature
-import jp.nonbili.meron.shared.bodyWithSwappedSignature
 import jp.nonbili.meron.shared.buildReplyRecipients
 import jp.nonbili.meron.shared.detectReplyFromIdentity
 import jp.nonbili.meron.shared.folderIsDrafts
 import jp.nonbili.meron.shared.folderIsInbox
+import jp.nonbili.meron.shared.hasSignatureLine
 import jp.nonbili.meron.shared.mayQuoteOriginal
 import jp.nonbili.meron.shared.newDraftMessageId
+import jp.nonbili.meron.shared.quickReplyDraftSignature
+import jp.nonbili.meron.shared.textWithTrailingSignature
 import jp.nonbili.meron.shared.threadIdIsRss
 import jp.nonbili.meron.shared.toReplyMailParams
 import jp.nonbili.meron.shared.toSaveDraftParams
@@ -137,7 +137,7 @@ internal fun MeronMobileState.quickReplyRecipients(
 ): ReplyRecipients {
     val none = ReplyRecipients("", "")
     if (thread == null || threadIdIsRss(thread.id)) return none
-    val parent = quickReplyParent(thread, messages) ?: return none
+    val parent = quickReplyAnswered(thread, messages) ?: return none
     return buildReplyRecipients(parent)
 }
 
@@ -153,7 +153,7 @@ internal fun MeronMobileState.selectedQuickReplyIdentity(
     if (identities.isEmpty()) return null
     val account = coreAccounts.firstOrNull { it.id == identities.first().accountId } ?: return null
     val pickedFrom = if (thread?.id == selectedCoreThread?.id) quickReplyFrom else ""
-    val parent = quickReplyParent(thread, messages)
+    val parent = quickReplyAnswered(thread, messages)
     val email = (parent?.let { resolveQuickReplyFrom(it, account, pickedFrom, messages) } ?: pickedFrom).ifBlank { account.email }
     return identities.firstOrNull { it.email.equals(email, ignoreCase = true) } ?: identities.first()
 }
@@ -168,70 +168,99 @@ private fun MeronMobileState.quickReplyAccountId(thread: ThreadSummary? = select
     return thread.accountId.ifBlank { defaultSendAccountId() }
 }
 
-/** What [thread]'s reply bar would be seeded with on opening it: the
- *  replying account's signature, as [seedQuickReplySignature] puts there. */
-internal fun MeronMobileState.seededQuickReplyBody(thread: ThreadSummary): String = bodyWithSignature("", quickReplyAccountId(thread).takeIf { it.isNotBlank() }?.let { signatureTextFor(it) }.orEmpty())
+/**
+ * The signature the open thread's quick reply goes out with while it is on.
+ * Blank when the replying account sends none.
+ */
+internal fun MeronMobileState.quickReplySignatureText(): String = quickReplyAccountId().takeIf { it.isNotBlank() }?.let { signatureTextFor(it) }.orEmpty()
 
 /**
- * Seed the reply bar with the replying account's signature, as the box the user
- * starts typing into rather than something stapled on at send time — the rule
- * the full composer follows, and what every other mail client shows.
- *
- * Replaces whatever the box holds, so it is only ever called on a fresh quick
- * reply: a thread switch, or the clear after a send or an escalation. The app
- * signature is read back from the core asynchronously, so a box seeded before
- * it lands is seeded again once it does — unless the user has since typed.
+ * The quick reply as it is saved and sent: what is in the box, with the
+ * signature below it while it is on. A saved draft is thus the mail exactly as
+ * it would go out, for the Drafts folder and the full composer alike, and
+ * [hydrateQuickReplyFromTailDraft] takes the signature back off when it loads one.
  */
+internal fun MeronMobileState.quickReplyOutgoingText(): String = signedQuickReplyText(quickReplyBody, quickReplyQuote, if (quickReplySignature == QuickReplySignature.On) quickReplySignatureText() else "")
 
-internal fun MeronMobileState.seedQuickReplySignature() {
-    val threadId = quickReplyThreadId
-    val signature = quickReplyAccountId().takeIf { it.isNotBlank() }?.let { signatureTextFor(it) }.orEmpty()
-    quickReplyBody = bodyWithSignature("", signature)
-    quickReplySignature = if (signature.isBlank()) null else SignatureMark(signature, SignaturePlacement.BelowText)
+/** [text] with the signature below it, above the [quote] it may still end in. */
+private fun signedQuickReplyText(
+    text: String,
+    quote: String,
+    signatureText: String,
+): String {
+    val body = text.trim()
+    if (signatureText.isBlank() || quote.isBlank() || !body.endsWith(quote)) return textWithTrailingSignature(body, signatureText)
+    return textWithTrailingSignature(body.removeSuffix(quote), signatureText) + "\n\n" + quote
+}
+
+/** Start a fresh quick reply: an empty box, with the signature on. */
+internal fun MeronMobileState.clearQuickReplyText() {
+    quickReplyBody = ""
+    quickReplySignature = QuickReplySignature.On
+    quickReplyQuote = ""
+    quickReplyTarget = null
+    quickReplyLoadedText = ""
+    quickReplyAttachmentsLoad = null
+}
+
+/** Switch the signature on or off for this reply; its draft follows. */
+internal fun MeronMobileState.toggleQuickReplySignature() {
+    quickReplySignature =
+        when (quickReplySignature) {
+            QuickReplySignature.On -> QuickReplySignature.Off
+            QuickReplySignature.Off -> QuickReplySignature.On
+            QuickReplySignature.Unmanaged -> return
+        }
+    // On an empty bar it starts no new reply: one just sent from it still comes
+    // back should its send fail.
+    if (quickReplyIsBlank()) return
+    ++quickReplyGeneration
+    autoSaveQuickReplyDraft()
+}
+
+/**
+ * Put a saved draft's text in the box, its signature taken off. The app-wide
+ * signature is read back from the core asynchronously, so a draft loaded before
+ * it lands is looked at again once it does, unless the user has since typed.
+ */
+internal fun MeronMobileState.loadQuickReplyDraftText(
+    saved: String,
+    draftId: String,
+    quoteStart: Int?,
+) {
+    val quoteAt = quoteStart?.takeIf { it in 0 until saved.length } ?: saved.length
+    val quote = saved.substring(quoteAt).trim()
+    quickReplyQuote = quote
+
+    fun apply() {
+        val (text, signature) = quickReplyDraftSignature(saved.substring(0, quoteAt), quickReplySignatureText())
+        quickReplyBody =
+            when {
+                signature != QuickReplySignature.On -> saved
+                quote.isEmpty() -> text
+                else -> "$text\n\n$quote"
+            }
+        quickReplySignature = signature
+        quickReplyLoadedText = quickReplyBody
+    }
+    apply()
     if (appSignatureLoaded) return
     scope.launch {
         awaitAppSignatureLoaded()
-        if (quickReplyThreadId == threadId && quickReplyDraftId.isBlank() && quickReplyIsBlank()) {
-            seedQuickReplySignature()
-        }
+        val untouched = quickReplyDraftId == draftId && quickReplyBody == saved && quickReplySignature != QuickReplySignature.On
+        if (untouched) apply()
     }
 }
 
-/**
- * Re-seed a reply bar the user has not written in yet, so it isn't left holding
- * a signature that is no longer the one it would send. Called whenever the
- * app-wide or an account's signature is rewritten — the settings screen can be
- * opened and left with the thread still behind it, and the bar is what gets
- * sent. A bar with anything of theirs in it — text, an attachment, a hydrated
- * draft — is never rewritten.
- */
-internal fun MeronMobileState.reseedUntouchedQuickReply() {
-    if (quickReplyThreadId.isBlank()) return
-    if (quickReplyDraftSaved || quickReplyDraftId.isNotBlank()) return
-    if (!quickReplyIsBlank()) return
-    seedQuickReplySignature()
-}
+/** Whether the reply bar holds nothing the user put there, attachments still being read back included. */
+internal fun MeronMobileState.quickReplyIsBlank(): Boolean = quickReplyBody.isBlank() && quickReplyAttachments.isEmpty() && quickReplyAttachmentsLoad == null
 
-/**
- * The reply bar with the signature this app seeded taken back out, and whether
- * it was still there to take. A signature the user has typed into can no longer
- * be identified (see [bodyWithSwappedSignature]), which is the same answer as
- * "this text is theirs now".
- */
-private fun MeronMobileState.quickReplyWithoutSignature(): Pair<String, Boolean> {
-    val mark = quickReplySignature ?: return quickReplyBody to false
-    if (mark.text.isBlank()) return quickReplyBody to false
-    val swapped = bodyWithSwappedSignature(quickReplyBody, mark, "")
-    return if (swapped.tracking == null) quickReplyBody to false else swapped.body to true
+/** Whether the draft in the bar still lacks its attachments, and can't leave it without them yet. */
+private fun MeronMobileState.waitingForQuickReplyAttachments(): Boolean {
+    if (quickReplyAttachmentsLoad == null) return false
+    status = trs("common.loading")
+    return true
 }
-
-/**
- * Whether the reply bar holds nothing the user put there. A seeded signature
- * does not count as content: it is not something they wrote, and treating it as
- * such would save a draft for every thread they merely open, and let an
- * untouched box be "sent".
- */
-internal fun MeronMobileState.quickReplyIsBlank(): Boolean = quickReplyWithoutSignature().first.isBlank() && quickReplyAttachments.isEmpty()
 
 private suspend fun MeronMobileState.saveQuickReplyDraft(showStatus: Boolean): Boolean =
     quickReplySaveMutex.withLock {
@@ -255,7 +284,8 @@ private suspend fun MeronMobileState.saveQuickReplyDraftLocked(showStatus: Boole
     val thread = selectedCoreThread
     val generation = quickReplyGeneration
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
-    val parent = quickReplyParent()
+    val chosen = chosenReplyTarget()
+    val parent = quickReplyAnswered()
     if (accountId.isBlank() || thread == null || parent == null) {
         if (showStatus) status = trs("mobile.status.openThreadBeforeSavingReply")
         return false
@@ -266,18 +296,38 @@ private suspend fun MeronMobileState.saveQuickReplyDraftLocked(showStatus: Boole
     }
     val account = coreAccounts.firstOrNull { it.id == accountId }
     val replyFrom = resolveQuickReplyFrom(parent, account)
+    val typed = quickReplyBody
+    val quote = quickReplyQuote
+    val signed = quickReplySignature == QuickReplySignature.On
     val replyParams =
         parent.toReplyMailParams(
             accountId = accountId,
-            body = quickReplyBody.trim(),
+            body = typed,
             from = replyFrom,
             attachments = quickReplyAttachments,
         )
-    val draftId = quickReplyDraftId.ifBlank { newDraftMessageId(accountId) }
+    var draftId = quickReplyDraftId.ifBlank { newDraftMessageId(accountId) }
     quickReplyInReplyTo = replyParams.inReplyTo
     quickReplyReferences = replyParams.references
-    val draft = ComposeDraft(replyParams.to, replyParams.cc, "", replyParams.subject, quickReplyBody.trim(), quickReplyAttachments)
+    val pickedAttachments = quickReplyAttachments
+    val attachmentsLoad = quickReplyAttachmentsLoad
+    val edited = typed != quickReplyLoadedText || pickedAttachments.isNotEmpty()
     if (showStatus) status = trs("composer.status.savingDraft")
+    // Saved unsigned, it would come back with the signature off; saved before
+    // the draft's own attachments are read back, it would lose them. Everything
+    // the bar holds is read above, as it may have moved on by the time they land.
+    if (signed) awaitAppSignatureLoaded()
+    val ownAttachments = if (attachmentsLoad == null) emptyList() else attachmentsLoad.await()
+    if (ownAttachments == null) {
+        // Unreadable: what the server holds is better than a draft without them.
+        // While the bar is still on this conversation, [releaseQuickReplyDraft]
+        // keeps what was written; once it has left, that is saved beside the draft.
+        if (!edited || quickReplyThreadId == thread.backendThreadId()) return false
+        draftId = newDraftMessageId(accountId)
+    }
+    val savedAttachments = ownAttachments.orEmpty() + pickedAttachments
+    val outgoingText = withDraftReplyQuote(signedQuickReplyText(typed, quote, if (signed) signatureTextFor(accountId) else ""), chosen)
+    val draft = ComposeDraft(replyParams.to, replyParams.cc, "", replyParams.subject, outgoingText, savedAttachments)
     return runCatching {
         withContext(ioDispatcher) {
             val client = MobileMailCommandClient(core)
@@ -355,7 +405,8 @@ internal fun MeronMobileState.visibleThreadMessages(): List<MessageBody> {
 
 /**
  * What the conversation shows at its bottom: the conversation-footer setting,
- * except that a reply already in the bar keeps it, so switching the setting
+ * except that a reply already in the bar, or a message chosen to answer from
+ * it, keeps it, so switching the setting
  * mid-reply hides nothing unsaved. The reply keeps its bar until it is sent,
  * emptied, or left behind with its thread, through its send, so a failed one
  * still has the bar's Retry, and while the bar still owns a saved draft, which
@@ -364,6 +415,7 @@ internal fun MeronMobileState.visibleThreadMessages(): List<MessageBody> {
 internal fun MeronMobileState.effectiveConversationFooter(): ConversationFooter {
     val replyHeld =
         !quickReplyIsBlank() ||
+            quickReplyTarget != null ||
             quickReplyDraftId.isNotBlank() ||
             (quickReplySendInFlight && quickReplySendThreadId == quickReplyThreadId) ||
             quickReplyFailure.isNotBlank()
@@ -415,11 +467,15 @@ private fun MeronMobileState.runDeferredQuickReplyAutosave() {
 // for the full composer, so the last few keystrokes aren't lost to the
 // debounce window.
 internal fun MeronMobileState.flushQuickReplyAutosave() {
+    // A voice note under way is kept with the draft, which it saves itself.
+    val attached = quickReplyAttachments
+    voiceNotes?.finish()
+    val savedWithNote = quickReplyAttachments !== attached
     quickReplyAutosaveJob?.cancel()
     quickReplyAutosaveJob = null
     if (quickReplyIsBlank()) {
         discardQuickReplyDraftIfEmpty()
-    } else {
+    } else if (!savedWithNote) {
         autoSaveQuickReplyDraft()
     }
 }
@@ -437,6 +493,8 @@ internal fun MeronMobileState.discardQuickReplyDraftIfEmpty() {
     quickReplyDraftSaved = false
     quickReplyInReplyTo = ""
     quickReplyReferences = ""
+    // What is typed next is a new reply, whatever the draft was saved with.
+    quickReplySignature = QuickReplySignature.On
     scope.launch {
         runCatching {
             withContext(ioDispatcher) {
@@ -467,8 +525,7 @@ internal fun MeronMobileState.discardQuickReplyDraftIfEmpty() {
 /**
  * "Quote in reply" on text selected in [message]: the passage, quoted, goes where
  * the user writes their answer to it. That is the reply bar, after whatever it
- * already holds (and above the signature), so several passages can be answered
- * in turn; or, from the reader, without the bar (the conversation-footer
+ * already holds, so several passages can be answered in turn; or, from the reader, without the bar (the conversation-footer
  * setting), or for encrypted mail (the bar could send its decrypted text in the
  * clear), a reply to the message in the full composer. Decrypted mail its
  * sender isn't shown to have written is never quoted, as its whole quote isn't.
@@ -489,23 +546,29 @@ internal fun MeronMobileState.quoteSelectionInReply(
         replyToMessage(message, replyAll = false, quotedSelection = quoted)
         return
     }
-    val (written, signatureStripped) = quickReplyWithoutSignature()
     // The caret goes on the blank line under the quote, where the answer to it
-    // is written; a seeded signature stays a blank line further down.
-    val text = written.trimEnd().let { if (it.isEmpty()) quoted else "$it\n\n$quoted" } + "\n\n"
-    val signature = quickReplySignature?.text.orEmpty()
-    onQuickReplyBodyChange(if (signatureStripped && signature.isNotBlank()) "$text\n\n$signature" else text)
+    // is written.
+    val text = quickReplyBody.trimEnd().let { if (it.isEmpty()) quoted else "$it\n\n$quoted" } + "\n\n"
+    onQuickReplyBodyChange(text)
     quickReplyFocusRequest = QuickReplyFocusRequest(quickReplyFocusRequest.sequence + 1, caret = text.length)
 }
 
 internal fun MeronMobileState.onQuickReplyBodyChange(value: String) {
     quickReplyBody = value
+    // The copy of the signature the draft came with is gone: nothing is left
+    // for the app's own to double, and an emptied box starts afresh.
+    if (quickReplySignature == QuickReplySignature.Unmanaged && !hasSignatureLine(value, quickReplySignatureText())) {
+        quickReplySignature = if (value.isBlank()) QuickReplySignature.On else QuickReplySignature.Off
+    }
     ++quickReplyGeneration
     quickReplyFailure = ""
     quickReplyAutosaveJob?.cancel()
     quickReplyAutosaveJob =
         scope.launch {
             delay(1200)
+            // Waited for here rather than inside the save, which would hold off
+            // the flush of anything written meanwhile.
+            quickReplyAttachmentsLoad?.await()
             if (quickReplyIsBlank()) {
                 discardQuickReplyDraftIfEmpty()
             } else {
@@ -519,9 +582,16 @@ internal fun MeronMobileState.onQuickReplyBodyChange(value: String) {
  * list; the bar has no recipient fields to show it in, so reply-all always
  * lands here rather than in the bar. */
 internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = false) {
+    // A voice note under way goes along. Saving it here would race with the
+    // editor, which has to know the draft it takes over.
+    quickReplyHandingOver = true
+    voiceNotes?.finish()
+    quickReplyHandingOver = false
+    if (waitingForQuickReplyAttachments()) return
     val thread = selectedCoreThread
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
-    val parent = quickReplyParent()
+    val chosen = chosenReplyTarget()
+    val parent = quickReplyAnswered()
     if (accountId.isBlank() || thread == null || parent == null) {
         status = trs("mobile.status.openThreadBeforeReplying")
         return
@@ -538,17 +608,17 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         // The bar as it stands now, not at the tap: loading the quote's images
         // can take a moment the user keeps typing through.
         //
-        // The seeded signature is handed over stripped, so the full composer
-        // inserts and tracks its own copy — the account is the same, so this is
-        // the identical text, now swappable if the draft later changes identity.
-        // When it can't be found the user has written into it: it stays in the
-        // body as theirs, and the composer must not add a second.
-        val (carriedBody, signatureStripped) = quickReplyWithoutSignature()
-        val carriesEditedSignature = !signatureStripped && quickReplySignature?.text?.isNotBlank() == true
+        // With the signature on, only the text is handed over: the full composer
+        // inserts and tracks its own copy, swappable if the draft later changes
+        // identity. Left off, or edited by the user, the composer adds none.
+        // A quote in the bar keeps the signature above it, where the bar puts it.
+        val holdsQuote = quickReplyQuote.isNotBlank() && quickReplyBody.trim().endsWith(quickReplyQuote)
+        val composerSigns = quickReplySignature == QuickReplySignature.On && !holdsQuote
+        val outgoingText = quickReplyOutgoingText()
         val params =
             parent.toReplyMailParams(
                 accountId = accountId,
-                body = carriedBody.trim(),
+                body = quickReplyBody.trim(),
                 from = replyFrom,
                 attachments = quickReplyAttachments,
                 replyAll = replyAll,
@@ -563,9 +633,9 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         // A bar holding a saved quoted reply already has both.
         val alreadyQuoted = quote?.inBody(params.body) == true
         body =
-            if (alreadyQuoted || carriesEditedSignature) {
+            if (alreadyQuoted || !composerSigns) {
                 composeSignature = null
-                params.body
+                outgoingText
             } else {
                 seedBodyWithSignature(params.body, accountId)
             }
@@ -598,30 +668,34 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         quickReplyReferences = ""
         quickReplyFrom = ""
         // The thread is still behind the composer, so the bar the user comes
-        // back to is a fresh quick reply — signature and all.
-        seedQuickReplySignature()
+        // back to is a fresh quick reply.
+        clearQuickReplyText()
         composeReturnScreen = Screen.Thread
         rememberComposeSeed()
+        // The user attached these, so closing the editor keeps them.
+        composeSeed = composeSeed.copy(attachments = emptyList())
         screen = Screen.Compose
         status = ""
     }
-    if (appSignatureLoaded && !quoteReplies) {
+    if (appSignatureLoaded && !quoteReplies && chosen == null) {
         open(null)
     } else {
         scope.launch {
             awaitAppSignatureLoaded()
-            open(replyQuoteFor(parent, accountId))
+            open(barReplyQuoteFor(parent, accountId, chosen = chosen != null))
         }
     }
 }
 
-internal fun MeronMobileState.sendQuickReply() {
+/** Send the quick reply, or with [sendAt] (epoch seconds) schedule it for then. */
+internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
     if (quickReplySendInFlight) return
+    if (waitingForQuickReplyAttachments()) return
     val thread = selectedCoreThread
     val threadId = thread?.backendThreadId().orEmpty()
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
-    val parent = quickReplyParent()
-    val sentBody = quickReplyBody.trim()
+    val chosen = chosenReplyTarget()
+    val parent = quickReplyAnswered()
     val sentAttachments = quickReplyAttachments
     if (accountId.isBlank() || thread == null || parent == null) {
         status = trs("mobile.status.openThreadBeforeReplying")
@@ -631,11 +705,17 @@ internal fun MeronMobileState.sendQuickReply() {
         status = trs("mobile.status.rssNoReplies")
         return
     }
-    // A box holding only the seeded signature is not a reply worth sending.
     if (quickReplyIsBlank()) {
         status = trs("mobile.status.writeReplyBeforeSending")
         return
     }
+    // The box doesn't show the signature, so nothing there would tell that the
+    // reply went out without one.
+    if (quickReplySignature == QuickReplySignature.On && !appSignatureLoaded) {
+        status = trs("mobile.status.waitingForSignatureSend")
+        return
+    }
+    val sentBody = quickReplyOutgoingText()
     quickReplyFailure = ""
     quickReplyAutosaveJob?.cancel()
     quickReplySendInFlight = true
@@ -680,8 +760,9 @@ internal fun MeronMobileState.sendQuickReply() {
     // left to fall back to.
     val barBodyAtClick = quickReplyBody
     val barSignatureAtClick = quickReplySignature
+    val barQuoteAtClick = quickReplyQuote
     quickReplyAttachments = emptyList()
-    seedQuickReplySignature()
+    clearQuickReplyText()
     // Render the sent bubble optimistically — on the click, before the send
     // round-trip — so replying feels instant. The bubble shows a "Sending…"
     // status until the canonical stored message replaces it on re-fetch; on
@@ -689,8 +770,8 @@ internal fun MeronMobileState.sendQuickReply() {
     // A counter suffix keeps ids unique even for two sends in the same
     // millisecond — message ids key the conversation list, duplicates crash.
     val tempId = "local-send-${currentTimeMillis()}-${localSendSequence++}"
-    messages =
-        messages +
+    // A scheduled reply has none: it is listed under Scheduled until it is sent.
+    val bubble =
         MessageBody(
             id = tempId,
             folderId = parent.folderId,
@@ -709,6 +790,23 @@ internal fun MeronMobileState.sendQuickReply() {
                 },
             sendStatus = SendStatus.Sending,
         )
+    if (sendAt == null) messages = messages + bubble
+    val schedule =
+        sendAt?.let {
+            QuickReplySchedule(
+                sendAt = it,
+                barBody = barBodyAtClick,
+                barSignature = barSignatureAtClick,
+                barQuote = barQuoteAtClick,
+                barTarget = chosen,
+                barAttachments = sentAttachments,
+                bubble = bubble,
+                draft =
+                    ComposeDraft(baseParams.to, baseParams.cc, "", baseParams.subject, withDraftReplyQuote(sentBody, chosen), sentAttachments)
+                        .toSaveDraftParams(accountId = accountId, draftId = "", from = replyFrom)
+                        .copy(inReplyTo = baseParams.inReplyTo, references = baseParams.references),
+            )
+        }
     scope.launch {
         val pending =
             quickReplySaveMutex.withLock {
@@ -746,18 +844,22 @@ internal fun MeronMobileState.sendQuickReply() {
                         // reply for Retry to resend. Put the reply back where the
                         // user left it instead: the box they typed it into, ready
                         // to send again. Only if they have not started another.
-                        if (quickReplyGeneration == generation) {
+                        quickReplyFailure = it.message.orEmpty()
+                        if (schedule != null) {
+                            restoreUnscheduledReply(PendingQuickReplySend(accountId, baseParams, tempId, threadId, resolvedOwner, generation, schedule))
+                        } else if (quickReplyGeneration == generation) {
                             quickReplyBody = barBodyAtClick
                             quickReplySignature = barSignatureAtClick
+                            quickReplyQuote = barQuoteAtClick
+                            quickReplyTarget = chosen
                             quickReplyAttachments = sentAttachments
                         }
-                        quickReplyFailure = it.message.orEmpty()
                         status = trsError("compose.toast.sendFailed", it)
                         return@launch
                     }
                 // The quote goes out with the mail but stays out of the bar and
                 // the bubble: the conversation already shows what it answers.
-                val quote = replyQuoteFor(parent, accountId)
+                val quote = barReplyQuoteFor(parent, accountId, chosen = chosen != null)
                 val params =
                     baseParams
                         .copy(messageId = outboundMessageId)
@@ -774,10 +876,11 @@ internal fun MeronMobileState.sendQuickReply() {
                     threadId = threadId,
                     draftOwner = resolvedOwner,
                     quickReplyGeneration = generation,
+                    schedule = schedule,
                 )
             }
         pendingQuickReplySend = pending
-        status = trs("mobile.status.sendingReply")
+        if (sendAt == null) status = trs("mobile.status.sendingReply")
         dispatchQuickReplySend(pending)
     }
 }
@@ -813,6 +916,8 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             quickReplySendThreadId = ""
             quickReplyFailure = it.message.orEmpty()
             messages = messages.map { message -> if (message.id == pending.tempMessageId) message.copy(sendStatus = SendStatus.Failed) else message }
+            if (pending.schedule != null) status = trsError("mobile.status.replyFailed", it)
+            restoreUnscheduledReply(pending)
             return
         }
     if (encryptedReply && !runCatching { confirmChangedRecipientKeys(pending.accountId, pending.params.to, pending.params.cc, pending.params.bcc) }.getOrDefault(false)) {
@@ -820,6 +925,7 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
         quickReplySendInFlight = false
         quickReplySendThreadId = ""
         messages = messages.map { if (it.id == pending.tempMessageId) it.copy(sendStatus = SendStatus.Failed) else it }
+        restoreUnscheduledReply(pending)
         return
     }
     // Claim the draft this reply consumed for as long as the send is settling,
@@ -831,10 +937,18 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             ?.normalizedComposeDraftId()
             .orEmpty()
     if (consumedDraftId.isNotBlank()) quickReplyConsumedDraftIds += consumedDraftId
+    val schedule = pending.schedule
+    // The core discards a scheduled reply's draft itself, once the reply is
+    // safely queued and even if that has to wait for a connection.
+    val coreDiscardsDraft = schedule != null && pending.draftOwner != null && !barKeepsDraftOf(pending)
     runCatching {
         withContext(ioDispatcher) {
             val client = MobileMailCommandClient(core)
-            withManagedGoogleAuth(client, pending.accountId) { client.send(pending.params) }
+            if (schedule != null) {
+                client.schedule(pending.params, schedule.sendAt, if (coreDiscardsDraft) pending.draftOwner?.draftId.orEmpty() else "")
+            } else {
+                withManagedGoogleAuth(client, pending.accountId) { client.send(pending.params) }
+            }
         }
     }.onSuccess { response ->
         val sameEditorGeneration = quickReplyGeneration == pending.quickReplyGeneration
@@ -842,21 +956,13 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
         // kept the id — so it holds the user's next reply now, not the text that
         // just went out, and the autosave following this send will write theirs
         // over it. That is the one case where the draft stays.
-        val barKeptTheDraft =
-            !sameEditorGeneration &&
-                // An empty box is not "the user's next reply". Typing one and
-                // clearing it again moves the generation on while leaving the id
-                // claimed, and treating that as kept is what left the draft in
-                // Drafts still holding the reply that already went out.
-                !quickReplyIsBlank() &&
-                quickReplyThreadId == pending.draftOwner?.threadId &&
-                quickReplyDraftId.normalizedComposeDraftId() == pending.draftOwner?.draftId?.normalizedComposeDraftId()
+        val barKeptTheDraft = !coreDiscardsDraft && barKeepsDraftOf(pending)
         // Everything else — the bar untouched, or moved to another thread or
         // another draft — leaves nobody pointing at the consumed copy, and not
         // discarding it is what strands it in Drafts beside the sent reply.
         var consumedDraftDiscarded = false
         pending.draftOwner?.takeIf { !barKeptTheDraft }?.let { owner ->
-            consumedDraftDiscarded =
+            consumedDraftDiscarded = coreDiscardsDraft ||
                 runCatching {
                     withContext(ioDispatcher) {
                         MobileMailCommandClient(core).discardDraft(
@@ -887,15 +993,21 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             quickReplyInReplyTo = ""
             quickReplyReferences = ""
             ++quickReplyGeneration
-            seedQuickReplySignature()
+            clearQuickReplyText()
         }
-        status = trs("mobile.status.replySent")
+        status = trs(if (schedule == null) "mobile.status.replySent" else "scheduled.saved")
         val threadStillOpen = selectedCoreThread?.backendThreadId() == pending.threadId
         if (threadStillOpen) {
-            messages = messages.map { if (it.id == pending.tempMessageId) it.copy(sendStatus = SendStatus.None) else it }
+            messages =
+                if (schedule == null) {
+                    messages.map { if (it.id == pending.tempMessageId) it.copy(sendStatus = SendStatus.None) else it }
+                } else {
+                    // A bubble an earlier attempt that failed left.
+                    messages.filterNot { it.id == pending.tempMessageId }
+                }
         }
         errorBanner = null
-        warnUndelivered(response)
+        if (schedule == null) warnUndelivered(response)
         syncCoreThreads(syncFirst = false)
         refreshKanbanColumnsHoldingThread(pending.threadId)
         if (threadStillOpen) {
@@ -917,7 +1029,8 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             // a safety net: released now, it could hydrate the sent text back
             // into the bar. It stays hidden until a retry removes it.
             retrySentDraftDiscard(undiscardedDraft)
-        } else if (consumedDraftId.isNotBlank()) {
+        } else if (consumedDraftId.isNotBlank() && !coreDiscardsDraft) {
+            // One the core discards may still be there: it stays hidden.
             quickReplyConsumedDraftIds -= consumedDraftId
         }
         runDeferredQuickReplyAutosave()
@@ -939,6 +1052,7 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
         if (selectedCoreThread?.backendThreadId() == pending.threadId) {
             quickReplyFailure = message
         }
+        restoreUnscheduledReply(pending)
         if (untrustedCertificateProtocol(message) != null) {
             errorBanner = message
             pendingCertificateRetry = PendingCertificateRetry.QuickReply(pending)
@@ -946,6 +1060,95 @@ private suspend fun MeronMobileState.dispatchQuickReplySend(pending: PendingQuic
             pendingCertificateRetry = null
         }
         runDeferredQuickReplyAutosave()
+    }
+}
+
+/**
+ * Whether [pending]'s draft holds something else by now: the reply the bar has
+ * moved on to, or what the full editor took over from it.
+ */
+private fun MeronMobileState.barKeepsDraftOf(pending: PendingQuickReplySend): Boolean {
+    val draftId = pending.draftOwner?.draftId?.normalizedComposeDraftId()
+    if (draftId.isNullOrBlank() || quickReplyGeneration == pending.quickReplyGeneration) return false
+    if (composeDraftId.normalizedComposeDraftId() == draftId) return true
+    // An empty box is not "the user's next reply". Typing one and
+    // clearing it again moves the generation on while leaving the id
+    // claimed, and treating that as kept is what left the draft in
+    // Drafts still holding the reply that already went out.
+    return !quickReplyIsBlank() &&
+        quickReplyThreadId == pending.draftOwner.threadId &&
+        quickReplyDraftId.normalizedComposeDraftId() == draftId
+}
+
+/**
+ * Put a reply that couldn't be scheduled back in the bar, to schedule or send
+ * again. If the bar has moved on (another reply, another conversation), save it
+ * to Drafts instead: the save pending at the tap was cancelled, so nothing else
+ * may hold what was written. No-op for a reply sent now.
+ */
+private fun MeronMobileState.restoreUnscheduledReply(pending: PendingQuickReplySend) {
+    val schedule = pending.schedule ?: return
+    if (quickReplyGeneration == pending.quickReplyGeneration) {
+        quickReplyBody = schedule.barBody
+        quickReplySignature = schedule.barSignature
+        quickReplyQuote = schedule.barQuote
+        quickReplyTarget = schedule.barTarget
+        quickReplyAttachments = schedule.barAttachments
+        // It is sent again from the bar, not by its Retry.
+        quickReplyFailure = ""
+        if (pendingQuickReplySend == pending) pendingQuickReplySend = null
+        autoSaveQuickReplyDraft()
+        return
+    }
+    // No Retry while the rescue below runs: scheduled again meanwhile, the
+    // reply would end up both in Drafts and in the outbox.
+    val failure = quickReplyFailure
+    quickReplyFailure = ""
+    if (pendingQuickReplySend == pending) pendingQuickReplySend = null
+    val ownDraftId = pending.draftOwner?.draftId.orEmpty()
+    val heldId = ownDraftId.normalizedComposeDraftId()
+    // Decided once: a draft the bar or the full editor carries on with is
+    // theirs for good, even after they have let go of it.
+    var draftId =
+        ownDraftId.takeIf {
+            heldId.isNotBlank() &&
+                quickReplyDraftId.normalizedComposeDraftId() != heldId &&
+                composeDraftId.normalizedComposeDraftId() != heldId
+        }
+    // Its older text must not fill the bar while the newer is written over it.
+    val held = draftId != null
+    if (held) quickReplyConsumedDraftIds += heldId
+    scope.launch {
+        var saved = false
+        for (delayMs in listOf(0L) + sentDraftDiscardRetryDelaysMs) {
+            delay(delayMs)
+            saved =
+                quickReplySaveMutex.withLock {
+                    // Opened in the full editor since.
+                    if (held && draftId == ownDraftId && composeDraftId.normalizedComposeDraftId() == heldId) draftId = null
+                    runCatching {
+                        withContext(NonCancellable + ioDispatcher) {
+                            val client = MobileMailCommandClient(core)
+                            val id = draftId ?: allocateCoreMessageId(client, pending.accountId, draft = true).also { draftId = it }
+                            withManagedGoogleAuth(client, pending.accountId) { client.saveDraft(schedule.draft.copy(draftId = id)) }
+                        }
+                    }.isSuccess
+                }
+            if (saved) break
+            // Until a save lands, the bubble shows what hasn't been kept.
+            if (selectedCoreThread?.backendThreadId() == pending.threadId && messages.none { it.id == pending.tempMessageId }) {
+                messages = messages + schedule.bubble.copy(sendStatus = SendStatus.Failed)
+            }
+        }
+        if (held) quickReplyConsumedDraftIds -= heldId
+        if (saved) {
+            messages = messages.filterNot { it.id == pending.tempMessageId }
+            markThreadDraftEverywhere(pending.threadId)
+            status = trs("composer.status.savedToDrafts")
+        } else if (selectedCoreThread?.backendThreadId() == pending.threadId && pendingQuickReplySend == null && !quickReplySendInFlight) {
+            pendingQuickReplySend = pending
+            quickReplyFailure = failure.ifBlank { trs("compose.toast.sendFailed") }
+        }
     }
 }
 

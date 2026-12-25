@@ -685,7 +685,7 @@ export type CommandSchema = { name: string; remote: string; params?: Schema | nu
  *  params it reads, and the manifest. */
 export type Manifest = { types: Record<string, Schema>; params?: Record<string, Schema>; commands: CommandSchema[] }
 
-type Command = { name: string; remote: boolean; params?: string; result?: string }
+type Command = { name: string; remote: boolean; chat: boolean; params?: string; result?: string }
 
 /** A schema without what says which fields may be left out. */
 function shape(schema: unknown): unknown {
@@ -743,10 +743,11 @@ export function commandsOf(manifest: Manifest): Command[] {
     if (!commandName.test(name)) throw new Error(`${name}: a command is named group.camelCase`)
     if (seen.has(name)) throw new Error(`${name}: listed twice`)
     seen.add(name)
-    if (remote !== 'allowed' && remote !== 'refused') throw new Error(`${name}: unknown remote ${remote}`)
+    if (remote !== 'allowed' && remote !== 'chat' && remote !== 'refused') throw new Error(`${name}: unknown remote ${remote}`)
     return {
       name,
       remote: remote === 'allowed',
+      chat: remote === 'chat',
       params: named(name, 'params', params, manifest.params),
       result: named(name, 'result', result, manifest.types),
     }
@@ -872,6 +873,11 @@ export function serverCommands(manifest: Manifest): string {
       '// told there.',
       'var workerCommands = map[string]bool{',
       ...commands.filter((c) => c.remote).map((c) => `\t"${c.name}": true,`),
+      '}',
+      '',
+      "// chatCommands are those the user's chat process runs, where chat is offered.",
+      'var chatCommands = map[string]bool{',
+      ...commands.filter((c) => c.chat).map((c) => `\t"${c.name}": true,`),
       '}',
       '',
     ].join('\n'),

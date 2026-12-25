@@ -106,7 +106,7 @@ jobs:
           # No dependencies, so no go.sum to key a cache by.
           cache: false
       - name: Install core build dependencies
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl protobuf-compiler
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -152,7 +152,7 @@ jobs:
         # `perl` is required by openssl-src (vendored OpenSSL via rusqlite's
         # bundled-sqlcipher-vendored-openssl feature) — its Configure script
         # needs core modules like FindBin, IPC::Cmd and Time::Piece.
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl protobuf-compiler
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -168,6 +168,9 @@ jobs:
         with:
           go-version-file: desktop/go.mod
           cache: false
+      # In Docker; the other chat tests run against stand-ins of the services.
+      - name: Test Matrix chats on a real server
+        run: bun run test:matrix
       - name: Test the protocol type generator
         run: bun run test:protocol
       - name: Check that the generated protocol types match meron-core
@@ -207,6 +210,28 @@ jobs:
       - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
 
+  # A dependency that doesn't build for Android would otherwise show only at the
+  # release, which builds the core the same way.
+  android-core:
+    name: 'build: rust core for Android'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: meron-core
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - run: sdkmanager "ndk;27.3.13750724"
+      - run: ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/27.3.13750724" mobile/scripts/package-rust-core-android.sh
+        env:
+          TARGETS: aarch64-linux-android
+
   # Browser tests: the web version in Playwright's WebKit and the multi-user
   # server in Chromium, against the same Postfix/Dovecot server, in Docker.
   e2e:
@@ -228,8 +253,9 @@ jobs:
       - name: Install core build dependencies
         # As in the integration job: libdbus for meron-core, perl for its
         # vendored OpenSSL.
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config perl protobuf-compiler
       - run: docker pull ghcr.io/docker-mailserver/docker-mailserver:16.0.1
+      - run: docker pull matrixdotorg/synapse:v1.167.1
       - run: cargo build --manifest-path meron-core/Cargo.toml
       - run: bun run build:web
       - run: bun run build:server
@@ -271,7 +297,7 @@ jobs:
         # needs core modules like FindBin, IPC::Cmd and Time::Piece.
         # `libdbus-1-dev` is what meron-core links against (libdbus-sys), as
         # in the rust job; the GTK 4 packages don't bring it in.
-        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libdbus-1-dev perl
+        run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev libdbus-1-dev perl protobuf-compiler
       - name: Create desktop/frontend/dist placeholder
         run: mkdir -p desktop/frontend/dist && touch desktop/frontend/dist/placeholder
       - run: docker pull ghcr.io/docker-mailserver/docker-mailserver:16.0.1

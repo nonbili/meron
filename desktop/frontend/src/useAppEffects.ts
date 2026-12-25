@@ -11,6 +11,8 @@ import { onMeronServer } from './lib/gateway'
 import { tellProfileNotice } from './lib/profileNotice'
 import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail, watchGatewayPrefs } from './lib/gatewayPoll'
 import { watchCoreMigration } from './states/connectivity'
+import { mediaKinds } from './components/chats/labels'
+import { openNotifiedChat, watchChats } from './states/chats'
 import { watchNewerSchema } from './states/newerSchema'
 import { watchStoreInUse } from './states/storeInUse'
 import { reloadAccounts, watchSyncEvents } from './states/sync'
@@ -70,6 +72,8 @@ export function useAppEffects() {
   useEffect(() => {
     tellProfileNotice()
   }, [])
+
+  useEffect(watchChats, [])
 
   useEffect(() => {
     let active = true
@@ -227,6 +231,7 @@ export function useAppEffects() {
       noSubject: t('notify.noSubject'),
       unknownSender: t('notify.unknownSender'),
       copyCode: t('notification.actionCopyCode'),
+      chatKinds: mediaKinds(),
     }).catch(() => {})
     // Reflect the resolved locale to <html lang>/dir, driving :lang() CJK glyph
     // selection (see index.css) and RTL. Synced to a paint-time cache in settings.
@@ -459,6 +464,22 @@ export function useAppEffects() {
     }
   }, [hasAccounts])
 
+  // The server's days are the user's: it is told where they are, as the app
+  // opens and once that changes, again after a failure.
+  useEffect(() => {
+    if (!onMeronServer()) return
+    let told = ''
+    const tell = () => {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+      if (document.visibilityState === 'hidden' || !zone || zone === told) return
+      told = zone
+      void invoke('user.setTimeZone', { time_zone: zone }).catch(() => (told = ''))
+    }
+    tell()
+    document.addEventListener('visibilitychange', tell)
+    return () => document.removeEventListener('visibilitychange', tell)
+  }, [])
+
   // Mailboxes added, reconnected or removed on the server, from any device:
   // watched with none yet too, as the first may come from another. Read
   // once startup has applied its own read, which would otherwise land over a
@@ -570,7 +591,7 @@ export function useAppEffects() {
       'notification-clicked',
       (detail: { account?: string; threadId?: string; threadKey?: string }) => {
         const threadId = detail?.threadId || detail?.threadKey
-        if (threadId) {
+        if (threadId && !openNotifiedChat(threadId)) {
           void openThreadTabById(threadId)
         }
       },

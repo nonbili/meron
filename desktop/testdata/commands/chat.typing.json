@@ -1,0 +1,15 @@
+{
+  "cases": [
+    {
+      "error": "Chat isn't available here",
+      "name": "on a host without chat accounts",
+      "params": {
+        "account_id": "8d3c2f5e-0000-4000-8000-000000000001",
+        "chat_id": 3,
+        "typing": true
+      },
+      "result": null
+    }
+  ],
+  "command": "chat.typing"
+}

@@ -32,7 +32,8 @@ import (
 // any session of theirs is around, and across restarts. When mail arrives it
 // has the user's worker sync, and pushes the worker's mail.newMessages
 // detail, sender, subject and a preview, encrypted to each device: the push
-// service carries what it can't read.
+// service carries what it can't read. Reminders of tasks and events go the
+// same way, to the devices that say they show them (reminders.go).
 
 // pushCommands are the push commands the gateway answers itself.
 var pushCommands = map[string]bool{
@@ -61,6 +62,11 @@ type pushRegistration struct {
 	// Expires is when the device's session ends however much it is used
 	// (maxDeviceLife): pushes end with it, used or not.
 	Expires time.Time `json:"expires"`
+	// Reminders is whether the device shows reminders too: an app from before
+	// they were pushed would drop them unseen.
+	Reminders bool `json:"reminders,omitempty"`
+	// Chats is whether it shows chat messages (chatpush.go), likewise.
+	Chats bool `json:"chats,omitempty"`
 }
 
 // Pushes keeps each user's registered devices, in memory and in
@@ -283,6 +289,18 @@ func (p *Pushes) has(user string) bool {
 	return len(p.byUser[user]) > 0
 }
 
+// reminds reports whether user has a device to push reminders to.
+func (p *Pushes) reminds(user string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, reg := range p.byUser[user] {
+		if reg.Reminders {
+			return true
+		}
+	}
+	return false
+}
+
 // devices is a copy of user's registrations, by device.
 func (p *Pushes) devices(user string) map[string]pushRegistration {
 	p.mu.Lock()
@@ -359,6 +377,25 @@ func (s *Sessions) fileID(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// removeStored signs out the session named id (fileID).
+func (s *Sessions) removeStored(id string) {
+	s.mu.Lock()
+	var live string
+	for token := range s.byID {
+		if s.fileID(token) == id {
+			live = token
+		}
+	}
+	s.mu.Unlock()
+	if live != "" {
+		s.remove(live)
+	} else if s.store != nil && id != "" && filepath.Base(id) == id {
+		if err := os.Remove(filepath.Join(s.store.dir, id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			log.Printf("sessions: delete: %v", err)
+		}
+	}
+}
+
 // stored reports whether the session named id (fileID) is still signed in.
 func (s *Sessions) stored(id string) bool {
 	if s.store == nil {
@@ -381,6 +418,10 @@ type pushRegisterRequest struct {
 	Endpoint string `json:"endpoint"`
 	P256DH   string `json:"p256dh"`
 	Auth     string `json:"auth"`
+	// Reminders is whether the device shows reminders as well as mail.
+	Reminders bool `json:"reminders"`
+	// Chats is whether it shows chat messages.
+	Chats bool `json:"chats"`
 }
 
 func decodeBase64URL(value string) ([]byte, error) {
@@ -443,6 +484,7 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 		reg := pushRegistration{
 			Endpoint: request.Endpoint, P256DH: p256dh, Auth: auth, Device: session.Device,
 			Created: time.Now().UTC(), Expires: session.created.Add(s.sessionsOf(session).life()).UTC(),
+			Reminders: request.Reminders, Chats: request.Chats,
 		}
 		emptied, err := s.registerPush(r.Context(), session, device, reg)
 		if errors.Is(err, errTooManyPushes) {
@@ -466,6 +508,7 @@ func (s *Server) pushCommand(w http.ResponseWriter, r *http.Request, session *Se
 			}
 			lock.Unlock()
 		}
+		s.remindersChanged(session.User)
 		if session.Device == "" {
 			// Kept signed in while unused (pushedBrowser), across the
 			// browser's restarts too: the cookie lasts as long as the session.
@@ -562,7 +605,7 @@ func (s *Server) registerPush(ctx context.Context, session *Session, device stri
 	}
 	emptied, err := s.pushes.register(session.User, device, reg)
 	if err != nil {
-		if !s.pushes.has(session.User) {
+		if !s.needsBackground(session.User) {
 			// Kept for this device only, which isn't registered.
 			if err := s.background.remove(session.User); err != nil {
 				log.Printf("background of %s: %v", shortUser(session.User), err)
@@ -697,7 +740,17 @@ func (s *Server) refreshBackground(session *Session) bool {
 	lock := s.lifecycle(session.User)
 	lock.Lock()
 	defer lock.Unlock()
-	if !s.pushes.has(session.User) {
+	if !s.needsBackground(session.User) {
+		return false
+	}
+	if allowed, err := s.users.backgroundAllowed(session.User, s.cfg.Background); err != nil || !allowed {
+		// Turned off with mail of theirs still waiting: nothing is kept for it.
+		if err == nil {
+			err = s.background.remove(session.User)
+		}
+		if err != nil {
+			log.Printf("background of %s: %v", shortUser(session.User), err)
+		}
 		return false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -707,9 +760,13 @@ func (s *Server) refreshBackground(session *Session) bool {
 		log.Printf("background of %s: %v", shortUser(session.User), err)
 		return false
 	}
+	// Mail to send later may have waited for credentials.
+	s.outbox.revive(session.User)
 	if !s.pushes.has(session.User) {
 		// A new password signed every device out of pushes.
 		s.endBackground(session.User)
+	}
+	if !s.needsBackground(session.User) {
 		return false
 	}
 	return changed
@@ -722,7 +779,7 @@ func (s *Server) signedIn(sessions *Sessions, token string) {
 		return
 	}
 	session, ok := sessions.get(token)
-	if !ok || !s.pushes.has(session.User) {
+	if !ok || !s.needsBackground(session.User) {
 		return
 	}
 	go func() {
@@ -739,11 +796,12 @@ func (s *Server) signedIn(sessions *Sessions, token string) {
 
 // endBackground ends a user's background work, their last device having
 // gone: their mail is watched only while a page is open again, and the
-// secrets kept for it are destroyed. Called with the user's lifecycle lock
+// secrets kept for it are destroyed, once no mail of theirs waits to be sent
+// later (tendOutboxOnce). Called with the user's lifecycle lock
 // held, and their registrations seen to be none.
 func (s *Server) endBackground(user string) {
 	s.watchers.keep(user, false)
-	if s.background != nil {
+	if s.background != nil && !s.outbox.has(user) {
 		if err := s.background.remove(user); err != nil {
 			log.Printf("background of %s: %v", shortUser(user), err)
 		}
@@ -756,6 +814,7 @@ func (s *Server) enableBackground(keys *Keys) error {
 	s.background = newBackground(s.cfg.Data, keys)
 	s.pushes = newPushes(s.cfg.Data, keys)
 	s.pushes.changed = s.pushedBrowser
+	s.outbox = newOutbox(s.cfg.Data, keys)
 	if s.cfg.Background && s.cfg.MaxWatchers == 0 {
 		// Mail no one watches is never pushed: nothing to offer devices.
 		log.Printf("push: off, as MERON_SERVER_MAX_WATCHERS is 0")
@@ -769,7 +828,6 @@ func (s *Server) enableBackground(keys *Keys) error {
 		s.watchers.background = s.background.credentials
 		s.watchers.connected = s.watchConnected
 		s.watchers.signInRefused = s.signInRefused
-		s.pool.onEvent = s.workerEvent
 	}
 	s.startBackground()
 	return nil
@@ -797,6 +855,21 @@ func (s *Server) startBackground() {
 		log.Printf("push: %v; keeping every user's background secrets", err)
 		loaded = false
 	}
+	if err := s.outbox.load(); err != nil {
+		log.Printf("outbox: %v; keeping every user's background secrets", err)
+		loaded = false
+	}
+	for _, user := range s.outbox.users() {
+		allowed, err := s.users.backgroundAllowed(user, s.cfg.Background)
+		if err == nil && !allowed {
+			_ = s.background.remove(user)
+			continue
+		}
+		if err := s.users.reconcile(s.cfg, user); err != nil {
+			log.Printf("outbox of %s: %v; not sent until they sign in", shortUser(user), err)
+			s.outbox.failed(user, true)
+		}
+	}
 	s.prunePushes()
 	unreconciled := map[string]bool{}
 	for _, user := range s.pushes.users() {
@@ -814,11 +887,11 @@ func (s *Server) startBackground() {
 			}
 		}
 	}
-	// Secrets kept for a user with no device left (a registration that
-	// failed, a crash in between) go.
+	// Secrets kept for a user with no device left, nor mail to send (a
+	// registration that failed, a crash in between), go.
 	if orphans, err := s.background.users(); loaded && err == nil {
 		for _, user := range orphans {
-			if !s.pushes.has(user) {
+			if !s.needsBackground(user) {
 				if err := s.background.remove(user); err != nil {
 					log.Printf("background of %s: %v", shortUser(user), err)
 				}
@@ -988,10 +1061,13 @@ func inboxSyncEnded(event string, detail json.RawMessage) (string, bool) {
 }
 
 // workerEvent sees each event a worker sends its user's pages: an INBOX's
-// sync ending ends a background sync's wait, and new mail is pushed to the
-// user's devices.
+// sync ending ends a background sync's wait, new mail is pushed to the user's
+// devices, and what moves their reminders has those asked for again.
 func (s *Server) workerEvent(user, event string, detail json.RawMessage) {
-	if s.pushes == nil {
+	if movesReminders(event) {
+		s.remindersChanged(user)
+	}
+	if s.pusher == nil {
 		return
 	}
 	if event == "account.needsReconnect" {
@@ -1007,10 +1083,10 @@ func (s *Server) workerEvent(user, event string, detail json.RawMessage) {
 	if account, ok := inboxSyncEnded(event, detail); ok {
 		s.syncEnds.done(user+"\x00"+account, event != "mail.syncError")
 	}
-	if event != "mail.newMessages" || s.pusher == nil || !s.pushes.has(user) || mutedArrival(detail) {
+	if event != "mail.newMessages" || !s.pushes.has(user) || mutedArrival(detail) {
 		return
 	}
-	go s.pushNewMessages(user, detail)
+	go s.pushEvent(user, event, detail, nil)
 }
 
 // mutedArrival reports whether a mail.newMessages detail is of an account
@@ -1064,42 +1140,47 @@ func (w *waits) forget(key string, ch chan bool) {
 	}
 }
 
-// pushNewMessages pushes a mail.newMessages detail to each of user's
-// devices. One streaming events heard it there too, or may have missed it:
-// it tells the two apart by account and uid.
-func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
-	payload, err := pushPayload(user, "mail.newMessages", detail)
+// pushEvent pushes an event, a mail.newMessages or a reminder.due, to each of
+// user's devices, or those to says. One streaming events heard it there too, or
+// may have missed it: it tells the two apart by account and uid, or by key.
+func (s *Server) pushEvent(user, event string, detail json.RawMessage, to func(pushRegistration) bool) {
+	payload, err := pushPayload(user, event, detail)
 	if err != nil {
 		log.Printf("push of %s: %v", shortUser(user), err)
 		return
 	}
 	var wg sync.WaitGroup
-	now := time.Now()
 	for device, reg := range s.pushes.devices(user) {
-		if !s.pushSignedIn(device) || (!reg.Expires.IsZero() && now.After(reg.Expires)) {
-			// Signed out, or past its life, since the last prune.
+		if to != nil && !to(reg) {
 			continue
 		}
-		wg.Go(func() {
-			// Sent again while the service can't take it, as long as the
-			// device still wants it there.
-			wanted := func() bool { return s.pushStillWanted(user, device, &reg, time.Now()) }
-			err := sendWithRetries(func() error {
-				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-				defer cancel()
-				return s.pusher.send(ctx, reg, payload)
-			}, pushRetryDelays, wanted, time.Sleep)
-			if errors.Is(err, errPushGone) {
-				log.Printf("push of %s: subscription gone; dropped", shortUser(user))
-				_ = s.unregisterPush(user, device, reg.Endpoint)
-				return
-			}
-			if err != nil {
-				log.Printf("push of %s: %v", shortUser(user), err)
-			}
-		})
+		wg.Go(func() { s.pushTo(user, device, reg, payload) })
 	}
 	wg.Wait()
+}
+
+// pushTo sends payload to a device of user's, unless it signed out, or is past
+// its life, since the last prune.
+func (s *Server) pushTo(user, device string, reg pushRegistration, payload []byte) {
+	if !s.pushSignedIn(device) || reg.pushExpired(time.Now()) {
+		return
+	}
+	// Sent again while the service can't take it, as long as the device
+	// still wants it there.
+	wanted := func() bool { return s.pushStillWanted(user, device, &reg, time.Now()) }
+	err := sendWithRetries(func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		return s.pusher.send(ctx, reg, payload)
+	}, pushRetryDelays, wanted, time.Sleep)
+	if errors.Is(err, errPushGone) {
+		log.Printf("push of %s: subscription gone; dropped", shortUser(user))
+		_ = s.unregisterPush(user, device, reg.Endpoint)
+		return
+	}
+	if err != nil {
+		log.Printf("push of %s: %v", shortUser(user), err)
+	}
 }
 
 // pushStillWanted reports whether device, signed in and in its life,
@@ -1108,7 +1189,7 @@ func (s *Server) pushNewMessages(user string, detail json.RawMessage) {
 func (s *Server) pushStillWanted(user, device string, reg *pushRegistration, now time.Time) bool {
 	current, ok := s.pushes.devices(user)[device]
 	if !ok || current.Endpoint != reg.Endpoint || !s.pushSignedIn(device) ||
-		(!current.Expires.IsZero() && now.After(current.Expires)) {
+		current.pushExpired(now) {
 		return false
 	}
 	*reg = current

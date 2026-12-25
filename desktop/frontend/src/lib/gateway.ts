@@ -9,7 +9,7 @@ export const servedByGateway = () => document.querySelector('meta[name="meron-ga
 /**
  * Whether the mail is a Meron server's: in a browser on the gateway, or in
  * the desktop app with a server profile open. Mail then syncs on the
- * server's word and a minute's poll, and there is no send later.
+ * server's word and a minute's poll.
  */
 export const onMeronServer = () => servedByGateway() || onServerProfile()
 
@@ -66,8 +66,8 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
   'threadWindow.sessions': () => [],
   'composer.getDraft': () => null,
   'composer.setMainDrafts': () => ({ ok: true }),
-  // Features the gateway doesn't offer, answered as off: device sync, send
-  // later (which needs a scheduler), OpenPGP and AI-tool approvals.
+  // Features the gateway doesn't offer, answered as off: device sync and
+  // OpenPGP.
   'sync.status': () => ({
     enabled: false,
     folder_path: null,
@@ -77,9 +77,7 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
     error_kind: null,
     group_id: null,
   }),
-  'scheduled.list': () => ({ items: [] }),
   'pgp.keys.forRecipients': () => ({ enabled: false, own_key_unusable: false, missing: [] }),
-  'mcp.pending': () => [],
 }
 
 function downloadFromGateway(url: string, name: string) {
@@ -131,12 +129,25 @@ async function callGateway(command: string, payload: unknown): Promise<unknown> 
   return body.result
 }
 
+/** The page's events. One that can show reminders (gatewayNotifications.ts)
+ *  says so: the gateway keeps those due for one that does. */
+function gatewayEventsUrl() {
+  const shows =
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'granted' &&
+    window.isSecureContext &&
+    'serviceWorker' in navigator
+  return shows ? '/api/events?reminders=1' : '/api/events'
+}
+
 /** One event stream for the page, opened by the first subscriber. */
 function gatewayEvents() {
   const listeners = new Map<string, Set<Listener>>()
   let source: EventSource | null = null
+  let url = ''
   const open = () => {
-    source = new EventSource('/api/events', { withCredentials: true })
+    url = gatewayEventsUrl()
+    source = new EventSource(url, { withCredentials: true })
     source.onmessage = (message) => {
       let line: { event?: string; detail?: unknown }
       try {
@@ -154,6 +165,17 @@ function gatewayEvents() {
       }
     }
   }
+  // Notifications allowed or blocked while the page is open: it says so anew.
+  void navigator.permissions
+    ?.query({ name: 'notifications' })
+    .then((permission) =>
+      permission.addEventListener('change', () => {
+        if (!source || url === gatewayEventsUrl()) return
+        source.close()
+        open()
+      }),
+    )
+    .catch(() => {})
   return (name: string, listener: Listener) => {
     if (!source) open()
     let set = listeners.get(name)
