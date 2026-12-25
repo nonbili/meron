@@ -343,8 +343,9 @@ func profileDisplayName(p serverProfile) string {
 	return p.URL
 }
 
-// runEvents relays the server's event stream to the page, and its new mail
-// and reminders to the desktop's notifications, reconnecting until the session ends.
+// runEvents relays the server's event stream to the page, and its new mail,
+// chat messages and reminders to the desktop's notifications, reconnecting
+// until the session ends.
 func (s *serverSession) runEvents() {
 	if s.wait(s.ctx) != nil {
 		return
@@ -419,6 +420,10 @@ func (s *serverSession) onEvent(name string, detail any) {
 		s.app.deliverNewMail(detail, s.profile.TokenKey)
 	case "reminder.due":
 		s.app.deliverServerReminder(detail)
+	case "chat.arrived", "chat.settled":
+		s.app.handleChatEvent(s.profile.TokenKey, name, detail)
+	case "gateway.streamOpened":
+		s.withdrawSettledChats()
 	}
 }
 
@@ -465,8 +470,9 @@ func isLocalOnServer(command string) bool {
 
 // offOnServer answer what a server doesn't offer, as the web page on it has
 // them (lib/gateway.ts): no device sync or OpenPGP, no local store to
-// migrate, and no send later or MCP on a server from before it had them. A board's folder needs no watch here: the server
-// keeps its mailboxes synced.
+// migrate, and no send later, MCP or chat on a server from before it had them,
+// or whose administrator doesn't offer chat. A board's folder needs no watch
+// here: the server keeps its mailboxes synced.
 var offOnServer = map[string]any{
 	"watch.start": map[string]any{"ok": true},
 	"watch.stop":  map[string]any{"ok": true},
@@ -476,7 +482,7 @@ var offOnServer = map[string]any{
 	},
 	"scheduled.list":         map[string]any{"items": []any{}},
 	"chat.accounts":          map[string]any{"services": []any{}, "accounts": []any{}},
-	"chat.list":              map[string]any{"chats": []any{}},
+	"chat.list":              map[string]any{"chats": []any{}, "folders": []any{}},
 	"pgp.keys.forRecipients": map[string]any{"enabled": false, "own_key_unusable": false, "missing": []any{}},
 	"mcp.pending":            []any{},
 }

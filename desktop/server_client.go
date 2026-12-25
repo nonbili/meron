@@ -65,6 +65,9 @@ func callTimeout(method string) time.Duration {
 	if method == "mail.send" || method == "mail.react" || method == "invite.respond" {
 		return 31 * time.Minute
 	}
+	if method == "chat.download" || method == "chat.forward" {
+		return 11 * time.Minute
+	}
 	return 2*time.Minute + 30*time.Second
 }
 

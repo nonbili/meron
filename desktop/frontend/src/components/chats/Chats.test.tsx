@@ -241,6 +241,15 @@ it('has one tile for an account, among the mail accounts', async () => {
   expect(tile.getAttribute('aria-current')).toBe('page')
 })
 
+it('reads the chats again once the events of a server come again', async () => {
+  const view = await openBob()
+  answers['chat.list'] = () => ({ chats: [chat(1, 'Bob'), chat(3, 'Harbour')] })
+  answers['chat.messages'] = () => page([message(12, 'Missed meanwhile'), message(11, 'See you there')])
+  act(() => events['gateway.streamOpened']({}))
+  expect(await view.findByText('Missed meanwhile')).toBeTruthy()
+  expect(await view.findByRole('button', { name: /Harbour/ })).toBeTruthy()
+})
+
 it('lists the chats of one account, or of all', async () => {
   twoAccounts()
   stop = watchChats()

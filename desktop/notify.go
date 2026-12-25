@@ -247,7 +247,7 @@ func (a *App) handleSidecarEvent(name string, detail any) {
 			}
 		}
 	case "chat.arrived", "chat.settled":
-		a.handleChatEvent(name, detail)
+		a.handleChatEvent(localProfileID, name, detail)
 	case "sync.applied":
 		a.requestNotificationReconcile()
 	}

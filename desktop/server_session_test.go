@@ -38,7 +38,9 @@ type fakeMeronServer struct {
 	authSeen   []string
 	media      []string
 	signOuts   []string
-	events     chan string
+	// chat answers the chat commands it has.
+	chat   map[string]any
+	events chan string
 }
 
 func newFakeMeronServer(t *testing.T) *fakeMeronServer {
@@ -105,6 +107,10 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{
 				"ok": true, "account": map[string]any{"id": "acc-9", "email": "ada@example.com"},
 			}})
+		case "chat.accounts", "chat.list", "chat.messages":
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"result": f.chat[body.Method]})
 		default:
 			_ = json.NewEncoder(w).Encode(map[string]any{"result": map[string]any{"threads": []any{}, "echo": body.Method}})
 		}

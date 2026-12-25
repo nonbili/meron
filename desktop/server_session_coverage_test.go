@@ -20,7 +20,7 @@ func meronServerCommands(t *testing.T) map[string]bool {
 	sets := map[string]bool{
 		"workerCommands": true, "accountCommands": true, "anyHostCommands": true, "oauthCommands": true,
 		"composerAnswers": true, "gatewayAnswers": true, "pushCommands": true, "userCommands": true,
-		"mcpCommands": true,
+		"mcpCommands": true, "chatCommands": true,
 	}
 	files, err := filepath.Glob(filepath.Join("..", "server", "*.go"))
 	if err != nil || len(files) == 0 {
@@ -110,8 +110,6 @@ var refusedOnServerPrefixes = []string{
 	"caldav.", "carddav.", "googleTasks.",
 	// OpenPGP, device sync, RSS, backups: not on a server.
 	"pgp.", "sync.", "rss.", "backup.",
-	// Chat accounts run on the user's own machine.
-	"chat.",
 	// The message source window reads this computer's store.
 	"source.",
 }
@@ -138,8 +136,10 @@ var refusedOnServer = map[string]bool{
 }
 
 // offOnOlderServers are answered as off by servers from before they took
-// them, and forwarded to the others.
-var offOnOlderServers = map[string]bool{"scheduled.list": true, "mcp.pending": true}
+// them, or that don't offer them, and forwarded to the others.
+var offOnOlderServers = map[string]bool{
+	"scheduled.list": true, "mcp.pending": true, "chat.accounts": true, "chat.list": true,
+}
 
 func isRefusedOnServer(command string) bool {
 	// Of the refused families, what the page asks to show as off.

@@ -316,13 +316,13 @@ that failed is tried again, a password that was refused isn't.
 ### Chat
 
 With `MERON_SERVER_CHAT=on` a user signs in to a chat service once, and has the
-account wherever they use the gateway: its page, and the Android app. A service
-only tells what is new to who is connected, so each user with chat accounts has
-a `meron-core` process of their own that stays (`MERON_WORKER_CHAT=1`), from
-when the gateway starts and whether or not they are signed in. It doesn't count towards
-`MERON_SERVER_MAX_WORKERS`, holds none of the user's mailboxes' secrets, and has
-the workers' sandbox and `MERON_SERVER_WORKER_MEMORY`. One that ends is started
-again.
+account wherever they use the gateway: its page, and the Android and desktop
+apps. A service only tells what is new to who is connected, so each user with
+chat accounts has a `meron-core` process of their own that stays
+(`MERON_WORKER_CHAT=1`), from when the gateway starts and whether or not they
+are signed in. It doesn't count towards `MERON_SERVER_MAX_WORKERS`, holds none
+of the user's mailboxes' secrets, and has the workers' sandbox and
+`MERON_SERVER_WORKER_MEMORY`. One that ends is started again.
 
 - The accounts, their messages and attachments are in `users/<id>/core/chat`.
   The databases, which hold the sign-ins and the keys to encrypted chats, are
@@ -524,6 +524,5 @@ gateway offers it, `/api/info` carries
 
 ## Not yet
 
-- Chat in the desktop app signed in to a gateway, notifications of chat messages
-  in browsers, and Telegram and Signal.
+- Notifications of chat messages in browsers, and Telegram and Signal.
 - Encrypting cached attachments: they are kept in the clear, in the cache.

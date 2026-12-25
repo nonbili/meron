@@ -13,6 +13,7 @@ import type {
 } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
+import { STREAM_OPENED_EVENT } from '../lib/gatewayPoll'
 import { t } from '../lib/i18n'
 import { chatText, serviceName, type ChatLabel } from '../components/chats/labels'
 import { chatsIn, isChatSource, type ChatSource } from '../lib/chatSources'
@@ -686,6 +687,12 @@ export function watchChats() {
     showToast(text ? chatText('editRefused', { text, reason }) : chatText('refused', { reason }), 'error'),
   )
   const offReady = eventsOn?.('ready', reload)
+  // On a server: what happened while its events didn't come is only in its answers.
+  const offOpened = eventsOn?.(STREAM_OPENED_EVENT, () => {
+    reload()
+    chats$.changes.set((count) => count + 1)
+    if (timeline$.key.peek()) void refreshTimeline()
+  })
   reload()
   window.addEventListener('pagehide', saveDrafts)
   return () => {
@@ -694,6 +701,7 @@ export function watchChats() {
     offTyping?.()
     offRefused?.()
     offReady?.()
+    offOpened?.()
     typingTimers.forEach((timer) => clearTimeout(timer))
   }
 }
