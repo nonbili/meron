@@ -34,7 +34,17 @@ internal fun ComposeRouteContent(
         BackHandler(
             onBack = { closeCompose() },
         )
+        val generation = composeSessionGeneration
         ComposeScreen(
+            voiceNote =
+                voiceNotes?.let { notes ->
+                    VoiceNoteInput(
+                        notes,
+                        target = generation.toString(),
+                        onRecorded = { note -> if (generation == composeSessionGeneration) attachments = attachments + note },
+                        save = ::autoSaveComposeDraft,
+                    )
+                },
             sendIdentities = composeIdentityCandidates(),
             selectedFromKey = selectedComposeIdentity()?.let { identityKey(it) }.orEmpty(),
             onFromChange = { key ->

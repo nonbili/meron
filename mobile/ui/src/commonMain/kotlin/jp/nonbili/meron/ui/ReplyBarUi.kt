@@ -276,7 +276,10 @@ internal fun ReplyBar(
     recipients: ReplyRecipients = ReplyRecipients("", ""),
     selectedFrom: SendIdentity? = null,
     onSelectFrom: (SendIdentity) -> Unit = {},
+    voiceNote: VoiceNoteInput? = null,
 ) {
+    voiceNote?.let { VoiceNoteEffects(it) }
+    val recording = voiceNote?.notes?.recording == true
     // One rounded card floating on the conversation, like desktop's composer:
     // the text and its controls read as a single box rather than as a field
     // set into a bar.
@@ -327,12 +330,12 @@ internal fun ReplyBar(
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    TextButton(onClick = onRetry, enabled = !sending) {
+                    TextButton(onClick = onRetry, enabled = !sending && !recording) {
                         Text(tr("chat.retry"))
                     }
                 }
             }
-            val canSend = !sending && hasContent
+            val canSend = !sending && hasContent && !recording
             // The text leads and has the card's full width; everything else
             // shares the one line under it, so a phone's width goes to the
             // reply rather than to the buttons beside it.
@@ -407,52 +410,58 @@ internal fun ReplyBar(
                 },
             )
             Row(Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                ReplyActionsMenu(canSend = canSend, signature = signature, onAttach = onAttach, onSchedule = onSchedule, onOpenFullEditor = onOpenFullEditor)
-                // The recipients sit against the send button and are measured
-                // first — they change from thread to thread — so the send-as
-                // address after the buttons is the one that truncates, down to
-                // a floor that keeps its picker reachable.
-                val showRecipients = addressChipItems(recipients.to).isNotEmpty()
-                val showFrom = selectedFrom != null && fromIdentities.size > 1
-                BoxWithConstraints(Modifier.weight(1f)) {
-                    val recipientsMaxWidth = if (showFrom) (maxWidth - REPLY_FROM_MIN_WIDTH).coerceAtLeast(0.dp) else maxWidth
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) {
-                            if (showFrom) {
-                                ReplyFromRow(
-                                    identities = fromIdentities,
-                                    selected = selectedFrom,
-                                    onSelect = onSelectFrom,
+                if (recording) {
+                    VoiceNoteStrip(voiceNote.notes, Modifier.weight(1f))
+                } else {
+                    ReplyActionsMenu(canSend = canSend, signature = signature, onAttach = onAttach, voiceNote = voiceNote, sending = sending, onSchedule = onSchedule, onOpenFullEditor = onOpenFullEditor)
+                    // The recipients sit against the send button and are measured
+                    // first — they change from thread to thread — so the send-as
+                    // address after the buttons is the one that truncates, down to
+                    // a floor that keeps its picker reachable.
+                    val showRecipients = addressChipItems(recipients.to).isNotEmpty()
+                    val showFrom = selectedFrom != null && fromIdentities.size > 1
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val recipientsMaxWidth = if (showFrom) (maxWidth - REPLY_FROM_MIN_WIDTH).coerceAtLeast(0.dp) else maxWidth
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) {
+                                if (showFrom) {
+                                    ReplyFromRow(
+                                        identities = fromIdentities,
+                                        selected = selectedFrom,
+                                        onSelect = onSelectFrom,
+                                    )
+                                }
+                            }
+                            if (showRecipients) {
+                                ReplyRecipientsRow(
+                                    recipients = recipients,
+                                    onOpenFullEditor = onOpenFullEditor,
+                                    modifier = Modifier.widthIn(max = recipientsMaxWidth),
                                 )
                             }
                         }
-                        if (showRecipients) {
-                            ReplyRecipientsRow(
-                                recipients = recipients,
-                                onOpenFullEditor = onOpenFullEditor,
-                                modifier = Modifier.widthIn(max = recipientsMaxWidth),
-                            )
-                        }
                     }
-                }
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = canSend,
-                    modifier = Modifier.padding(start = 4.dp).size(40.dp),
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("reply.send"), modifier = Modifier.size(20.dp))
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = canSend,
+                        modifier = Modifier.padding(start = 4.dp).size(40.dp),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = tr("reply.send"), modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
     }
 }
 
-// The bar's + menu: attach files, sign or not, send later, open the full editor.
+// The bar's + menu: attach files, record a voice note, sign or not, send later, open the full editor.
 @Composable
 private fun ReplyActionsMenu(
     canSend: Boolean,
     signature: ReplySignature?,
     onAttach: () -> Unit,
+    voiceNote: VoiceNoteInput?,
+    sending: Boolean,
     onSchedule: ((Long) -> Unit)?,
     onOpenFullEditor: () -> Unit,
 ) {
@@ -476,6 +485,12 @@ private fun ReplyActionsMenu(
                     onAttach()
                 },
             )
+            if (voiceNote != null) {
+                VoiceNoteMenuItem(enabled = !sending) {
+                    expanded = false
+                    voiceNote.start()
+                }
+            }
             // An edited copy is in the box, to be changed there.
             if (signature != null && signature.state != QuickReplySignature.Unmanaged) {
                 val on = signature.state == QuickReplySignature.On

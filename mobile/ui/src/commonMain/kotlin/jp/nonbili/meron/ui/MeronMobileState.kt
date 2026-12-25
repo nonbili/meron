@@ -77,6 +77,20 @@ internal class MeronMobileState(
 
     val snackbarHost = SnackbarHostState()
     val deviceSync = DeviceSyncState(core)
+
+    /** Null where there is no microphone. */
+    val voiceNotes =
+        services.voiceRecorder?.let { recorder ->
+            VoiceNotes(recorder) { problem ->
+                status =
+                    trs(
+                        when (problem) {
+                            VoiceNoteProblem.Refused -> "composer.voiceNote.denied"
+                            VoiceNoteProblem.Failed -> "composer.voiceNote.failed"
+                        },
+                    )
+            }
+        }
     val chats = ChatsState(core, scope, text = { key, args -> trs(key, args) }, say = { scope.launch { snackbarHost.showSnackbar(it) } })
 
     /** The service picked to sign in to for chats, or empty. */
@@ -378,6 +392,9 @@ internal class MeronMobileState(
     // Moves focus into the reply bar, with the caret where it says ("Quote in reply").
     var quickReplyFocusRequest by mutableStateOf(QuickReplyFocusRequest(0, 0))
     var quickReplyAttachments by mutableStateOf(emptyList<DraftAttachment>())
+
+    /** While the bar's reply moves to the full editor, which saves it from then on. */
+    var quickReplyHandingOver = false
     var quickReplyFailure by mutableStateOf("")
     var quickReplyDraftId by mutableStateOf("")
     var quickReplyDraftSaved by mutableStateOf(false)

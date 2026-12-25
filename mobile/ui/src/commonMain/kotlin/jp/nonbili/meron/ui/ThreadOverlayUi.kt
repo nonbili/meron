@@ -55,8 +55,8 @@ internal fun OpenThreadPager(
             prefetchThreadPreviews(listOfNotNull(newerThread, olderThread))
         }
         // Swiping away would drop what is typed in the reply bar, which
-        // only saves once its debounce runs.
-        val swipeable = quickReplyIsBlank()
+        // only saves once its debounce runs, or a voice note being recorded.
+        val swipeable = quickReplyIsBlank() && voiceNotes?.recording != true
         val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         // The open conversation, with the ones beside it in its list a
         // page to either side: newer towards the start, older towards

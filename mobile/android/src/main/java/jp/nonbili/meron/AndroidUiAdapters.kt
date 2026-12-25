@@ -8,6 +8,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -133,6 +134,9 @@ class AndroidPlatformServices(
         }
 
     override val deviceContacts = AndroidDeviceContacts(activity)
+
+    override val voiceRecorder =
+        if (activity.packageManager.hasSystemFeature(PackageManager.FEATURE_MICROPHONE)) AndroidVoiceRecorder(activity) else null
 
     override fun openUrl(url: String) {
         if (!tryOpenUrl(url)) Toast.makeText(activity, R.string.mobile_android_link_open_failed, Toast.LENGTH_SHORT).show()

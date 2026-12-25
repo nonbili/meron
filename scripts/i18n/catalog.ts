@@ -157,9 +157,10 @@ function generateAll(catalogs: Catalogs) {
   generateDesktop(catalogs)
   generateAndroid(catalogs)
   generateIos(catalogs)
-  generateIos(catalogs, iosInfoPlistOutput, ['sync.join.cameraPermission', 'settings.composer.deviceContactsPermission'], {
+  generateIos(catalogs, iosInfoPlistOutput, ['sync.join.cameraPermission', 'settings.composer.deviceContactsPermission', 'composer.voiceNote.permission'], {
     'sync.join.cameraPermission': 'NSCameraUsageDescription',
     'settings.composer.deviceContactsPermission': 'NSContactsUsageDescription',
+    'composer.voiceNote.permission': 'NSMicrophoneUsageDescription',
   })
   generateIos(catalogs, iosWidgetsOutput, Object.keys(catalogs.en).filter(isWidgetCatalogKey))
 }

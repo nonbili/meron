@@ -1303,6 +1303,8 @@ private fun MeronMobileState.openSignatureCompose(open: MeronMobileState.() -> U
 }
 
 internal fun MeronMobileState.closeCompose() {
+    // A voice note under way is kept with the draft.
+    voiceNotes?.finish()
     val generation = composeSessionGeneration
     val returnScreen = composeReturnScreen
     showLocalDraftInOpenThread()

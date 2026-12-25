@@ -50,6 +50,34 @@ interface DeviceContacts {
     ): List<ContactSuggestion>
 }
 
+/** The microphone, recording one AAC file (.m4a) at a time. Main thread only. */
+interface VoiceRecorder {
+    /** Whether the user lets the app record now. */
+    fun allowed(): Boolean
+
+    /** Asks the user, and hands [onResult] the answer on the main thread. The
+     *  system answers no by itself once the user has refused for good. */
+    fun requestAccess(onResult: (Boolean) -> Unit)
+
+    /** Whether a recording started goes on; the system may end it by itself. */
+    val running: Boolean
+
+    /** Throws if the microphone can't be used. */
+    fun start()
+
+    /** Ends the recording and answers with the file's bytes. Throws if there is
+     *  nothing to keep; the recording is over all the same. */
+    fun stop(): ByteArray
+
+    /** Ends the recording, if any, and drops it. */
+    fun cancel()
+
+    companion object {
+        const val SAMPLE_RATE = 44_100
+        const val BIT_RATE = 64_000
+    }
+}
+
 /** Platform actions the shared UI triggers but cannot perform itself. Provided by
  *  each host (Android Activity, iOS UIViewController). */
 interface PlatformServices {
@@ -61,6 +89,9 @@ interface PlatformServices {
 
     /** Null where the host has no contacts to read. */
     val deviceContacts: DeviceContacts? get() = null
+
+    /** Null where the host has no microphone to record with. */
+    val voiceRecorder: VoiceRecorder? get() = null
 
     fun openOAuthUrl(
         url: String,

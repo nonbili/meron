@@ -467,11 +467,15 @@ private fun MeronMobileState.runDeferredQuickReplyAutosave() {
 // for the full composer, so the last few keystrokes aren't lost to the
 // debounce window.
 internal fun MeronMobileState.flushQuickReplyAutosave() {
+    // A voice note under way is kept with the draft, which it saves itself.
+    val attached = quickReplyAttachments
+    voiceNotes?.finish()
+    val savedWithNote = quickReplyAttachments !== attached
     quickReplyAutosaveJob?.cancel()
     quickReplyAutosaveJob = null
     if (quickReplyIsBlank()) {
         discardQuickReplyDraftIfEmpty()
-    } else {
+    } else if (!savedWithNote) {
         autoSaveQuickReplyDraft()
     }
 }
@@ -578,6 +582,11 @@ internal fun MeronMobileState.onQuickReplyBodyChange(value: String) {
  * list; the bar has no recipient fields to show it in, so reply-all always
  * lands here rather than in the bar. */
 internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = false) {
+    // A voice note under way goes along. Saving it here would race with the
+    // editor, which has to know the draft it takes over.
+    quickReplyHandingOver = true
+    voiceNotes?.finish()
+    quickReplyHandingOver = false
     if (waitingForQuickReplyAttachments()) return
     val thread = selectedCoreThread
     val accountId = thread?.accountId?.ifBlank { defaultSendAccountId() }.orEmpty()
@@ -663,6 +672,8 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         clearQuickReplyText()
         composeReturnScreen = Screen.Thread
         rememberComposeSeed()
+        // The user attached these, so closing the editor keeps them.
+        composeSeed = composeSeed.copy(attachments = emptyList())
         screen = Screen.Compose
         status = ""
     }

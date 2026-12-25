@@ -644,6 +644,17 @@ class ComposeSignatureTest {
     }
 
     @Test
+    fun escalatingAReplyOfOnlyAnAttachmentLeavesSomethingToKeep() {
+        val state = quickReplyState()
+        state.quickReplyAttachments = listOf(DraftAttachment(id = "1", displayName = "note.m4a"))
+
+        state.openQuickReplyInFullEditor()
+
+        assertEquals(1, state.attachments.size)
+        assertFalse(state.composeIsBlank())
+    }
+
+    @Test
     fun escalatingWithTheSignatureOffLeavesItOff() {
         val state = quickReplyState()
         state.quickReplyBody = "t2"

@@ -1472,6 +1472,7 @@ internal fun BoxScope.ThreadFooter(
                 sendShortcutMode = quickReply.sendShortcutMode,
                 signature = quickReply.signature,
                 onAttach = quickReply.onAttach,
+                voiceNote = quickReply.voiceNote,
                 onRemoveAttachment = quickReply.onRemoveAttachment,
                 onOpenFullEditor = quickReply.onOpenFullEditor,
                 onFocusChange = { focused ->

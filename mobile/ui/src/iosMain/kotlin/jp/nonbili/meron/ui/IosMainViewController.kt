@@ -386,6 +386,7 @@ private class IosPlatformServices(
     override val mailTranslator: MailTranslator?,
 ) : PlatformServices {
     override val deviceContacts = IosDeviceContacts()
+    override val voiceRecorder = IosVoiceRecorder()
     private val authPresentationContext = IosAuthPresentationContext()
     private var authSession: ASWebAuthenticationSession? = null
 

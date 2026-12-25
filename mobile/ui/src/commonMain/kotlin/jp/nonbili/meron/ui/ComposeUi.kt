@@ -16,17 +16,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -326,7 +331,10 @@ internal fun ComposeScreen(
     sending: Boolean = false,
     onSchedule: (() -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
+    voiceNote: VoiceNoteInput? = null,
 ) {
+    voiceNote?.let { VoiceNoteEffects(it) }
+    val recording = voiceNote?.notes?.recording == true
     var confirmDiscard by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var showCcBcc by remember { mutableStateOf(cc.isNotBlank() || bcc.isNotBlank()) }
@@ -376,7 +384,7 @@ internal fun ComposeScreen(
     var composeOrigin by remember { mutableStateOf(Offset.Zero) }
     val hasContent =
         to.isNotBlank() || cc.isNotBlank() || bcc.isNotBlank() ||
-            subject.isNotBlank() || body.isNotBlank() || attachments.isNotEmpty()
+            subject.isNotBlank() || body.isNotBlank() || attachments.isNotEmpty() || recording
     val autosaveSnapshot =
         remember(selectedFromKey, to, cc, bcc, subject, body, attachments) {
             composeAutosaveSnapshot(
@@ -432,6 +440,17 @@ internal fun ComposeScreen(
         // send/draft failures would queue up and only appear after navigating
         // back to the thread list.
         snackbarHost = snackbarHost,
+        bottomBar = {
+            if (recording) {
+                VoiceNoteStrip(
+                    voiceNote.notes,
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = canvasAppBarColors(),
@@ -448,7 +467,7 @@ internal fun ComposeScreen(
                     IconButton(onClick = onAttach) {
                         Icon(Icons.Filled.AttachFile, contentDescription = tr("composer.actions.attachFiles"))
                     }
-                    val sendEnabled = to.isNotBlank() && !sending
+                    val sendEnabled = to.isNotBlank() && !sending && !recording
                     val sendingDescription = tr("composer.status.sending")
                     IconButton(onClick = onSend, enabled = sendEnabled) {
                         if (sending) {
@@ -473,6 +492,12 @@ internal fun ComposeScreen(
                             Icon(Icons.Filled.MoreVert, contentDescription = tr("common.more"))
                         }
                         MeronDropdownMenu(expanded = overflowOpen, onDismissRequest = { overflowOpen = false }) {
+                            if (voiceNote != null) {
+                                VoiceNoteMenuItem(enabled = !sending && !recording) {
+                                    overflowOpen = false
+                                    voiceNote.start()
+                                }
+                            }
                             onSchedule?.let { schedule ->
                                 DropdownMenuItem(
                                     text = { Text(scheduledText("sendLater")) },
@@ -631,7 +656,7 @@ internal fun ComposeScreen(
                                 .heightIn(min = bodyMinHeight)
                                 .onPreviewKeyEvent { event ->
                                     if (shouldSendFromEditor(event, sendShortcutMode)) {
-                                        onSend()
+                                        if (!recording) onSend()
                                         true
                                     } else {
                                         false

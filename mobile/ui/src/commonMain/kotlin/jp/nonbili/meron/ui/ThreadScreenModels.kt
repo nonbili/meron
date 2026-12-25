@@ -78,6 +78,8 @@ internal class QuickReplyBar(
     /** Null when the replying account sends no signature. */
     val signature: ReplySignature?,
     val onAttach: () -> Unit,
+    /** Null on a page beside the open one, or without a microphone. */
+    val voiceNote: VoiceNoteInput?,
     val onRemoveAttachment: (DraftAttachment) -> Unit,
     val onOpenFullEditor: () -> Unit,
     val onSend: () -> Unit,
@@ -433,8 +435,14 @@ internal fun MeronMobileState.quickReplyBar(
     pageMessages: List<MessageBody>,
     active: Boolean,
     pickAttachmentInto: ((DraftAttachment) -> Unit) -> Unit,
-): QuickReplyBar =
-    QuickReplyBar(
+): QuickReplyBar {
+    val attach: (DraftAttachment) -> Unit = { attachment ->
+        quickReplyAttachments = quickReplyAttachments + attachment
+        ++quickReplyGeneration
+        quickReplyFailure = ""
+        if (!quickReplyHandingOver) autoSaveQuickReplyDraft()
+    }
+    return QuickReplyBar(
         body = if (active) quickReplyBody else "",
         onChange = ::onQuickReplyBodyChange,
         attachments = if (active) quickReplyAttachments else emptyList(),
@@ -449,14 +457,15 @@ internal fun MeronMobileState.quickReplyBar(
             } else {
                 null
             },
-        onAttach = {
-            pickAttachmentInto { picked ->
-                quickReplyAttachments = quickReplyAttachments + picked
-                ++quickReplyGeneration
-                quickReplyFailure = ""
-                autoSaveQuickReplyDraft()
-            }
-        },
+        onAttach = { pickAttachmentInto(attach) },
+        voiceNote =
+            voiceNotes?.takeIf { active && pageThread != null }?.let { notes ->
+                VoiceNoteInput(
+                    notes,
+                    target = pageThread?.id.orEmpty(),
+                    onRecorded = { note -> if (selectedCoreThread?.id == pageThread?.id) attach(note) },
+                )
+            },
         onRemoveAttachment = { attachment ->
             quickReplyAttachments = quickReplyAttachments.filterNot { it.id == attachment.id }
             ++quickReplyGeneration
@@ -485,6 +494,7 @@ internal fun MeronMobileState.quickReplyBar(
         canReplyAll = canReplyAllToThread(pageThread, pageMessages),
         onReplyAll = { openQuickReplyInFullEditor(replyAll = true) },
     )
+}
 
 /** Moving and copying the open conversation to the mail accounts' folders. */
 internal fun MeronMobileState.threadTransfers(
