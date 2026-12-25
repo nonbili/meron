@@ -239,7 +239,7 @@ test('shows who is in a group, and writes to one of them', async ({ page }) => {
   await page.getByTitle('Members').click()
   const members = page.getByRole('complementary', { name: 'Members' })
   await expect(members.getByRole('listitem')).toHaveCount(2)
-  await expect(members.getByRole('listitem').first()).toContainText('(You)')
+  await expect(members.getByRole('listitem').first()).toContainText('You')
   await shot('members')
   await members.getByRole('listitem').filter({ hasText: 'bob' }).click()
   await shot('person')

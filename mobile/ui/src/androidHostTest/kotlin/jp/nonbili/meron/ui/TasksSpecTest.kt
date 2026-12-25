@@ -300,6 +300,8 @@ class TasksSpecTest {
             return answer(command, id, payload).also { hold(command, id) }
         }
 
+        // Two changes at once run on threads of their own.
+        @Synchronized
         private fun answer(
             command: String,
             id: String,

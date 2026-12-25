@@ -13,8 +13,13 @@ export const MAIL_SERVER_IMAGE = 'ghcr.io/docker-mailserver/docker-mailserver:16
 export const MAIL_HOSTNAME = 'mail.test'
 export const TEST_PASSWORD = 'testpass'
 
+// Each app holds a few connections, and up to three of them have Alice's
+// mailbox at once: more than the ten Dovecot allows an address by default.
 const DOVECOT_CONF = `auth_allow_cleartext = yes
 ssl = no
+protocol imap {
+    mail_max_userip_connections = 100
+}
 namespace inbox {
     mailbox Archive {
         auto = subscribe
