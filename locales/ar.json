@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "استيراد أو تصدير اشتراكات الخلاصات لهذا الحساب.",
   "settings.generalThemeHint": "تمت مشاركة الإعدادات المسبقة للألوان مع سطح المكتب",
   "settings.kanban.boardBackgroundHint": "استخدم خلفية لوحة مخصصة",
-  "settings.kanban.boardColumns": "%1$d الأعمدة",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} عمود} two {{count} عمودان} few {{count} أعمدة} many {{count} عمودًا} other {{count} عمود}}",
   "settings.kanban.columnWidth": "عرض العمود",
   "settings.kanban.columnWidthHint": "ضبط كثافة اللوحة",
   "settings.kanban.columnWidthValue": "%1$ddp",

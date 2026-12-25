@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Importuj lub eksportuj subskrypcje kanałów tego konta.",
   "settings.generalThemeHint": "Wstępne ustawienia kolorów udostępnione komputerowi",
   "settings.kanban.boardBackgroundHint": "Użyj niestandardowego tła tablicy",
-  "settings.kanban.boardColumns": "%1$d kolumny",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} kolumna} few {{count} kolumny} many {{count} kolumn} other {{count} kolumny}}",
   "settings.kanban.columnWidth": "Szerokość kolumny",
   "settings.kanban.columnWidthHint": "Dostosuj gęstość płyty",
   "settings.kanban.columnWidthValue": "%1$ddp",

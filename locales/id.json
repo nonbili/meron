@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Impor atau ekspor langganan feed akun ini.",
   "settings.generalThemeHint": "Preset warna yang dibagikan dengan desktop",
   "settings.kanban.boardBackgroundHint": "Gunakan latar belakang papan kustom",
-  "settings.kanban.boardColumns": "%1$d kolom",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} kolom} other {{count} kolom}}",
   "settings.kanban.columnWidth": "Lebar kolom",
   "settings.kanban.columnWidthHint": "Sesuaikan kerapatan papan",
   "settings.kanban.columnWidthValue": "%1$ddp",

@@ -582,7 +582,7 @@ internal fun ColumnScope.MessageBodyContent(
     // Whether the long body and its quote are open stays with the bubble when
     // the server's copy of a sent reply takes its place under a new id.
     val foldKey = SentCopyKeys.keyFor(message.id)
-    MessageCryptoStatus(message)
+    MessageCryptoStatus(message, surface)
     if (showSubject && message.subject.isNotBlank()) {
         Text(
             text = highlightedMessageText(message.subject, searchQuery, activeSearchMatch),

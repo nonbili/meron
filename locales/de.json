@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Feed-Abonnements dieses Kontos importieren oder exportieren.",
   "settings.generalThemeHint": "Mit dem Desktop geteilte Farbvoreinstellungen",
   "settings.kanban.boardBackgroundHint": "Verwenden Sie einen benutzerdefinierten Board-Hintergrund",
-  "settings.kanban.boardColumns": "%1$d Spalten",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} Spalte} other {{count} Spalten}}",
   "settings.kanban.columnWidth": "Spaltenbreite",
   "settings.kanban.columnWidthHint": "Passen Sie die Spaltenbreite an",
   "settings.kanban.columnWidthValue": "%1$ddp",

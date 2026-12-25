@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Importēt vai eksportēt šī konta plūsmas abonementus.",
   "settings.generalThemeHint": "Ar darbvirsmu kopīgoti krāsu sākotnējie iestatījumi",
   "settings.kanban.boardBackgroundHint": "Izmantojiet pielāgotu dēļa fonu",
-  "settings.kanban.boardColumns": "%1$d kolonnas",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} kolonna} other {{count} kolonnas}}",
   "settings.kanban.columnWidth": "Kolonnas platums",
   "settings.kanban.columnWidthHint": "Pielāgojiet dēļa blīvumu",
   "settings.kanban.columnWidthValue": "%1$ddp",

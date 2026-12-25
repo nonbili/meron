@@ -31,6 +31,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -423,8 +425,15 @@ internal fun JsonObject.flag(key: String) = (get(key) as? JsonPrimitive)?.boolea
 
 internal fun JsonObject.peerFingerprint() = (get("info") as? JsonObject)?.text("fingerprint").orEmpty()
 
+/** The green of a verified signature, readable on [surface] in every theme. */
+internal fun verifiedColor(surface: Color): Color = if (surface.luminance() > 0.18f) Color(0xFF1F6B3C) else Color(0xFF6FD39A)
+
 @Composable
-internal fun MessageCryptoStatus(message: MessageBody) {
+internal fun MessageCryptoStatus(
+    message: MessageBody,
+    // The bubble or card this sits on.
+    surface: Color,
+) {
     val crypto = message.crypto ?: return
     if (!crypto.encrypted && !crypto.signed) return
     val danger = crypto.problem.isNotBlank() || crypto.verifiedConflict
@@ -435,8 +444,7 @@ internal fun MessageCryptoStatus(message: MessageBody) {
             }
 
             crypto.trust == "verified" -> {
-                androidx.compose.ui.graphics
-                    .Color(0xFF278049)
+                verifiedColor(surface)
             }
 
             crypto.trust == "known" -> {

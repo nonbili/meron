@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "匯入或匯出此帳戶的訂閱源訂閱項目。",
   "settings.generalThemeHint": "與桌面共用的顏色預設",
   "settings.kanban.boardBackgroundHint": "使用自訂板背景",
-  "settings.kanban.boardColumns": "%1$d 列",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} 個欄位} other {{count} 個欄位}}",
   "settings.kanban.columnWidth": "欄位寬度",
   "settings.kanban.columnWidthHint": "調整板密度",
   "settings.kanban.columnWidthValue": "%1$ddp",

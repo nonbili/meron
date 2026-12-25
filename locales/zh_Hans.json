@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "导入或导出此账户的订阅源。",
   "settings.generalThemeHint": "与桌面共享的颜色预设",
   "settings.kanban.boardBackgroundHint": "使用自定义板背景",
-  "settings.kanban.boardColumns": "%1$d 列",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} 列} other {{count} 列}}",
   "settings.kanban.columnWidth": "列宽",
   "settings.kanban.columnWidthHint": "调整板密度",
   "settings.kanban.columnWidthValue": "%1$ddp",

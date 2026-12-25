@@ -137,6 +137,9 @@ internal fun FrostedBand(
     // Strong enough to keep lines of text from reading as text, light
     // enough that they still show moving underneath.
     tintAlpha: Float = 0.3f,
+    // How much of the top is under the status bar, whose clock and icons need
+    // Android's veil, which doesn't blur, to be all but opaque.
+    statusBarPx: Int = 0,
 ) {
     if (heightPx <= 0) return
     val background = MaterialTheme.colorScheme.background
@@ -145,18 +148,32 @@ internal fun FrostedBand(
         // offscreen layer: native WebView GL functors can crash inside one.
         val veil = background.copy(alpha = 0.7f)
         val height = heightPx.toFloat()
+        val fadeStart = (1f - fadeAtBottomPx / height).coerceIn(0.5f, 1f)
+        val statusBarEnd = (statusBarPx / height).coerceIn(0f, fadeStart)
+        val underStatusBar = background.copy(alpha = 0.95f)
+        val stops =
+            if (statusBarPx > 0) {
+                arrayOf(
+                    0f to underStatusBar,
+                    statusBarEnd to underStatusBar,
+                    // Eased into the lighter veil, without a line where it starts.
+                    (statusBarEnd + (fadeStart - statusBarEnd) / 2) to veil,
+                    fadeStart to veil,
+                    1f to if (fadeAtBottomPx > 0f) Color.Transparent else veil,
+                )
+            } else {
+                arrayOf(
+                    0f to if (fadeAtTopPx > 0f) Color.Transparent else veil,
+                    (fadeAtTopPx / height).coerceIn(0f, 0.5f) to veil,
+                    fadeStart to veil,
+                    1f to if (fadeAtBottomPx > 0f) Color.Transparent else veil,
+                )
+            }
         Box(
             modifier
                 .fillMaxWidth()
                 .height(with(LocalDensity.current) { heightPx.toDp() })
-                .background(
-                    Brush.verticalGradient(
-                        0f to if (fadeAtTopPx > 0f) Color.Transparent else veil,
-                        (fadeAtTopPx / height).coerceIn(0f, 0.5f) to veil,
-                        (1f - fadeAtBottomPx / height).coerceIn(0.5f, 1f) to veil,
-                        1f to if (fadeAtBottomPx > 0f) Color.Transparent else veil,
-                    ),
-                ),
+                .background(Brush.verticalGradient(*stops)),
         )
         return
     }

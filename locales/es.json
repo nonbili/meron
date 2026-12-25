@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Importe o exporte las suscripciones a feeds de esta cuenta.",
   "settings.generalThemeHint": "Ajustes preestablecidos de color compartidos con el escritorio",
   "settings.kanban.boardBackgroundHint": "Utilice un fondo de tablero personalizado",
-  "settings.kanban.boardColumns": "%1$d columnas",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} columna} other {{count} columnas}}",
   "settings.kanban.columnWidth": "Ancho de columna",
   "settings.kanban.columnWidthHint": "Ajustar la densidad del tablero",
   "settings.kanban.columnWidthValue": "%1$ddp",

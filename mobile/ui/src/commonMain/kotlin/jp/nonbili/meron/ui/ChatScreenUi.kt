@@ -164,6 +164,7 @@ private fun ChatConversation(
             fadeAtBottomPx = fadePx,
             // A little heavier: the status bar's icons sit on it.
             tintAlpha = 0.4f,
+            statusBarPx = statusBarHeightPx(),
             modifier = Modifier.align(Alignment.TopCenter),
         )
         FrostedBand(

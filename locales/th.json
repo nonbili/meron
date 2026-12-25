@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "นำเข้าหรือส่งออกการสมัครรับฟีดของบัญชีนี้",
   "settings.generalThemeHint": "ชุดสีที่ใช้ร่วมกับเดสก์ท็อป",
   "settings.kanban.boardBackgroundHint": "ใช้พื้นหลังบอร์ดที่กำหนดเอง",
-  "settings.kanban.boardColumns": "%1$d คอลัมน์",
+  "settings.kanban.boardColumns": "{count, plural, other {{count} คอลัมน์}}",
   "settings.kanban.columnWidth": "ความกว้างคอลัมน์",
   "settings.kanban.columnWidthHint": "ปรับความหนาแน่นของบอร์ด",
   "settings.kanban.columnWidthValue": "%1$ddp",

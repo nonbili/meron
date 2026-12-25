@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
@@ -53,6 +54,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -700,6 +702,10 @@ internal fun PaddingValues.withoutBottom(): PaddingValues {
  *  scrolls under the bar must clear. */
 @Composable
 internal fun navigationBarInset(): androidx.compose.ui.unit.Dp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+/** The height of the status bar, for what scrolls on under it. */
+@Composable
+internal fun statusBarHeightPx(): Int = WindowInsets.statusBars.getTop(LocalDensity.current)
 
 /**
  * The bar of a screen of cards on the canvas: the canvas's own color at rest,

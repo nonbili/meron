@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Імпортувати або експортувати підписки на стрічки новин у форматі OPML",
   "settings.generalThemeHint": "Виберіть тему оформлення програми",
   "settings.kanban.boardBackgroundHint": "Встановити зображення тла для цієї дошки",
-  "settings.kanban.boardColumns": "Колонок: %1$d",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} колонка} few {{count} колонки} many {{count} колонок} other {{count} колонки}}",
   "settings.kanban.columnWidth": "Ширина колонок",
   "settings.kanban.columnWidthHint": "Налаштувати стандартну ширину колонок на дошці",
   "settings.kanban.columnWidthValue": "%1$d dp",

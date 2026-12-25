@@ -1889,7 +1889,7 @@
   "settings.feeds.opmlHint": "Fiók hírforrás-feliratkozásainak importálása vagy exportálása.",
   "settings.generalThemeHint": "A rendszerrel megosztott színbeállítások",
   "settings.kanban.boardBackgroundHint": "Egyéni táblaháttér használata",
-  "settings.kanban.boardColumns": "%1$d oszlop",
+  "settings.kanban.boardColumns": "{count, plural, one {{count} oszlop} other {{count} oszlop}}",
   "settings.kanban.columnWidth": "Oszlopszélesség",
   "settings.kanban.columnWidthHint": "Tábla sűrűségének beállítása",
   "settings.kanban.columnWidthValue": "%1$d dp",
