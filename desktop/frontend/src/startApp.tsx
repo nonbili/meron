@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import './lib/i18n'
 import App from './App'
 import { ThreadWindow } from './ThreadWindow'
-import { threadWindowSession } from './lib/windowSession'
+import { ChatWindow } from './ChatWindow'
+import { chatWindow, threadWindowSession } from './lib/windowSession'
 import { ComposeWindow } from './ComposeWindow'
 import { standaloneCompose } from './lib/composeWindow'
 import { EmlReader } from './EmlReader'
@@ -77,7 +78,9 @@ void (
     <StrictMode>
       <ErrorBoundary>
         <HoverTips />
-        {threadWindowSession ? (
+        {chatWindow ? (
+          <ChatWindow session={threadWindowSession} />
+        ) : threadWindowSession ? (
           <ThreadWindow session={threadWindowSession} />
         ) : standaloneCompose ? (
           <ComposeWindow />

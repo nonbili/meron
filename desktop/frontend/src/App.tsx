@@ -5,6 +5,7 @@ import { ui$ } from './states/ui'
 import { mail$ } from './states/mail'
 import { compose$ } from './states/composeState'
 import { accounts$, mailboxesAddable } from './states/accounts'
+import { chatOnScreen } from './states/chatTabs'
 import { kanban$ } from './states/kanban'
 import { settings$ } from './states/settings'
 import { startKanbanResize, startThreadListResize } from './lib/paneResize'
@@ -66,7 +67,7 @@ export default function App() {
   const calendarOpen = useValue(ui$.calendarOpen)
   const scheduledOpen = useValue(ui$.scheduledOpen)
   const chatsOpen = useValue(ui$.chatsOpen)
-  const chatBeside = useValue(ui$.chatBeside)
+  const chatShown = !!useValue(chatOnScreen)
   const contactsOpen = useValue(ui$.contactsOpen)
   const narrow = useNarrowWindow()
   const fullContacts = contactsOpen && narrow
@@ -151,12 +152,12 @@ export default function App() {
                 boardId={activeBoardId}
                 aside={
                   <KanbanConversationPane
-                    open={chatBeside || showKanbanMessagePane}
+                    open={chatShown || showKanbanMessagePane}
                     widthPercent={kanbanPaneWidth}
                     resizeTitle={t('layout.resizeConversation')}
                     onResizeStart={startKanbanResize}
                   >
-                    <ErrorBoundary label="conversation">{chatBeside ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
+                    <ErrorBoundary label="conversation">{chatShown ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
                   </KanbanConversationPane>
                 }
               />
@@ -178,7 +179,7 @@ export default function App() {
             !fullContacts &&
             !activeBoardId &&
             !calendarOpen && (
-              <ErrorBoundary label="conversation">{chatBeside ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
+              <ErrorBoundary label="conversation">{chatShown ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
             )
           )}
 

@@ -3,8 +3,7 @@ import { useMemo } from 'react'
 import { chatSourceAccount, chatSourceFolders } from '../../lib/chatSources'
 import { mediaUrl } from '../../lib/composerMedia'
 import type { AccountGroup } from '../../lib/folderTree'
-import { chats$ } from '../../states/chats'
-import { titleOf } from './ChatsList'
+import { chats$, titleOf } from '../../states/chats'
 import { serviceName, useChatLabels } from './labels'
 
 /** The chat accounts as the folder pickers show mail accounts, `withChats` with

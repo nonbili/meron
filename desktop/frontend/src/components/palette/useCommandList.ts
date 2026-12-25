@@ -62,6 +62,7 @@ import {
   readerTabInFront,
   replyInConversation,
 } from '../../states/compose'
+import { tabOnScreen } from '../../states/chatTabs'
 import { compose$ } from '../../states/composeState'
 import { canReplyAllToThread } from '../../states/composeReply'
 import { chats$, listedAccount, openChats } from '../../states/chats'
@@ -95,7 +96,7 @@ export function useCommandList(): Command[] {
   const locked = useValue(accountsLocked)
   const addable = useValue(mailboxesAddable)
   const folders = useValue(mail$.folders)
-  const activeTab = useValue(compose$.activeTab)
+  const activeTab = useValue(tabOnScreen)
   const replyAll = useValue(canReplyAllToThread)
   // Which settings rows the dialog shows depends on these; read here so the
   // list follows them.

@@ -29,8 +29,11 @@ import {
   newsIn,
   openChat,
   searchChats,
+  serviceOf,
   showArchivedChats,
+  titleOf,
 } from '../../states/chats'
+import { openChatTab, pickChat } from '../../states/chatTabs'
 import { ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -42,11 +45,6 @@ import { chatTitle, kindText, serviceName, useChatLabels, type ChatLabels } from
 
 const SEARCH_DELAY_MS = 250
 const SEARCH_AGAIN_MS = 1_000
-
-export const serviceOf = (accountId: string) => chats$.accounts.get().find(({ id }) => id === accountId)?.service ?? ''
-
-export const titleOf = (label: ChatLabels, chat: Chat) =>
-  chatTitle(label, serviceOf(chat.account_id), chat.title, chat.to_self)
 
 /** A chat's newest message in a line. */
 function previewText(label: ChatLabels, chat: Chat): string {
@@ -116,7 +114,7 @@ export function ChatRow({
   chat,
   active,
   service,
-  onOpen = openChat,
+  onOpen = pickChat,
 }: {
   chat: Chat
   active: boolean
@@ -136,7 +134,15 @@ export function ChatRow({
     <button
       type="button"
       aria-current={active ? 'true' : undefined}
-      onClick={() => void onOpen(chat)}
+      onClick={(event) => void (event.metaKey || event.ctrlKey ? openChatTab(chat) : onOpen(chat))}
+      onDoubleClick={() => openChatTab(chat)}
+      onMouseDown={(event) => {
+        // Or it would begin to scroll.
+        if (event.button === 1) event.preventDefault()
+      }}
+      onAuxClick={(event) => {
+        if (event.button === 1) openChatTab(chat)
+      }}
       onContextMenu={open}
       title={[title, service].filter(Boolean).join('\n')}
       className={rowClass(active)}

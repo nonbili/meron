@@ -1,4 +1,4 @@
-import { observable } from '@legendapp/state'
+import { batch, observable, observe } from '@legendapp/state'
 import type {
   Chat,
   ChatAccount,
@@ -15,11 +15,13 @@ import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
 import { STREAM_OPENED_EVENT } from '../lib/gatewayPoll'
 import { t } from '../lib/i18n'
-import { chatText, serviceName, type ChatLabel } from '../components/chats/labels'
+import { chatText, chatTitle, serviceName, type ChatLabel, type ChatLabels } from '../components/chats/labels'
 import { chatsIn, isChatSource, type ChatSource } from '../lib/chatSources'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
-import { forgetDrafts, restoreDraft, saveDrafts } from './chatDrafts'
+import { forgetDrafts, handOverDrafts, isWritten, restoreDraft, saveDrafts } from './chatDrafts'
 import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
+import { closeCurrentChat, dropChats, placeChat, syncOpenChat, chatOnScreen } from './chatTabs'
+import { compose$ } from './composeState'
 import { confirmAction, showToast, ui$ } from './ui'
 
 /** Somebody on a chat service. `actor` is as `chat.writeTo` takes it. */
@@ -104,6 +106,11 @@ export const timeline$ = observable({
   seeking: false,
 })
 
+export const serviceOf = (accountId: string) => chats$.accounts.get().find(({ id }) => id === accountId)?.service ?? ''
+
+export const titleOf = (label: ChatLabels, chat: Chat) =>
+  chatTitle(label, serviceOf(chat.account_id), chat.title, chat.to_self)
+
 /** What is being written goes by this: a thread has its own. */
 export const draftKey = (key: string, thread: string) => (thread ? `${key}#${thread}` : key)
 
@@ -184,6 +191,10 @@ export const loadChatAccounts = oneAtATime(async () => {
     chats$.assign({ services, accounts })
     // Its device can't be verified now.
     if (isPaused(chats$.verifying.peek())) chats$.verifying.set('')
+    // Its chats in tabs since the last time went with it.
+    // Without any services either, the engine is only starting again.
+    if (accounts.length || services.length)
+      dropChats((key) => !!key && !accounts.some(({ id }) => id === chatOf(key).account_id))
     // Perhaps from another window.
     for (const { id } of accounts) if (!isPaused(id) && paused.some((account) => account.id === id)) resumed(id)
   } catch {
@@ -305,11 +316,37 @@ async function whileLoading(work: (key: string) => Promise<void>) {
 /** Show only the thread that a message is in, or begins. */
 export const openThread = (chat: ChatRef, message: ChatMessage) => openChat(chat, 0, message)
 
+/** Where a chat was left: the thread it showed, and the message in view with
+ *  its distance from the top, unless that was the end. */
+type Left = { within?: Within; place?: { id: number; top: number } }
+type Within = { id: number; thread: string }
+const left = new Map<string, Left>()
+
+export const leaveChatAt = (key: string, at: Left) => void left.set(key, at)
+/** The place to go back to in a chat that is shown again. */
+export const placeIn = (key: string) => left.get(key)?.place
+
 /** Open a chat, at its newest message or at `target`, or only the thread of
  *  `within`. */
-export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) {
-  const thread = within?.thread ?? ''
+export function openChat(chat: ChatRef, target = 0, within?: Within) {
   const key = chatKey(chat)
+  left.delete(key)
+  batch(() => {
+    // First, so that it isn't taken for one to go back to.
+    chats$.selected.set(key)
+    placeChat(key)
+  })
+  return beginChat(key, target, within)
+}
+
+/** Open a chat again where it was left. */
+export function returnToChat(key: string) {
+  const { within, place } = left.get(key) ?? {}
+  void beginChat(key, place?.id, within, true)
+}
+
+async function beginChat(key: string, target = 0, within?: Within, returning = false) {
+  const thread = within?.thread ?? ''
   chats$.selected.set(key)
   if (chats$.members.peek() !== key) chats$.members.set('')
   // Going to another message of the same chat leaves what is being written.
@@ -340,7 +377,7 @@ export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) 
   await whileLoading(async () => {
     await reloadTimeline()
     const open = () => session === opened
-    if (target && !thread) {
+    if (target && (returning || !thread)) {
       const isTarget = (message: ChatMessage) => message.id === target
       let at = timeline$.messages.peek().findIndex(isTarget)
       if (at < 0) {
@@ -348,7 +385,7 @@ export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) 
         let seen = timeline$.messages.peek().length
         let next = timeline$.next.peek()
         for (let pages = 0; at < 0 && next && pages < TARGET_PAGES; pages++) {
-          const page = await readPage(key, '', next, MAX_PAGE)
+          const page = await readPage(key, thread, next, MAX_PAGE)
           if (!open()) return
           const index = page.messages.findIndex(isTarget)
           if (index >= 0) at = seen + index
@@ -358,9 +395,12 @@ export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) 
         if (at >= 0) await reloadTimeline(at + PAGE)
       }
       if (!open()) return
-      if (timeline$.messages.peek().some(isTarget)) timeline$.assign({ target, seeking: false })
-      else showToast(chatText('notFound'), 'error')
-      return
+      if (returning) timeline$.seeking.set(false)
+      else {
+        if (timeline$.messages.peek().some(isTarget)) timeline$.assign({ target, seeking: false })
+        else showToast(chatText('notFound'), 'error')
+        return
+      }
     }
     await fillIn(opened)
   })
@@ -389,9 +429,9 @@ export function stopSeeking() {
   if (timeline$.seeking.peek() && !timeline$.loading.peek()) timeline$.seeking.set(false)
 }
 
-export function closeChat() {
+/** Let go of the chat that was open. */
+export function forgetOpenChat() {
   chats$.assign({ selected: '', members: '' })
-  ui$.chatBeside.set(false)
   session = null
   timeline$.assign({
     key: '',
@@ -506,7 +546,7 @@ export async function confirmLeaveChat(chat: Chat) {
   })
   if (!confirmed) return
   if (!(await chatCommand('chat.leave', { account_id: chat.account_id, chat_id: chat.id }))) return
-  if (chats$.selected.peek() === chatKey(chat)) closeChat()
+  dropChats((key) => key === chatKey(chat))
   await loadChats()
 }
 
@@ -527,8 +567,7 @@ export const hasMembers = (chat: Chat) =>
  *  it is on screen. */
 export function showMembers(chat: Chat, open: (chat: Chat) => unknown) {
   const key = chatKey(chat)
-  const onScreen = chats$.selected.peek() === key && (ui$.chatsOpen.peek() || ui$.chatBeside.peek())
-  if (!onScreen) void open(chat)
+  if (chatOnScreen() !== key) void open(chat)
   chats$.members.set(key)
 }
 
@@ -546,7 +585,7 @@ export async function answerInvitation(chat: Chat, accept: boolean) {
   await loadChats()
   // A space is no chat once joined.
   const gone = !accept || !chats$.list.peek()?.some((other) => chatKey(other) === chatKey(chat))
-  if (gone && chats$.selected.peek() === chatKey(chat)) closeChat()
+  if (gone) dropChats((key) => key === chatKey(chat))
 }
 
 /** Take up a chat that a stranger began, or delete it and maybe hear nothing
@@ -571,7 +610,7 @@ export async function answerRequest(chat: Chat, answer: 'accept' | 'delete' | 'b
   const { account_id, id: chat_id } = chat
   const accept = answer === 'accept'
   if (!(await chatCommand('chat.answerInvitation', { account_id, chat_id, accept, block: answer === 'block' }))) return
-  if (!accept && chats$.selected.peek() === chatKey(chat)) closeChat()
+  if (!accept) dropChats((key) => key === chatKey(chat))
   await loadChats()
 }
 
@@ -589,13 +628,14 @@ export function openChats(accountId = '') {
     chats$.assign({ account: accountId, folder: '', requests: false })
     if (chats$.archived.peek()) showArchivedChats(false)
   }
-  const selected = chats$.selected.peek()
-  if (accountId && selected && chatOf(selected).account_id !== accountId) closeChat()
+  const current = compose$.currentChat.peek()
+  if (accountId && current && chatOf(current).account_id !== accountId) closeCurrentChat()
   if (isNarrowWindow()) ui$.contactsOpen.set(false)
   ui$.calendarOpen.set(false)
   ui$.scheduledOpen.set(false)
-  ui$.chatBeside.set(false)
   ui$.chatsOpen.set(true)
+  ui$.chatBeside.set(false)
+  syncOpenChat()
 }
 
 const CHAT_THREAD = 'meron-chat#'
@@ -618,7 +658,7 @@ export async function setChatAccount(account_id: string, change: { muted?: boole
 
 export async function signOutOfChat(accountId: string, anyway: boolean) {
   await invoke('chat.signOut', { account_id: accountId, anyway })
-  if (chatOf(chats$.selected.peek()).account_id === accountId) closeChat()
+  dropChats((key) => chatOf(key).account_id === accountId)
   forgetAttachments(accountId)
   forgetDrafts(accountId)
   await Promise.all([loadChatAccounts(), loadChats()])
@@ -674,6 +714,14 @@ export function watchChats() {
     const open = chatOf(timeline$.key.peek())
     if (open.account_id === account_id && (!chat_ids.length || chat_ids.includes(open.chat_id))) void refreshTimeline()
   })
+  // By any window: this one may have read the draft before that.
+  const offSaved = eventsOn?.('chat.draftSaved', (saved: { account_id: string; chat_id: number }) => {
+    const { key, thread } = timeline$.peek()
+    const open = chatKey({ account_id: saved.account_id, id: saved.chat_id }) === key
+    if (open && isWritten(draftKey(key, thread))) return
+    void loadChats()
+    if (open) void refreshTimeline()
+  })
   const offTyping = eventsOn?.('chat.typing', (detail: { account_id: string; chat_id: number; name: string }) => {
     const key = chatKey({ account_id: detail.account_id, id: detail.chat_id })
     clearTimeout(typingTimers.get(key))
@@ -686,7 +734,11 @@ export function watchChats() {
   const offRefused = eventsOn?.('chat.refused', ({ text, reason }: { text: string; reason: string }) =>
     showToast(text ? chatText('editRefused', { text, reason }) : chatText('refused', { reason }), 'error'),
   )
-  const offReady = eventsOn?.('ready', reload)
+  const offReady = eventsOn?.('ready', () => {
+    reload()
+    // One in a tab since the last time, which there was nothing to ask about yet.
+    if (timeline$.error.peek()) void refreshTimeline()
+  })
   // On a server: what happened while its events didn't come is only in its answers.
   const offOpened = eventsOn?.(STREAM_OPENED_EVENT, () => {
     reload()
@@ -694,10 +746,26 @@ export function watchChats() {
     if (timeline$.key.peek()) void refreshTimeline()
   })
   reload()
+  const offShown = observe(() => {
+    chatOnScreen()
+    queueMicrotask(syncOpenChat)
+  })
+  // The same chat may be open in another window, where the user goes on.
+  const handOver = () => void handOverDrafts().then(loadChats)
+  const takeOver = () => {
+    if (timeline$.key.peek()) void refreshTimeline()
+    void loadChats()
+  }
+  window.addEventListener('blur', handOver)
+  window.addEventListener('focus', takeOver)
   window.addEventListener('pagehide', saveDrafts)
   return () => {
+    window.removeEventListener('blur', handOver)
+    window.removeEventListener('focus', takeOver)
     window.removeEventListener('pagehide', saveDrafts)
+    offShown()
     offChanged?.()
+    offSaved?.()
     offTyping?.()
     offRefused?.()
     offReady?.()

@@ -4,10 +4,11 @@ import type { Chat, ChatAccount } from '../../generated/protocol'
 import { chatsIn, chatSourceAccount } from '../../lib/chatSources'
 import { KANBAN_DROP_REASONS, resolveKanbanMove } from '../../lib/kanbanData'
 import { accounts$ } from '../../states/accounts'
-import { chats$, chatsUnread, closeChat } from '../../states/chats'
+import { chats$, chatsUnread } from '../../states/chats'
+import { chatOnScreen, closeChat, openChatBeside } from '../../states/chatTabs'
 import { compose$ } from '../../states/composeState'
 import { getKanbanColumns, kanban$, markBoardAllRead } from '../../states/kanban'
-import { openMessageTab, showPickedThread } from '../../states/messageTabs'
+import { closeMessageTab, openMessageTab, showPickedThread } from '../../states/messageTabs'
 import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
 import type { Account, Message } from '../../types'
@@ -108,12 +109,14 @@ it('counts each chat once, however many sources list it', () => {
   expect(chatsUnread([all, hike])).toBe(2)
 })
 
-it('gives way to a message opened in a tab', () => {
-  ui$.chatBeside.set(true)
+it('gives way to a message opened in a tab, and waits behind it', () => {
+  act(() => openChatBeside(chats$.list.peek()![0]))
+  const open = chatOnScreen()
+  expect(open).not.toBe('')
   act(() => openMessageTab({ id: 'm1', account_id: 'acc-1', from_addr: 'ada@example.com' } as Message))
-  expect(ui$.chatBeside.peek()).toBe(false)
-  compose$.tabs.set([])
-  compose$.activeTab.set('')
+  expect(chatOnScreen()).toBe('')
+  act(() => void closeMessageTab('m1'))
+  expect(chatOnScreen()).toBe(open)
 })
 
 it('is marked read with the rest of the board', async () => {

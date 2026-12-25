@@ -6,14 +6,14 @@ import {
   addChatAccount,
   chatKey,
   chats$,
-  closeChat,
   openChats,
   openNotifiedChat,
   signOutOfChat,
   timeline$,
   watchChats,
 } from '../../states/chats'
-import { drafts$, forgetDrafts, SAVE_AFTER_MS } from '../../states/chatDrafts'
+import { closeChat } from '../../states/chatTabs'
+import { drafts$, forgetDrafts, keepDraft, SAVE_AFTER_MS } from '../../states/chatDrafts'
 import { attached$, detachFromChat, downloads$, fileKey } from '../../states/chatFiles'
 import { accounts$ } from '../../states/accounts'
 import { moveRailAccount, railAccounts, railItems, railOffersAllChats } from '../../states/rail'
@@ -1244,6 +1244,7 @@ it('only reads the chats of a paused account until it is resumed', async () => {
   const tile = await view.findByRole('button', { name: 'Ada (Telegram)' })
   await waitFor(() => expect(tile.title).toContain('Paused'))
   drafts$.text['a1:1'].set('half a')
+  keepDraft('a1:1')
   // Pausing cut it short.
   downloads$[fileKey('a1', 13, 0, 'ab')].set({ busy: false, error: 'This account is paused' })
   fireEvent.click(await view.findByRole('button', { name: /Bob/ }))

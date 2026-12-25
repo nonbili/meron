@@ -7,25 +7,29 @@ import {
   answerRequest,
   chatKey,
   chats$,
-  closeChat,
   draftKey,
   hasMembers,
   hasOlder,
   isPaused,
+  leaveChatAt,
   loadMissing,
   loadOlder,
   markOpenChatRead,
   openChat,
   openThread,
+  placeIn,
   setAtEnd,
   setChatAccount,
   stopSeeking,
   timeline$,
 } from '../../states/chats'
+import { closeChat, leaveChat } from '../../states/chatTabs'
+import { settings$ } from '../../states/settings'
 import { drafts$, keepDraft } from '../../states/chatDrafts'
 import { attachToChat } from '../../states/chatFiles'
 import { showToast, ui$ } from '../../states/ui'
 import { useTranslation } from '../../lib/i18n'
+import { threadWindowSession } from '../../lib/windowSession'
 import { useFileDrop } from '../../lib/useFileDrop'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -37,6 +41,7 @@ import {
   TOOLBAR_CLEARANCE_PX,
   TOOLBAR_TOP_PX,
 } from '../chat/conversationScroll'
+import { ConversationTabs } from '../chat/ConversationTabs'
 import { DetailsPane } from '../chat/DetailsPane'
 import { DropOverlay } from '../chat/DropOverlay'
 import { FrostedBand, GLASS_PILL } from '../chat/FrostedBand'
@@ -88,13 +93,20 @@ export function ChatPane() {
   const loaded = useValue(timeline$.chat)
   const thread = useValue(timeline$.thread)
   const chat = loaded && chatKey(loaded) === selected ? loaded : listed
-  if (!selected)
-    return (
-      <section className="hidden min-w-0 flex-1 bg-chat min-[769px]:block">
-        <EmptyState icon={MessageCircle} title={label('select')} />
-      </section>
-    )
-  return <OpenChat key={draftKey(selected, thread)} chat={chat} />
+  // The chats view takes the list away itself.
+  const covered = useValue(() => !selected || (!ui$.chatsOpen.get() && ui$.mobilePane.get() !== 'conversation'))
+  return (
+    <div className={`flex min-w-0 flex-1 flex-col overflow-hidden ${covered ? 'max-[768px]:hidden' : ''}`}>
+      <ConversationTabs />
+      {selected ? (
+        <OpenChat key={draftKey(selected, thread)} chat={chat} />
+      ) : (
+        <section className="min-h-0 flex-1 bg-chat">
+          <EmptyState icon={MessageCircle} title={label('select')} />
+        </section>
+      )}
+    </div>
+  )
 }
 
 /** In the composer's place while the user hasn't answered. */
@@ -192,6 +204,8 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   const { t } = useTranslation()
   const label = useChatLabels()
   const beside = useValue(ui$.chatBeside)
+  // Else its tab has the button.
+  const tabs = useValue(settings$.conversationTabs)
   const paused = useValue(() => isPaused(listed?.account_id ?? ''))
   const chat = useMemo(() => (listed && paused ? onlyRead(listed) : listed), [listed, paused])
   const { chat: loaded, messages, next, missingNewest, loading, error, target, seeking, thread } = useValue(timeline$)
@@ -232,7 +246,10 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   const [highlighted, setHighlighted] = useState(0)
   const [atBottom, setAtBottom] = useState(true)
   // A message in view and where, to keep it there when newer ones come in.
-  const anchor = useRef<{ id: string; top: number }>(null)
+  const anchor = useRef<{ id: number; top: number }>(null)
+  const low = useRef(true)
+  // Where the chat was left, until it is back there.
+  const back = useRef(placeIn(chats$.selected.peek()))
 
   const show = (id: number) => {
     const element = scroller.current?.querySelector(`[data-message="${id}"]`)
@@ -255,22 +272,49 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   const remember = () => {
     const element = scroller.current
     if (!element) return
+    low.current = isAtBottom(element)
     const { top, height } = element.getBoundingClientRect()
     // Newest first, so near the end this looks at few.
     const rows = element.querySelectorAll<HTMLElement>('[data-message]')
     const row = [...rows].find((candidate) => candidate.getBoundingClientRect().top < top + height / 2)
-    anchor.current = row ? { id: row.dataset.message!, top: row.getBoundingClientRect().top } : null
+    anchor.current = row ? { id: Number(row.dataset.message), top: row.getBoundingClientRect().top - top } : null
   }
   /** Put the message that was in view back to where it was. */
   const restore = () => {
     const element = scroller.current
-    if (element && anchor.current && !isAtBottom(element)) {
-      const row = element.querySelector(`[data-message="${anchor.current.id}"]`)
-      if (row) element.scrollTop += row.getBoundingClientRect().top - anchor.current.top
+    const place = back.current ?? (element && !isAtBottom(element) ? anchor.current : null)
+    if (element && place) {
+      const row = element.querySelector(`[data-message="${place.id}"]`)
+      if (row) element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - place.top
+      if (row || !timeline$.loading.peek()) back.current = undefined
     }
     remember()
   }
+  // The messages end above what floats over them. Before anything is painted.
+  useLayoutEffect(() => {
+    const element = footer.current
+    if (!element) return
+    const measure = () => scroller.current?.style.setProperty(COMPOSER_OVERLAP_VAR, `${element.offsetHeight}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   useLayoutEffect(restore, [messages])
+  useLayoutEffect(() => {
+    const key = chats$.selected.peek()
+    const within = thread ? { id: timeline$.threadFrom.peek(), thread } : undefined
+    return () => {
+      const place = back.current ?? (low.current ? undefined : (anchor.current ?? undefined))
+      leaveChatAt(key, { within, place })
+    }
+  }, [])
+  // The user went on from where the chat was left.
+  const goOn = () => {
+    back.current = undefined
+    stopSeeking()
+  }
   // Lines wrap anew when the members open beside the chat, or the window
   // changes. Before anything is painted, so that nothing is seen to move.
   useLayoutEffect(() => {
@@ -282,17 +326,6 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
       width = element.clientWidth
       restore()
     })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [])
-
-  // The messages end above what floats over them. Before anything is painted.
-  useLayoutEffect(() => {
-    const element = footer.current
-    if (!element) return
-    const measure = () => scroller.current?.style.setProperty(COMPOSER_OVERLAP_VAR, `${element.offsetHeight}px`)
-    measure()
-    const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
@@ -349,9 +382,9 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
         aria-label={title}
         className="relative isolate flex min-w-0 flex-1 flex-col bg-chat"
         {...dropHandlers}
-        onWheel={stopSeeking}
-        onPointerDown={stopSeeking}
-        onKeyDown={stopSeeking}
+        onWheel={goOn}
+        onPointerDown={goOn}
+        onKeyDown={goOn}
       >
         {menu}
         {/* Upside down, so that it stays at the newest message, and older ones
@@ -440,10 +473,10 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
               icon={ChevronLeft}
               iconSize={20}
               label={label('back')}
-              className={thread ? undefined : 'min-[769px]:hidden'}
-              onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
+              className={thread ? undefined : threadWindowSession ? 'hidden' : 'min-[769px]:hidden'}
+              onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : leaveChat())}
             />
-            {beside && (
+            {beside && !tabs && (
               <IconButton
                 icon={X}
                 iconSize={18}

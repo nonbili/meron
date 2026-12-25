@@ -562,6 +562,9 @@ func (a *App) InvokeContext(ctx context.Context, command string, payload map[str
 	if err == nil && windowMailMutations[command] && a.hasThreadWindows() {
 		wailsRuntime.EventsEmit(a.ctx, "mail.windowChanged", windowMailChangeDetail(payload))
 	}
+	if err == nil && command == "chat.saveDraft" && a.hasThreadWindows() {
+		wailsRuntime.EventsEmit(a.ctx, "chat.draftSaved", map[string]any{"account_id": payload["account_id"], "chat_id": payload["chat_id"]})
+	}
 	if notify, _ := payload["notify_windows"].(bool); err == nil && command == "app.prefsSet" && notify && a.hasThreadWindows() {
 		if key, ok := payload["key"].(string); ok {
 			wailsRuntime.EventsEmit(a.ctx, "configuration.changed", map[string]any{"keys": []string{key}, "session": payload["session"]})

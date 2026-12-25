@@ -17,8 +17,11 @@ export const drafts$ = observable({
   sending: {} as Record<string, boolean>,
 })
 
-/** Those that are newer here than what the core has. */
+/** Those written here since this window was last left. For the others the core
+ *  is right: another window may have changed or sent them. */
 const known = new Set<string>()
+/** Those the core failed to save. */
+const unsaved = new Set<string>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** One after the other, so that an older text never replaces a newer one. */
 let saving = Promise.resolve()
@@ -31,6 +34,9 @@ export function draftOf(chat: Chat): string {
   const here = drafts$.text[key].get() ?? ''
   return (known.has(key) ? here : chat.draft).trim()
 }
+
+/** Whether a draft is this window's to say. */
+export const isWritten = (key: string) => known.has(key)
 
 /** Save a draft that was changed, in a moment. */
 export function keepDraft(key: string) {
@@ -59,23 +65,37 @@ function save(key: string) {
   saving = saving
     .then(() => invoke('chat.saveDraft', params))
     .then(
-      () => {},
-      () => {},
+      () => void unsaved.delete(key),
+      () => void unsaved.add(key),
     )
 }
 
-/** Save at once what is about to be: the window may not be back. */
-export function saveDrafts() {
+/** Save at once what is about to be: the window may not be back. Resolves once
+ *  that is done. */
+export function saveDrafts(): Promise<void> {
   for (const key of [...timers.keys()]) save(key)
+  return saving
+}
+
+/** Save them, and from then on go by what the core has: another window may
+ *  write on. One that couldn't be saved stays this window's. */
+export async function handOverDrafts() {
+  await saveDrafts()
+  for (const key of [...known]) {
+    if (timers.has(key) || unsaved.has(key) || drafts$.sending[key].peek()) continue
+    known.delete(key)
+  }
 }
 
 /** Take up what the core kept, unless something was written here since. */
 export function restoreDraft(key: string, draft: ChatDraft | null | undefined) {
-  if (!draft || known.has(key)) return
-  known.add(key)
-  if (draft.text) drafts$.text[key].set(draft.text)
-  if (draft.mentions.length) drafts$.mentions[key].set(draft.mentions)
-  if (draft.reply_to) drafts$.replies[key].set(draft.reply_to)
+  if (known.has(key) || drafts$.sending[key].peek()) return
+  if (draft?.text) drafts$.text[key].set(draft.text)
+  else drafts$.text[key].delete()
+  if (draft?.mentions.length) drafts$.mentions[key].set(draft.mentions)
+  else drafts$.mentions[key].delete()
+  if (draft?.reply_to) drafts$.replies[key].set(draft.reply_to)
+  else drafts$.replies[key].delete()
 }
 
 /** Those of an account that was signed out of. */
@@ -83,6 +103,7 @@ export function forgetDrafts(accountId: string) {
   const own = (key: string) => key.startsWith(`${accountId}:`)
   for (const key of [...known].filter(own)) {
     known.delete(key)
+    unsaved.delete(key)
     clearTimeout(timers.get(key))
     timers.delete(key)
   }

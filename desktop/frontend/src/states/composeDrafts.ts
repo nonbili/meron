@@ -110,7 +110,6 @@ function activateOpenDraftCompose(draft: Message): boolean {
     .get()
     .find((tab) => tab.kind === 'compose' && !!tab.compose && composeHoldsDraft(tab.compose, draft))
   if (!existing) return false
-  ui$.chatBeside.set(false)
   compose$.activeTab.set(existing.id)
   return true
 }
@@ -127,10 +126,7 @@ async function reopenAfterDraftSaves(draft: Message): Promise<boolean> {
   // An auxiliary editor released its ownership when that save closed the tab.
   // Route its later reopen through the main window's ownership checks.
   if (threadWindowSession) return activateOpenDraftCompose(draft)
-  if (saved) {
-    ui$.chatBeside.set(false)
-    saved.reopen()
-  }
+  if (saved) saved.reopen()
   return !!saved || activateOpenDraftCompose(draft)
 }
 

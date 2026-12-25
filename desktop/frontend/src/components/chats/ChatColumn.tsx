@@ -13,17 +13,16 @@ import { useTranslation } from '../../lib/i18n'
 import { mediaUrl } from '../../lib/composerMedia'
 import { clsx } from '../../lib/utils'
 import { boardWallpaper } from '../../lib/wallpapers'
-import { openChatBeside } from '../../states/chatBeside'
-import { chatKey, chats$, newsIn, showArchivedChats } from '../../states/chats'
+import { chatOnScreen, openChatBeside } from '../../states/chatTabs'
+import { chatKey, chats$, newsIn, showArchivedChats, titleOf } from '../../states/chats'
 import { kanban$, kanbanBoardColumnKey, kanbanColumnKey, removeKanbanColumn } from '../../states/kanban'
 import type { KanbanColumn } from '../../states/kanban'
 import { settings$ } from '../../states/settings'
-import { ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
 import { IconButton } from '../button/IconButton'
 import type { ColumnWrapper } from '../kanban/KanbanBoardColumn'
 import { KanbanColumnMinimized } from '../kanban/KanbanColumnMinimized'
-import { ChatRow, titleOf } from './ChatsList'
+import { ChatRow } from './ChatsList'
 import { useChatLabels } from './labels'
 import { ServiceIcon } from './ServiceIcon'
 
@@ -59,7 +58,7 @@ export function ChatColumn({
   const folders = useValue(chats$.folders)
   const accounts = useValue(chats$.accounts)
   const loadError = useValue(chats$.loadError)
-  const selected = useValue(() => (ui$.chatBeside.get() ? chats$.selected.get() : ''))
+  const selected = useValue(chatOnScreen)
   const width = useValue(settings$.kanbanColumnWidth)
   const minimized = !!useValue(settings$.kanbanMinimizedColumns)[boardKey]
   const overWallpaper = !!boardWallpaper(

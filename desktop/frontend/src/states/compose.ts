@@ -156,7 +156,7 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
   const sendable = accounts$.get().filter(isSendableAccount)
   if (sendable.length === 0) return undefined
   // The composer opens in the mail pane, which the calendar replaces.
-  leaveMainViews()
+  leaveMainViews({ keepCurrent: true })
   const selected = ui$.selectedAccount.get()
   // A seed from a thread in local folders names an account that cannot send;
   // the reply then goes out from the selected or first sendable account.

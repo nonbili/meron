@@ -1,8 +1,8 @@
 import { mixChats } from '../../lib/chatSources'
-import { openChatBeside } from '../../states/chatBeside'
-import { chatKey, chats$, showArchivedChats } from '../../states/chats'
+import { chatOnScreen, openChatBeside } from '../../states/chatTabs'
+import { chatKey, chats$, serviceOf, showArchivedChats, titleOf } from '../../states/chats'
 import { viewChatsOf } from '../../states/customViews'
-import { ChatRow, serviceOf, titleOf } from '../chats/ChatsList'
+import { ChatRow } from '../chats/ChatsList'
 import { serviceName, useChatLabels } from '../chats/labels'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, PointerEventHandler } from 'react'
@@ -207,7 +207,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   // A saved search view is a search, typed into or not.
   const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
   const viewChats = useValue(() => viewChatsOf(ui$.selectedAccount.get()))
-  const openChatKey = useValue(() => (ui$.chatBeside.get() ? chats$.selected.get() : ''))
+  const openChatKey = useValue(chatOnScreen)
   const canLoadMore = !!threadsCursor && (!!query.trim() || savedSearch || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   useFillScroller(scrollerRef, {

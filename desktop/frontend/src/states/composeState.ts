@@ -63,7 +63,8 @@ export type PersistedMailTab = Pick<
   | 'fromAddr'
   | 'feedIcon'
   | 'viewMode'
-> & { kind: 'reader' | 'thread' }
+  | 'chatId'
+> & { kind: 'reader' | 'thread' | 'chat' }
 type PersistedTabView = { activeTab?: unknown; conversationThread?: unknown }
 
 export function hasExtraComposeHeaders(compose: Pick<ComposeDraft, 'cc' | 'bcc'>): boolean {
@@ -78,7 +79,7 @@ export function loadPersistedTabs(key = COMPOSE_TABS_KEY): MessageTab[] {
     return parsed.flatMap<MessageTab>((t) => {
       if (!t) return []
       if ('kind' in t) {
-        if (!t.id || !t.threadId) return []
+        if (!t.id || !(t.kind === 'chat' ? t.accountId && t.chatId : t.threadId)) return []
         return [{ ...t, body: '', bodyMissing: t.kind === 'reader' }]
       }
       if (!t.compose || typeof t.compose.to !== 'string') return []
@@ -139,6 +140,8 @@ export const compose$ = observable({
   // The thread shown by Current while a pinned thread retargets selectedThread
   // for actions and shortcuts. Current keeps its own mounted conversation.
   conversationThread: initialConversationThread,
+  // The chat Current shows instead, while it is for one (see chatTabs.ts).
+  currentChat: '',
   composer: '',
   composerAttachments: [] as ComposerAttachment[],
   // The quick reply's end-to-end encryption: null follows the default (on

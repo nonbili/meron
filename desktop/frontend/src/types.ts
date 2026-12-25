@@ -290,11 +290,13 @@ export type ComposeDraft = {
  * reloads `mail$.messages`). */
 export type MessageTab = {
   id: string
-  kind: 'reader' | 'compose' | 'thread'
+  kind: 'reader' | 'compose' | 'thread' | 'chat'
   messageId: string
   threadId: string
   /** Present on thread tabs so they can render outside the currently selected mailbox. */
   accountId?: string
+  /** Present on chat tabs, whose account is one of chats. */
+  chatId?: number
   /** Present on thread tabs so message loading does not depend on side navigation. */
   folderId?: string
   /** Thread tabs opened from a board card: the board column it came from,

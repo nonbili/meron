@@ -61,6 +61,52 @@ func TestThreadWindowsReuseAndCloseIndependently(t *testing.T) {
 	}
 }
 
+func TestChatsOpenInWindowsOfTheirOwn(t *testing.T) {
+	oldFactory := newComposeWindow
+	defer func() { newComposeWindow = oldFactory }()
+	var routes []string
+	newComposeWindow = func(options application.WebviewWindowOptions, _ func() bool, closed func(), _ func([]string)) emlReaderWindow {
+		routes = append(routes, options.URL)
+		return &fakeEmlWindow{onClose: closed}
+	}
+	app := &App{}
+	open := func(account string, chat float64) any {
+		t.Helper()
+		session, err := app.threadWindowCommand("threadWindow.open", map[string]any{
+			"chat": map[string]any{"account_id": account, "chat_id": chat},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	first := open("a1", 7)
+	if open("a1", 7) != first || open("a1", 8) == first || open("a2", 7) == first || len(routes) != 3 {
+		t.Fatal("chats did not reuse their own window")
+	}
+	if route, err := url.Parse(routes[0]); err != nil || route.Query().Get("chat") == "" || route.Query().Get("threadWindow") != first {
+		t.Fatalf("wrong route %q", routes[0])
+	}
+	snapshot, err := app.threadWindowCommand("threadWindow.get", map[string]any{"session": first})
+	if err != nil || snapshot.(map[string]any)["thread_id"] != "" || snapshot.(map[string]any)["chat"].(map[string]any)["chat_id"] != float64(7) {
+		t.Fatalf("wrong snapshot %v (%v)", snapshot, err)
+	}
+	// Files aren't taken by a window that may not hear of them yet.
+	withFiles := map[string]any{"chat": map[string]any{"account_id": "a1", "chat_id": float64(7), "files": []any{map[string]any{"id": "f"}}}}
+	if _, err := app.threadWindowCommand("threadWindow.open", withFiles); err == nil {
+		t.Fatal("files given to a window that is loading")
+	}
+	if _, err := app.threadWindowCommand("threadWindow.setReady", map[string]any{"session": first, "ready": true}); err != nil {
+		t.Fatal(err)
+	}
+	if session, err := app.threadWindowCommand("threadWindow.open", withFiles); err != nil || session != first {
+		t.Fatalf("files not given to the open window: %v", err)
+	}
+	if _, err := app.threadWindowCommand("threadWindow.open", map[string]any{"chat": map[string]any{"account_id": "a1"}}); err == nil {
+		t.Fatal("chat without an id accepted")
+	}
+}
+
 func TestThreadDraftAllocationRemainsOwnedUntilAdopted(t *testing.T) {
 	window := &fakeEmlWindow{}
 	reader := &threadWindow{composeWindow: composeWindow{session: "s", window: window}, drafts: map[string]bool{}, identities: map[string]string{}}

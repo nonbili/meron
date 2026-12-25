@@ -52,6 +52,7 @@ import {
   toggleConversationMode,
 } from '../../states/compose'
 import { observe } from '@legendapp/state'
+import { chatOnScreen, tabOnScreen } from '../../states/chatTabs'
 import { compose$ } from '../../states/composeState'
 import { closeComposeSessionKeepingDraft } from '../../states/composeSessions'
 import { calendar$ } from '../../states/calendar'
@@ -87,7 +88,7 @@ function mailCovered(): boolean {
     ui$.calendarOpen.peek() ||
     ui$.scheduledOpen.peek() ||
     ui$.chatsOpen.peek() ||
-    ui$.chatBeside.peek() ||
+    !!chatOnScreen() ||
     !!calendar$.editor.peek()
   )
 }
@@ -451,7 +452,7 @@ export function AppHotkeys() {
         case 'tab.close': {
           // Close the active reader/compose tab. When none is open, let ⌘/Ctrl+W
           // pass through to its default (e.g. closing the window).
-          const tab = compose$.activeTab.peek()
+          const tab = tabOnScreen()
           if (!tab) return
           event.preventDefault()
           void closeMessageTab(tab)
@@ -615,7 +616,7 @@ export function AppHotkeys() {
 
     // With no tab to close, ⌘/Ctrl+W is the browser's or the system's, also
     // when pressed in a mail's frame, which has to know beforehand.
-    const stopIdle = observe(() => setIdleShortcuts(compose$.activeTab.get() ? [] : ['tab.close']))
+    const stopIdle = observe(() => setIdleShortcuts(tabOnScreen() ? [] : ['tab.close']))
 
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('focusin', trackThreadListDeleteScope)

@@ -1,5 +1,7 @@
 import { invoke } from './bridge'
+import { moveChatToWindow } from './chatWindow'
 import { t } from './i18n'
+import { chatOfTab, currentIsChat } from '../states/chatTabs'
 import { showToast, ui$ } from '../states/ui'
 import { closeMessageTab, finishClosingMessageTab, openReplyInFullEditor } from '../states/compose'
 import { getComposeSession, transferComposeSession } from '../states/composeSessions'
@@ -168,8 +170,9 @@ async function moveComposerToWindow(tabId: string) {
 }
 
 export async function moveTabToWindow(tabId: string) {
-  if (!tabId) return moveCurrentToWindow()
+  if (!tabId) return currentIsChat() ? moveChatToWindow(compose$.currentChat.peek()) : moveCurrentToWindow()
   const tab = compose$.tabs.peek().find((tab) => tab.id === tabId)
+  if (tab?.kind === 'chat') return moveChatToWindow(chatOfTab(tab))
   if (tab?.kind === 'thread') return moveThreadTabToWindow(tabId)
   if (tab?.kind === 'compose') return moveComposerToWindow(tabId)
 }

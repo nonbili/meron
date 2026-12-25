@@ -206,12 +206,13 @@ export function dismissToast() {
 }
 
 /** Make way for mail, a board or a composer in the main pane, which the full
- * calendar, Scheduled and chats each stand in for while open. */
-export function leaveMainViews() {
+ * calendar, Scheduled and chats each stand in for while open. With `keepCurrent` it goes in a tab, and a
+ * chat in Current stays there. */
+export function leaveMainViews({ keepCurrent = false } = {}) {
   ui$.calendarOpen.set(false)
   ui$.scheduledOpen.set(false)
   ui$.chatsOpen.set(false)
-  ui$.chatBeside.set(false)
+  if (!keepCurrent) ui$.chatBeside.set(false)
 }
 
 // Success confirmations last ~2.2s; errors stay until dismissed or replaced.
