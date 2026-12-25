@@ -188,6 +188,12 @@ impl TelegramAdapter {
                             ..Receipt::default()
                         }));
                     }
+                    // Not every emoji is one, and a group can allow fewer.
+                    Err(err) if err.is("REACTION_INVALID") => {
+                        return Ok(Outcome::Rejected(
+                            "Telegram doesn't allow this emoji as a reaction here.".into(),
+                        ));
+                    }
                     Err(err) => Err(err),
                 }
             }

@@ -600,7 +600,7 @@ internal class MeronMobileState(
      *  a reload brings their Sent copy. See [reactToMessage]. */
     var ownReactions by mutableStateOf(emptyMap<String, List<String>>())
 
-    /** The message every emoji is offered for (see [EmojiPickerSheet]). */
+    /** The message every emoji is offered for (see [MailEmojiPicker]). */
     var emojiPickerMessage by mutableStateOf<MessageBody?>(null)
 
     /** The emoji last picked there, latest first. */

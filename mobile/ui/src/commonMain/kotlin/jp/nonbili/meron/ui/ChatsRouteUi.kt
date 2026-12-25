@@ -551,7 +551,7 @@ private fun ChatRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box {
-                ChatAvatar(title, chat.avatar, 46.dp)
+                ChatAvatar(chat, chats.account(chat.accountId)?.service.orEmpty(), title, 46.dp)
                 if (showsAccount) {
                     Box(Modifier.align(Alignment.BottomEnd)) { ServiceIcon(chats.account(chat.accountId)?.service.orEmpty(), 18.dp) }
                 }

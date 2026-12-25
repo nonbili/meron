@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CalendarClock, ChevronRight, Maximize2, Paperclip, Plus } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { openReplyInFullEditor } from '../../states/compose'
 import { canSendLater } from '../../states/scheduled'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
+import { byKeyboard, useMenuKeys } from '../menu/useMenuKeys'
 import { useScheduledTranslation } from '../scheduled/labels'
 import { SendLaterItems } from '../scheduled/SendLaterItems'
 import { SendTimeDialog } from '../scheduled/SendTimeDialog'
@@ -25,8 +26,6 @@ export function QuickReplyActions({
   const { t } = useTranslation()
   const scheduled = useScheduledTranslation()
   const { active, scope } = useConversationView()
-  const trigger = useRef<HTMLButtonElement>(null)
-  const items = useRef<HTMLDivElement>(null)
   // `later`: the menu shows the times to send at in place of the actions.
   const [menu, setMenu] = useState<{
     x: number
@@ -34,21 +33,15 @@ export function QuickReplyActions({
     later: boolean
     keyboard: boolean
   } | null>(null)
+  const { trigger, items, onKeyDown, giveBack } = useMenuKeys(menu)
   const [pickingTime, setPickingTime] = useState(false)
   useEffect(() => {
     setMenu(null)
     setPickingTime(false)
   }, [active, scope])
 
-  const buttons = () => [...(items.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])]
-  // Opened from the keyboard, the menu takes the focus; opened with the mouse
-  // while typing, the text keeps it.
-  useEffect(() => {
-    if (menu?.keyboard) buttons()[0]?.focus()
-  }, [menu])
-
   const close = () => {
-    if (items.current?.contains(document.activeElement)) trigger.current?.focus()
+    giveBack()
     setMenu(null)
   }
 
@@ -59,12 +52,11 @@ export function QuickReplyActions({
         type="button"
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect()
-          // A click made with the keyboard counts no presses.
           setMenu({
             x: rect.left,
             y: rect.top - MENU_GAP_PX,
             later: false,
-            keyboard: event.detail === 0,
+            keyboard: byKeyboard(event),
           })
         }}
         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-secondary hover:bg-active hover:text-primary transition-colors cursor-pointer"
@@ -87,16 +79,7 @@ export function QuickReplyActions({
           onClick={(event) => event.stopPropagation()}
           onContextMenu={(event) => event.preventDefault()}
         >
-          <div
-            ref={items}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-              event.preventDefault()
-              const all = buttons()
-              const index = all.indexOf(document.activeElement as HTMLButtonElement)
-              all[(index + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus()
-            }}
-          >
+          <div ref={items} onKeyDown={onKeyDown}>
             {menu.later ? (
               <SendLaterItems
                 onChoose={(time) => {

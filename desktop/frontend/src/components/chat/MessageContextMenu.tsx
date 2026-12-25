@@ -47,6 +47,7 @@ import { copyAttachmentImage, downloadAttachment, saveMessageAsEml, showMessageS
 import { markMessageReadState, starMessage } from '../../states/mailFlags'
 import { isDraftFolder } from '../../states/mailFolders'
 import { isLocalSendId } from '../../states/pendingSends'
+import { reactToMessage, shownReactions } from '../../states/reactions'
 import { deleteMessage } from '../../states/mailMoves'
 import { copyText, openExternal } from '../../lib/native'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
@@ -97,6 +98,7 @@ export function MessageContextMenu({
   // Here rather than in the picker: the menu is placed again as it renders, so
   // the larger picker stays on screen.
   const [allEmoji, setAllEmoji] = useState(false)
+  const reacted = useValue(() => shownReactions(state.message).flatMap((r) => (r.outgoing ? [r.emoji] : [])))
   const conversationMode = useConversationMode(state.message.account_id)
   const showsHtml = htmlView ?? conversationMode === 'html'
   const isDraft = isDraftFolder(state.message.folder_id, state.message.account_id)
@@ -141,7 +143,13 @@ export function MessageContextMenu({
       className="fixed z-[61] max-h-[calc(100vh-1rem)] min-w-[180px] overflow-y-auto bg-header shadow-xl"
     >
       {allEmoji ? (
-        <EmojiPicker message={state.message} onClose={onClose} />
+        <EmojiPicker
+          label={t('chat.actions.react')}
+          taken={reacted}
+          note={t('chat.reactNote')}
+          onClose={onClose}
+          onPick={(emoji) => reactToMessage(state.message, emoji)}
+        />
       ) : state.selection ? (
         <MenuSections>
           {/* On macOS right-clicking a link also selects its text: offer both. */}

@@ -15,7 +15,6 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, PointerEventHandler } from 'react'
 import type { Chat, ChatFolder, ChatHit } from '../../generated/protocol'
-import { mediaUrl } from '../../lib/composerMedia'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
@@ -32,11 +31,11 @@ import {
   showArchivedChats,
 } from '../../states/chats'
 import { ui$ } from '../../states/ui'
-import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { EmptyState } from '../empty-state/EmptyState'
 import { TextInput } from '../field/Field'
+import { ChatAvatar } from './ChatAvatar'
 import { useChatMenu } from './ChatMenu'
 import { chatTitle, kindText, serviceName, useChatLabels, type ChatLabels } from './labels'
 
@@ -55,7 +54,9 @@ function previewText(label: ChatLabels, chat: Chat): string {
   if (chat.request) return label('request')
   if (!last) return ''
   const words = last.text || kindText(label, last.kind)
-  const who = last.outgoing ? label('you') : chat.kind === 'group' ? last.sender_name : ''
+  // To oneself, nobody else writes.
+  const you = chat.to_self ? '' : label('you')
+  const who = last.outgoing ? you : chat.kind === 'group' ? last.sender_name : ''
   return who && words ? `${who}: ${words}` : words
 }
 
@@ -136,7 +137,7 @@ export function ChatRow({
       title={[title, service].filter(Boolean).join('\n')}
       className={rowClass(active)}
     >
-      <Avatar name={title} src={chat.avatar ? mediaUrl(chat.avatar) : undefined} size={38} />
+      <ChatAvatar chat={chat} service={serviceOf(chat.account_id)} title={title} size={38} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className={clsx('min-w-0 truncate text-[0.8125rem]', unread ? 'font-semibold' : 'font-medium')}>

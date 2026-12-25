@@ -1,4 +1,3 @@
-import { Loader2, Send } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { isTyping } from '../../lib/shortcuts'
@@ -8,6 +7,7 @@ import { isQuickReplyBlank, scheduleQuickReplyDraftSave, setQuickReplySign } fro
 import { sendShortcutLabel, settings$ } from '../../states/settings'
 import { useQuickReply } from './useQuickReply'
 import { usePlainTextLink } from '../composer/usePlainTextLink'
+import { COMPOSER_TEXT, ComposerBox, SendButton } from './ComposerBox'
 import { QuickReplyActions } from './QuickReplyActions'
 import { QuickReplyAttachments } from './QuickReplyAttachments'
 import { QuickReplyChosen } from './QuickReplyChosen'
@@ -25,8 +25,6 @@ import {
 } from '../../states/composeReply'
 import { EncryptToggle, encryptionBlocksSend, recipientAddresses, useRecipientKeys } from '../crypto/EncryptToggle'
 import { SignToggle } from '../crypto/SignToggle'
-
-const isFocused = (el: HTMLElement | null) => !!el && el.ownerDocument.activeElement === el
 
 export function QuickReplyComposer() {
   const { t } = useTranslation()
@@ -70,29 +68,7 @@ export function QuickReplyComposer() {
     // of its own, so the conversation runs on behind it and messages scroll off
     // under the box; MessagePane fades what shows around it.
     <footer className="px-3 pb-3 pt-1 flex flex-col items-center justify-center">
-      <div
-        onMouseDown={(event) => {
-          if (event.button !== 0 || !(event.target instanceof Element)) return
-          const target = event.target
-          // A press on a control while typing leaves the focus in the text, its
-          // menus' items (portalled out of the box) included. Taken by the
-          // control, it would be lost when the control goes (a closing menu, an
-          // attachment's ×) and in any case hand the next keys to the app's
-          // single-key shortcuts — archive, delete.
-          if (target.closest('button, [role="button"], [role="switch"], [role="menuitem"]')) {
-            if (isFocused(textareaRef.current)) event.preventDefault()
-            return
-          }
-          // A press on the box's bare padding or the gaps of the control row
-          // goes to the text, keeping its caret; the rest of the menus and
-          // previews portalled out of the box keep their own presses.
-          if (!event.currentTarget.contains(target)) return
-          if (target.closest('a, input, textarea, select, [role], [tabindex]')) return
-          event.preventDefault()
-          textareaRef.current?.focus()
-        }}
-        className="pointer-events-auto flex flex-col gap-1 w-full bg-chats p-2 rounded-2xl border border-border/40 shadow-float focus-within:ring-1 focus-within:ring-accent transition-all duration-150"
-      >
+      <ComposerBox input={textareaRef}>
         {chosen && <QuickReplyChosen message={chosen} encrypt={encrypt} withheld={quoteWithheld} />}
         <QuickReplyAttachments
           attachments={composerAttachments}
@@ -102,8 +78,6 @@ export function QuickReplyComposer() {
           }}
         />
 
-        {/* Extend the textarea through the box's right padding for the scrollbar.
-            Keep that padding inside the textarea to preserve the text inset. */}
         <textarea
           ref={textareaRef}
           value={composer}
@@ -114,7 +88,7 @@ export function QuickReplyComposer() {
           placeholder={t('composer.placeholders.quickMessage')}
           rows={1}
           spellCheck={spellCheck}
-          className="-mr-2 pl-1.5 pr-3.5 max-h-[254px] bg-transparent text-[calc(0.9375rem*var(--me-message-scale))] text-primary resize-none placeholder-secondary border-none outline-none leading-[1.3333]"
+          className={COMPOSER_TEXT}
           onKeyDown={(event) => {
             if (!link.onKeyDown(event)) void handleComposerKeyDown(event)
           }}
@@ -190,30 +164,18 @@ export function QuickReplyComposer() {
           <div className="ml-auto flex min-w-0 shrink items-center">
             <QuickReplyRecipients />
           </div>
-          <button
-            onClick={() => void handleSendReply()}
-            disabled={!canSend}
-            className={`ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full shadow transition-all ${
-              sendingReply
-                ? 'bg-accent text-accent-label cursor-wait'
-                : canSend
-                  ? 'bg-accent text-accent-label hover:scale-105 cursor-pointer'
-                  : 'bg-active text-secondary/70 cursor-not-allowed'
-            }`}
-            title={
+          <SendButton
+            label={
               sendingReply
                 ? t('composer.status.sending')
                 : t('composer.actions.sendMessageWithShortcut', { shortcut: sendShortcutLabel(sendShortcut) })
             }
-          >
-            {sendingReply ? (
-              <Loader2 size={13} className="animate-spin" />
-            ) : (
-              <Send size={13} className="relative left-[0.5px]" />
-            )}
-          </button>
+            sending={sendingReply}
+            disabled={!canSend}
+            onClick={() => void handleSendReply()}
+          />
         </div>
-      </div>
+      </ComposerBox>
     </footer>
   )
 }

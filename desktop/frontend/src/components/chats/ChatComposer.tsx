@@ -1,4 +1,4 @@
-import { Paperclip, SendHorizontal, X } from 'lucide-react'
+import { Smile, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useEffect, useRef, useState, type ClipboardEvent } from 'react'
 import type { Chat, ChatMention, ChatMessage } from '../../generated/protocol'
@@ -11,13 +11,16 @@ import { isMac } from '../../lib/shortcuts'
 import { pickStagedFiles, stagedAttachment } from '../../lib/composerMedia'
 import type { ComposerAttachment } from '../../types'
 import { IconButton } from '../button/IconButton'
+import { COMPOSER_TEXT, ComposerBox, FLOATING_CARD, SendButton } from '../chat/ComposerBox'
+import { EmojiPicker } from '../chat/EmojiPicker'
 import { extractClipboardImages, readClipboardImages } from '../chat/quickReplyClipboard'
 import { AttachmentImagePreview } from '../composer/AttachmentImagePreview'
 import { needsClipboardImageFallback, readNativeClipboardImage } from '../composer/composerHelpers'
 import { PendingAttachmentList } from '../composer/PendingAttachmentList'
+import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { maskedText, messageText } from './ChatBubble'
 import { format, type Look, type TextChange } from './compose'
-import { FormatMenu } from './FormatMenu'
+import { ComposerMenu } from './ComposerMenu'
 import { useChatLabels } from './labels'
 import { useMentions } from './useMentions'
 import { useTyping } from './useTyping'
@@ -61,6 +64,7 @@ export function ChatComposer({
   const attached = useValue(() => attached$.files[key].get()) ?? NONE
   const reading = useValue(() => !!attached$.reading[key].get())
   const [preview, setPreview] = useState<ComposerAttachment | null>(null)
+  const [emojiAt, setEmojiAt] = useState<{ x: number; y: number } | null>(null)
   const lastPaste = useRef(0)
   const canAttach = chat.can_send_files && !editing
   // An edit leaves them for the next message.
@@ -117,6 +121,18 @@ export function ChatComposer({
     if (element) put(format(element.value, element.selectionStart, element.selectionEnd, look))
   }
 
+  const closeEmoji = () => {
+    setEmojiAt(null)
+    input.current?.focus()
+  }
+  const putEmoji = (emoji: string) => {
+    const element = input.current
+    if (!element) return
+    const { selectionStart: start, selectionEnd: end } = element
+    const caret = start + emoji.length
+    put({ start, end, text: emoji, select: [caret, caret] })
+  }
+
   useEffect(() => {
     mentions.close()
     added.current = []
@@ -126,12 +142,12 @@ export function ChatComposer({
     mounted.current = true
   }, [composing?.kind, composing?.message.id])
 
-  // As tall as its text, up to a point.
+  // As tall as its text, up to a point (COMPOSER_TEXT).
   useEffect(() => {
     const element = input.current
     if (!element) return
     element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, 200)}px`
+    element.style.height = `${element.scrollHeight}px`
   }, [text])
 
   const submit = async () => {
@@ -205,16 +221,12 @@ export function ChatComposer({
   }
 
   if (!chat.can_send)
-    return (
-      <p className="shrink-0 border-t border-border/60 px-4 py-3 text-center text-xs text-secondary">
-        {label('readOnly')}
-      </p>
-    )
+    return <p className={`${FLOATING_CARD} px-4 py-3 text-center text-xs text-secondary`}>{label('readOnly')}</p>
 
   return (
-    <div className="shrink-0 border-t border-border/60 px-4 py-3">
+    <ComposerBox input={input}>
       {composing && (
-        <div className="mb-2 flex items-center gap-2 border-l-2 border-accent pl-2 text-xs">
+        <div className="mx-1.5 mt-0.5 mb-1 flex items-center gap-2 border-l-2 border-accent pl-2 text-xs">
           <span className="min-w-0 flex-1">
             <span className="block truncate font-semibold">
               {editing
@@ -237,7 +249,7 @@ export function ChatComposer({
         </div>
       )}
       {files.length > 0 && (
-        <div className="mb-2 flex max-h-40 flex-wrap gap-2 overflow-y-auto">
+        <div className="mb-1 flex max-h-40 flex-wrap gap-2 overflow-y-auto">
           <PendingAttachmentList
             attachments={files}
             onRemove={(id) => !busy && detachFromChat(key, id)}
@@ -246,12 +258,8 @@ export function ChatComposer({
         </div>
       )}
       {preview && <AttachmentImagePreview attachment={preview} onClose={() => setPreview(null)} />}
-      <div className="relative flex items-end gap-2">
+      <div className="relative flex flex-col">
         {mentions.list}
-        {canAttach && (
-          <IconButton icon={Paperclip} label={label('attach')} disabled={busy} onClick={() => void pick()} />
-        )}
-        {marked && <FormatMenu blocks={quotes} disabled={busy} onPick={look} />}
         <textarea
           ref={input}
           rows={1}
@@ -290,16 +298,55 @@ export function ChatComposer({
               onDone(composing)
             }
           }}
-          className="max-h-[200px] min-w-0 flex-1 resize-none rounded-xl border border-border bg-chats px-3.5 py-2 text-sm text-primary placeholder-secondary outline-none focus:border-accent"
-        />
-        <IconButton
-          icon={SendHorizontal}
-          variant="accent"
-          label={label(editing ? 'save' : 'send')}
-          disabled={!ready}
-          onClick={() => void submit()}
+          className={COMPOSER_TEXT}
         />
       </div>
-    </div>
+      <div className="-mb-1 flex w-full min-w-0 items-center gap-1">
+        <ComposerMenu
+          formats={marked}
+          blocks={quotes}
+          disabled={busy}
+          onAttach={canAttach ? () => void pick() : undefined}
+          onPick={look}
+        />
+        <IconButton
+          icon={Smile}
+          iconSize={18}
+          label={label('emoji')}
+          disabled={busy}
+          aria-haspopup="dialog"
+          aria-expanded={!!emojiAt}
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect()
+            setEmojiAt({ x: box.left, y: box.top - 4 })
+          }}
+        />
+        <div className="ml-auto">
+          <SendButton
+            label={label(editing ? 'save' : 'send')}
+            sending={busy}
+            disabled={!ready}
+            onClick={() => void submit()}
+          />
+        </div>
+      </div>
+      {emojiAt && (
+        <FloatingContextMenu
+          {...emojiAt}
+          placement="up"
+          onClose={closeEmoji}
+          overlay
+          className="fixed z-50 max-h-[calc(100vh-1rem)] overflow-y-auto shadow-xl"
+        >
+          <EmojiPicker
+            label={label('emoji')}
+            note={label('emojiNote')}
+            several
+            onClose={closeEmoji}
+            onPick={putEmoji}
+          />
+        </FloatingContextMenu>
+      )}
+    </ComposerBox>
   )
 }

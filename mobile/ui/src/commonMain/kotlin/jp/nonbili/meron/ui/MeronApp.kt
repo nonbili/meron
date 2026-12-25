@@ -302,7 +302,7 @@ private fun MeronMobileScreenContent(
             },
         ) {
             MailTaskListPicker(state)
-            EmojiPickerSheet(state)
+            MailEmojiPicker(state)
             CryptoKeyChangeQuestion(state)
             val navController = rememberNavController()
             val currentBackStackEntry by navController.currentBackStackEntryAsState()

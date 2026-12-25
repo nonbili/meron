@@ -2,6 +2,9 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
@@ -116,8 +119,11 @@ internal fun chatPreviewText(chat: Chat): String {
     val words = last.text.ifEmpty { chatKindText(last.kind) }
     val who =
         when {
-            last.outgoing -> chatText("you")
+            // To oneself, nobody else writes.
+            last.outgoing -> if (chat.toSelf) "" else chatText("you")
+
             chat.kind == "group" -> last.senderName
+
             else -> ""
         }
     return if (who.isNotEmpty() && words.isNotEmpty()) "$who: $words" else words
@@ -162,6 +168,25 @@ internal fun ServiceIcon(
             scale(mark.size * unit, pivot = androidx.compose.ui.geometry.Offset.Zero) { drawPath(path, mark.mark) }
         }
     }
+}
+
+/** The picture of a chat. The one with oneself has an icon, as in the service's
+ *  own app: one's own picture there would look like a person. */
+@Composable
+internal fun ChatAvatar(
+    chat: Chat?,
+    service: String,
+    title: String,
+    size: Dp,
+) {
+    val own =
+        when {
+            chat?.toSelf != true -> null
+            service == "signal" -> Icons.Filled.EditNote
+            service == "telegram" -> Icons.Filled.Bookmark
+            else -> null
+        }
+    if (own != null) Avatar(title, size, own) else ChatAvatar(title, chat?.avatar.orEmpty(), size)
 }
 
 /** A picture of `/media/`, or initials. */

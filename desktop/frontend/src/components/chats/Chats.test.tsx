@@ -1395,7 +1395,8 @@ it('lets go of what was attached when the account is removed', async () => {
   answers['system.pickFiles'] = () => ({ files: [file] })
   answers['chat.signOut'] = () => ({ ok: true })
   const view = await openBob()
-  fireEvent.click(view.getByRole('button', { name: 'Attach files' }))
+  fireEvent.click(view.getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Attach files' }))
   await view.findByText('one.txt')
   await act(() => signOutOfChat('a1', false))
   expect(attached$.files['a1:1'].peek()).toBeUndefined()
@@ -1418,7 +1419,8 @@ it('sends files, with or without words', async () => {
   const view = await openBob()
   const send = view.getByRole('button', { name: 'Send' }) as HTMLButtonElement
   expect(send.disabled).toBe(true)
-  fireEvent.click(view.getByRole('button', { name: 'Attach files' }))
+  fireEvent.click(view.getByRole('button', { name: 'More actions' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Attach files' }))
   await view.findByText('two.txt')
   act(() => detachFromChat('a1:1', attached$.files['a1:1'].peek()![0].id))
   expect(view.queryByText('one.txt')).toBeNull()
@@ -1445,9 +1447,53 @@ it('sends files, with or without words', async () => {
   })
 })
 
+it('puts an emoji where the caret is', async () => {
+  const view = await openBob()
+  const input = view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: 'hi Bob' } })
+  input.setSelectionRange(2, 2)
+  fireEvent.click(view.getByRole('button', { name: 'Emoji' }))
+  fireEvent.change(await view.findByRole('textbox', { name: 'Search emoji' }), { target: { value: 'rowing' } })
+  fireEvent.click(await view.findByRole('button', { name: 'Emoji 🚣' }))
+  await waitFor(() => expect(input.value).toBe('hi🚣 Bob'))
+  expect(view.queryByRole('textbox', { name: 'Search emoji' })).toBeNull()
+  fireEvent.keyDown(input, { key: 'Enter' })
+  await waitFor(() => expect(called('chat.send')[0]?.text).toBe('hi🚣 Bob'))
+})
+
+it('keeps the emoji open for another with Shift', async () => {
+  const view = await openBob()
+  const input = view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
+  fireEvent.click(view.getByRole('button', { name: 'Emoji' }))
+  fireEvent.change(await view.findByRole('textbox', { name: 'Search emoji' }), { target: { value: 'rowing' } })
+  const boat = await view.findByRole('button', { name: 'Emoji 🚣' })
+  fireEvent.click(boat, { shiftKey: true })
+  await waitFor(() => expect(input.value).toBe('🚣'))
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  fireEvent.click(boat)
+  await waitFor(() => expect(input.value).toBe('🚣🚣'))
+  expect(view.queryByRole('textbox', { name: 'Search emoji' })).toBeNull()
+})
+
+it('goes through the menu of the composer with the keyboard', async () => {
+  const view = await openBob()
+  const more = view.getByRole('button', { name: 'More actions' })
+  // Which is a click without a press.
+  fireEvent.click(more, { detail: 0 })
+  const attach = await view.findByRole('button', { name: 'Attach files' })
+  expect(document.activeElement).toBe(attach)
+  fireEvent.keyDown(attach, { key: 'ArrowDown' })
+  expect(document.activeElement).toBe(view.getByRole('button', { name: /Bold/ }))
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  await waitFor(() => expect(view.queryByRole('button', { name: 'Attach files' })).toBeNull())
+  expect(document.activeElement).toBe(more)
+})
+
 it('offers no files where they may not be sent', async () => {
   answers['chat.list'] = () => ({ chats: [chat(1, 'Bob', { can_send_files: false })] })
   const view = await openBob()
+  fireEvent.click(view.getByRole('button', { name: 'More actions' }))
+  await view.findByRole('button', { name: /Bold/ })
   expect(view.queryByRole('button', { name: 'Attach files' })).toBeNull()
 })
 
@@ -1577,10 +1623,26 @@ it('asks what to do about a stranger', async () => {
 
 it('calls the chat with oneself what its service does', async () => {
   answers['chat.accounts'] = () => ({ services: ['signal'], accounts: [{ ...account, service: 'signal' }] })
-  answers['chat.list'] = () => ({ chats: [chat(3, 'Ada', { to_self: true }), chat(1, 'Bob')], folders: [] })
+  const avatar = 'chats/a1/me.jpg'
+  answers['chat.list'] = () => ({
+    chats: [
+      chat(3, 'Ada', {
+        to_self: true,
+        avatar,
+        last_message: { text: 'Buy seeds', kind: '', outgoing: true, state: 'ok', sender_name: '' },
+      }),
+      chat(1, 'Bob', { avatar }),
+    ],
+    folders: [],
+  })
   stop = watchChats()
   const view = render(<ChatsList />)
-  expect(await view.findByRole('button', { name: /Note to Self/ })).toBeTruthy()
+  // Not with one's own picture.
+  const own = await view.findByRole('button', { name: /Note to Self/ })
+  expect(own.querySelector('img')).toBeNull()
+  expect(own.textContent).toContain('Buy seeds')
+  expect(own.textContent).not.toContain('You')
+  expect(view.getByRole('button', { name: /Bob/ }).querySelector('img')).toBeTruthy()
   expect(view.queryByRole('button', { name: /Ada/ })).toBeNull()
 })
 
@@ -1692,7 +1754,7 @@ it('formats what is written and mentions people', async () => {
   fireEvent.keyDown(input, { key: 'b', ctrlKey: !isMac, metaKey: isMac })
   await waitFor(() => expect(input.value).toBe('**hi** @Ada L '))
   input.setSelectionRange(2, 4)
-  fireEvent.click(view.getByRole('button', { name: 'Formatting' }))
+  fireEvent.click(view.getByRole('button', { name: 'More actions' }))
   fireEvent.click(await view.findByRole('button', { name: /Italic/ }))
   await waitFor(() => expect(input.value).toBe('**_hi_** @Ada L '))
   fireEvent.keyDown(input, { key: 'Enter' })

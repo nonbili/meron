@@ -127,6 +127,12 @@ interface PlatformServices {
         onPicked: (PickedFile?) -> Unit,
     )
 
+    /** Several at once where the platform can; none when it was cancelled. */
+    fun pickFiles(
+        mimeTypes: List<String>,
+        onPicked: (List<PickedFile>) -> Unit,
+    ) = pickFile(mimeTypes) { onPicked(listOfNotNull(it)) }
+
     fun pickImage(onPicked: (PickedFile?) -> Unit)
 }
 

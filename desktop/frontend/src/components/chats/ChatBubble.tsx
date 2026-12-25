@@ -10,6 +10,7 @@ import {
   Link2,
   MessagesSquare,
   Pencil,
+  Plus,
   Reply,
   Trash2,
 } from 'lucide-react'
@@ -22,6 +23,7 @@ import { clsx } from '../../lib/utils'
 import { chatCommand, chats$ } from '../../states/chats'
 import { REACTION_EMOJI } from '../../states/reactions'
 import { confirmAction } from '../../states/ui'
+import { EmojiPicker } from '../chat/EmojiPicker'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { Avatar } from '../avatar/Avatar'
@@ -82,7 +84,7 @@ export function ChatBubble({
 }) {
   const { t } = useTranslation()
   const label = useChatLabels()
-  const [menu, setMenu] = useState<{ x: number; y: number; link?: string } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; link?: string; allEmoji?: boolean } | null>(null)
   const sender = message.outgoing ? label('you') : message.sender_name || label('unknown')
   const ids = { account_id: chat.account_id, message_id: message.id }
 
@@ -297,7 +299,23 @@ export function ChatBubble({
           ))}
         </div>
       )}
-      {menu && (
+      {menu?.allEmoji && (
+        <FloatingContextMenu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          overlay
+          className="fixed z-50 max-h-[calc(100vh-1rem)] overflow-y-auto shadow-xl"
+        >
+          <EmojiPicker
+            label={label('react')}
+            taken={[...mine]}
+            onClose={() => setMenu(null)}
+            onPick={(emoji) => react(emoji, true)}
+          />
+        </FloatingContextMenu>
+      )}
+      {menu && !menu.allEmoji && (
         <FloatingContextMenu
           x={menu.x}
           y={menu.y}
@@ -331,6 +349,15 @@ export function ChatBubble({
                   {emoji}
                 </button>
               ))}
+              <button
+                type="button"
+                title={t('chat.emoji.more')}
+                aria-label={t('chat.emoji.more')}
+                onClick={() => setMenu({ ...menu, allEmoji: true })}
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-secondary transition-colors hover:bg-hover hover:text-primary"
+              >
+                <Plus size={16} />
+              </button>
             </div>
           )}
           {chat.can_send && chat.can_reply && sent && item(Reply, label('reply'), onReply)}

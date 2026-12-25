@@ -19,13 +19,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.TextFormat
+import androidx.compose.material.icons.filled.FormatBold
+import androidx.compose.material.icons.filled.FormatItalic
+import androidx.compose.material.icons.filled.FormatQuote
+import androidx.compose.material.icons.filled.FormatStrikethrough
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -44,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,32 +130,42 @@ internal fun ChatComposer(
             chats.scope.launch { timeline.submit() }
         }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth()) {
         MentionSuggestions(chats, chat, draft)
-        Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column {
+        // As mail's reply card: the text, and the controls on a line under it.
+        ChatFooterCard {
+            Column(Modifier.padding(4.dp)) {
                 about?.let { AboutMessage(it, editing = draft.editing != null) { if (draft.editing != null) draft.editing = null else draft.reply = null } }
                 if (draft.editing == null) DraftFiles(draft)
-                Row(Modifier.padding(4.dp), verticalAlignment = Alignment.Bottom) {
-                    if (chat.canSendFiles && draft.editing == null) AttachButton(state, draft)
-                    if (draft.editing?.canRetype != false) {
-                        FormatButton(blocks = chats.account(chat.accountId)?.canQuote == true) { look ->
-                            draft.write(formatChat(draft.shown, look))
-                            focus.requestFocus()
-                        }
+                ComposerField(
+                    state = state,
+                    draft = draft,
+                    onTyped = { if (draft.editing == null) notice.typed(it) },
+                    onSubmit = submit,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 2.dp, end = 4.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.weight(1f)) {
+                        ComposerMenu(
+                            attach = chat.canSendFiles && draft.editing == null,
+                            formats = draft.editing?.canRetype != false,
+                            blocks = chats.account(chat.accountId)?.canQuote == true,
+                            enabled = !draft.sending,
+                            onAttach = { attachFiles(state, draft) },
+                            onPick = { look ->
+                                draft.write(formatChat(draft.shown, look))
+                                focus.requestFocus()
+                            },
+                        )
                     }
-                    ComposerField(
-                        state = state,
-                        draft = draft,
-                        onTyped = { if (draft.editing == null) notice.typed(it) },
-                        onSubmit = submit,
-                        modifier = Modifier.weight(1f).focusRequester(focus),
-                    )
-                    FilledIconButton(onClick = submit, enabled = draft.ready) {
+                    FilledIconButton(onClick = submit, enabled = draft.ready, modifier = Modifier.size(40.dp)) {
                         if (draft.editing != null) {
-                            Icon(Icons.Filled.Check, contentDescription = chatText("save"))
+                            Icon(Icons.Filled.Check, contentDescription = chatText("save"), modifier = Modifier.size(20.dp))
                         } else {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = chatText("send"))
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = chatText("send"), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -179,7 +198,7 @@ private fun ComposerField(
                 shouldSendFromEditor(event, state.sendShortcutMode).also { if (it) onSubmit() }
             },
         decorationBox = { field ->
-            Box(Modifier.heightIn(min = 48.dp).padding(horizontal = 8.dp, vertical = 12.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
                 if (draft.shown.text.isEmpty()) {
                     Text(chatText("placeholder"), style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
@@ -254,54 +273,82 @@ private fun DraftFiles(draft: ChatDraft) {
     }
 }
 
-@Composable
-private fun AttachButton(
+private fun attachFiles(
     state: MeronMobileState,
     draft: ChatDraft,
 ) {
-    IconButton(
-        enabled = !draft.sending,
-        onClick = {
-            state.services.pickFile(listOf("*/*")) { picked ->
-                if (picked == null) return@pickFile
-                state.scope.launch {
-                    val image =
-                        if (picked.mimeType.startsWith("image/")) {
-                            withContext(ioDispatcher) { decodeImageBitmap(picked.bytes) }
-                        } else {
-                            null
-                        }
-                    draft.files += ChatDraftFile(picked.name, picked.mimeType, picked.bytes, image?.width ?: 0, image?.height ?: 0)
-                }
-            }
-        },
-    ) {
-        Icon(Icons.Filled.AttachFile, contentDescription = chatText("attach"))
-    }
-}
-
-@Composable
-private fun FormatButton(
-    /** Whether there are links and quotes here. */
-    blocks: Boolean,
-    onPick: (ChatLook) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.TextFormat, contentDescription = chatText("format")) }
-        MeronDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            ChatLook.entries.filter { blocks || (it != ChatLook.Link && it != ChatLook.Quote) }.forEach { look ->
-                DropdownMenuItem(
-                    text = { Text(chatText(look.key)) },
-                    onClick = {
-                        open = false
-                        onPick(look)
-                    },
-                )
+    state.services.pickFiles(listOf("*/*")) { picked ->
+        state.scope.launch {
+            picked.forEach { file ->
+                val image =
+                    if (file.mimeType.startsWith("image/")) {
+                        withContext(ioDispatcher) { decodeImageBitmap(file.bytes) }
+                    } else {
+                        null
+                    }
+                draft.files += ChatDraftFile(file.name, file.mimeType, file.bytes, image?.width ?: 0, image?.height ?: 0)
             }
         }
     }
 }
+
+/** The + of the composer: attach files, or give what is selected a look. */
+@Composable
+private fun ComposerMenu(
+    attach: Boolean,
+    /** Whether the text can have looks. */
+    formats: Boolean,
+    /** Whether there are links and quotes here. */
+    blocks: Boolean,
+    enabled: Boolean,
+    onAttach: () -> Unit,
+    onPick: (ChatLook) -> Unit,
+) {
+    if (!attach && !formats) return
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }, enabled = enabled) {
+            Icon(Icons.Filled.Add, contentDescription = tr("chat.moreActions"))
+        }
+        MeronDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (attach) {
+                DropdownMenuItem(
+                    text = { Text(chatText("attach")) },
+                    leadingIcon = { Icon(Icons.Filled.AttachFile, contentDescription = null) },
+                    onClick = {
+                        open = false
+                        onAttach()
+                    },
+                )
+            }
+            if (attach && formats) HorizontalDivider()
+            if (formats) {
+                ChatLook.entries.filter { blocks || (it != ChatLook.Link && it != ChatLook.Quote) }.forEach { look ->
+                    DropdownMenuItem(
+                        text = { Text(chatText(look.key)) },
+                        leadingIcon = { Icon(look.icon, contentDescription = null) },
+                        onClick = {
+                            open = false
+                            onPick(look)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val ChatLook.icon: ImageVector
+    get() =
+        when (this) {
+            ChatLook.Bold -> Icons.Filled.FormatBold
+            ChatLook.Italic -> Icons.Filled.FormatItalic
+            ChatLook.Strikethrough -> Icons.Filled.FormatStrikethrough
+            ChatLook.Code -> Icons.Filled.Code
+            ChatLook.Spoiler -> Icons.Filled.VisibilityOff
+            ChatLook.Link -> Icons.Filled.Link
+            ChatLook.Quote -> Icons.Filled.FormatQuote
+        }
 
 /** Whom to mention, while an `@` is being typed. */
 @Composable
@@ -332,7 +379,7 @@ private fun MentionSuggestions(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
     ) {
         Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
             members.forEach { member ->

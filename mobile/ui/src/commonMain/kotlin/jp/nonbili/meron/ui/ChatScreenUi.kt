@@ -5,16 +5,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -32,6 +37,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,12 +45,17 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import dev.chrisbanes.haze.rememberHazeState
 import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.protocol.ChatMessage
 import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
@@ -98,50 +110,132 @@ internal fun ChatScreen(
             containerColor = MaterialTheme.colorScheme.background,
             topBar = { ChatBar(chats, timeline, onDialog) },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding.withoutBottom())) {
-                if (timeline.error.isNotEmpty()) {
-                    Text(
-                        timeline.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
-                }
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (chat != null) ChatMessages(state, timeline, chat, onDialog) { picture = it }
-                    // Not over what is being written.
-                    SnackbarHost(state.snackbarHost, Modifier.align(Alignment.BottomCenter))
-                }
-                Box(Modifier.navigationBarsPadding().imePadding()) {
-                    when {
-                        chat == null -> {}
-
-                        paused -> {
-                            PausedBar(chats, chat)
-                        }
-
-                        chat.invited -> {
-                            InvitationBar(chats, chat)
-                        }
-
-                        chat.request -> {
-                            RequestBar(chats, chat, onDialog)
-                        }
-
-                        !chat.canSend -> {
-                            ChatsNote(chatText("readOnly"))
-                        }
-
-                        else -> {
-                            ChatComposer(state, timeline, chat)
-                        }
-                    }
-                }
-            }
+            ChatConversation(state, timeline, chat, paused, padding, onDialog) { picture = it }
         }
         picture?.let { ChatPictureViewer(state, it) { picture = null } }
     }
 }
+
+/** The messages, which scroll on behind the bar and what floats over their end. */
+@Composable
+private fun ChatConversation(
+    state: MeronMobileState,
+    timeline: ChatTimeline,
+    chat: Chat?,
+    paused: Boolean,
+    padding: PaddingValues,
+    onDialog: (ChatDialog) -> Unit,
+    onPicture: (ChatPicture) -> Unit,
+) {
+    val chats = state.chats
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val hazeState = rememberHazeState()
+    val top = padding.calculateTopPadding()
+    var footerPx by remember { mutableIntStateOf(0) }
+    val footer = with(density) { footerPx.toDp() }
+    val fadePx = with(density) { 16.dp.toPx() }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .padding(start = padding.calculateStartPadding(direction), end = padding.calculateEndPadding(direction)),
+    ) {
+        if (chat != null) {
+            Box(Modifier.fillMaxSize().readerHazeSource(hazeState)) {
+                ChatMessages(state, timeline, chat, PaddingValues(top = top, bottom = footer), onDialog, onPicture)
+            }
+        }
+        FrostedBand(
+            hazeState,
+            heightPx = with(density) { top.roundToPx() },
+            fadeAtBottomPx = fadePx,
+            // A little heavier: the status bar's icons sit on it.
+            tintAlpha = 0.4f,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        FrostedBand(
+            hazeState,
+            // From a line that the card covers.
+            heightPx = footerPx - with(density) { (REPLY_CARD_TOP_MARGIN + REPLY_CARD_RADIUS).roundToPx() },
+            fadeAtTopPx = fadePx,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+        if (timeline.error.isNotEmpty()) {
+            FloatingCard(
+                RoundedCornerShape(16.dp),
+                Modifier.align(Alignment.TopCenter).padding(start = 12.dp, end = 12.dp, top = top + 4.dp).fillMaxWidth(),
+            ) {
+                Text(
+                    timeline.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { footerPx = it.height }
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            if (chat != null) ChatFooter(state, timeline, chat, paused, onDialog)
+        }
+        // Not over what is being written.
+        SnackbarHost(state.snackbarHost, Modifier.align(Alignment.BottomCenter).padding(bottom = footer))
+    }
+}
+
+/** Where a message is written, or what stands in its place. */
+@Composable
+private fun ChatFooter(
+    state: MeronMobileState,
+    timeline: ChatTimeline,
+    chat: Chat,
+    paused: Boolean,
+    onDialog: (ChatDialog) -> Unit,
+) {
+    val chats = state.chats
+    when {
+        paused -> {
+            PausedBar(chats, chat)
+        }
+
+        chat.invited -> {
+            InvitationBar(chats, chat)
+        }
+
+        chat.request -> {
+            RequestBar(chats, chat, onDialog)
+        }
+
+        !chat.canSend -> {
+            ChatFooterCard {
+                Text(
+                    chatText("readOnly"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                )
+            }
+        }
+
+        else -> {
+            ChatComposer(state, timeline, chat)
+        }
+    }
+}
+
+/** A card where mail has its reply card, and like it. */
+@Composable
+internal fun ChatFooterCard(content: @Composable () -> Unit) =
+    FloatingCard(
+        RoundedCornerShape(REPLY_CARD_RADIUS),
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = REPLY_CARD_TOP_MARGIN, bottom = 12.dp),
+        content,
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,29 +249,39 @@ private fun ChatBar(
     val title = chatTitle(service, chat?.title.orEmpty(), chat?.toSelf == true)
     val typing = chats.typing[timeline.ref]
     TopAppBar(
-        colors = canvasAppBarColors(),
+        // See-through: the messages scroll on under it, between its floating chips.
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
         navigationIcon = {
-            IconButton(onClick = chats::back) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = chatText("back"))
+            FloatingBarChip(CircleShape, Modifier.padding(start = 4.dp).width(FLOATING_BAR_CHIP_HEIGHT)) {
+                IconButton(onClick = chats::back) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = chatText("back"))
+                }
             }
         },
         title = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ChatAvatar(title, chat?.avatar.orEmpty(), 34.dp)
-                Column {
-                    Text(title, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        when {
-                            timeline.thread.isNotEmpty() -> chatText("thread")
-                            typing == null -> serviceName(service)
-                            typing.isEmpty() -> chatText("someoneTyping")
-                            else -> chatText("typing", "name" to typing)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            // Taller where the text is made large.
+            FloatingCard(RoundedCornerShape(50), Modifier.padding(end = 8.dp).heightIn(min = FLOATING_BAR_CHIP_HEIGHT)) {
+                Row(
+                    Modifier.padding(start = 7.dp, end = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ChatAvatar(chat, service, title, 34.dp)
+                    Column {
+                        Text(title, fontSize = 17.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            when {
+                                timeline.thread.isNotEmpty() -> chatText("thread")
+                                typing == null -> serviceName(service)
+                                typing.isEmpty() -> chatText("someoneTyping")
+                                else -> chatText("typing", "name" to typing)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         },
@@ -185,7 +289,7 @@ private fun ChatBar(
             val actions = if (chat == null || timeline.thread.isNotEmpty()) emptyList() else chatActions(chats, chat, onDialog)
             if (actions.isNotEmpty()) {
                 var menu by remember { mutableStateOf(false) }
-                Box {
+                FloatingBarChip(CircleShape, Modifier.padding(end = 4.dp).width(FLOATING_BAR_CHIP_HEIGHT)) {
                     IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = chatText("more")) }
                     ChatActionsMenu(actions, menu) { menu = false }
                 }
@@ -199,6 +303,8 @@ private fun ChatMessages(
     state: MeronMobileState,
     timeline: ChatTimeline,
     chat: Chat,
+    /** What floats over either end. */
+    covered: PaddingValues,
     onDialog: (ChatDialog) -> Unit,
     onPicture: (ChatPicture) -> Unit,
 ) {
@@ -253,7 +359,13 @@ private fun ChatMessages(
             // It stays at the newest message, and older ones coming in don't
             // move the rest.
             reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            contentPadding =
+                PaddingValues(
+                    start = 12.dp,
+                    end = 12.dp,
+                    top = covered.calculateTopPadding() + 8.dp,
+                    bottom = covered.calculateBottomPadding(),
+                ),
         ) {
             itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
                 val older = messages.getOrNull(index + 1)
@@ -279,14 +391,14 @@ private fun ChatMessages(
             if (timeline.loading) item(key = "loading") { ChatsNote(chatText("loadingMore")) }
         }
         if (messages.isEmpty() && !timeline.loading && timeline.error.isEmpty() && !chat.invited) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { ChatsNote(chatText("noMessages")) }
+            Box(Modifier.fillMaxSize().padding(covered), contentAlignment = Alignment.Center) { ChatsNote(chatText("noMessages")) }
         }
         if (!atEnd) {
             SmallFloatingActionButton(
                 onClick = { scope.launch { listState.scrollToItem(0) } },
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(covered).padding(12.dp),
             ) {
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = tr("chat.scrollToLatest"))
             }
@@ -376,20 +488,22 @@ private fun AnswerBar(
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            buttons(busy) { work ->
-                busy = true
-                scope.launch {
-                    try {
-                        work()
-                    } finally {
-                        busy = false
+    ChatFooterCard {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                buttons(busy) { work ->
+                    busy = true
+                    scope.launch {
+                        try {
+                            work()
+                        } finally {
+                            busy = false
+                        }
                     }
                 }
             }

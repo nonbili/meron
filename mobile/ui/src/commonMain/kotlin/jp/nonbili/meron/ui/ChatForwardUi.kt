@@ -114,7 +114,7 @@ private fun TargetRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ChatAvatar(title, chat.avatar, 36.dp)
+        ChatAvatar(chat, chats.account(chat.accountId)?.service.orEmpty(), title, 36.dp)
         Column {
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (account != null) {

@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { ArrowLeft, Ellipsis, MessageCircle, PanelRight, X } from 'lucide-react'
+import { ChevronLeft, Ellipsis, MessageCircle, PanelRight, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
@@ -25,15 +25,23 @@ import {
 import { drafts$, keepDraft } from '../../states/chatDrafts'
 import { attachToChat } from '../../states/chatFiles'
 import { showToast, ui$ } from '../../states/ui'
-import { mediaUrl } from '../../lib/composerMedia'
 import { useTranslation } from '../../lib/i18n'
 import { useFileDrop } from '../../lib/useFileDrop'
-import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { FLOATING_CARD } from '../chat/ComposerBox'
+import {
+  COMPOSER_OVERLAP_VAR,
+  LIST_TOP_PADDING_PX,
+  PINNED_HEADER_GAP_PX,
+  TOOLBAR_CLEARANCE_PX,
+  TOOLBAR_TOP_PX,
+} from '../chat/conversationScroll'
 import { DetailsPane } from '../chat/DetailsPane'
 import { DropOverlay } from '../chat/DropOverlay'
+import { FrostedBand, GLASS_PILL } from '../chat/FrostedBand'
 import { EmptyState } from '../empty-state/EmptyState'
+import { ChatAvatar } from './ChatAvatar'
 import { ChatBubble } from './ChatBubble'
 import { ChatComposer, type Composing } from './ChatComposer'
 import { useChatMenu } from './ChatMenu'
@@ -82,7 +90,7 @@ export function ChatPane() {
   const chat = loaded && chatKey(loaded) === selected ? loaded : listed
   if (!selected)
     return (
-      <section className="hidden min-w-0 flex-1 bg-app min-[769px]:block">
+      <section className="hidden min-w-0 flex-1 bg-chat min-[769px]:block">
         <EmptyState icon={MessageCircle} title={label('select')} />
       </section>
     )
@@ -99,7 +107,7 @@ function Invitation({ chat }: { chat: Chat }) {
     setBusy(false)
   }
   return (
-    <div className="flex shrink-0 flex-col items-center gap-3 border-t border-border/60 px-4 py-4">
+    <div className={`${FLOATING_CARD} flex flex-col items-center gap-3 px-4 py-4`}>
       <p className="text-center text-sm break-words">{label('invitation', { name: chat.invited_by })}</p>
       <div className="flex gap-2">
         <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
@@ -124,7 +132,7 @@ function Request({ chat }: { chat: Chat }) {
     setBusy(false)
   }
   return (
-    <div className="flex shrink-0 flex-col items-center gap-3 border-t border-border/60 px-4 py-4">
+    <div className={`${FLOATING_CARD} flex flex-col items-center gap-3 px-4 py-4`}>
       <p className="text-center text-sm break-words">
         {label(group ? 'requestGroup' : 'requestDirect', { name: chat.title || label('unknown') })}
       </p>
@@ -149,7 +157,7 @@ function Paused({ accountId }: { accountId: string }) {
   const label = useChatLabels()
   const [busy, setBusy] = useState(false)
   return (
-    <div className="flex shrink-0 items-center justify-center gap-3 border-t border-border/60 px-4 py-3">
+    <div className={`${FLOATING_CARD} flex items-center justify-center gap-3 px-4 py-3`}>
       <p className="text-xs text-secondary">{label('paused')}</p>
       <Button
         size="sm"
@@ -191,6 +199,7 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
   const service = account?.service ?? ''
   const typing = useValue(() => (chat ? chats$.typing[chatKey(chat)].get() : undefined))
   const scroller = useRef<HTMLDivElement>(null)
+  const footer = useRef<HTMLDivElement>(null)
   // An edit ends with leaving the chat; a reply waits there with its draft.
   const [editing, setEditing] = useState<ChatMessage | null>(null)
   // Everything below is of what is being written.
@@ -277,6 +286,17 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     return () => observer.disconnect()
   }, [])
 
+  // The messages end above what floats over them. Before anything is painted.
+  useLayoutEffect(() => {
+    const element = footer.current
+    if (!element) return
+    const measure = () => scroller.current?.style.setProperty(COMPOSER_OVERLAP_VAR, `${element.offsetHeight}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+
   // Read means seen: at the end of the chat, in a window in use.
   const unread = chat?.unread ?? 0
   const newest = messages[0]?.id
@@ -327,57 +347,20 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     <div className="relative flex min-w-0 flex-1 overflow-hidden">
       <section
         aria-label={title}
-        className="relative flex min-w-0 flex-1 flex-col bg-app"
+        className="relative isolate flex min-w-0 flex-1 flex-col bg-chat"
         {...dropHandlers}
         onWheel={stopSeeking}
         onPointerDown={stopSeeking}
         onKeyDown={stopSeeking}
       >
-        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
-          <IconButton
-            icon={ArrowLeft}
-            size="sm"
-            label={label('back')}
-            className={thread ? undefined : 'min-[769px]:hidden'}
-            onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
-          />
-          <Avatar name={title} src={chat?.avatar ? mediaUrl(chat.avatar) : undefined} size={28} />
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate text-sm font-semibold">{title}</h2>
-            <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">
-              {thread
-                ? label('thread')
-                : typing === undefined
-                  ? serviceName(service)
-                  : typing
-                    ? label('typing', { name: typing })
-                    : label('someoneTyping')}
-            </p>
-          </div>
-          {listsMembers && (
-            <IconButton
-              icon={PanelRight}
-              size="sm"
-              label={label('members')}
-              active={membersOpen}
-              aria-expanded={membersOpen}
-              onClick={() => chats$.members.set(membersOpen ? '' : chatKey(chat))}
-            />
-          )}
-          {openMenu && !thread && <IconButton icon={Ellipsis} size="sm" label={label('more')} onClick={openMenu} />}
-          {beside && <IconButton icon={X} size="sm" label={t('buttons.close')} onClick={closeChat} />}
-        </header>
         {menu}
-        {error && (
-          <p role="alert" className="shrink-0 px-4 py-2 text-xs text-rose-500">
-            {error}
-          </p>
-        )}
         {/* Upside down, so that it stays at the newest message, and older ones
         coming in don't move the rest. */}
         <div
           ref={scroller}
-          className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-3 [overflow-anchor:none]"
+          // Runs on behind the box floating over its end.
+          className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-3 pb-[calc(0.5rem+var(--me-composer-overlap,0px))] [overflow-anchor:none]"
+          style={{ scrollPaddingTop: TOOLBAR_CLEARANCE_PX, scrollPaddingBottom: `var(${COMPOSER_OVERLAP_VAR}, 0px)` }}
           onScroll={(event) => {
             const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
             const up = Math.abs(scrollTop)
@@ -439,23 +422,97 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
           {!loading && !messages.length && !error && !chat?.invited && (
             <EmptyState icon={MessageCircle} title={label('noMessages')} />
           )}
+          {/* Not padding, which WebKit leaves out at this end. */}
+          <div aria-hidden="true" className="shrink-0" style={{ height: LIST_TOP_PADDING_PX }} />
         </div>
-        {chat && paused && <Paused accountId={chat.account_id} />}
-        {chat?.invited && !paused && <Invitation chat={chat} />}
-        {chat?.request && !paused && <Request chat={chat} />}
-        {chat && !chat.invited && !chat.request && !paused && (
-          <ChatComposer
-            chat={chat}
-            thread={thread}
-            composing={composing}
-            onDone={(done) => {
-              // Another may have been picked while this one was being sent.
-              if (done.kind === 'edit') setEditing((now) => (now === done.message ? null : now))
-              else if (drafts$.replies[key].peek()?.id === done.message.id) setReply(null)
-            }}
-            onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
-          />
+        <FrostedBand
+          edge="soft"
+          fade="bottom"
+          className="left-0 right-3 top-0 z-30"
+          style={{ height: TOOLBAR_CLEARANCE_PX + PINNED_HEADER_GAP_PX }}
+        />
+        <header
+          className="pointer-events-none absolute inset-x-0 top-0 z-40 flex items-start justify-between gap-2 pl-3 pr-5 select-none"
+          style={{ paddingTop: TOOLBAR_TOP_PX }}
+        >
+          <div className={`${GLASS_PILL} min-h-[46px] min-w-0 pr-4`}>
+            <IconButton
+              icon={ChevronLeft}
+              iconSize={20}
+              label={label('back')}
+              className={thread ? undefined : 'min-[769px]:hidden'}
+              onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
+            />
+            {beside && (
+              <IconButton
+                icon={X}
+                iconSize={18}
+                label={t('buttons.close')}
+                className="max-[768px]:hidden"
+                onClick={closeChat}
+              />
+            )}
+            <span className="ml-1 mr-1.5 flex shrink-0">
+              <ChatAvatar chat={chat} service={service} title={title} size={28} />
+            </span>
+            <div className="min-w-0">
+              <h2 className="truncate text-sm leading-tight font-semibold">{title}</h2>
+              <p aria-live="polite" className="truncate text-[0.6875rem] leading-tight text-secondary">
+                {thread
+                  ? label('thread')
+                  : typing === undefined
+                    ? serviceName(service)
+                    : typing
+                      ? label('typing', { name: typing })
+                      : label('someoneTyping')}
+              </p>
+            </div>
+          </div>
+          {(listsMembers || (openMenu && !thread)) && (
+            <div className={`${GLASS_PILL} shrink-0`}>
+              {listsMembers && (
+                <IconButton
+                  icon={PanelRight}
+                  label={label('members')}
+                  active={membersOpen}
+                  aria-expanded={membersOpen}
+                  onClick={() => chats$.members.set(membersOpen ? '' : chatKey(chat))}
+                />
+              )}
+              {openMenu && !thread && <IconButton icon={Ellipsis} label={label('more')} onClick={openMenu} />}
+            </div>
+          )}
+        </header>
+        {error && (
+          <p
+            role="alert"
+            className={`${FLOATING_CARD} absolute inset-x-3 z-30 px-4 py-2 text-xs text-rose-500`}
+            style={{ top: LIST_TOP_PADDING_PX }}
+          >
+            {error}
+          </p>
         )}
+        <div ref={footer} className="pointer-events-none absolute inset-x-0 bottom-0 z-10">
+          <FrostedBand fade="top" className="bottom-0 left-0 right-3 top-5" />
+          <footer className="relative px-3 pb-3 pt-1">
+            {chat && paused && <Paused accountId={chat.account_id} />}
+            {chat?.invited && !paused && <Invitation chat={chat} />}
+            {chat?.request && !paused && <Request chat={chat} />}
+            {chat && !chat.invited && !chat.request && !paused && (
+              <ChatComposer
+                chat={chat}
+                thread={thread}
+                composing={composing}
+                onDone={(done) => {
+                  // Another may have been picked while this one was being sent.
+                  if (done.kind === 'edit') setEditing((now) => (now === done.message ? null : now))
+                  else if (drafts$.replies[key].peek()?.id === done.message.id) setReply(null)
+                }}
+                onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
+              />
+            )}
+          </footer>
+        </div>
         {dragging && <DropOverlay passThrough={mayBeLink} />}
       </section>
       <DetailsPane open={membersOpen} onClose={() => chats$.members.set('')} label={label('members')}>

@@ -42,6 +42,7 @@ class AndroidPlatformServices(
     private val activity: ComponentActivity,
 ) : PlatformServices {
     private var pendingPick: ((PickedFile?) -> Unit)? = null
+    private var pendingPicks: ((List<PickedFile>) -> Unit)? = null
     private val pendingSaveDir = File(activity.cacheDir, "pending-saves").apply { mkdirs() }.canonicalFile
     private var pendingSaveFile: File? =
         activity.savedStateRegistry
@@ -69,6 +70,15 @@ class AndroidPlatformServices(
             val callback = pendingPick
             pendingPick = null
             callback?.invoke(uri?.toPickedFile())
+        }
+
+    private val openDocuments =
+        activity.registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            val callback = pendingPicks ?: return@registerForActivityResult
+            pendingPicks = null
+            activity.lifecycleScope.launch {
+                callback(withContext(Dispatchers.IO) { uris.mapNotNull { it.toPickedFile() } })
+            }
         }
 
     private val createDocument =
@@ -245,6 +255,14 @@ class AndroidPlatformServices(
     ) {
         pendingPick = onPicked
         openDocument.launch(mimeTypes.ifEmpty { listOf("*/*") }.toTypedArray())
+    }
+
+    override fun pickFiles(
+        mimeTypes: List<String>,
+        onPicked: (List<PickedFile>) -> Unit,
+    ) {
+        pendingPicks = onPicked
+        openDocuments.launch(mimeTypes.ifEmpty { listOf("*/*") }.toTypedArray())
     }
 
     override fun pickImage(onPicked: (PickedFile?) -> Unit) {

@@ -2,12 +2,11 @@ import { useValue } from '@legendapp/state/react'
 import { useEffect, useState } from 'react'
 import type { Chat, ChatList } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
-import { mediaUrl } from '../../lib/composerMedia'
 import { errorMessage } from '../../lib/errors'
 import { chatKey, chats$, isPaused, isWaiting, type Forwarding } from '../../states/chats'
 import { showToast } from '../../states/ui'
-import { Avatar } from '../avatar/Avatar'
 import { TextInput } from '../field/Field'
+import { ChatAvatar } from './ChatAvatar'
 import { titleOf } from './ChatsList'
 import { Problem, Shell } from './Shell'
 import { serviceName, useChatLabels } from './labels'
@@ -92,7 +91,7 @@ export function ForwardDialog({ forwarding }: { forwarding: Forwarding }) {
                   onClick={() => void forward(chat, title)}
                   className="flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left enabled:cursor-pointer enabled:hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent/50 disabled:opacity-60"
                 >
-                  <Avatar name={title} src={chat.avatar ? mediaUrl(chat.avatar) : undefined} size={28} />
+                  <ChatAvatar chat={chat} service={account?.service ?? ''} title={title} size={28} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm">{title}</span>
                     {accounts.length > 1 && account && (

@@ -232,6 +232,12 @@ async fn one_reaction_is_changed_among_several() {
     server.answer::<f::messages::SendReaction>(Err(rpc_error(400, "REACTIONS_TOO_MANY")));
     react("🎉", true).await;
     assert_eq!(sent(), ["🎉"]);
+    // Few emoji can be one, which is said in words.
+    server.answer::<f::messages::SendReaction>(Err(rpc_error(400, "REACTION_INVALID")));
+    let Outcome::Rejected(reason) = react("🚣", true).await else {
+        panic!("not refused");
+    };
+    assert!(reason.contains("this emoji"), "{reason}");
 }
 
 #[tokio::test]

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.automirrored.filled.Reply
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Done
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -97,6 +99,7 @@ internal fun ChatBubble(
         return
     }
     var menu by remember { mutableStateOf(false) }
+    var allEmoji by remember { mutableStateOf(false) }
     val showsSender = !message.outgoing && chat.kind == "group"
     val service = chats.account(chat.accountId)?.service.orEmpty()
     Row(Modifier.fillMaxWidth().padding(top = if (startsTurn) 10.dp else 2.dp)) {
@@ -129,7 +132,16 @@ internal fun ChatBubble(
         }
     }
     if (menu) {
-        MessageSheet(state, timeline, chat, message, onDialog) { menu = false }
+        MessageSheet(state, timeline, chat, message, onDialog, onMoreEmoji = { allEmoji = true }) { menu = false }
+    }
+    if (allEmoji) {
+        EmojiPickerSheet(
+            state = state,
+            mine = message.reactions.filter { it.mine }.map { it.key },
+            byMail = false,
+            onDismiss = { allEmoji = false },
+            onPick = { state.chats.react(chat, message, it, added = true) },
+        )
     }
 }
 
@@ -340,6 +352,8 @@ private fun MessageSheet(
     chat: Chat,
     message: ChatMessage,
     onDialog: (ChatDialog) -> Unit,
+    /** Shows every emoji to react with. */
+    onMoreEmoji: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val chats = state.chats
@@ -362,7 +376,13 @@ private fun MessageSheet(
     MeronModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             if (chat.canReact && sent) {
-                ReactionChoices(message) { key, added ->
+                ReactionChoices(
+                    message,
+                    onMore = {
+                        onDismiss()
+                        onMoreEmoji()
+                    },
+                ) { key, added ->
                     onDismiss()
                     chats.react(chat, message, key, added)
                 }
@@ -406,24 +426,29 @@ private fun MessageSheet(
 @Composable
 private fun ReactionChoices(
     message: ChatMessage,
+    onMore: () -> Unit,
     onPick: (String, Boolean) -> Unit,
 ) {
     val mine = message.reactions.filter { it.mine }.map { it.key }
     val react = chatText("react")
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    // As wide as there is room for: a small phone fits no nine of full size.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         ReactionEmoji.forEach { emoji ->
             Surface(
                 onClick = { onPick(emoji, emoji !in mine) },
                 shape = CircleShape,
                 color = if (emoji in mine) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                 modifier =
-                    Modifier.size(42.dp).semantics {
+                    Modifier.weight(1f).height(48.dp).semantics {
                         contentDescription = "$react $emoji"
                         selected = emoji in mine
                     },
             ) {
                 Box(contentAlignment = Alignment.Center) { Text(emoji, fontSize = 24.sp, fontWeight = FontWeight.Normal) }
             }
+        }
+        IconButton(onClick = onMore, modifier = Modifier.weight(1f).height(48.dp)) {
+            Icon(Icons.Filled.Add, contentDescription = tr("chat.emoji.more"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
