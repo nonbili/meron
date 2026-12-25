@@ -97,7 +97,8 @@ internal suspend fun MeronMobileState.addTask(title: String) {
 
 /**
  * File a message in the chosen list, retaining the mail link. Callers without
- * an explicit destination use the remembered list or the core default.
+ * an explicit destination use the remembered list or the core default. With
+ * [remindAt], in epoch seconds, the task is due then, which reminds of the mail.
  */
 internal suspend fun MeronMobileState.addTaskFromMessage(
     title: String,
@@ -105,6 +106,7 @@ internal suspend fun MeronMobileState.addTaskFromMessage(
     threadId: String,
     messageId: String = "",
     listId: String = activeTaskListId,
+    remindAt: Long = 0,
 ) {
     val created =
         onCore {
@@ -116,11 +118,20 @@ internal suspend fun MeronMobileState.addTaskFromMessage(
                         account = account,
                         threadId = threadId,
                         messageId = messageId,
+                        dueAt = remindAt,
+                        dueHasTime = remindAt > 0,
                     ),
                 ),
             )
         }
-    if (created != null) status = trs("tasks.addedFromMessage")
+    if (created != null) {
+        status =
+            if (remindAt > 0) {
+                trs("tasks.reminderSet", mapOf("time" to formatScheduledSendTime(remindAt, trs("calendar.today"), trs("scheduled.tomorrow"))))
+            } else {
+                trs("tasks.addedFromMessage")
+            }
+    }
     if (screen == Screen.Tasks) loadTasks()
     if (created != null && selectedCoreThread?.id == threadId) loadThreadTask(threadId)
 }
@@ -473,8 +484,8 @@ internal fun MeronMobileState.threadTaskJustDone(threadId: String?): Boolean = t
 /**
  * The conversation's Tasks button. A thread with an open task has it completed,
  * and a tick lights up for a moment; one whose task is done has that same task
- * opened again. Otherwise the thread is filed, in the only list or the one the
- * user picks. A task in a list this device can't change is only pointed out
+ * opened again. Otherwise the user picks the list to file the thread in, or when
+ * to be reminded of it. A task in a list this device can't change is only pointed out
  * while open, and a finished one there leaves the tap to file a new task.
  */
 internal suspend fun MeronMobileState.requestAddMailToTasks(thread: jp.nonbili.meron.shared.ThreadSummary) {
@@ -499,12 +510,7 @@ internal suspend fun MeronMobileState.requestAddMailToTasks(thread: jp.nonbili.m
             }
         }
         // Mail can only be filed in a list this device may change.
-        val writable = taskLists.filterNot { it.readOnly }
-        if (writable.size == 1) {
-            addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = writable.single().id)
-        } else if (writable.size > 1) {
-            pendingTaskThread = thread
-        }
+        if (taskLists.any { !it.readOnly }) pendingTaskThread = thread
     } finally {
         filingMailToTasks = false
     }
@@ -538,4 +544,47 @@ internal suspend fun MeronMobileState.pickMailTaskList(listId: String) {
     val thread = pendingTaskThread ?: return
     pendingTaskThread = null
     addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = listId)
+}
+
+/** Be reminded of [thread] at [at], in epoch seconds: by a task due then, in
+ *  the remembered list if this device may change it and it keeps a time of day,
+ *  which Google Tasks doesn't. The core always has one of its own that does. */
+internal suspend fun MeronMobileState.remindOfMail(
+    thread: jp.nonbili.meron.shared.ThreadSummary,
+    at: Long,
+) {
+    val timed = taskLists.filterNot { it.readOnly || it.provider == "google" }
+    val list = timed.firstOrNull { it.id == activeTaskListId } ?: timed.firstOrNull()
+    addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = list?.id.orEmpty(), remindAt = at)
+}
+
+/** A quick time to be reminded at: its label's key, and epoch seconds. */
+internal data class ReminderPreset(
+    val label: String,
+    val at: Long,
+)
+
+/** The quick times to be reminded of mail at, as on desktop: a few hours from
+ *  now while that is still today, tomorrow morning, and the coming Monday
+ *  unless that is tomorrow. */
+internal fun reminderPresets(nowMillis: Long = currentTimeMillis()): List<ReminderPreset> {
+    val now = localDateParts(nowMillis)
+    val noon = epochSecondsForLocalDateTime(now.year, now.month, now.day, 12, 0)
+
+    // Noon to noon crosses a clock change without leaving the day.
+    fun morning(days: Int): Long {
+        val date = localDateParts((noon + days * 86_400L) * 1000)
+        return epochSecondsForLocalDateTime(date.year, date.month, date.day, 8, 0)
+    }
+    // A week on from a Monday itself.
+    val toMonday = (8 - now.weekday) % 7
+    return listOfNotNull(
+        if (now.hour + 3 < 24) {
+            ReminderPreset("scheduled.laterToday", epochSecondsForLocalDateTime(now.year, now.month, now.day, now.hour + 3, 0))
+        } else {
+            null
+        },
+        ReminderPreset("scheduled.tomorrowMorning", morning(1)),
+        if (toMonday != 1) ReminderPreset("scheduled.mondayMorning", morning(if (toMonday == 0) 7 else toMonday)) else null,
+    )
 }

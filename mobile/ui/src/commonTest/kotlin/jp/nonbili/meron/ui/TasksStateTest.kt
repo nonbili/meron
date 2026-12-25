@@ -76,16 +76,52 @@ class TasksStateTest {
         }
 
     @Test
-    fun aSingleListSkipsThePicker() =
+    fun aSingleListIsAskedAboutTooForAReminderInstead() =
         runBlocking {
             val core = RecordingCore()
             core.lists = """[{"id":"only","title":"Only"}]"""
             val state = testState(core, this)
             state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            assertEquals("", core.createdPayload)
+            state.pickMailTaskList("only")
             assertEquals(null, state.pendingTaskThread)
             val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
             assertEquals("only", payload["list_id"]?.jsonPrimitive?.content)
         }
+
+    @Test
+    fun aReminderIsATaskDueThenInAListThatKeepsTheTime() =
+        runBlocking {
+            val core = RecordingCore()
+            core.lists = """[{"id":"list-1","title":"Synced","read_only":true},{"id":"google","title":"My Tasks","provider":"google"},{"id":"only","title":"Only"}]"""
+            val state = testState(core, this)
+            state.activeTaskListId = "google"
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.requestAddMailToTasks(thread)
+            val at = reminderPresets().first().at
+            state.remindOfMail(thread, at)
+            val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
+            assertEquals("only", payload["list_id"]?.jsonPrimitive?.content)
+            assertEquals("thread", payload["thread_id"]?.jsonPrimitive?.content)
+            assertEquals(at.toString(), payload["due_at"]?.jsonPrimitive?.content)
+            assertEquals("true", payload["due_has_time"]?.jsonPrimitive?.content)
+            assertEquals(true, state.status.startsWith("Reminder set for"))
+        }
+
+    @Test
+    fun remindersAreOfferedLaterTodayTomorrowAndOnMonday() {
+        fun offered(
+            day: Int,
+            hour: Int,
+        ) = reminderPresets(epochSecondsForLocalDateTime(2026, 12, day, hour, 30) * 1000).map { preset ->
+            val at = localDateParts(preset.at * 1000)
+            Triple(preset.label.removePrefix("scheduled."), at.day, at.hour)
+        }
+        // December 9 is a Wednesday, 13 a Sunday and 14 a Monday.
+        assertEquals(listOf(Triple("laterToday", 9, 18), Triple("tomorrowMorning", 10, 8), Triple("mondayMorning", 14, 8)), offered(9, 15))
+        assertEquals(listOf(Triple("tomorrowMorning", 14, 8)), offered(13, 21))
+        assertEquals(Triple("mondayMorning", 21, 8), offered(14, 9).last())
+    }
 
     @Test
     fun aThreadWithAnOpenTaskHasItCompletedNotAddedAgain() =
@@ -194,6 +230,9 @@ class TasksStateTest {
             withTimeout(5_000) { second.join() }
             core.forThreadGate?.complete(Unit)
             first.join()
+            assertEquals(1, core.commands.count { it == "tasks.forThread" })
+            state.pickMailTaskList("only")
+            state.pickMailTaskList("only")
             assertEquals(1, core.commands.count { it == "tasks.create" })
         }
 
@@ -222,6 +261,7 @@ class TasksStateTest {
             val state = testState(core, this)
             state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
             assertEquals("", core.setDonePayload)
+            state.pickMailTaskList("only")
             val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
             assertEquals("only", payload["list_id"]?.jsonPrimitive?.content)
         }

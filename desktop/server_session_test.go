@@ -746,7 +746,7 @@ func TestOversizedServerFilesArentKept(t *testing.T) {
 func TestNotificationClicksStayInTheirSignIn(t *testing.T) {
 	f := newFakeMeronServer(t)
 	app, s := openTestServerSession(t, f)
-	thread := "mail-1:INBOX:42"
+	thread := "mail-1#INBOX#42"
 	if got := profileNotificationThread(localProfileID, thread); got != thread {
 		t.Fatalf("this computer's: %q", got)
 	}
@@ -772,6 +772,15 @@ func TestNotificationClicksStayInTheirSignIn(t *testing.T) {
 	clicks := app.consumePendingNotificationClicks()
 	if len(clicks) != 1 || clicks[0]["threadId"] != thread || clicks[0][clickSignIn] != "" {
 		t.Fatalf("on the server: %v", clicks)
+	}
+	// A reminder's: of a task made from mail, and of an event.
+	app.notificationClickMu.Lock()
+	app.notificationClickListened = false
+	app.notificationClickMu.Unlock()
+	app.openThreadFromNotification(reminderNotificationAccount, carried)
+	app.openThreadFromNotification(reminderNotificationAccount, "calendar")
+	if clicks := app.consumePendingNotificationClicks(); len(clicks) != 1 || clicks[0]["threadId"] != thread {
+		t.Fatalf("reminders: %v", clicks)
 	}
 	s.close()
 	if _, ok := clickForOpenProfile(map[string]string{"threadId": thread}); !ok {

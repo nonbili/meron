@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { TaskListMenuItems } from './TaskListMenuItems'
-import { useValue } from '@legendapp/state/react'
+import { TaskOrReminderItems } from './TaskOrReminderItems'
 import { Check, ListChecks, ListPlus } from 'lucide-react'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
@@ -12,7 +11,7 @@ import {
   type Task,
   type TaskList,
 } from '../../states/tasks'
-import { showToast, ui$ } from '../../states/ui'
+import { showToast } from '../../states/ui'
 import { IconButton } from '../button/IconButton'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 
@@ -22,12 +21,11 @@ export const TASK_DONE_FLASH_MS = 1000
 // The conversation header's twin of AddMailToTasksMenu, and a toggle once the
 // thread is filed: lit while the thread has an open task, a press completes it
 // (a tick lights up briefly) and the next one opens that same task again rather
-// than filing a copy. Lists are read on press rather than on mount, so one made
-// in the panel meanwhile is offered; with a single list the press adds straight
-// away, otherwise it asks which.
+// than filing a copy. A thread not filed yet is asked about: which list, or when
+// to be reminded. Lists are read on press rather than on mount, so one made in
+// the panel meanwhile is offered.
 export function AddToTasksButton({ title, account, threadId }: { title: string; account: string; threadId: string }) {
   const { t } = useTranslation()
-  const selectedList = useValue(ui$.activeTaskList)
   const [menu, setMenu] = useState<{ x: number; y: number; lists: TaskList[] } | null>(null)
   const [task, setTask] = useState<Task | null>(null)
   const [flash, setFlash] = useState(false)
@@ -111,9 +109,8 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
       if (current && (await toggle(current, result.lists))) return
       const lists = result.lists.filter((list) => !list.read_only)
       if (shownThread.current !== threadId || !lists.length) return
-      if (lists.length === 1) return await add(lists[0].id)
       const rect = button.getBoundingClientRect()
-      setMenu({ x: rect.right - 200, y: rect.bottom + 8, lists })
+      setMenu({ x: rect.right - 310, y: rect.bottom + 8, lists })
     } finally {
       busy.current = false
     }
@@ -123,7 +120,7 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
   return (
     <>
       <IconButton
-        label={open ? t('tasks.completeThreadTask') : t('tasks.addFromMessage')}
+        label={open ? t('tasks.completeThreadTask') : t('tasks.addOrRemind')}
         active={!!menu}
         aria-pressed={open}
         onClick={(event) => void press(event.currentTarget)}
@@ -143,9 +140,15 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
           onClose={() => setMenu(null)}
           overlay
           overlayClassName="fixed inset-0 z-[60]"
-          className="fixed z-[61] max-h-[calc(100vh-1rem)] w-[200px] overflow-y-auto shadow-xl"
+          className="fixed z-[61] max-h-[calc(100vh-1rem)] w-[310px] overflow-y-auto shadow-xl"
         >
-          <TaskListMenuItems lists={menu.lists} selected={selectedList} onPick={(id) => void add(id)} />
+          <TaskOrReminderItems
+            mail={{ title, account, threadId }}
+            lists={menu.lists}
+            onPick={(id) => void add(id)}
+            close={() => setMenu(null)}
+            onReminded={() => void readTask()}
+          />
         </FloatingContextMenu>
       )}
     </>

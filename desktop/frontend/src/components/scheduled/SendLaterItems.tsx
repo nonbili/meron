@@ -1,11 +1,19 @@
 import { CalendarClock } from 'lucide-react'
 import { MenuItem } from '../menu/MenuItem'
 import { useScheduledTranslation } from './labels'
-import { sendPresets } from './presets'
+import { sendPresets, type SendPreset } from './presets'
 
-/** The send-later rows of a menu: the preset times, and picking one's own
+/** A menu's rows for choosing a time: the presets, and picking one's own
  *  (`onChoose` without a time). */
-export function SendLaterItems({ onChoose }: { onChoose: (time?: number) => void }) {
+export function TimePresetItems({
+  heading,
+  presets,
+  onChoose,
+}: {
+  heading: string
+  presets: SendPreset[]
+  onChoose: (time?: number) => void
+}) {
   const scheduled = useScheduledTranslation()
   const format = new Intl.DateTimeFormat(undefined, {
     weekday: 'short',
@@ -16,8 +24,8 @@ export function SendLaterItems({ onChoose }: { onChoose: (time?: number) => void
   })
   return (
     <>
-      <div className="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold text-secondary">{scheduled('sendLater')}</div>
-      {sendPresets().map((preset) => (
+      <div className="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold text-secondary">{heading}</div>
+      {presets.map((preset) => (
         <MenuItem
           key={preset.key}
           label={scheduled(preset.key)}
@@ -28,4 +36,10 @@ export function SendLaterItems({ onChoose }: { onChoose: (time?: number) => void
       <MenuItem icon={<CalendarClock size={14} />} label={scheduled('pickTime')} onClick={() => onChoose()} />
     </>
   )
+}
+
+/** The send-later rows of a menu. */
+export function SendLaterItems({ onChoose }: { onChoose: (time?: number) => void }) {
+  const scheduled = useScheduledTranslation()
+  return <TimePresetItems heading={scheduled('sendLater')} presets={sendPresets()} onChoose={onChoose} />
 }

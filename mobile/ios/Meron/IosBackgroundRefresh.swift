@@ -45,6 +45,19 @@ func iosNotificationThreadTargetUserInfo(_ target: IosNotificationThreadTarget) 
     ]
 }
 
+/// What a reminder's notification opens when tapped: the mail its task was made
+/// from. Empty for any other, which only opens the app.
+func iosReminderUserInfo(_ reminder: [String: Any]) -> [String: Any] {
+    guard let id = reminder["thread_id"] as? String,
+          let mail = NotificationThreadIdsKt.parseNotificationThreadId(threadId: id) else { return [:] }
+    return iosNotificationThreadTargetUserInfo(IosNotificationThreadTarget(
+        accountId: mail.accountId,
+        folder: mail.folder,
+        threadKey: mail.threadKey,
+        subject: reminder["title"] as? String ?? ""
+    ))
+}
+
 func iosNotificationThreadId(_ target: IosNotificationThreadTarget) -> String {
     // A feed is a thread, keyed by its subscription rather than by folder. Core
     // mints RSS account ids as "rss-<uuid>", the same prefix the desktop bridge
@@ -954,6 +967,7 @@ enum IosReminders {
                     let location = reminder["body"] as? String ?? ""
                     content.body = location.isEmpty ? label : label + " · " + location
                     content.sound = .default
+                    content.userInfo = iosReminderUserInfo(reminder)
                     let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, at.doubleValue - Date().timeIntervalSince1970), repeats: false)
                     center.add(UNNotificationRequest(identifier: prefix + key, content: content, trigger: trigger)) { error in
                         queue.async {

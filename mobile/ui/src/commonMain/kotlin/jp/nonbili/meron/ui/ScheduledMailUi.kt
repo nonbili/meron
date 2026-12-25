@@ -150,6 +150,8 @@ internal fun ScheduledTimeDialog(
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
     initialTime: Long? = null,
+    /** What the time is for, when not for sending mail. */
+    title: String? = null,
 ) {
     // A still-future time to change, or else the first half-hour slot an hour or more away.
     var time by remember {
@@ -159,7 +161,7 @@ internal fun ScheduledTimeDialog(
     var pickingTime by remember { mutableStateOf(false) }
     var invalidTime by remember { mutableStateOf(false) }
     val fields = localDateParts(time * 1000)
-    val action = scheduledText(if (initialTime == null) "sendLater" else "reschedule")
+    val action = title ?: scheduledText(if (initialTime == null) "sendLater" else "reschedule")
 
     MeronAlertDialog(
         onDismissRequest = onDismiss,
@@ -170,7 +172,7 @@ internal fun ScheduledTimeDialog(
                 TextButton(onClick = { pickingTime = true }) { Text(formatDate(time * 1000, DateStyle.Time)) }
                 if (invalidTime) Text(scheduledText("invalidTime"), color = MaterialTheme.colorScheme.error)
                 // A server sends it on time, whatever this device is doing.
-                if (LocalCryptoState.current?.core?.remote == null) Text(scheduledText("timing"))
+                if (title == null && LocalCryptoState.current?.core?.remote == null) Text(scheduledText("timing"))
             }
         },
         confirmButton = {

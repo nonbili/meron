@@ -419,7 +419,7 @@ func (s *serverSession) onEvent(name string, detail any) {
 		// Not withdrawn once read: that asks this computer's store.
 		s.app.deliverNewMail(detail, s.profile.TokenKey)
 	case "reminder.due":
-		s.app.deliverServerReminder(detail)
+		s.app.deliverServerReminder(detail, s.profile.TokenKey)
 	case "chat.arrived", "chat.settled":
 		s.app.handleChatEvent(s.profile.TokenKey, name, detail)
 	case "gateway.streamOpened":

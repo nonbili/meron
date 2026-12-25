@@ -97,7 +97,12 @@ export const tasks$ = observable({
   loading: false,
   /** The task whose editor is open, '' for none. */
   editingId: '',
+  /** The mail whose reminder's time is being picked, null for none. */
+  reminderFor: null as MailToRemind | null,
 })
+
+/** Mail to be reminded of. */
+export type MailToRemind = { title: string; account: string; threadId: string }
 
 // The panel state survives a restart, like the selected board and folder do:
 // a panel you left open is part of how you had the app arranged.
@@ -279,6 +284,43 @@ export async function addTaskFromMessage(input: {
   showToast(t('tasks.addedFromMessage'))
   // The panel is very likely open and showing the list this landed in, so it
   // has to repaint; when it is closed the next open reads fresh anyway.
+  if (ui$.tasksPanelOpen.peek()) await loadTasks(ui$.activeTaskList.peek(), true)
+}
+
+/**
+ * Be reminded of mail at a time, in epoch seconds: a reminder is the thread's
+ * task, due then. An open task it has already is moved to that time rather
+ * than copied. Only a list this device can change that keeps a time of day
+ * will do, which Google Tasks doesn't. The core always keeps one of its own.
+ */
+export async function remindOfMail(mail: MailToRemind, at: number) {
+  if (filingThreads.has(mail.threadId)) return
+  filingThreads.add(mail.threadId)
+  try {
+    const [{ lists }, found] = await Promise.all([
+      loadTaskLists(),
+      invoke<{ tasks?: Task[] }>('tasks.forThread', { thread_id: mail.threadId }),
+    ])
+    const timed = lists.filter((list) => !list.read_only && list.provider !== 'google').map((list) => list.id)
+    const task = found?.tasks?.find((task) => !task.done && timed.includes(task.list_id))
+    const due = { due_at: at, due_has_time: true }
+    if (task) {
+      await invoke('tasks.update', { task_id: task.id, ...due })
+    } else {
+      const selected = ui$.activeTaskList.peek()
+      await invoke('tasks.create', {
+        list_id: timed.includes(selected) ? selected : (timed[0] ?? ''),
+        title: mail.title,
+        account: mail.account,
+        thread_id: mail.threadId,
+        ...due,
+      })
+    }
+  } finally {
+    filingThreads.delete(mail.threadId)
+  }
+  const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(at * 1000)
+  showToast(t('tasks.reminderSet', { time }))
   if (ui$.tasksPanelOpen.peek()) await loadTasks(ui$.activeTaskList.peek(), true)
 }
 

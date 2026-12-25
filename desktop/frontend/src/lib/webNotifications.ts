@@ -16,7 +16,8 @@ export type WebNotification = {
   threadId: string
 }
 
-// A reminder's click only brings Meron to the front (reminders.go).
+// A reminder's click opens the mail its task was made from, and else only
+// brings Meron to the front (reminders.go).
 const REMINDER_ACCOUNT = '__meron_reminder__'
 
 const shown = new Map<string, Notification>()
@@ -95,7 +96,7 @@ export function showWebNotification(n: WebNotification, openThread: (threadId: s
   notification.onclick = () => {
     window.focus()
     notification.close()
-    if (n.account !== REMINDER_ACCOUNT && n.threadId) openThread(n.threadId)
+    if (n.threadId && (n.account !== REMINDER_ACCOUNT || n.threadId.includes('#'))) openThread(n.threadId)
   }
   notification.onclose = () => shown.delete(n.tag)
 }

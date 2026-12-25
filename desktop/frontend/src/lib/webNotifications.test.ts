@@ -70,10 +70,14 @@ it('leaves notifications for other tabs, and any the browser does not allow', ()
   expect(FakeNotification.all).toEqual([])
 })
 
-it("only brings Meron to the front for a reminder's click", () => {
+it('only brings Meron to the front for the click of a reminder of no mail', () => {
   showWebNotification(notice({ account: '__meron_reminder__', threadId: 'calendar' }), open)
   FakeNotification.all[0].onclick?.()
   expect(opened).toEqual([])
+  // One of a task made from mail opens it.
+  showWebNotification(notice({ account: '__meron_reminder__', threadId: 'ada#INBOX#t.cm9vdA' }), open)
+  FakeNotification.all[1].onclick?.()
+  expect(opened).toEqual(['ada#INBOX#t.cm9vdA'])
 })
 
 it('closes a notification once its mail is read', () => {

@@ -1,14 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { TaskListMenuItems } from './TaskListMenuItems'
-import { useValue } from '@legendapp/state/react'
 import { ChevronRight, ListPlus } from 'lucide-react'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
 import { addTaskFromMessage, loadTaskLists, type TaskList } from '../../states/tasks'
-import { showToast, ui$ } from '../../states/ui'
+import { showToast } from '../../states/ui'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
+import { flyoutClass, useFlyoutPosition } from '../threads/ThreadMoveCopyItems'
+import { TaskOrReminderItems } from './TaskOrReminderItems'
 
+const FLYOUT_WIDTH = 310
+// Long enough to cross the gap to the flyout, whose edge the row doesn't touch.
+const CLOSE_DELAY_MS = 200
+
+/** A mail thread menu's one row for both tasks and reminders: its flyout has
+ *  the lists to add the mail to, and times to be reminded of it. */
 export function AddMailToTasksMenu({
   title,
   account,
@@ -21,10 +27,11 @@ export function AddMailToTasksMenu({
   onAdded: () => void
 }) {
   const { t } = useTranslation()
-  const selectedList = useValue(ui$.activeTaskList)
   const [lists, setLists] = useState<TaskList[]>([])
-  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const anchorRef = useRef<HTMLDivElement>(null)
+  const position = useFlyoutPosition(open, anchorRef, FLYOUT_WIDTH)
+  const closing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => {
     let active = true
     void loadTaskLists()
@@ -34,14 +41,10 @@ export function AddMailToTasksMenu({
       .catch(() => {})
     return () => {
       active = false
+      clearTimeout(closing.current)
     }
   }, [])
 
-  function open() {
-    const rect = ref.current?.getBoundingClientRect()
-    if (lists.length < 2 || !rect) return
-    setAnchor({ x: rect.right + 204 > window.innerWidth ? rect.left - 200 : rect.right, y: rect.top })
-  }
   function pick(listId: string) {
     onAdded()
     void addTaskFromMessage({ title, account, threadId, listId }).catch((error) => {
@@ -50,23 +53,32 @@ export function AddMailToTasksMenu({
   }
 
   return (
-    <div ref={ref} onMouseEnter={open} onMouseLeave={() => setAnchor(null)}>
+    <div
+      ref={anchorRef}
+      onMouseEnter={() => {
+        clearTimeout(closing.current)
+        setOpen(lists.length > 0)
+      }}
+      onMouseLeave={() => {
+        closing.current = setTimeout(() => setOpen(false), CLOSE_DELAY_MS)
+      }}
+    >
       <MenuItem
         icon={<ListPlus size={13} className="text-secondary" />}
-        label={t('tasks.addFromMessage')}
+        label={t('tasks.addOrRemind')}
         disabled={!lists.length}
-        submenuOpen={lists.length > 1 ? anchor !== null : undefined}
-        trailing={lists.length > 1 ? <ChevronRight size={13} /> : undefined}
-        onClick={() => (lists.length === 1 ? pick(lists[0].id) : open())}
+        submenuOpen={open}
+        trailing={<ChevronRight size={13} className="text-secondary" />}
+        onClick={() => setOpen(true)}
       />
-      {anchor && (
+      {open && position && (
         <FloatingContextMenu
-          x={anchor.x}
-          y={anchor.y}
+          x={position.x}
+          y={position.y}
           dataAttribute="data-thread-context-menu"
-          className="fixed z-[51] max-h-[calc(100vh-1rem)] w-[200px] overflow-y-auto shadow-xl"
+          className={`${flyoutClass} w-[310px]`}
         >
-          <TaskListMenuItems lists={lists} selected={selectedList} onPick={pick} />
+          <TaskOrReminderItems mail={{ title, account, threadId }} lists={lists} onPick={pick} close={onAdded} />
         </FloatingContextMenu>
       )}
     </div>

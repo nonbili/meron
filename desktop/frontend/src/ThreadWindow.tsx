@@ -14,6 +14,7 @@ import { CertificateTrustDialog } from './components/dialog/CertificateTrustDial
 import { configurationRefresh } from './lib/configurationRefresh'
 import { CONVERSATION_PAGE_SIZE } from './lib/pagination'
 import { TagDialog } from './components/dialog/TagDialog'
+import { ReminderTimeDialog } from './components/tasks/TaskOrReminderItems'
 import { invoke, invokeRetryingTimeout } from './lib/bridge'
 import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i18n'
 import { isMac, setWindowShortcuts, type Chord } from './lib/shortcuts'
@@ -495,6 +496,7 @@ export function ThreadWindow({ session }: { session: string }) {
       <KeyLookupDialog />
       <CertificateTrustDialog />
       {tagThreadId && <TagDialog threadId={tagThreadId} />}
+      <ReminderTimeDialog />
     </main>
   )
 }

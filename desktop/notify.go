@@ -358,8 +358,8 @@ func (a *App) openThreadFromNotification(account, threadID string) {
 	}
 	a.logf("notification clicked: account=%s, threadID=%s", account, threadID)
 	a.showMainWindow()
-	// Reminder targets use the same native activation path to focus the app.
-	if account == reminderNotificationAccount {
+	// A reminder of no mail uses the same native activation path to focus the app.
+	if account == reminderNotificationAccount && !reminderOpensMail(threadID) {
 		return
 	}
 	if click, ok := clickForOpenProfile(detail); ok {
@@ -395,7 +395,8 @@ func clickForOpenProfile(detail map[string]string) (map[string]string, bool) {
 
 // consumePendingNotificationClicks hands the frontend the clicks that came
 // before it listened, once it does: later clicks reach it as events.
-// A reminder's click only shows the window, so it is not handed on.
+// The click of a reminder of no mail only shows the window, so it is not
+// handed on.
 func (a *App) consumePendingNotificationClicks() []map[string]string {
 	a.notificationClickMu.Lock()
 	a.notificationClickListened = true
@@ -404,7 +405,7 @@ func (a *App) consumePendingNotificationClicks() []map[string]string {
 	a.notificationClickMu.Unlock()
 	clicks := []map[string]string{}
 	for _, detail := range pending {
-		if click, ok := clickForOpenProfile(detail); ok && detail["account"] != reminderNotificationAccount {
+		if click, ok := clickForOpenProfile(detail); ok && (detail["account"] != reminderNotificationAccount || reminderOpensMail(detail["threadId"])) {
 			detail = click
 			clicks = append(clicks, detail)
 		}

@@ -13,6 +13,7 @@ const labels = {
   reschedule: 'Reschedule',
   date: 'Date',
   time: 'Time',
+  laterToday: 'Later today',
   invalidTime: 'Choose a valid time in the future.',
   timing:
     'Meron sends at the scheduled time if it’s running and online. Otherwise, it sends the next time it’s running and online.',

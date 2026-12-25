@@ -52,7 +52,7 @@ internal enum class ConversationToolbarAction(
     Spam("spam", Icons.Filled.Report, "threads.actions.markAsSpam"),
     Delete("delete", Icons.Filled.Delete, "buttons.delete"),
     Tags("tags", Icons.Filled.Sell, "tags.title"),
-    Tasks("tasks", Icons.AutoMirrored.Filled.PlaylistAdd, "tasks.addFromMessage"),
+    Tasks("tasks", Icons.AutoMirrored.Filled.PlaylistAdd, "tasks.addOrRemind"),
     Star("star", Icons.Filled.Star, "chat.star"),
     Search("search", Icons.Filled.Search, "chat.searchThread"),
     MoveTo("moveTo", Icons.Outlined.FolderOpen, "threads.actions.moveTo"),

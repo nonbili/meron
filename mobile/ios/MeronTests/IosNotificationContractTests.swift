@@ -173,6 +173,15 @@ final class IosNotificationContractTests: XCTestCase {
         XCTAssertNil(iosTrackedNotification(identifier: "meron-reminder:event:1", userInfo: content.userInfo))
     }
 
+    func testReminderOfMailOpensItsConversation() throws {
+        let info = iosReminderUserInfo(["title": "Lunch?", "thread_id": "acct#INBOX#42"])
+        let target = try XCTUnwrap(iosNotificationThreadTarget(userInfo: info))
+        XCTAssertEqual(target.accountId, "acct")
+        XCTAssertEqual(target.folder, "INBOX")
+        XCTAssertEqual(target.threadKey, "uid:42")
+        XCTAssertNil(iosNotificationThreadTarget(userInfo: iosReminderUserInfo(["title": "Standup"])))
+    }
+
     func testBatchNotificationIsWithdrawnOnlyOnceAllItsMailIsRead() {
         let first = IosStoreMessage(folder: "INBOX", messageId: "41")
         let second = IosStoreMessage(folder: "INBOX", messageId: "42")

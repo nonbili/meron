@@ -132,7 +132,8 @@ function noteReminder(key) {
 
 // A task's or an event's reminder, worded as the desktop app's
 // (reminders.go): its title, and which of the two with the event's place. A
-// click only brings Meron to the front.
+// click opens the mail a task was made from, and else only brings Meron to
+// the front.
 async function showReminder(detail, user, pushed) {
   if (!detail || typeof detail !== 'object' || typeof detail.key !== 'string') return
   const stored = await storedLabels()
@@ -147,7 +148,7 @@ async function showReminder(detail, user, pushed) {
     body: place ? `${kind} · ${place}` : kind,
     // One, pushed or heard by however many tabs.
     tag: `meron-reminder-${detail.key}`,
-    data: { threadId: '', user },
+    data: { threadId: typeof detail.thread_id === 'string' ? detail.thread_id : '', user },
   }
   if (l.icon) options.icon = l.icon
   await self.registration.showNotification(typeof detail.title === 'string' ? detail.title : '', options)
