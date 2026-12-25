@@ -861,7 +861,8 @@ it('forwards a message to a chat that takes it', async () => {
   await view.findByText('it broke')
   delete answers['chat.forward']
   fireEvent.click(within(list).getByRole('button', { name: /Old friends/ }))
-  await waitFor(() => expect(view.queryByRole('list', { name: 'Forward to' })).toBeNull())
+  // Counted: an element that is still there would be printed whole, which takes seconds.
+  await waitFor(() => expect(view.queryAllByRole('list', { name: 'Forward to' }).length).toBe(0))
   const params = { account_id: 'a1', message_id: 11, to_account_id: 'a1', to_chat_id: 4 }
   expect(called('chat.forward')).toEqual([params, params])
 })
@@ -1479,23 +1480,29 @@ it('puts an emoji where the caret is', async () => {
   fireEvent.change(await view.findByRole('textbox', { name: 'Search emoji' }), { target: { value: 'rowing' } })
   fireEvent.click(await view.findByRole('button', { name: 'Emoji 🚣' }))
   await waitFor(() => expect(input.value).toBe('hi🚣 Bob'))
-  expect(view.queryByRole('textbox', { name: 'Search emoji' })).toBeNull()
   fireEvent.keyDown(input, { key: 'Enter' })
   await waitFor(() => expect(called('chat.send')[0]?.text).toBe('hi🚣 Bob'))
 })
 
-it('keeps the emoji open for another with Shift', async () => {
+it('keeps the emoji open for another', async () => {
   const view = await openBob()
   const input = view.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
   fireEvent.click(view.getByRole('button', { name: 'Emoji' }))
   fireEvent.change(await view.findByRole('textbox', { name: 'Search emoji' }), { target: { value: 'rowing' } })
   const boat = await view.findByRole('button', { name: 'Emoji 🚣' })
-  fireEvent.click(boat, { shiftKey: true })
+  fireEvent.click(boat, { detail: 1 })
   await waitFor(() => expect(input.value).toBe('🚣'))
   await new Promise((resolve) => requestAnimationFrame(resolve))
-  fireEvent.click(boat)
+  // What is typed next looks for another.
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Search emoji')
+  boat.focus()
+  fireEvent.click(boat, { detail: 0 })
   await waitFor(() => expect(input.value).toBe('🚣🚣'))
-  expect(view.queryByRole('textbox', { name: 'Search emoji' })).toBeNull()
+  // From the keyboard, the same can be put in again.
+  expect(document.activeElement).toBe(boat)
+  fireEvent.keyDown(boat, { key: 'Escape' })
+  await waitFor(() => expect(view.queryAllByRole('textbox', { name: 'Search emoji' }).length).toBe(0))
+  expect(document.activeElement).toBe(input)
 })
 
 it('goes through the menu of the composer with the keyboard', async () => {

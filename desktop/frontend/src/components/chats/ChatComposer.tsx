@@ -98,10 +98,11 @@ export function ChatComposer({
       element.setRangeText(words, start, end, 'end')
       change(element.value)
     }
-    // Once the new text is shown, unless more was typed by then.
+    // Once the new text is shown, unless more was typed by then. Not once the
+    // focus went on, to the emoji still open: some WebKits would take it back.
     const changed = element.value
     requestAnimationFrame(() => {
-      if (element.value === changed) element.setSelectionRange(...select)
+      if (element.value === changed && document.activeElement === element) element.setSelectionRange(...select)
     })
   }
 
@@ -318,7 +319,9 @@ export function ChatComposer({
           aria-expanded={!!emojiAt}
           onClick={(event) => {
             const box = event.currentTarget.getBoundingClientRect()
-            setEmojiAt({ x: box.left, y: box.top - 4 })
+            // Above the text, to see it get there.
+            const top = input.current?.getBoundingClientRect().top ?? box.top
+            setEmojiAt({ x: box.left, y: top - 12 })
           }}
         />
         <div className="ml-auto">
@@ -338,13 +341,7 @@ export function ChatComposer({
           overlay
           className="fixed z-50 max-h-[calc(100vh-1rem)] overflow-y-auto shadow-xl"
         >
-          <EmojiPicker
-            label={label('emoji')}
-            note={label('emojiNote')}
-            several
-            onClose={closeEmoji}
-            onPick={putEmoji}
-          />
+          <EmojiPicker label={label('emoji')} stays onClose={closeEmoji} onPick={putEmoji} />
         </FloatingContextMenu>
       )}
     </ComposerBox>

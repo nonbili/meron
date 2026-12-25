@@ -36,7 +36,7 @@ export function EmojiPicker({
   taken = NONE,
   note,
   onClose,
-  several = false,
+  stays = false,
   onPick,
 }: {
   /** What picking one does. */
@@ -45,8 +45,8 @@ export function EmojiPicker({
   taken?: string[]
   note?: string
   onClose: () => void
-  /** Whether a click with Shift leaves it open, for another. */
-  several?: boolean
+  /** Whether it stays open for another. */
+  stays?: boolean
   onPick: (emoji: string) => void
 }) {
   const { t } = useTranslation()
@@ -54,6 +54,7 @@ export function EmojiPicker({
   const [query, setQuery] = useState('')
   // As it was when opened: nothing moves under the pointer on picking several.
   const [recent] = useState(() => recentReactions$.peek())
+  const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   // The section at the top of the list, whose tab is lit.
   const [current, setCurrent] = useState('')
@@ -98,10 +99,16 @@ export function EmojiPicker({
     setCurrent(id)
   }
 
-  const pick = (emoji: string, stay = false) => {
-    if (!stay) onClose()
+  const pick = (emoji: string, byKeyboard = false) => {
+    if (!stays) onClose()
     rememberReaction(emoji)
+    const focused = document.activeElement as HTMLElement | null
     onPick(emoji)
+    if (!stays) return
+    // What it is put in took the focus. Typing goes on to look for another,
+    // also after a click on a button, which Space would else press again.
+    const back = byKeyboard ? focused : search.current
+    back?.focus()
   }
   const grid = (emoji: string[]) => (
     <div className="grid w-[20.75rem] max-w-full grid-cols-9 gap-1">
@@ -115,7 +122,7 @@ export function EmojiPicker({
             aria-pressed={reacted}
             title={names.get(item)}
             aria-label={`${label} ${item}`}
-            onClick={(event) => pick(item, several && event.shiftKey)}
+            onClick={(event) => pick(item, event.detail === 0)}
             className={`flex h-8 w-8 items-center justify-center rounded-lg text-lg ${
               reacted ? 'bg-accent/15' : 'cursor-pointer hover:bg-hover'
             }`}
@@ -147,6 +154,7 @@ export function EmojiPicker({
       <div className="relative">
         <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-secondary" />
         <input
+          ref={search}
           autoFocus
           type="text"
           value={query}

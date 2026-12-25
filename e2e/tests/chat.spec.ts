@@ -245,11 +245,21 @@ test('writes and reacts with any emoji', async ({ page }) => {
   await shot('picker')
   await search.fill('rowing')
   const boat = page.getByRole('button', { name: 'Emoji 🚣', exact: true })
-  await boat.click({ modifiers: ['Shift'] })
+  await boat.click()
+  await expect(input).toHaveValue('🚣Who is in?')
+  // What is typed next looks for another, rather than going into the message.
+  // Not only at once: the caret is put back a moment later.
+  await page.waitForTimeout(500)
+  await expect(search).toBeFocused()
+  await page.keyboard.type(' ')
+  await expect(search).toHaveValue('rowing ')
   await expect(input).toHaveValue('🚣Who is in?')
   await boat.click()
   await expect(input).toHaveValue('🚣🚣Who is in?')
+  await shot('picked')
+  await page.keyboard.press('Escape')
   await expect(search).toHaveCount(0)
+  await expect(input).toBeFocused()
   await input.press('Enter')
   await expect.poll(() => bodies(room)).toEqual(['🚣🚣Who is in?'])
 
