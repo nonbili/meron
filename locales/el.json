@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Τυπογραφία",
   "settings.shareSyncLog": "Κοινή χρήση αρχείου καταγραφής συγχρονισμού",
   "settings.shareSyncLogHint": "Εξαγωγή πρόσφατης δραστηριότητας συγχρονισμού παρασκηνίου για αντιμετώπιση προβλημάτων",
+  "settings.sideNav.showAllChats": "Εμφάνιση όλων των συνομιλιών",
   "settings.sideNav.showCalendar": "Εμφάνιση ημερολογίου",
   "settings.sideNav.showUnifiedInbox": "Εμφάνιση ενοποιημένων εισερχομένων",
   "settings.signature.accountHint": "Χρησιμοποιήστε την υπογραφή της εφαρμογής, καμία υπογραφή ή γράψτε μία μόνο για αυτόν τον λογαριασμό.",

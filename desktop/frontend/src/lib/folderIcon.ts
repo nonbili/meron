@@ -5,6 +5,8 @@ import {
   Inbox,
   Mailbox,
   Mails,
+  MessageCircle,
+  MessagesSquare,
   OctagonAlert,
   Send,
   StickyNote,
@@ -13,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { Folder } from '../types'
+import { ALL_CHATS, isChatSource, isSingleChat } from './chatSources'
 
 const ROLE_ICONS: Record<string, LucideIcon> = {
   inbox: Inbox,
@@ -57,10 +60,15 @@ const NAME_ICONS: Record<string, LucideIcon> = {
 
 /**
  * Icon for a folder: its special-use role when the server advertises one,
- * otherwise a guess from the folder's own name, otherwise a plain folder.
+ * otherwise a guess from the folder's own name, otherwise a plain folder. What
+ * is picked of a chat account has its own, whatever its name.
  */
-export function folderIcon(folder?: Pick<Folder, 'id' | 'name' | 'role'> | null): LucideIcon {
+export function folderIcon(folder?: Pick<Folder, 'id' | 'name' | 'role' | 'account_id'> | null): LucideIcon {
   if (!folder) return FolderGeneric
+  if (isChatSource(folder.account_id ?? '')) {
+    if (folder.id === ALL_CHATS) return MessagesSquare
+    return isSingleChat(folder.id) ? MessageCircle : FolderGeneric
+  }
   const byRole = folder.role && ROLE_ICONS[folder.role.toLowerCase()]
   if (byRole) return byRole
   // Hierarchical ids arrive as full paths ("INBOX.Sent", "[Gmail]/Trash"); only

@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Шрифти та розміри",
   "settings.shareSyncLog": "Поділитися журналом синхронізації",
   "settings.shareSyncLogHint": "Надіслати журнал для діагностики проблем синхронізації",
+  "settings.sideNav.showAllChats": "Показувати всі чати",
   "settings.sideNav.showCalendar": "Показувати календар у навігації",
   "settings.sideNav.showUnifiedInbox": "Показувати об'єднані вхідні",
   "settings.signature.accountHint": "Налаштувати персональний підпис для цього облікового запису",

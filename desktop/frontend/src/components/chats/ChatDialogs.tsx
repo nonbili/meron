@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChatAccount, ChatVerifyStep } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
-import { canCompare, chatKey, chats$, joinChat, listedAccount } from '../../states/chats'
+import { canCompare, chats$, joinChat, listedAccount } from '../../states/chats'
 import { showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { Field, SelectInput } from '../field/Field'
 import { Form } from '../field/Form'
-import { MembersDialog, PersonDialog } from './ChatPeople'
+import { PersonDialog } from './ChatPeople'
 import { ForwardDialog } from './ForwardDialog'
 import { Problem, Shell } from './Shell'
 import { serviceName, useChatLabels } from './labels'
@@ -228,14 +228,12 @@ function VerifyDialog({ account }: { account: ChatAccount }) {
 export function ChatDialogs() {
   const joining = useValue(chats$.joining)
   const verifying = useValue(chats$.verifying)
-  const members = useValue(chats$.members)
   const person = useValue(chats$.person)
   const forwarding = useValue(chats$.forwarding)
   const account = useValue(chats$.accounts).find(({ id }) => id === verifying)
   return (
     <>
       {joining && <JoinDialog />}
-      {members && <MembersDialog key={chatKey(members)} chat={members} />}
       {person && <PersonDialog key={`${person.account_id}:${person.actor}`} person={person} />}
       {forwarding && <ForwardDialog key={forwarding.message.id} forwarding={forwarding} />}
       {account && <VerifyDialog key={account.id} account={account} />}

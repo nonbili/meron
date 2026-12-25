@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Tipografía",
   "settings.shareSyncLog": "Compartir registro de sincronización",
   "settings.shareSyncLogHint": "Exportar la actividad reciente de sincronización en segundo plano para solucionar problemas",
+  "settings.sideNav.showAllChats": "Mostrar todos los chats",
   "settings.sideNav.showCalendar": "Mostrar calendario",
   "settings.sideNav.showUnifiedInbox": "Mostrar bandeja de entrada unificada",
   "settings.signature.accountHint": "Usa la firma de la aplicación, no envíes ninguna o escribe una solo para esta cuenta.",

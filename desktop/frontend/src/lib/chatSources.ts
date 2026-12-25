@@ -16,12 +16,15 @@ export const isChatSource = (accountId: string) => accountId.startsWith(PREFIX)
 /** The chat account a source is of, or empty for one of mail. */
 export const chatAccountOf = (accountId: string) => (isChatSource(accountId) ? accountId.slice(PREFIX.length) : '')
 
+/** Whether a source's folder is one chat, rather than all of them or a space. */
+export const isSingleChat = (folderId: string) => folderId.startsWith(ONE)
+
 /** What a source lists, in the order of `chats`. */
 export function chatsIn({ accountId, folderId }: ChatSource, chats: Chat[], folders: ChatFolder[]): Chat[] {
   const account = chatAccountOf(accountId)
   const own = chats.filter((chat) => chat.account_id === account)
   if (folderId === ALL_CHATS) return own
-  if (folderId.startsWith(ONE)) return own.filter((chat) => `${ONE}${chat.id}` === folderId)
+  if (isSingleChat(folderId)) return own.filter((chat) => `${ONE}${chat.id}` === folderId)
   const space = folders.find((folder) => folder.account_id === account && `${SPACE}${folder.id}` === folderId)
   return own.filter((chat) => space?.chat_ids.includes(chat.id))
 }

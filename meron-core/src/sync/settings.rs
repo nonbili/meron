@@ -140,6 +140,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "session_task_list",
     "session_tasks_panel",
     "shortcut_overrides",
+    "show_all_chats_in_sidenav",
     "show_calendar_in_sidenav",
     "show_taskbar_unread_badge",
     "show_unified_inbox_in_sidenav",

@@ -16,7 +16,7 @@ import {
 import { drafts$, forgetDrafts, SAVE_AFTER_MS } from '../../states/chatDrafts'
 import { attached$, detachFromChat, downloads$, fileKey } from '../../states/chatFiles'
 import { accounts$ } from '../../states/accounts'
-import { moveRailAccount, railAccounts, railItems } from '../../states/rail'
+import { moveRailAccount, railAccounts, railItems, railOffersAllChats } from '../../states/rail'
 import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
 import type { Account } from '../../types'
@@ -183,7 +183,8 @@ afterEach(() => {
     adding: null,
     person: null,
     forwarding: null,
-    members: null,
+    members: '',
+    markingAll: false,
     returning: false,
     leaving: {},
     changes: 0,
@@ -197,6 +198,7 @@ afterEach(() => {
   accounts$.set([])
   settings$.hiddenSideNavAccounts.set([])
   settings$.sideNavAccountOrder.set([])
+  settings$.showAllChatsInSideNav.set(true)
   settings$.showUnreadAccountBadge.set(false)
 })
 
@@ -556,14 +558,52 @@ it('lists who is in a group, and asks again where that is not everybody', async 
   expect(view.queryByText('Ada (You)')).toBeNull()
   fireEvent.click(view.getByText('bob_b'))
   expect(chats$.person.peek()).toMatchObject({ actor: 'u5', handle: 'bob_b' })
-  act(() => chats$.assign({ person: null, members: null }))
+  act(() => chats$.person.set(null))
   expect(called('chat.members')).toHaveLength(1)
+  // It is a pane beside the chat, which its button and Escape close.
+  expect(view.queryByRole('dialog')).toBeNull()
+  expect(view.getByTitle('Members').getAttribute('aria-expanded')).toBe('true')
+  fireEvent.keyDown(window, { key: 'Escape' })
+  await waitFor(() => expect(!!view.queryByRole('searchbox', { name: 'Search members' })).toBe(false))
 
   complete = false
   fireEvent.click(view.getByTitle('Members'))
   expect(await view.findByText(/Not everyone/)).toBeTruthy()
   fireEvent.change(view.getByRole('searchbox', { name: 'Search members' }), { target: { value: 'zoe' } })
   expect(await view.findByText('Zoe')).toBeTruthy()
+
+  // Another chat doesn't have it open, and a row's menu opens both.
+  fireEvent.click(view.getByRole('button', { name: /^B.*Bob/ }))
+  await waitFor(() => expect(chats$.selected.peek()).toBe('a1:1'))
+  expect(chats$.members.peek()).toBe('')
+  fireEvent.contextMenu(view.getByRole('button', { name: /Garden/ }))
+  fireEvent.click(await view.findByRole('button', { name: 'Members' }))
+  expect(chats$.selected.peek()).toBe('a1:2')
+  expect(await view.findByRole('searchbox', { name: 'Search members' })).toBeTruthy()
+})
+
+it('has a menu on the tile of all chats', async () => {
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [{ ...account, can_join: true }, work] })
+  answers['chat.list'] = () => ({
+    chats: [chat(1, 'Bob', { unread: 1 }), chat(2, 'Garden', { account_id: 'a2', unread: 2 })],
+  })
+  stop = watchChats()
+  const view = render(<SideNav />)
+  const tile = await view.findByRole('button', { name: 'Chats' })
+  await waitFor(() => expect(chats$.list.peek()).toHaveLength(2))
+  fireEvent.contextMenu(tile)
+  fireEvent.click(await view.findByText('Mark all as read'))
+  await waitFor(() => expect(called('chat.markRead').map(({ account_id }) => account_id)).toEqual(['a1', 'a2']))
+  fireEvent.contextMenu(tile)
+  fireEvent.click(await view.findByText('New chat'))
+  expect(chats$.joining.peek()).toBe(true)
+  expect(ui$.chatsOpen.peek()).toBe(true)
+  fireEvent.contextMenu(tile)
+  expect(await view.findByText('Chat accounts')).toBeTruthy()
+  fireEvent.click(view.getByText('Hide from side navigation'))
+  expect(!!view.queryByRole('button', { name: 'Chats' })).toBe(false)
+  expect(railItems().some(({ kind }) => kind === 'chats')).toBe(false)
+  expect(railOffersAllChats()).toBe(true)
 })
 
 it('opens and copies a link from its menu', async () => {

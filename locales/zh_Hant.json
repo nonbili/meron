@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "字型與字級",
   "settings.shareSyncLog": "分享同步紀錄",
   "settings.shareSyncLogHint": "匯出最近的背景同步活動以進行疑難排解",
+  "settings.sideNav.showAllChats": "顯示所有聊天",
   "settings.sideNav.showCalendar": "顯示行事曆",
   "settings.sideNav.showUnifiedInbox": "顯示統一收件匣",
   "settings.signature.accountHint": "使用應用程式簽名檔、不使用簽名檔，或為此帳戶單獨撰寫。",

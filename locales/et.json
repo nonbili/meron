@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Tüpograafia",
   "settings.shareSyncLog": "Jaga sünkroonimise logi",
   "settings.shareSyncLogHint": "Ekspordi hiljutine taustsünkroonimise tegevus tõrkeotsinguks",
+  "settings.sideNav.showAllChats": "Näita kõiki vestlusi",
   "settings.sideNav.showCalendar": "Näita kalendrit",
   "settings.sideNav.showUnifiedInbox": "Näita ühendatud postkasti",
   "settings.signature.accountHint": "Kasuta rakenduse allkirja, ära saada ühtegi või kirjuta ainult sellele kontole oma allkiri.",

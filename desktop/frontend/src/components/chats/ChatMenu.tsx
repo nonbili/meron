@@ -2,21 +2,21 @@ import { useValue } from '@legendapp/state/react'
 import { Archive, ArchiveRestore, Bell, BellOff, LogOut, Pin, PinOff, Users, type LucideIcon } from 'lucide-react'
 import { useState, type MouseEvent } from 'react'
 import type { Chat } from '../../generated/protocol'
-import { chats$, confirmLeaveChat, hasMembers, setChat } from '../../states/chats'
+import { chats$, confirmLeaveChat, hasMembers, openChat, setChat, showMembers } from '../../states/chats'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { useChatLabels } from './labels'
 
 /** What can be done with a chat as a whole: `open` shows it at an event, and
- *  is missing where there is nothing to do. */
-export function useChatMenu(chat: Chat | undefined) {
+ *  is missing where there is nothing to do. `onOpen` opens the chat. */
+export function useChatMenu(chat: Chat | undefined, onOpen: (chat: Chat) => unknown = openChat) {
   const label = useChatLabels()
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const account = useValue(() => chats$.accounts.get().find(({ id }) => id === chat?.account_id))
   if (!chat || !account || chat.invited) return { open: undefined, menu: null }
 
   const items: [LucideIcon, string, () => void, boolean?][] = []
-  if (hasMembers(chat)) items.push([Users, label('members'), () => chats$.members.set(chat)])
+  if (hasMembers(chat)) items.push([Users, label('members'), () => showMembers(chat, onOpen)])
   // Who left hears no more of it.
   if (account.can_mute && chat.joined)
     items.push(

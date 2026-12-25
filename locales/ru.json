@@ -1782,6 +1782,7 @@
   "settings.sections.typography": "Шрифты",
   "settings.shareSyncLog": "Поделиться журналом синхронизации",
   "settings.shareSyncLogHint": "Экспорт журнала последних фоновых синхронизаций для диагностики",
+  "settings.sideNav.showAllChats": "Показывать все чаты",
   "settings.sideNav.showCalendar": "Показывать календарь",
   "settings.sideNav.showUnifiedInbox": "Показывать общие входящие",
   "settings.signature.accountHint": "Используйте подпись приложения, отключите её или создайте отдельную для этого аккаунта.",

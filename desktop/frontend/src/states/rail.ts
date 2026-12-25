@@ -29,13 +29,16 @@ export function railAccounts(): RailAccount[] {
   return orderedAccounts().filter(({ id }) => !hidden.has(id))
 }
 
-/** Whether the rail has a tile for all chats: with several accounts, or where
- *  one has no tile of its own. */
-export function railShowsAllChats(): boolean {
+/** Whether a tile for all chats has a use: with several accounts, or where one
+ *  has no tile of its own. */
+export function railOffersAllChats(): boolean {
   const accounts = chats$.accounts.get()
   const hidden = settings$.hiddenSideNavAccounts.get()
   return accounts.length > 1 || accounts.some(({ id }) => hidden.includes(id))
 }
+
+/** Whether the rail has that tile, which the user can hide. */
+export const railShowsAllChats = () => settings$.showAllChatsInSideNav.get() && railOffersAllChats()
 
 /** Move a shown account to where another is. */
 export function moveRailAccount(id: string, overId: string) {

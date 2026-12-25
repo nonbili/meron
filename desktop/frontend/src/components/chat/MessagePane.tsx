@@ -16,6 +16,7 @@ import { ensureThreadData, retainThreadData, threadData$ } from '../../states/th
 import { ConversationViewContext, useConversationState, useConversationView } from './conversationView'
 import { Gallery } from './Gallery'
 import { ConversationDetailsPanel } from './ConversationDetailsPanel'
+import { DetailsPane } from './DetailsPane'
 import { EmptyState } from '../empty-state/EmptyState'
 import { QuickReplyComposer } from './QuickReplyComposer'
 import { ConversationActionBar } from './ActionBar'
@@ -40,7 +41,6 @@ import {
 } from './useConversationScroll'
 import { COMPOSER_OVERLAP_VAR } from './conversationScroll'
 import { ArrowRight } from 'lucide-react'
-import { PANE_ANIMATION_MS, usePresence } from '../../lib/usePresence'
 import { wallpaperCss } from '../../lib/wallpapers'
 import { clearMediaSession } from '../../lib/mediaSession'
 import { openCorrespondentMail } from '../../states/kanban'
@@ -230,9 +230,6 @@ function ConversationPane({
       void loadThread(activeThreadId)
   }, [active, activeThreadId])
   const detailsOpen = !!activeThread && active && mediaOpen
-  // Slides open and shut beside the conversation on a wide window (index.css,
-  // .details-slide), like the board's conversation pane.
-  const detailsPhase = usePresence(detailsOpen, PANE_ANIMATION_MS)
 
   const activeAccount = activeThread
     ? accounts.find((account) => account.id === activeThread.account_id)
@@ -469,17 +466,8 @@ function ConversationPane({
           </div>
         </section>
 
-        {activeThread && detailsPhase !== 'closed' && (
-          <div
-            data-pane-phase={detailsPhase}
-            className={`details-slide${
-              detailsPhase === 'entering'
-                ? ' animate-pane-open'
-                : detailsPhase === 'exiting'
-                  ? ' animate-pane-close'
-                  : ''
-            }`}
-          >
+        <DetailsPane open={detailsOpen} onClose={() => thread$.mediaOpen.set(false)}>
+          {activeThread && (
             <ConversationDetailsPanel
               media={mediaItems}
               files={fileItems}
@@ -501,10 +489,9 @@ function ConversationPane({
                 openCorrespondentMail(activeThread.account_id, activeThread.folder_id, person.email)
               }
               onClose={() => thread$.mediaOpen.set(false)}
-              closing={detailsPhase === 'exiting'}
             />
-          </div>
-        )}
+          )}
+        </DetailsPane>
       </div>
 
       {active && galleryIndex !== null && galleryItems[galleryIndex] && (

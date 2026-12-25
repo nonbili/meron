@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "字体与字号",
   "settings.shareSyncLog": "分享同步日志",
   "settings.shareSyncLogHint": "导出最近的后台同步活动以进行故障排查",
+  "settings.sideNav.showAllChats": "显示所有聊天",
   "settings.sideNav.showCalendar": "显示日历",
   "settings.sideNav.showUnifiedInbox": "显示统一收件箱",
   "settings.signature.accountHint": "使用应用签名、不使用签名，或为该账户单独撰写签名。",

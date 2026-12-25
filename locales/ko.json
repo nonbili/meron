@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "글꼴과 크기",
   "settings.shareSyncLog": "동기화 로그 공유",
   "settings.shareSyncLogHint": "문제 해결을 위해 최근 백그라운드 동기화 활동 내보내기",
+  "settings.sideNav.showAllChats": "모든 채팅 표시",
   "settings.sideNav.showCalendar": "캘린더 표시",
   "settings.sideNav.showUnifiedInbox": "통합 받은 편지함 표시",
   "settings.signature.accountHint": "앱 서명을 사용하거나, 서명을 넣지 않거나, 이 계정 전용 서명을 작성합니다.",

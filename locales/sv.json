@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Typografi",
   "settings.shareSyncLog": "Dela synkroniseringslogg",
   "settings.shareSyncLogHint": "Exportera senaste bakgrundssynkroniseringsaktivitet för felsökning",
+  "settings.sideNav.showAllChats": "Visa alla chattar",
   "settings.sideNav.showCalendar": "Visa kalender",
   "settings.sideNav.showUnifiedInbox": "Visa samlad inkorg",
   "settings.signature.accountHint": "Använd appens signatur, skicka ingen alls eller skriv en bara för det här kontot.",

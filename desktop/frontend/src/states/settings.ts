@@ -224,6 +224,7 @@ export type Settings = {
   sideNavAccountOrder: string[]
   /** Whether the synthetic unified inbox appears in the desktop side navigation. */
   showUnifiedInboxInSideNav: boolean
+  showAllChatsInSideNav: boolean
   /** Whether the full calendar has an item in the desktop side navigation. */
   showCalendarInSideNav: boolean
   /**
@@ -335,6 +336,7 @@ const DB_KEY = {
   hiddenSideNavAccounts: 'hidden_sidenav_accounts',
   sideNavAccountOrder: 'sidenav_account_order',
   showUnifiedInboxInSideNav: 'show_unified_inbox_in_sidenav',
+  showAllChatsInSideNav: 'show_all_chats_in_sidenav',
   showCalendarInSideNav: 'show_calendar_in_sidenav',
   tasksEnabled: 'tasks_enabled',
   calendarEnabled: 'calendar_enabled',
@@ -584,6 +586,7 @@ export const settings$ = observable<Settings>({
   hiddenSideNavAccounts: [],
   sideNavAccountOrder: [],
   showUnifiedInboxInSideNav: true,
+  showAllChatsInSideNav: true,
   showCalendarInSideNav: true,
   tasksEnabled: true,
   calendarEnabled: true,
@@ -1078,6 +1081,10 @@ export function setUnifiedInboxSideNavVisible(visible: boolean) {
   settings$.showUnifiedInboxInSideNav.set(visible)
 }
 
+export function setAllChatsSideNavVisible(visible: boolean) {
+  settings$.showAllChatsInSideNav.set(visible)
+}
+
 export function setCalendarSideNavVisible(visible: boolean) {
   settings$.showCalendarInSideNav.set(visible)
 }
@@ -1249,6 +1256,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.showUnifiedInboxInSideNav] === 'boolean') {
       settings$.showUnifiedInboxInSideNav.set(prefs[DB_KEY.showUnifiedInboxInSideNav] as boolean)
+    }
+
+    if (typeof prefs[DB_KEY.showAllChatsInSideNav] === 'boolean') {
+      settings$.showAllChatsInSideNav.set(prefs[DB_KEY.showAllChatsInSideNav] as boolean)
     }
 
     if (typeof prefs[DB_KEY.showCalendarInSideNav] === 'boolean') {

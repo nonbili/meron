@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Typography",
   "settings.shareSyncLog": "Share sync log",
   "settings.shareSyncLogHint": "Export recent background sync activity for troubleshooting",
+  "settings.sideNav.showAllChats": "Show all chats",
   "settings.sideNav.showCalendar": "Show calendar",
   "settings.sideNav.showUnifiedInbox": "Show unified inbox",
   "settings.signature.accountHint": "Use the app signature, send none, or write one just for this account.",

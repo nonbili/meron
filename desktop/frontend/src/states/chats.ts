@@ -60,6 +60,8 @@ export const chats$ = observable({
   changes: 0,
   /** The account whose device is being verified, or empty. */
   verifying: '',
+  /** Whether all chats are being marked read. */
+  markingAll: false,
   /** Whether the dialog to join a chat is open. */
   joining: false,
   /** The accounts being signed out of. */
@@ -68,8 +70,9 @@ export const chats$ = observable({
   person: null as Person | null,
   /** The message being forwarded, in a dialog. */
   forwarding: null as Forwarding | null,
-  /** The chat whose members a dialog lists. */
-  members: null as Chat | null,
+  /** The chat whose members are listed beside it, as `chatKey` names it, or
+   *  empty. */
+  members: '',
   /** Who is typing in each chat. */
   typing: {} as Record<string, string>,
   // An id is one account's own, and isn't told apart by itself.
@@ -307,6 +310,7 @@ export async function openChat(chat: ChatRef, target = 0, within?: ChatMessage) 
   const thread = within?.thread ?? ''
   const key = chatKey(chat)
   chats$.selected.set(key)
+  if (chats$.members.peek() !== key) chats$.members.set('')
   // Going to another message of the same chat leaves what is being written.
   const known = timeline$.key.peek() === key ? timeline$.chat.peek() : null
   session = {
@@ -385,7 +389,7 @@ export function stopSeeking() {
 }
 
 export function closeChat() {
-  chats$.selected.set('')
+  chats$.assign({ selected: '', members: '' })
   ui$.chatBeside.set(false)
   session = null
   timeline$.assign({
@@ -517,6 +521,15 @@ export async function joinChat(account_id: string, address: string): Promise<boo
 /** Whether a chat has members to list: those of a channel only its admins see. */
 export const hasMembers = (chat: Chat) =>
   chat.kind === 'group' && chat.joined && !chat.invited && !isPaused(chat.account_id)
+
+/** List a chat's members beside it, with `open` to show the chat itself unless
+ *  it is on screen. */
+export function showMembers(chat: Chat, open: (chat: Chat) => unknown) {
+  const key = chatKey(chat)
+  const onScreen = chats$.selected.peek() === key && (ui$.chatsOpen.peek() || ui$.chatBeside.peek())
+  if (!onScreen) void open(chat)
+  chats$.members.set(key)
+}
 
 /** Show the chat with somebody, and begin it if there is none. */
 export async function writeToPerson({ account_id, actor }: Person): Promise<void> {

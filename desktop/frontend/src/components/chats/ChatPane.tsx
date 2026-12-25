@@ -1,5 +1,5 @@
 import { useValue } from '@legendapp/state/react'
-import { ArrowLeft, Ellipsis, MessageCircle, X } from 'lucide-react'
+import { ArrowLeft, Ellipsis, MessageCircle, PanelRight, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Chat, ChatMessage } from '../../generated/protocol'
 import {
@@ -31,11 +31,13 @@ import { useFileDrop } from '../../lib/useFileDrop'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { DetailsPane } from '../chat/DetailsPane'
 import { DropOverlay } from '../chat/DropOverlay'
 import { EmptyState } from '../empty-state/EmptyState'
 import { ChatBubble } from './ChatBubble'
 import { ChatComposer, type Composing } from './ChatComposer'
 import { useChatMenu } from './ChatMenu'
+import { MembersPanel } from './ChatPeople'
 import { chatText, chatTitle, serviceName, useChatLabels } from './labels'
 
 /** How close to the oldest message, in pixels, to get the ones before it. */
@@ -250,14 +252,30 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     const row = [...rows].find((candidate) => candidate.getBoundingClientRect().top < top + height / 2)
     anchor.current = row ? { id: row.dataset.message!, top: row.getBoundingClientRect().top } : null
   }
-  useLayoutEffect(() => {
+  /** Put the message that was in view back to where it was. */
+  const restore = () => {
     const element = scroller.current
     if (element && anchor.current && !isAtBottom(element)) {
       const row = element.querySelector(`[data-message="${anchor.current.id}"]`)
       if (row) element.scrollTop += row.getBoundingClientRect().top - anchor.current.top
     }
     remember()
-  }, [messages])
+  }
+  useLayoutEffect(restore, [messages])
+  // Lines wrap anew when the members open beside the chat, or the window
+  // changes. Before anything is painted, so that nothing is seen to move.
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (!element) return
+    let width = element.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return remember()
+      width = element.clientWidth
+      restore()
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
 
   // Read means seen: at the end of the chat, in a window in use.
   const unread = chat?.unread ?? 0
@@ -294,6 +312,8 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
 
   const title = chatTitle(label, service, chat?.title ?? '', !!chat?.to_self)
   const { open: openMenu, menu } = useChatMenu(chat)
+  const listsMembers = !!chat && hasMembers(chat)
+  const membersOpen = useValue(() => !!chat && chats$.members.get() === chatKey(chat)) && listsMembers
   const gap = (before: number) =>
     !paused && (
       <div className="my-3 flex justify-center">
@@ -304,141 +324,143 @@ function OpenChat({ chat: listed }: { chat: Chat | undefined }) {
     )
 
   return (
-    <section
-      aria-label={title}
-      className="relative flex min-w-0 flex-1 flex-col bg-app"
-      {...dropHandlers}
-      onWheel={stopSeeking}
-      onPointerDown={stopSeeking}
-      onKeyDown={stopSeeking}
-    >
-      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
-        <IconButton
-          icon={ArrowLeft}
-          size="sm"
-          label={label('back')}
-          className={thread ? undefined : 'min-[769px]:hidden'}
-          onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
-        />
-        <Avatar name={title} src={chat?.avatar ? mediaUrl(chat.avatar) : undefined} size={28} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold">
-            {chat && hasMembers(chat) ? (
-              <button
-                type="button"
-                title={label('members')}
-                onClick={() => chats$.members.set(chat)}
-                className="max-w-full cursor-pointer truncate align-bottom hover:underline focus-visible:outline-2 focus-visible:outline-accent/50"
-              >
-                {title}
-              </button>
-            ) : (
-              title
-            )}
-          </h2>
-          <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">
-            {thread
-              ? label('thread')
-              : typing === undefined
-                ? serviceName(service)
-                : typing
-                  ? label('typing', { name: typing })
-                  : label('someoneTyping')}
-          </p>
-        </div>
-        {openMenu && !thread && <IconButton icon={Ellipsis} size="sm" label={label('more')} onClick={openMenu} />}
-        {beside && <IconButton icon={X} size="sm" label={t('buttons.close')} onClick={closeChat} />}
-      </header>
-      {menu}
-      {error && (
-        <p role="alert" className="shrink-0 px-4 py-2 text-xs text-rose-500">
-          {error}
-        </p>
-      )}
-      {/* Upside down, so that it stays at the newest message, and older ones
-        coming in don't move the rest. */}
-      <div
-        ref={scroller}
-        className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-3 [overflow-anchor:none]"
-        onScroll={(event) => {
-          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
-          const up = Math.abs(scrollTop)
-          setAtBottom(isAtBottom(event.currentTarget))
-          setAtEnd(isAtBottom(event.currentTarget))
-          remember()
-          if (scrollHeight - clientHeight - up < NEAR_TOP && !error && (paused ? next : hasOlder(messages, next)))
-            void loadOlder()
-        }}
+    <div className="relative flex min-w-0 flex-1 overflow-hidden">
+      <section
+        aria-label={title}
+        className="relative flex min-w-0 flex-1 flex-col bg-app"
+        {...dropHandlers}
+        onWheel={stopSeeking}
+        onPointerDown={stopSeeking}
+        onKeyDown={stopSeeking}
       >
-        {missingNewest && gap(0)}
-        {messages.map((message, index) => {
-          const older = messages[index + 1]
-          const newDay = !older || dayOf(older) !== dayOf(message)
-          const first =
-            newDay ||
-            !!older.notice ||
-            older.outgoing !== message.outgoing ||
-            older.sender_id !== message.sender_id ||
-            message.date - older.date > TURN_MS
-          return (
-            <Fragment key={message.id}>
-              {chat && (
-                <ChatBubble
-                  chat={chat}
-                  service={service}
-                  canDownload={!!account?.can_download}
-                  paused={paused}
-                  message={message}
-                  first={first}
-                  highlighted={highlighted === message.id}
-                  onThread={thread || !message.thread ? undefined : () => void openThread(chat, message)}
-                  onReply={() => {
-                    setEditing(null)
-                    setReply(message)
-                  }}
-                  onEdit={() => setEditing(message)}
-                  onQuote={({ chat_id, message_id }) =>
-                    chat_id === chat.id
-                      ? show(message_id)
-                      : void openChat({ account_id: chat.account_id, id: chat_id }, message_id)
-                  }
-                />
-              )}
-              {newDay && (
-                <h3 className="mx-auto mt-3 rounded-full bg-raised px-3 py-0.5 text-[0.6875rem] font-medium text-secondary">
-                  {dayLabel(message.date)}
-                </h3>
-              )}
-              {message.missing_before && (older ? gap(message.id) : !loading && gap(message.id))}
-            </Fragment>
-          )
-        })}
-        {loading && (
-          <p role="status" className="py-3 text-center text-xs text-secondary">
-            {label('loadingMore')}
+        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border/60 px-4">
+          <IconButton
+            icon={ArrowLeft}
+            size="sm"
+            label={label('back')}
+            className={thread ? undefined : 'min-[769px]:hidden'}
+            onClick={() => (thread && chat ? void openChat(chat, timeline$.threadFrom.peek()) : closeChat())}
+          />
+          <Avatar name={title} src={chat?.avatar ? mediaUrl(chat.avatar) : undefined} size={28} />
+          <div className="min-w-0 flex-1">
+            <h2 className="truncate text-sm font-semibold">{title}</h2>
+            <p aria-live="polite" className="truncate text-[0.6875rem] text-secondary">
+              {thread
+                ? label('thread')
+                : typing === undefined
+                  ? serviceName(service)
+                  : typing
+                    ? label('typing', { name: typing })
+                    : label('someoneTyping')}
+            </p>
+          </div>
+          {listsMembers && (
+            <IconButton
+              icon={PanelRight}
+              size="sm"
+              label={label('members')}
+              active={membersOpen}
+              aria-expanded={membersOpen}
+              onClick={() => chats$.members.set(membersOpen ? '' : chatKey(chat))}
+            />
+          )}
+          {openMenu && !thread && <IconButton icon={Ellipsis} size="sm" label={label('more')} onClick={openMenu} />}
+          {beside && <IconButton icon={X} size="sm" label={t('buttons.close')} onClick={closeChat} />}
+        </header>
+        {menu}
+        {error && (
+          <p role="alert" className="shrink-0 px-4 py-2 text-xs text-rose-500">
+            {error}
           </p>
         )}
-        {!loading && !messages.length && !error && !chat?.invited && (
-          <EmptyState icon={MessageCircle} title={label('noMessages')} />
-        )}
-      </div>
-      {chat && paused && <Paused accountId={chat.account_id} />}
-      {chat?.invited && !paused && <Invitation chat={chat} />}
-      {chat?.request && !paused && <Request chat={chat} />}
-      {chat && !chat.invited && !chat.request && !paused && (
-        <ChatComposer
-          chat={chat}
-          thread={thread}
-          composing={composing}
-          onDone={(done) => {
-            // Another may have been picked while this one was being sent.
-            if (done.kind === 'edit') setEditing((now) => (now === done.message ? null : now))
-            else if (drafts$.replies[key].peek()?.id === done.message.id) setReply(null)
+        {/* Upside down, so that it stays at the newest message, and older ones
+        coming in don't move the rest. */}
+        <div
+          ref={scroller}
+          className="flex min-h-0 flex-1 flex-col-reverse overflow-y-auto px-4 py-3 [overflow-anchor:none]"
+          onScroll={(event) => {
+            const { scrollTop, scrollHeight, clientHeight } = event.currentTarget
+            const up = Math.abs(scrollTop)
+            setAtBottom(isAtBottom(event.currentTarget))
+            setAtEnd(isAtBottom(event.currentTarget))
+            remember()
+            if (scrollHeight - clientHeight - up < NEAR_TOP && !error && (paused ? next : hasOlder(messages, next)))
+              void loadOlder()
           }}
-          onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
-        />
-      )}
-      {dragging && <DropOverlay passThrough={mayBeLink} />}
-    </section>
+        >
+          {missingNewest && gap(0)}
+          {messages.map((message, index) => {
+            const older = messages[index + 1]
+            const newDay = !older || dayOf(older) !== dayOf(message)
+            const first =
+              newDay ||
+              !!older.notice ||
+              older.outgoing !== message.outgoing ||
+              older.sender_id !== message.sender_id ||
+              message.date - older.date > TURN_MS
+            return (
+              <Fragment key={message.id}>
+                {chat && (
+                  <ChatBubble
+                    chat={chat}
+                    service={service}
+                    canDownload={!!account?.can_download}
+                    paused={paused}
+                    message={message}
+                    first={first}
+                    highlighted={highlighted === message.id}
+                    onThread={thread || !message.thread ? undefined : () => void openThread(chat, message)}
+                    onReply={() => {
+                      setEditing(null)
+                      setReply(message)
+                    }}
+                    onEdit={() => setEditing(message)}
+                    onQuote={({ chat_id, message_id }) =>
+                      chat_id === chat.id
+                        ? show(message_id)
+                        : void openChat({ account_id: chat.account_id, id: chat_id }, message_id)
+                    }
+                  />
+                )}
+                {newDay && (
+                  <h3 className="mx-auto mt-3 rounded-full bg-raised px-3 py-0.5 text-[0.6875rem] font-medium text-secondary">
+                    {dayLabel(message.date)}
+                  </h3>
+                )}
+                {message.missing_before && (older ? gap(message.id) : !loading && gap(message.id))}
+              </Fragment>
+            )
+          })}
+          {loading && (
+            <p role="status" className="py-3 text-center text-xs text-secondary">
+              {label('loadingMore')}
+            </p>
+          )}
+          {!loading && !messages.length && !error && !chat?.invited && (
+            <EmptyState icon={MessageCircle} title={label('noMessages')} />
+          )}
+        </div>
+        {chat && paused && <Paused accountId={chat.account_id} />}
+        {chat?.invited && !paused && <Invitation chat={chat} />}
+        {chat?.request && !paused && <Request chat={chat} />}
+        {chat && !chat.invited && !chat.request && !paused && (
+          <ChatComposer
+            chat={chat}
+            thread={thread}
+            composing={composing}
+            onDone={(done) => {
+              // Another may have been picked while this one was being sent.
+              if (done.kind === 'edit') setEditing((now) => (now === done.message ? null : now))
+              else if (drafts$.replies[key].peek()?.id === done.message.id) setReply(null)
+            }}
+            onSent={() => scroller.current?.scrollTo?.({ top: 0 })}
+          />
+        )}
+        {dragging && <DropOverlay passThrough={mayBeLink} />}
+      </section>
+      <DetailsPane open={membersOpen} onClose={() => chats$.members.set('')} label={label('members')}>
+        {chat && <MembersPanel chat={chat} />}
+      </DetailsPane>
+    </div>
   )
 }

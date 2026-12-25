@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Tipográfia",
   "settings.shareSyncLog": "Szinkronizálási napló megosztása",
   "settings.shareSyncLogHint": "A legutóbbi háttérszinkronizálási tevékenység exportálása hibaelhárításhoz",
+  "settings.sideNav.showAllChats": "Összes csevegés megjelenítése",
   "settings.sideNav.showCalendar": "Naptár megjelenítése",
   "settings.sideNav.showUnifiedInbox": "Egyesített mappa megjelenítése a beérkező leveleknek",
   "settings.signature.accountHint": "Alkalmazás aláírásának használata; egyéni aláírás használata csak ehhez a fiókhoz; egyáltalán ne legyen aláírás használva.",

@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Tipografi",
   "settings.shareSyncLog": "Senkronizasyon günlüğünü paylaş",
   "settings.shareSyncLogHint": "Sorun giderme için son arka plan senkronizasyon etkinliğini dışa aktar",
+  "settings.sideNav.showAllChats": "Tüm Sohbetleri Göster",
   "settings.sideNav.showCalendar": "Takvimi göster",
   "settings.sideNav.showUnifiedInbox": "Birleşik Gelen Kutusu'nu Göster",
   "settings.signature.accountHint": "Uygulama imzasını kullanın, hiç imza göndermeyin ya da yalnızca bu hesap için bir imza yazın.",

@@ -126,7 +126,7 @@ export function ChatRow({
   const title = titleOf(label, chat)
   const failed = chat.last_message?.state === 'failed'
   const unread = chat.invited ? 1 : chat.unread
-  const { open, menu } = useChatMenu(chat)
+  const { open, menu } = useChatMenu(chat, onOpen)
   const row = (
     <button
       type="button"

@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "Tipogrāfija",
   "settings.shareSyncLog": "Kopīgot sinhronizācijas žurnālu",
   "settings.shareSyncLogHint": "Eksportēt nesenās fona sinhronizācijas darbības problēmu novēršanai",
+  "settings.sideNav.showAllChats": "Rādīt visas tērzēšanas",
   "settings.sideNav.showCalendar": "Rādīt kalendāru",
   "settings.sideNav.showUnifiedInbox": "Rādīt apvienoto iesūtni",
   "settings.signature.accountHint": "Izmantojiet lietotnes parakstu, nesūtiet nevienu vai izveidojiet parakstu tikai šim kontam.",

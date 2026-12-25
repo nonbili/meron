@@ -1988,6 +1988,7 @@
   "settings.sections.typography": "รูปแบบตัวอักษร",
   "settings.shareSyncLog": "แชร์บันทึกการซิงค์",
   "settings.shareSyncLogHint": "ส่งออกกิจกรรมการซิงค์ในเบื้องหลังล่าสุดเพื่อแก้ไขปัญหา",
+  "settings.sideNav.showAllChats": "แสดงแชตทั้งหมด",
   "settings.sideNav.showCalendar": "แสดงปฏิทิน",
   "settings.sideNav.showUnifiedInbox": "แสดงกล่องจดหมายเข้ารวมทุกบัญชี",
   "settings.signature.accountHint": "ใช้ลายเซ็นของแอป ไม่ใส่ลายเซ็น หรือเขียนลายเซ็นเฉพาะสำหรับบัญชีนี้",
