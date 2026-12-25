@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { isMac } from '../../lib/shortcuts'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
-import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
+import type { Chat, ChatHits, ChatMessage, ChatPage } from '../../generated/protocol'
 import {
   addChatAccount,
   chatKey,
@@ -760,6 +760,39 @@ it('searches anew once the words are cleared, and focuses the search again when 
   view.getByRole('textbox', { name: 'Message' }).focus()
   act(() => void openChatSearch())
   expect(document.activeElement).toBe(input)
+})
+
+it('keeps the newer results when the same chat search finishes out of order', async () => {
+  const first = Promise.withResolvers<ChatHits>()
+  answers['chat.search'] = () => first.promise
+  const view = await openBob()
+  act(() => void openChatSearch())
+  const search = within(view.getByRole('search'))
+  const input = search.getByRole('textbox', { name: 'Search this chat' })
+  const type = (value: string) => fireEvent.change(input, { target: { value } })
+  type('there')
+  await waitFor(() => expect(called('chat.search')).toHaveLength(1))
+
+  answers['chat.search'] = (): ChatHits => ({
+    hits: [
+      {
+        account_id: 'a1',
+        chat_id: 1,
+        message_id: 11,
+        chat_title: 'Bob',
+        to_self: false,
+        sender_name: 'Bob',
+        date: 1_700_000_011_000,
+        text: 'See you there',
+      },
+    ],
+    more: false,
+  })
+  type('')
+  type('there')
+  await search.findByText('1/1')
+  await act(async () => first.resolve({ hits: [], more: false }))
+  expect(search.getByRole('status').textContent).toBe('1/1')
 })
 
 it('has no search in a chat the user is invited to', async () => {
