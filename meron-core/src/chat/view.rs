@@ -192,6 +192,9 @@ pub struct Chat {
     /// When its newest message was sent, in milliseconds.
     pub last_date: i64,
     pub last_message: Option<ChatPreview>,
+    /// The beginning of what was written in it and not sent, or empty. Threads
+    /// have drafts of their own: see [`ChatPage::draft`].
+    pub draft: String,
     pub can_send: bool,
     pub can_send_files: bool,
     pub can_reply: bool,
@@ -432,6 +435,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
         archived: row.archived,
         last_date: row.last_date,
         last_message: last.map(preview),
+        draft: row.draft,
         can_send: can.send && row.joined,
         can_send_files: can.send_media && row.joined,
         can_reply: can.reply,

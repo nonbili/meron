@@ -64,9 +64,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.nonbili.meron.shared.FolderSummary
@@ -540,6 +543,7 @@ private fun ChatRow(
     var menu by remember { mutableStateOf(false) }
     val typing = chats.typing[chat.ref]
     val failed = chat.lastMessage?.state == "failed"
+    val unsent = chats.unsent(chat)
     val actions = chatActions(chats, chat, onDialog)
     Box {
         Row(
@@ -560,10 +564,25 @@ private fun ChatRow(
                 ChatRowTitle(chat, title)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        when {
-                            failed -> chatText("failed")
-                            typing != null -> chatText("someoneTyping")
-                            else -> chatPreviewText(chat).replace('\n', ' ')
+                        buildAnnotatedString {
+                            when {
+                                failed -> {
+                                    append(chatText("failed"))
+                                }
+
+                                typing != null -> {
+                                    append(chatText("someoneTyping"))
+                                }
+
+                                unsent.isNotEmpty() -> {
+                                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.error)) { append(tr("chat.draft")) }
+                                    append(" $unsent")
+                                }
+
+                                else -> {
+                                    append(chatPreviewText(chat).replace('\n', ' '))
+                                }
+                            }
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color =

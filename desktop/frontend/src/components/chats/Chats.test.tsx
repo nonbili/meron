@@ -68,6 +68,7 @@ const chat = (id: number, title: string, more: Partial<Chat> = {}): Chat => ({
   archived: false,
   last_date: 1_700_000_000_000,
   last_message: null,
+  draft: '',
   can_send: true,
   can_send_files: true,
   can_reply: true,
@@ -758,6 +759,28 @@ it('marks nothing read for a message that is gone, until the user goes on', asyn
   expect(called('chat.markRead')).toEqual([])
   fireEvent.pointerDown(view.getByText('newer'))
   expect(called('chat.markRead')).toHaveLength(1)
+})
+
+it('shows in the list what was written in a chat and not sent', async () => {
+  answers['chat.list'] = () => ({
+    chats: [
+      chat(1, 'Bob', { draft: 'See you at' }),
+      chat(2, 'Ada'),
+      chat(3, 'News', { draft: 'old', can_send: false }),
+    ],
+    folders: [],
+  })
+  const view = await openBob()
+  const row = (title: string) => view.getByTitle(title)
+  // Not of the open one, whose composer shows it.
+  expect(row('Bob').textContent).not.toContain('See you at')
+  expect(row('News').textContent).not.toContain('old')
+  fireEvent.change(view.getByRole('textbox', { name: 'Message' }), { target: { value: 'See you at six' } })
+  fireEvent.click(row('Ada'))
+  await waitFor(() => expect(row('Bob').textContent).toContain('Draft See you at six'))
+  // Once it is gone here, the list may still have the old one.
+  act(() => drafts$.text['a1:1'].delete())
+  expect(row('Bob').textContent).not.toContain('Draft')
 })
 
 it('keeps a reply with its draft', async () => {

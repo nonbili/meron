@@ -261,7 +261,11 @@ class ChatsStateTest {
     @Test
     fun aDraftOutlivesItsChatBeingClosed() =
         test {
+            val chat = Chat(accountId = "a", id = 1, canSend = true, draft = "older")
+            // Until it is opened, what the core has.
+            assertEquals("older", chats.unsent(chat))
             opened().draft.write(TextFieldValue("later"))
+            assertEquals("later", chats.unsent(chat))
             chats.back()
             assertEquals(null, chats.timeline)
             assertEquals("later", opened().draft.text.text)

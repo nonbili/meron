@@ -18,6 +18,7 @@ import type { Chat, ChatFolder, ChatHit } from '../../generated/protocol'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
+import { draftOf } from '../../states/chatDrafts'
 import { useNarrowWindow } from '../../lib/useNarrowWindow'
 import { clsx } from '../../lib/utils'
 import {
@@ -122,10 +123,13 @@ export function ChatRow({
   service: string
   onOpen?: (chat: Chat) => unknown
 }) {
+  const { t } = useTranslation()
   const label = useChatLabels()
   const typing = useValue(chats$.typing[chatKey(chat)])
   const title = titleOf(label, chat)
   const failed = chat.last_message?.state === 'failed'
+  // The open one shows it where it is written.
+  const draft = useValue(() => (active || !chat.can_send ? '' : draftOf(chat)))
   const unread = chat.invited ? 1 : chat.unread
   const { open, menu } = useChatMenu(chat, onOpen)
   const row = (
@@ -161,7 +165,17 @@ export function ChatRow({
               failed ? 'text-rose-500' : typing === undefined ? 'text-secondary' : 'text-accent',
             )}
           >
-            {failed ? label('failed') : typing === undefined ? previewText(label, chat) : label('someoneTyping')}
+            {failed ? (
+              label('failed')
+            ) : typing !== undefined ? (
+              label('someoneTyping')
+            ) : draft ? (
+              <>
+                <span className="text-rose-500">{t('chat.draft')}</span> {draft}
+              </>
+            ) : (
+              previewText(label, chat)
+            )}
           </span>
           {chat.unread_mentions > 0 && (
             <AtSign size={13} aria-label={label('mentioned')} className="shrink-0 text-accent" />

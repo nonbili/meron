@@ -851,6 +851,11 @@ data class Chat(
     val lastDate: Long = 0L,
     @SerialName("last_message")
     val lastMessage: ChatPreview? = null,
+    /**
+     * The beginning of what was written in it and not sent, or empty. Threads
+     * have drafts of their own: see `ChatPage::draft`.
+     */
+    val draft: String = "",
     @SerialName("can_send")
     val canSend: Boolean = false,
     @SerialName("can_send_files")

@@ -272,6 +272,24 @@ test('writes and reacts with any emoji', async ({ page }) => {
   await expect(said(page, 'Who is in?').getByRole('button', { name: '🎃 1' })).toBeVisible()
 })
 
+test('shows a draft in the list, also after a restart', async ({ page }) => {
+  await openChats(page)
+  const room = await joinRoom(page, 'Allotment')
+  await bob.say(room, 'Beans or peas?')
+  await composer(page).fill('Both, if')
+  const row = chatNamed(page, 'Allotment').first()
+  await expect(row).toContainText('Beans or peas?')
+  await chatNamed(page, 'Choir').first().click()
+  await expect(row).toContainText('Draft Both, if')
+  await page.waitForTimeout(1_000)
+  // Nothing of it is left in the page.
+  await openChats(page)
+  await expect(row).toContainText('Draft Both, if')
+  await page.screenshot({ path: test.info().outputPath('draft.png') })
+  await row.click()
+  await expect(composer(page)).toHaveValue('Both, if')
+})
+
 test('scrolls the messages on behind the bar and the message box, and ends above it', async ({ page }) => {
   await openChats(page)
   const room = await joinRoom(page, 'Tide tables')

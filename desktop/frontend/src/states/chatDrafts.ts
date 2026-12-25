@@ -1,5 +1,5 @@
 import { observable } from '@legendapp/state'
-import type { ChatDraft, ChatMention, ChatMessage } from '../generated/protocol'
+import type { Chat, ChatDraft, ChatMention, ChatMessage } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
 
 /** How long after the last change a draft is saved. */
@@ -22,6 +22,15 @@ const known = new Set<string>()
 const timers = new Map<string, ReturnType<typeof setTimeout>>()
 /** One after the other, so that an older text never replaces a newer one. */
 let saving = Promise.resolve()
+
+/** What was written in a chat and not sent. Reactive: safe to read from a
+ *  component. */
+export function draftOf(chat: Chat): string {
+  const key = `${chat.account_id}:${chat.id}`
+  // Read either way, to hear of the first change.
+  const here = drafts$.text[key].get() ?? ''
+  return (known.has(key) ? here : chat.draft).trim()
+}
 
 /** Save a draft that was changed, in a moment. */
 export function keepDraft(key: string) {

@@ -593,16 +593,19 @@ type Chat struct {
 	Pinned   bool `json:"pinned"`
 	Archived bool `json:"archived"`
 	// When its newest message was sent, in milliseconds.
-	LastDate        int64        `json:"last_date"`
-	LastMessage     *ChatPreview `json:"last_message"`
-	CanSend         bool         `json:"can_send"`
-	CanSendFiles    bool         `json:"can_send_files"`
-	CanReply        bool         `json:"can_reply"`
-	CanReact        bool         `json:"can_react"`
-	CanEdit         bool         `json:"can_edit"`
-	CanDelete       bool         `json:"can_delete"`
-	CanDeleteOthers bool         `json:"can_delete_others"`
-	CanDeleteForMe  bool         `json:"can_delete_for_me"`
+	LastDate    int64        `json:"last_date"`
+	LastMessage *ChatPreview `json:"last_message"`
+	// The beginning of what was written in it and not sent, or empty. Threads
+	// have drafts of their own: see `ChatPage::draft`.
+	Draft           string `json:"draft"`
+	CanSend         bool   `json:"can_send"`
+	CanSendFiles    bool   `json:"can_send_files"`
+	CanReply        bool   `json:"can_reply"`
+	CanReact        bool   `json:"can_react"`
+	CanEdit         bool   `json:"can_edit"`
+	CanDelete       bool   `json:"can_delete"`
+	CanDeleteOthers bool   `json:"can_delete_others"`
+	CanDeleteForMe  bool   `json:"can_delete_for_me"`
 	// Whether any message can begin a thread, for those who may write.
 	CanStartThreads bool `json:"can_start_threads"`
 	// Whether this account is in it, and not only was.

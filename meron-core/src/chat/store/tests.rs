@@ -1509,6 +1509,7 @@ fn a_draft_is_kept_for_its_chat_or_thread() {
         .unwrap();
     f.store.save_draft(chat, "7", &draft("No", None)).unwrap();
     assert_eq!(kept(""), Some(draft("Yes", Some(answered))));
+    assert_eq!(f.room().draft, "Yes");
     assert_eq!(kept("7"), Some(draft("No", None)));
 
     // The words outlive what they answer.
@@ -1521,6 +1522,7 @@ fn a_draft_is_kept_for_its_chat_or_thread() {
 
     f.store.save_draft(chat, "", &Draft::default()).unwrap();
     assert_eq!(kept(""), None);
+    assert_eq!(f.room().draft, "");
     assert_eq!(kept("7"), Some(draft("No", None)));
     // Not an error either: the chat may just have gone.
     f.store

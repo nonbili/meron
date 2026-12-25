@@ -696,6 +696,11 @@ export type Chat = {
   /** When its newest message was sent, in milliseconds. */
   last_date: number
   last_message: ChatPreview | null
+  /**
+   * The beginning of what was written in it and not sent, or empty. Threads
+   * have drafts of their own: see `ChatPage::draft`.
+   */
+  draft: string
   can_send: boolean
   can_send_files: boolean
   can_reply: boolean

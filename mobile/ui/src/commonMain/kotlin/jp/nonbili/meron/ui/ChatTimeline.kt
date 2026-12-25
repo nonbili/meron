@@ -340,7 +340,10 @@ internal class ChatDraft(
     private var mentions = emptyList<ChatMention>()
 
     /** Whether it is newer here than what the core has. */
-    private var known = false
+    private var known by mutableStateOf(false)
+
+    /** Its words, or null while only the core has them. */
+    val words get() = if (known) text.text else null
 
     private fun changed() {
         known = true

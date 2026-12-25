@@ -35,6 +35,8 @@ pub struct ConversationRow {
     pub requested: bool,
     /// Whether it is this account's chat with itself.
     pub to_self: bool,
+    /// The beginning of what was written in it and not sent, or empty.
+    pub draft: String,
 }
 
 /// A space or folder, with the conversations in it.
@@ -107,7 +109,9 @@ const CONVERSATION_COLUMNS: &str = "id, remote_id, kind,
       (SELECT NULLIF(name, '') FROM actors WHERE remote_id = invited_by), invited_by) END,
     requested,
     kind = 'direct' AND COALESCE((SELECT is_self FROM actors
-      WHERE remote_id = conversations.remote_id), 0)";
+      WHERE remote_id = conversations.remote_id), 0),
+    COALESCE((SELECT substr(text, 1, 200) FROM drafts
+      WHERE conversation_id = conversations.id AND thread = ''), '')";
 
 fn conversation_row(row: &Row<'_>) -> rusqlite::Result<ConversationRow> {
     Ok(ConversationRow {
@@ -127,6 +131,7 @@ fn conversation_row(row: &Row<'_>) -> rusqlite::Result<ConversationRow> {
         invited_by: row.get(13)?,
         requested: row.get(14)?,
         to_self: row.get(15)?,
+        draft: row.get(16)?,
     })
 }
 

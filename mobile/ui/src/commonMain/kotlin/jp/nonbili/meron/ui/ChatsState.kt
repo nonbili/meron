@@ -176,7 +176,7 @@ internal class ChatsState(
 
     /** What is being written in each chat. The core keeps it for the next start,
      *  except for files. */
-    private val drafts = mutableMapOf<String, ChatDraft>()
+    private val drafts = mutableStateMapOf<String, ChatDraft>()
 
     /** The drafts about to be saved. */
     private val saves = mutableMapOf<String, Job>()
@@ -292,6 +292,9 @@ internal class ChatsState(
         val key = "${chat.accountId}:${chat.id}#$thread"
         return drafts.getOrPut(key) { ChatDraft { save(key, chat, thread) } }
     }
+
+    /** What was written in a chat and not sent, for a line in a list. */
+    fun unsent(chat: Chat): String = if (chat.canSend) (drafts["${chat.accountId}:${chat.id}#"]?.words ?: chat.draft).trim().replace('\n', ' ') else ""
 
     /** Save a draft that was changed, in a moment. */
     private fun save(
