@@ -2586,6 +2586,7 @@
   "chats.pickService": "Kies een dienst om bij in te loggen.",
   "chats.server": "Homeserver of Matrix-ID",
   "chats.serverHint": "Waar je account staat, zoals matrix.org, of je volledige ID, zoals @you:example.org.",
+  "chats.keptOnServer": "Dit account wordt op je Meron-server bewaard, zodat het op al je apparaten werkt. Wie de server beheert, kan de berichten lezen, ook versleutelde.",
   "chats.wrongServer": "Er is geen Matrix-server met die naam.",
   "chats.username": "Gebruikersnaam",
   "chats.usernameHint": "Je naam op deze server.",

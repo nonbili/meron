@@ -114,7 +114,7 @@ func main() {
 				sweepMCP()
 				gateway.prunePushes()
 				sweepCache(cfg.Cache, func(user string) bool {
-					return sessions.active(user) || devices.active(user) || gateway.mcp != nil && gateway.mcp.sessions.active(user) || pool.running(user)
+					return sessions.active(user) || devices.active(user) || gateway.mcp != nil && gateway.mcp.sessions.active(user) || pool.running(user) || gateway.chats.running(user)
 				})
 			}
 		}
@@ -133,6 +133,9 @@ func main() {
 	}()
 	go gateway.runOutbox(ctx)
 	go gateway.runReminders(ctx)
+	if gateway.chats != nil {
+		go gateway.chats.Run(ctx)
+	}
 	// Event streams never end on their own: end them once shutdown starts.
 	server.RegisterOnShutdown(events.closeAll)
 	done := make(chan struct{})
@@ -143,6 +146,9 @@ func main() {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 		gateway.watchers.stop()
+		if gateway.chats != nil {
+			gateway.chats.Close(shutdown)
+		}
 		pool.Close(shutdown)
 	}()
 	serve := server.ListenAndServe

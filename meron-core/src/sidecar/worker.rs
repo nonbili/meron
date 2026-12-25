@@ -600,6 +600,11 @@ pub(crate) async fn run(out: Writer) {
     }
     let _ = ANY_HOST.set(bootstrap.any_host);
 
+    if super::chat_worker::enabled() {
+        super::chat_worker::run(out, lines, bootstrap.db_key).await;
+        return;
+    }
+
     // Decrypted attachments last as long as the worker: the server runs one
     // worker per profile at a time, so none other shows them.
     clear_decrypted_attachments();
@@ -710,7 +715,7 @@ fn clear_decrypted_attachments() {
     }
 }
 
-async fn fatal(out: &Writer, message: &str) {
+pub(super) async fn fatal(out: &Writer, message: &str) {
     meron_core::elog!("meron-core: {message}");
     emit(out, "core.fatal", json!({ "message": message })).await;
 }

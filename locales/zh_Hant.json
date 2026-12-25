@@ -2586,6 +2586,7 @@
   "chats.pickService": "選擇要登入的服務。",
   "chats.server": "家伺服器或 Matrix ID",
   "chats.serverHint": "帳戶所在的伺服器（例如 matrix.org），或完整 ID（例如 @you:example.org）。",
+  "chats.keptOnServer": "此帳戶會保存在您的 Meron 伺服器上，讓您的所有裝置都能使用。伺服器的管理者可以讀取其中的訊息，包括加密訊息。",
   "chats.wrongServer": "沒有該名稱的 Matrix 伺服器。",
   "chats.username": "使用者名稱",
   "chats.usernameHint": "你在此伺服器上的使用者名稱。",

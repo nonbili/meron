@@ -280,6 +280,7 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_WORKER_SANDBOX` | `on` (default), `required` or `off`: see [The worker sandbox](#the-worker-sandbox). |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
 | `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices and send mail they scheduled; `off` offers neither, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew, and mail still waiting goes once its user signs in. Push needs `MERON_SERVER_MAX_WATCHERS` above 0. |
+| `MERON_SERVER_CHAT` | `off` (default); `on` lets users add [chat accounts](#chat), Matrix ones for now. Whoever has the data folder and the master key can then read their chats, encrypted ones too. Turned off again, nothing connects to them, but they stay in the data folder. |
 | `MERON_SERVER_MCP` | `on` (default) lets users give [AI assistants](#ai-assistants) access to their mail; `off` offers none, and answers nobody at `/mcp`. Access given before works again once it is back on. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. |
 
@@ -311,6 +312,24 @@ Signing out doesn't take scheduled mail back; cancelling it does. A message
 due while the gateway was down goes as it starts again. One that fails stays
 in Scheduled, for the user to see when they next open the app: a connection
 that failed is tried again, a password that was refused isn't.
+
+### Chat
+
+With `MERON_SERVER_CHAT=on` a user signs in to a chat service once, and has the
+account wherever they use the gateway's page. A service only tells what is new to
+who is connected, so each user with chat accounts has a `meron-core` process of
+their own that stays (`MERON_WORKER_CHAT=1`), from when the gateway starts and
+whether or not they are signed in. It doesn't count towards
+`MERON_SERVER_MAX_WORKERS`, holds none of the user's mailboxes' secrets, and has
+the workers' sandbox and `MERON_SERVER_WORKER_MEMORY`. One that ends is started
+again.
+
+- The accounts, their messages and attachments are in `users/<id>/core/chat`.
+  The databases, which hold the sign-ins and the keys to encrypted chats, are
+  encrypted with a key derived from the master key; attachments are not.
+- Only Matrix is offered: Telegram's and Signal's libraries open connections of
+  their own, which the sandbox doesn't let them. A homeserver on a private
+  network needs `MERON_SERVER_ALLOW_PRIVATE_HOSTS=1`.
 
 ### Reminders
 
@@ -499,4 +518,6 @@ gateway offers it, `/api/info` carries
 
 ## Not yet
 
+- Chat in the Android and desktop apps signed in to a gateway, notifications of
+  chat messages, and Telegram and Signal.
 - Encrypting cached attachments: they are kept in the clear, in the cache.

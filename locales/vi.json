@@ -2586,6 +2586,7 @@
   "chats.pickService": "Chọn dịch vụ để đăng nhập.",
   "chats.server": "Máy chủ hoặc ID Matrix",
   "chats.serverHint": "Nơi đặt tài khoản của bạn, ví dụ matrix.org, hoặc ID đầy đủ, ví dụ @you:example.org.",
+  "chats.keptOnServer": "Tài khoản này sẽ được lưu trên máy chủ Meron của bạn để dùng được trên mọi thiết bị của bạn. Người vận hành máy chủ có thể đọc tin nhắn của tài khoản, kể cả tin nhắn đã mã hóa.",
   "chats.wrongServer": "Không có máy chủ Matrix nào mang tên đó.",
   "chats.username": "Tên đăng nhập",
   "chats.usernameHint": "Tên của bạn trên máy chủ này.",

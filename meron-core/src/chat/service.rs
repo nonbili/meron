@@ -106,6 +106,28 @@ impl Services for BuiltIn {
     }
 }
 
+/// Those of others that are named, for a host that can't run the rest.
+pub struct Only<S>(pub S, pub &'static [&'static str]);
+
+impl<S: Services> Services for Only<S> {
+    fn names(&self) -> Vec<&'static str> {
+        let mut names = self.0.names();
+        names.retain(|name| self.1.contains(name));
+        names
+    }
+
+    fn adapter(
+        &self,
+        service: &str,
+        store: &Arc<ChatStore>,
+    ) -> Result<(Arc<dyn ChatAdapter>, bool)> {
+        if !self.1.contains(&service) {
+            bail!("{service} isn't available here");
+        }
+        self.0.adapter(service, store)
+    }
+}
+
 /// Something a window showing chats wants to know.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {

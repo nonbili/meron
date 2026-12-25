@@ -2586,6 +2586,7 @@
   "chats.pickService": "Pilih layanan untuk masuk.",
   "chats.server": "Homeserver atau ID Matrix",
   "chats.serverHint": "Tempat akun Anda berada, seperti matrix.org, atau ID lengkap Anda, seperti @you:example.org.",
+  "chats.keptOnServer": "Akun ini akan disimpan di server Meron Anda agar dapat digunakan di semua perangkat Anda. Pengelola server dapat membaca pesannya, termasuk yang terenkripsi.",
   "chats.wrongServer": "Tidak ada server Matrix dengan nama itu.",
   "chats.username": "Nama Pengguna",
   "chats.usernameHint": "Nama Anda di server ini.",

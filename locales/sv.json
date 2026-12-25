@@ -2586,6 +2586,7 @@
   "chats.pickService": "Välj en tjänst att logga in på.",
   "chats.server": "Hemserver eller Matrix-ID",
   "chats.serverHint": "Där ditt konto finns, till exempel matrix.org, eller ditt fullständiga ID, till exempel @you:example.org.",
+  "chats.keptOnServer": "Det här kontot sparas på din Meron-server så att det fungerar på alla dina enheter. Den som driver servern kan läsa dess meddelanden, även krypterade.",
   "chats.wrongServer": "Det finns ingen Matrix-server med det namnet.",
   "chats.username": "Användarnamn",
   "chats.usernameHint": "Ditt namn på den här servern.",

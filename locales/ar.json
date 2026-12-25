@@ -2586,6 +2586,7 @@
   "chats.pickService": "اختر الخدمة التي تريد تسجيل الدخول إليها.",
   "chats.server": "الخادم الرئيسي أو معرّف Matrix",
   "chats.serverHint": "مكان وجود حسابك، مثل matrix.org، أو معرّفك الكامل، مثل ‎@you:example.org.",
+  "chats.keptOnServer": "سيُحفظ هذا الحساب على خادم Meron الخاص بك ليعمل على جميع أجهزتك. ويمكن لمن يدير الخادم قراءة رسائله، بما فيها المشفّرة.",
   "chats.wrongServer": "لا يوجد خادم Matrix بهذا الاسم.",
   "chats.username": "اسم المستخدم",
   "chats.usernameHint": "اسمك على هذا الخادم.",

@@ -2586,6 +2586,7 @@
   "chats.pickService": "Oturum açmak için bir hizmet seçin.",
   "chats.server": "Ana sunucu veya Matrix kimliği",
   "chats.serverHint": "Hesabınızın bulunduğu yer (örneğin matrix.org) veya tam kimliğiniz (örneğin @you:example.org).",
+  "chats.keptOnServer": "Bu hesap, tüm cihazlarınızda çalışması için Meron sunucunuzda saklanır. Sunucuyu işleten kişi, şifreli olanlar dahil bu hesabın mesajlarını okuyabilir.",
   "chats.wrongServer": "Bu adda bir Matrix sunucusu yok.",
   "chats.username": "Kullanıcı adı",
   "chats.usernameHint": "Bu sunucudaki adınız.",

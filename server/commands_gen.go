@@ -91,3 +91,33 @@ var workerCommands = map[string]bool{
 	"search.build":                true,
 	"mail.allocateIdentity":       true,
 }
+
+// chatCommands are those the user's chat process runs, where chat is offered.
+var chatCommands = map[string]bool{
+	"chat.accounts":         true,
+	"chat.signIn":           true,
+	"chat.signOut":          true,
+	"chat.list":             true,
+	"chat.messages":         true,
+	"chat.fetch":            true,
+	"chat.join":             true,
+	"chat.writeTo":          true,
+	"chat.answerInvitation": true,
+	"chat.members":          true,
+	"chat.typing":           true,
+	"chat.set":              true,
+	"chat.setAccount":       true,
+	"chat.leave":            true,
+	"chat.verify":           true,
+	"chat.search":           true,
+	"chat.download":         true,
+	"chat.send":             true,
+	"chat.saveDraft":        true,
+	"chat.forward":          true,
+	"chat.edit":             true,
+	"chat.delete":           true,
+	"chat.react":            true,
+	"chat.markRead":         true,
+	"chat.resend":           true,
+	"chat.discard":          true,
+}

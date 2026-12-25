@@ -2586,6 +2586,7 @@
   "chats.pickService": "Válassza ki, melyik szolgáltatásba jelentkezik be.",
   "chats.server": "Matrix-kiszolgáló vagy Matrix-azonosító",
   "chats.serverHint": "Ahol a fiókja van, például matrix.org, vagy a teljes azonosítója, például @you:example.org.",
+  "chats.keptOnServer": "Ez a fiók a Meron-kiszolgálón lesz tárolva, így minden eszközödön működik. A kiszolgáló üzemeltetője elolvashatja az üzeneteit, a titkosítottakat is.",
   "chats.wrongServer": "Nincs ilyen nevű Matrix-kiszolgáló.",
   "chats.username": "Felhasználónév",
   "chats.usernameHint": "Az Ön neve ezen a kiszolgálón.",

@@ -178,7 +178,14 @@ impl ChatStore {
             extension(name, mime)
         );
         std::fs::create_dir_all(self.files_dir())?;
-        let size = std::fs::copy(from, self.files_dir().join(&local))
+        // Not `fs::copy`: it copies the permissions too, which a server's
+        // sandbox refuses.
+        let copy = || {
+            let mut source = std::fs::File::open(from)?;
+            let mut copied = std::fs::File::create(self.files_dir().join(&local))?;
+            std::io::copy(&mut source, &mut copied)
+        };
+        let size = copy()
             .inspect_err(|_| self.remove_file(&local))
             .with_context(|| format!("Couldn't read {name}"))?;
         Ok(Media {

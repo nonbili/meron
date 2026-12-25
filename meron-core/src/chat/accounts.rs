@@ -103,6 +103,12 @@ impl Accounts {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
+            // A server's sandbox lets nobody change permissions: there the
+            // folder comes with these.
+            let mode = std::fs::metadata(&self.root)?.permissions().mode();
+            if mode & 0o777 == 0o700 {
+                return Ok(());
+            }
             let only_me = std::fs::Permissions::from_mode(0o700);
             std::fs::set_permissions(&self.root, only_me)
                 .with_context(|| format!("protect {}", self.root.display()))?;

@@ -59,6 +59,9 @@ func (s *Server) serverInfo() serverInfo {
 	if s.mcp != nil {
 		maps.Copy(commands, mcpCommands)
 	}
+	if s.chats != nil {
+		maps.Copy(commands, chatCommands)
+	}
 	if !s.cfg.Background {
 		// Nothing queued would go; what waits already can still be taken back.
 		maps.DeleteFunc(commands, func(method string, _ bool) bool { return schedules[method] })

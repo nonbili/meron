@@ -42,6 +42,9 @@ use crate::tls::CertificateProbe;
 pub enum Remote {
     /// The worker runs it.
     Allowed,
+    /// The user's chat process runs it, on a server that offers chat; any
+    /// other refuses it.
+    Chat,
     /// The server refuses it; the manifest says why.
     Refused,
 }
@@ -51,6 +54,7 @@ impl Remote {
     pub fn as_str(self) -> &'static str {
         match self {
             Remote::Allowed => "allowed",
+            Remote::Chat => "chat",
             Remote::Refused => "refused",
         }
     }
@@ -171,34 +175,35 @@ manifest! {
     "scheduled.sendNow" => Allowed, ScheduledRescheduleParams -> _;
     "scheduled.cancel" => Allowed, ScheduledIdParams -> _;
     "scheduled.dismiss" => Allowed, ScheduledIdParams -> _;
-    // Chat accounts run on the user's own machine: a worker comes and goes,
-    // and would hold the keys to their chats on the server.
-    "chat.accounts" => Refused, NoParams -> ChatAccounts;
-    "chat.signIn" => Refused, ChatSignInParams -> ChatSignInStep;
-    "chat.signOut" => Refused, ChatSignOutParams -> _;
-    "chat.list" => Refused, ChatListParams -> ChatList;
-    "chat.messages" => Refused, ChatMessagesParams -> ChatPage;
-    "chat.fetch" => Refused, ChatFetchParams -> _;
-    "chat.join" => Refused, ChatJoinParams -> ChatJoined;
-    "chat.writeTo" => Refused, ChatWriteToParams -> ChatJoined;
-    "chat.answerInvitation" => Refused, ChatAnswerParams -> _;
-    "chat.members" => Refused, ChatMembersParams -> ChatMembers;
-    "chat.typing" => Refused, ChatTypingParams -> _;
-    "chat.set" => Refused, ChatSetParams -> _;
-    "chat.setAccount" => Refused, ChatSetAccountParams -> _;
-    "chat.leave" => Refused, ChatLeaveParams -> _;
-    "chat.verify" => Refused, ChatVerifyParams -> ChatVerifyStep;
-    "chat.search" => Refused, ChatSearchParams -> ChatHits;
-    "chat.download" => Refused, ChatDownloadParams -> ChatFile;
-    "chat.send" => Refused, ChatSendParams -> _;
-    "chat.saveDraft" => Refused, ChatSaveDraftParams -> _;
-    "chat.forward" => Refused, ChatForwardParams -> _;
-    "chat.edit" => Refused, ChatEditParams -> _;
-    "chat.delete" => Refused, ChatDeleteParams -> _;
-    "chat.react" => Refused, ChatReactParams -> _;
-    "chat.markRead" => Refused, ChatMessageParams -> _;
-    "chat.resend" => Refused, ChatMessageParams -> _;
-    "chat.discard" => Refused, ChatMessageParams -> _;
+    // Chat accounts stay connected, which a worker that comes and goes can't.
+    // Where the administrator offers chat, a process of the user's own runs
+    // them; it holds the keys to their chats on the server.
+    "chat.accounts" => Chat, NoParams -> ChatAccounts;
+    "chat.signIn" => Chat, ChatSignInParams -> ChatSignInStep;
+    "chat.signOut" => Chat, ChatSignOutParams -> _;
+    "chat.list" => Chat, ChatListParams -> ChatList;
+    "chat.messages" => Chat, ChatMessagesParams -> ChatPage;
+    "chat.fetch" => Chat, ChatFetchParams -> _;
+    "chat.join" => Chat, ChatJoinParams -> ChatJoined;
+    "chat.writeTo" => Chat, ChatWriteToParams -> ChatJoined;
+    "chat.answerInvitation" => Chat, ChatAnswerParams -> _;
+    "chat.members" => Chat, ChatMembersParams -> ChatMembers;
+    "chat.typing" => Chat, ChatTypingParams -> _;
+    "chat.set" => Chat, ChatSetParams -> _;
+    "chat.setAccount" => Chat, ChatSetAccountParams -> _;
+    "chat.leave" => Chat, ChatLeaveParams -> _;
+    "chat.verify" => Chat, ChatVerifyParams -> ChatVerifyStep;
+    "chat.search" => Chat, ChatSearchParams -> ChatHits;
+    "chat.download" => Chat, ChatDownloadParams -> ChatFile;
+    "chat.send" => Chat, ChatSendParams -> _;
+    "chat.saveDraft" => Chat, ChatSaveDraftParams -> _;
+    "chat.forward" => Chat, ChatForwardParams -> _;
+    "chat.edit" => Chat, ChatEditParams -> _;
+    "chat.delete" => Chat, ChatDeleteParams -> _;
+    "chat.react" => Chat, ChatReactParams -> _;
+    "chat.markRead" => Chat, ChatMessageParams -> _;
+    "chat.resend" => Chat, ChatMessageParams -> _;
+    "chat.discard" => Chat, ChatMessageParams -> _;
     // Boards: the user's own task lists. A worker has no CalDAV or Google
     // account to sync them with.
     "tasks.lists" => Allowed, NoParams -> TaskLists;

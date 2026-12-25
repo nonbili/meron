@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChatSignInStep } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
+import { onMeronServer } from '../../lib/gateway'
 import { openExternal } from '../../lib/native'
 import { loadChatAccounts, loadChats, openChats } from '../../states/chats'
 import { Button } from '../button/Button'
@@ -210,6 +211,9 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
             {label('next')}
           </Button>
         </Form>
+      )}
+      {current && onMeronServer() && (
+        <p className="mt-3 text-xs leading-relaxed text-secondary">{label('keptOnServer')}</p>
       )}
       {current && !field && current.kind !== 'qr' && (
         <p className="py-6 text-center text-xs text-secondary">{label('unsupportedStep')}</p>

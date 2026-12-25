@@ -2,6 +2,7 @@
 //! dispatch per domain, background sync tasks, IMAP IDLE watches, and the
 //! shared param helpers.
 
+pub(crate) mod chat_worker;
 pub(crate) mod dispatch;
 pub(crate) mod idle;
 pub(crate) mod limits;

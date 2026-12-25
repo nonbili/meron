@@ -2586,6 +2586,7 @@
   "chats.pickService": "サインインするサービスを選択してください。",
   "chats.server": "ホームサーバーまたは Matrix ID",
   "chats.serverHint": "アカウントのあるサーバー（例: matrix.org）、または完全な ID（例: @you:example.org）。",
+  "chats.keptOnServer": "このアカウントは Meron サーバーに保存され、すべてのデバイスで使えます。サーバーの管理者は、暗号化されたものも含めてメッセージを読むことができます。",
   "chats.wrongServer": "その名前の Matrix サーバーはありません。",
   "chats.username": "ユーザー名",
   "chats.usernameHint": "このサーバーでのあなたの名前。",

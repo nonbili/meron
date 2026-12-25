@@ -2586,6 +2586,7 @@
   "chats.pickService": "Elige el servicio en el que quieres iniciar sesión.",
   "chats.server": "Servidor base o ID de Matrix",
   "chats.serverHint": "Donde está tu cuenta, como matrix.org, o tu ID completo, como @you:example.org.",
+  "chats.keptOnServer": "Esta cuenta se guardará en tu servidor de Meron para que funcione en todos tus dispositivos. Quien administra el servidor podría leer sus mensajes, incluso los cifrados.",
   "chats.wrongServer": "No hay ningún servidor Matrix con ese nombre.",
   "chats.username": "Nombre de usuario",
   "chats.usernameHint": "Tu nombre en este servidor.",

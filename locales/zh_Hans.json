@@ -2586,6 +2586,7 @@
   "chats.pickService": "选择要登录的服务。",
   "chats.server": "主服务器或 Matrix ID",
   "chats.serverHint": "账户所在的服务器（例如 matrix.org），或完整 ID（例如 @you:example.org）。",
+  "chats.keptOnServer": "此账户将保存在您的 Meron 服务器上，以便在您的所有设备上使用。服务器的管理者可以读取其中的消息，包括加密消息。",
   "chats.wrongServer": "没有该名称的 Matrix 服务器。",
   "chats.username": "用户名",
   "chats.usernameHint": "你在此服务器上的用户名。",

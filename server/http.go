@@ -157,6 +157,8 @@ type Server struct {
 	polled map[string]time.Time
 	// mcp has users' MCP clients; nil while they may have none.
 	mcp *MCP
+	// chats runs users' chat accounts; nil where chat isn't offered.
+	chats *Chats
 	// reminders has whose tasks and events are reminded of, and when.
 	reminders *Reminders
 	// neverEnded is the end of the sessions background work runs as.
@@ -196,6 +198,9 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 		return dialIMAP(ctx, srv.guard, server, user, secret)
 	}
 	srv.watchers.accessToken = srv.accessToken
+	if cfg.Chat {
+		srv.chats = newChats(cfg, pool.keys, users, events)
+	}
 	pool.onSecrets = srv.keepRenewed
 	pool.onEvent = srv.workerEvent
 	pool.timeZone = users.timeZone
@@ -662,6 +667,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	if mcpCommands[request.Method] && s.mcp != nil {
 		s.mcpCommand(w, r, session, request.Method, request.Params)
+		return
+	}
+	if chatCommands[request.Method] && s.chats != nil {
+		s.chatCommand(w, r, session, request.Method, request.Params)
 		return
 	}
 	// The user's cache: where their mail's files and uploads are.

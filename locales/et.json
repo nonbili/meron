@@ -2586,6 +2586,7 @@
   "chats.pickService": "Vali teenus, kuhu sisse logida.",
   "chats.server": "Koduserver või Matrixi ID",
   "chats.serverHint": "Kus su konto asub, näiteks matrix.org, või sinu täielik ID, näiteks @you:example.org.",
+  "chats.keptOnServer": "See konto salvestatakse sinu Meroni serverisse, et see töötaks kõigis su seadmetes. Serveri haldaja võib lugeda selle sõnumeid, ka krüptituid.",
   "chats.wrongServer": "Sellise nimega Matrixi serverit pole.",
   "chats.username": "Kasutajanimi",
   "chats.usernameHint": "Sinu nimi selles serveris.",

@@ -2586,6 +2586,7 @@
   "chats.pickService": "Izvēlieties pakalpojumu, kurā pierakstīties.",
   "chats.server": "Mājasserveris vai Matrix ID",
   "chats.serverHint": "Serveris, kurā ir jūsu konts, piemēram, matrix.org, vai pilns ID, piemēram, @you:example.org.",
+  "chats.keptOnServer": "Šis konts tiks glabāts jūsu Meron serverī, lai tas darbotos visās jūsu ierīcēs. Servera uzturētājs varētu lasīt tā ziņas, arī šifrētās.",
   "chats.wrongServer": "Matrix servera ar šādu nosaukumu nav.",
   "chats.username": "Lietotājvārds",
   "chats.usernameHint": "Jūsu vārds šajā serverī.",

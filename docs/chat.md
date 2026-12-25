@@ -67,6 +67,7 @@ gains something.
 | Through the proxy set in Settings | ✅ | ❌ always connects directly | ✅ |
 | Android | ✅ tried only on Matrix | ✅ same | ✅ same |
 | iOS | ❌ | ❌ | ❌ |
+| On a [Meron server](../server/README.md#chat) | ❌ | ❌ | 🟡 where its administrator turned chat on; on its web page only, without notifications |
 
 ## Formatting
 
