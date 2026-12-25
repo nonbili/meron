@@ -15,26 +15,42 @@ private final class IosCloseableHandle: CloseableHandle {
     }
 }
 
-private final class IosCoreEventStream: CoreEventStream {
+/// The core has room for one callback, which every subscriber shares. Events come
+/// on the main thread, where the UI subscribes too.
+final class IosCoreEventStream: CoreEventStream {
+    private var listeners: [(id: UUID, listener: (CoreEvent) -> Void)] = []
+
     func subscribe(listener: @escaping (CoreEvent) -> Void) -> CloseableHandle {
-        RustCoreBridge.setEventHandler { eventJson in
-            let event = MeronCoreKt.parseCoreEventEnvelope(eventJson: eventJson)
-            listener(event)
-            if ["ready", "calendar.changed", "tasks.changed", "mail.synced"].contains(event.name) {
-                IosReminders.refresh()
-            }
-            // Changes synced from elsewhere reach the agenda widget this way.
-            if ["ready", "mail.synced", "mail.newMessages", "calendar.changed", "tasks.changed"].contains(event.name) {
-                IosUnreadWidgets.refresh()
-            }
-            // A foreground IDLE watch syncs without going through a command.
-            if ["mail.synced", "mail.newMessages"].contains(event.name) {
-                IosNewMailReconciler.request()
-            }
+        let id = UUID()
+        listeners.append((id, listener))
+        if listeners.count == 1 {
+            RustCoreBridge.setEventHandler { [weak self] in self?.deliver($0) }
         }
         _ = meron_core_emit_ready_event()
-        return IosCloseableHandle {
-            RustCoreBridge.setEventHandler(nil)
+        return IosCloseableHandle { [weak self] in
+            guard let self, listeners.contains(where: { $0.id == id }) else { return }
+            listeners.removeAll { $0.id == id }
+            if listeners.isEmpty {
+                RustCoreBridge.setEventHandler(nil)
+            }
+        }
+    }
+
+    private func deliver(_ eventJson: String) {
+        let event = MeronCoreKt.parseCoreEventEnvelope(eventJson: eventJson)
+        for (_, listener) in listeners {
+            listener(event)
+        }
+        if ["ready", "calendar.changed", "tasks.changed", "mail.synced"].contains(event.name) {
+            IosReminders.refresh()
+        }
+        // Changes synced from elsewhere reach the agenda widget this way.
+        if ["ready", "mail.synced", "mail.newMessages", "calendar.changed", "tasks.changed"].contains(event.name) {
+            IosUnreadWidgets.refresh()
+        }
+        // A foreground IDLE watch syncs without going through a command.
+        if ["mail.synced", "mail.newMessages"].contains(event.name) {
+            IosNewMailReconciler.request()
         }
     }
 }

@@ -36,8 +36,8 @@ private const val POLL_MS = 1_000L
 /** The chat page among those for adding an account (`addSection`). */
 internal const val CHAT_SECTION = 2
 
-/** A server keeps chats only where its administrator offers it. Untried on iOS. */
-internal val MeronMobileState.chatsAvailable get() = platformName == "android" && (core.remote == null || serverChatsOffered)
+/** A server keeps chats only where its administrator offers it. */
+internal val MeronMobileState.chatsAvailable get() = core.remote == null || serverChatsOffered
 
 /** What an answer is called, and what to say if the service asks for it again. */
 private enum class SignInField(
@@ -340,6 +340,7 @@ private fun SignInSteps(
                     chatText(field.label),
                     isPassword = field.secret,
                     keyboardType = field.keyboard,
+                    verbatim = true,
                 )
             }
             Button(

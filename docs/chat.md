@@ -66,7 +66,7 @@ gains something.
 | On Kanban boards and in smart folders | ✅ desktop only | ✅ same | ✅ same |
 | Through the proxy set in Settings | ✅ | ❌ always connects directly | ✅ |
 | Android | ✅ tried only on Matrix | ✅ same | ✅ same |
-| iOS | ❌ | ❌ | ❌ |
+| iOS | 🟡 tried only on Matrix; no notifications | 🟡 same | 🟡 same |
 | On a [Meron server](../server/README.md#chat) | ❌ | ❌ | 🟡 where its administrator turned chat on; on its web page, and in the desktop and Android apps, with notifications |
 
 ## Formatting
@@ -101,6 +101,8 @@ where the words stay.
   on, which the Chats page offers once. Otherwise a background sync, some 15
   minutes apart at best, finds what is new, and messages up to a day old are
   still announced then.
+- On iOS, chats are connected only while the app is open, and new messages are
+  not announced. What came meanwhile is fetched when the app is opened again.
 - Meron's Telegram API ID is in `meron-core/src/chat/telegram/mod.rs`. A fork
   needs one of its own. `MERON_TELEGRAM_API_ID` and `MERON_TELEGRAM_API_HASH`,
   when both are set, replace it.

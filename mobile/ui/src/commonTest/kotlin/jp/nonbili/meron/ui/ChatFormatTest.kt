@@ -92,4 +92,13 @@ class ChatFormatTest {
         assertEquals("b.pdf", chatFileName(ChatMedia(kind = "file", name = "../a\\b.pdf"), 3, "chats/x/y.pdf"))
         assertEquals("photo-3.jpg", chatFileName(ChatMedia(kind = "photo"), 3, "chats/x/y.jpg"))
     }
+
+    @Test
+    fun filesAreFoundWithTheirAccount() {
+        val account = "0123abcd-0123-4567-89ab-0123456789ab"
+        assertEquals("chat/$account/files/12.jpg", chatFilePath("chats/$account/12.jpg"))
+        assertEquals(null, chatFilePath("chats/$account/../12.jpg"))
+        assertEquals(null, chatFilePath("chats/$account/.."))
+        assertEquals(null, chatFilePath("chats/x/12.jpg"))
+    }
 }

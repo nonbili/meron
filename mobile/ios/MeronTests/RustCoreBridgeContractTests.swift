@@ -1,4 +1,5 @@
 @testable import Meron
+import MeronUI
 import XCTest
 
 final class RustCoreBridgeContractTests: XCTestCase {
@@ -173,5 +174,46 @@ final class RustCoreBridgeContractTests: XCTestCase {
             JSONSerialization.jsonObject(with: data) as? [String: Any],
             "Expected JSON object from: \(raw)"
         )
+    }
+
+    func testEverySubscriberHearsEventsUntilItCloses() {
+        let stream = IosCoreEventStream()
+        var mail = 0
+        var chats = 0
+        let mailHandle = stream.subscribe { _ in mail += 1 }
+        let chatsHandle = stream.subscribe { _ in chats += 1 }
+        settleMainQueue()
+        XCTAssertGreaterThan(mail, 0)
+        XCTAssertGreaterThan(chats, 0)
+
+        chatsHandle.close()
+        chatsHandle.close()
+        let (mailBefore, chatsBefore) = (mail, chats)
+        XCTAssertTrue(meron_core_emit_ready_event())
+        settleMainQueue()
+        XCTAssertGreaterThan(mail, mailBefore)
+        XCTAssertEqual(chats, chatsBefore)
+
+        mailHandle.close()
+        XCTAssertFalse(meron_core_emit_ready_event())
+    }
+
+    func testPickedFilesHaveTheTypeOfTheirExtension() {
+        for (name, type) in [
+            ("boat.JPG", "image/jpeg"),
+            ("boat.mp4", "video/mp4"),
+            ("rota.2026.pdf", "application/pdf"),
+            ("rota", "application/octet-stream"),
+            ("rota.meronunknown", "application/octet-stream"),
+        ] {
+            XCTAssertEqual(IosMainViewControllerKt.iosMimeType(fileName: name), type, name)
+        }
+    }
+
+    /// Events are handed over on the main queue.
+    private func settleMainQueue() {
+        let settled = expectation(description: "main queue")
+        DispatchQueue.main.async { settled.fulfill() }
+        wait(for: [settled], timeout: 5)
     }
 }

@@ -25,6 +25,7 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSString
 import platform.Foundation.NSTemporaryDirectory
+import platform.Foundation.NSThread
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
@@ -310,11 +311,16 @@ private fun topViewController(): UIViewController? {
 }
 
 /** Present the share sheet; [onComplete] hears whether the user finished
- *  an action (saved the file, say) or dismissed it. */
+ *  an action (saved the file, say) or dismissed it. May be called from any
+ *  thread: chats open files off the main one, where UIKit must not be used. */
 private fun presentShareSheet(
     items: List<Any>,
     onComplete: ((Boolean) -> Unit)? = null,
 ) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue()) { presentShareSheet(items, onComplete) }
+        return
+    }
     val presenter =
         topViewController() ?: run {
             onComplete?.invoke(false)
@@ -354,8 +360,18 @@ private fun readPickedFile(url: NSURL): PickedFile? {
     val length = data.length.toInt()
     val bytes = ByteArray(length)
     if (length > 0) bytes.usePinned { memcpy(it.addressOf(0), data.bytes, data.length) }
-    return PickedFile(name = url.lastPathComponent ?: "file", bytes = bytes, mimeType = "application/octet-stream")
+    val name = url.lastPathComponent ?: "file"
+    return PickedFile(name = name, bytes = bytes, mimeType = iosMimeType(name))
 }
+
+/** What a file is by its name: chats send a picture as a file otherwise. Public
+ *  for the Swift tests, as the system only knows types on a booted device. */
+fun iosMimeType(fileName: String): String =
+    fileName
+        .substringAfterLast('.', "")
+        .takeIf { it.isNotEmpty() }
+        ?.let { UTType.typeWithFilenameExtension(it)?.preferredMIMEType }
+        ?: "application/octet-stream"
 
 /** The document picker's answer, held while it is on screen (UIKit keeps
  *  only a weak reference to its delegate). */

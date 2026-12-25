@@ -69,6 +69,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -449,6 +450,9 @@ internal fun SetupField(
     isPassword: Boolean = false,
     placeholder: String? = null,
     keyboardType: KeyboardType = KeyboardType.Unspecified,
+    /** Keep what is typed as it is: iOS capitalizes and corrects it otherwise,
+     *  a password that is shown too. */
+    verbatim: Boolean = isPassword,
     onFocusLost: (() -> Unit)? = null,
 ) {
     // Compose Multiplatform on iOS doesn't show the long-press paste menu while a
@@ -493,7 +497,12 @@ internal fun SetupField(
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         lineLimits = TextFieldLineLimits.SingleLine,
-        keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = keyboardType),
+        keyboardOptions =
+            nativeTextKeyboardOptions.copy(
+                keyboardType = keyboardType,
+                capitalization = if (verbatim) KeyboardCapitalization.None else KeyboardCapitalization.Unspecified,
+                autoCorrectEnabled = if (verbatim) false else null,
+            ),
         modifier =
             Modifier.fillMaxWidth().let { m ->
                 if (onFocusLost != null) {
