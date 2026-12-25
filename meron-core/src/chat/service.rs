@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::{RwLock, broadcast, watch};
 
 use super::accounts::Accounts;
@@ -156,6 +156,9 @@ pub enum News {
         account: String,
         chat: i64,
         left: Vec<i64>,
+        /// The last message it knows of: one that came later, which may be
+        /// heard of first, isn't settled by it. 0 for chat 0.
+        until: i64,
     },
     Typing {
         account: String,
@@ -205,9 +208,10 @@ impl News {
                 account,
                 chat,
                 left,
+                until,
             } => (
                 "chat.settled",
-                json!({ "account_id": account, "chat_id": chat, "left": left }),
+                json!({ "account_id": account, "chat_id": chat, "left": left, "until": until }),
             ),
             Self::Typing {
                 account,
@@ -354,8 +358,8 @@ pub struct Chats {
     listener: Listener,
     running: Mutex<BTreeMap<String, Arc<Account>>>,
     /// By the account's id. One given up is no longer here, though a step of
-    /// it may still be on its way.
-    sign_ins: Mutex<HashMap<String, Attempt>>,
+    /// it may still be on its way. With when it was last heard of.
+    sign_ins: Mutex<HashMap<String, (Attempt, Instant)>>,
     /// Held while a signed-in account joins the others, or one leaves.
     adding: tokio::sync::Mutex<()>,
     /// How many files may be fetched at once.
@@ -656,7 +660,7 @@ impl Chats {
         self.running.lock().unwrap_or_else(|err| err.into_inner())
     }
 
-    fn sign_ins(&self) -> std::sync::MutexGuard<'_, HashMap<String, Attempt>> {
+    fn sign_ins(&self) -> std::sync::MutexGuard<'_, HashMap<String, (Attempt, Instant)>> {
         self.sign_ins.lock().unwrap_or_else(|err| err.into_inner())
     }
 
@@ -1036,14 +1040,18 @@ impl Chats {
             adapter,
         };
         let attempt = Arc::new(tokio::sync::Mutex::new(Some(sign_in)));
-        self.sign_ins().insert(id.clone(), attempt.clone());
+        self.sign_ins()
+            .insert(id.clone(), (attempt.clone(), Instant::now()));
         let mut slot = attempt.lock().await;
         self.finish_if_done(&id, &mut slot, step).await
     }
 
     /// Returns the attempt's name again or, once done, the account's id.
     pub async fn continue_sign_in(&self, id: &str, input: AuthInput) -> Result<(String, AuthStep)> {
-        let attempt = self.sign_ins().get(id).cloned();
+        let attempt = self.sign_ins().get_mut(id).map(|(attempt, heard)| {
+            *heard = Instant::now();
+            attempt.clone()
+        });
         let attempt = attempt.context(GIVEN_UP)?;
         let mut slot = attempt.lock().await;
         let step = {
@@ -1273,6 +1281,7 @@ impl Chats {
             account: account.into(),
             chat: 0,
             left: Vec::new(),
+            until: 0,
         });
     }
 
@@ -1322,7 +1331,7 @@ impl Chats {
 
     /// Give up on adding an account, leaving nothing of it.
     pub async fn cancel_sign_in(&self, id: &str) -> Result<()> {
-        let Some(attempt) = self.sign_ins().remove(id) else {
+        let Some((attempt, _)) = self.sign_ins().remove(id) else {
             return Ok(());
         };
         let Some(sign_in) = attempt.lock().await.take() else {
@@ -1336,6 +1345,23 @@ impl Chats {
         }
         drop(sign_in);
         self.accounts.remove(id)
+    }
+
+    /// Give up on the sign-ins not heard of for `idle`, as when the page they
+    /// were on was closed.
+    pub async fn expire_sign_ins(&self, idle: Duration) {
+        let given_up: Vec<String> = self
+            .sign_ins()
+            .iter()
+            // One with a step on its way is not idle.
+            .filter(|(_, (attempt, heard))| heard.elapsed() >= idle && attempt.try_lock().is_ok())
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in given_up {
+            if let Err(err) = self.cancel_sign_in(&id).await {
+                crate::mlog!(Level::Warn, "chat", "sign-in {id}: {err:#}");
+            }
+        }
     }
 
     /// End the account's session and remove everything stored for it. When the
@@ -1532,6 +1558,9 @@ async fn announce(
     use broadcast::error::RecvError;
     // By chat: what the user was told of.
     let mut told: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+    // By chat: the newest unread message there was as this began, which the
+    // user may have been told of before.
+    let mut earlier = store.newest_news().unwrap_or_default();
     let mut arrived = Vec::new();
     let mut due = None;
     loop {
@@ -1550,15 +1579,27 @@ async fn announce(
                         continue;
                     }
                     Ok(ChatEvent::Changed(ids)) => ids,
-                    Err(RecvError::Lagged(_)) => told.keys().copied().collect(),
+                    Err(RecvError::Lagged(_)) => told.keys().chain(earlier.keys()).copied().collect(),
                     Err(RecvError::Closed) => return,
                     Ok(_) => continue,
                 };
                 for chat in changed {
+                    if let Some(&until) = earlier.get(&chat)
+                        && !store.is_news(until).unwrap_or(true)
+                    {
+                        earlier.remove(&chat);
+                        listener(News::Settled {
+                            account: account.clone(),
+                            chat,
+                            left: told.get(&chat).cloned().unwrap_or_default(),
+                            until,
+                        });
+                    }
                     let Some(ids) = told.get_mut(&chat) else {
                         continue;
                     };
                     let before = ids.len();
+                    let until = ids.iter().copied().max().unwrap_or(0);
                     ids.retain(|id| store.is_news(*id).unwrap_or(true));
                     // One that is on screen may be read, or deleted.
                     if ids.len() < before {
@@ -1566,6 +1607,7 @@ async fn announce(
                             account: account.clone(),
                             chat,
                             left: ids.clone(),
+                            until,
                         });
                     }
                     if ids.is_empty() {
@@ -1581,12 +1623,14 @@ async fn announce(
                 // unmuting bring up what came before. It may have been muted
                 // and unmuted since this last looked.
                 told.clear();
+                earlier.clear();
                 arrived.clear();
                 due = None;
                 listener(News::Settled {
                     account: account.clone(),
                     chat: 0,
                     left: Vec::new(),
+                    until: 0,
                 });
             }
             () = wait => {

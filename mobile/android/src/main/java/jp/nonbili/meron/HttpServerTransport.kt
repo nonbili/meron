@@ -22,9 +22,10 @@ class HttpServerTransport : ServerTransport {
         url: String,
         bodyJson: String?,
         token: String?,
+        slow: Boolean,
     ): ServerReply =
         withContext(Dispatchers.IO) {
-            retryingLookup { request(url, "POST", bodyJson, token, READ_TIMEOUT_MS) }
+            retryingLookup { request(url, "POST", bodyJson, token, if (slow) SLOW_READ_TIMEOUT_MS else READ_TIMEOUT_MS) }
         }
 
     override suspend fun get(url: String): ServerReply =
@@ -203,6 +204,9 @@ class HttpServerTransport : ServerTransport {
         // A sync or a send runs as long as the mail server takes; the server
         // gives up on a command after a few minutes.
         const val READ_TIMEOUT_MS = 330_000
+
+        // Longer than the ten minutes the server gives these.
+        const val SLOW_READ_TIMEOUT_MS = 660_000
 
         // The server writes a keep-alive every 25 seconds.
         const val STREAM_READ_TIMEOUT_MS = 90_000

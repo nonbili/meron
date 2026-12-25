@@ -25,11 +25,13 @@ const val SERVER_API_VERSION: Int = 1
 /** How the app reaches a server: HTTP, done by the platform. */
 interface ServerTransport {
     /** POSTs [bodyJson] (or nothing, when null) to [url], with [token] as a
-     *  bearer token if given, and returns the reply, whatever its status. */
+     *  bearer token if given, and returns the reply, whatever its status.
+     *  A [slow] one may take the server longer than others. */
     suspend fun post(
         url: String,
         bodyJson: String?,
         token: String?,
+        slow: Boolean = false,
     ): ServerReply
 
     suspend fun get(url: String): ServerReply
@@ -176,6 +178,10 @@ class ServerApi(
     }
 }
 
+/** Those that wait for a chat's attachments to come from its service, which a
+ *  server gives longer (chatDownloadTimeout in server/chat.go). */
+private val slowCommands = setOf("chat.download", "chat.forward")
+
 /** The message a server's error reply carries, or one for its status. */
 internal fun errorMessage(reply: ServerReply): String =
     runCatching { (serverJson.parseToJsonElement(reply.body) as JsonObject)["error"]?.stringOrNull() }
@@ -260,7 +266,7 @@ class RemoteMeronCore(
         val params = payloadJson.ifBlank { "{}" }
         if (command == MobileCommand.AttachmentRead || command == "mail.readAttachment") return readMedia(params)
         val body = """{"method":${command.jsonString()},"params":$params}"""
-        val reply = transport.post("$base/api/call", body, token)
+        val reply = transport.post("$base/api/call", body, token, slow = command in slowCommands)
         val id = nextId++
         return when (reply.status) {
             200 -> {

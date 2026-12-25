@@ -26,6 +26,7 @@ import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
@@ -82,15 +83,18 @@ internal data class ChatSettlement(
     val chatId: Long,
     /** The messages that are still unread. */
     val left: List<Long>,
+    /** The last message it knows of, or 0. */
+    val until: Long = 0,
 ) {
     /** Whether it takes away the notification that shows [messageId]. One of no
      *  message (0) says that a reply wasn't sent, and has its only copy: that is
-     *  for the user to dismiss. */
+     *  for the user to dismiss. One pushed late doesn't take away what came
+     *  after it, which the open app may have heard of first. */
     fun covers(
         accountId: String,
         chatId: Long,
         messageId: Long,
-    ): Boolean = messageId != 0L && accountId == this.accountId && (this.chatId == 0L || (chatId == this.chatId && messageId !in left))
+    ): Boolean = messageId != 0L && accountId == this.accountId && (this.chatId == 0L || (chatId == this.chatId && messageId !in left && (until == 0L || messageId <= until)))
 }
 
 private fun parseChatSettlement(detail: JSONObject): ChatSettlement {
@@ -99,7 +103,24 @@ private fun parseChatSettlement(detail: JSONObject): ChatSettlement {
         accountId = detail.optString("account_id"),
         chatId = detail.optLong("chat_id"),
         left = (0 until left.length()).map { left.optLong(it) },
+        until = detail.optLong("until"),
     )
+}
+
+/** Whether [messageId] is among the [unread] unread ones of a chat's messages,
+ *  newest first, each with whether it counts as one: this account's own don't.
+ *  One that can't be told is taken to be. */
+internal fun isChatMessageUnread(
+    messages: List<Pair<Long, Boolean>>,
+    messageId: Long,
+    unread: Long,
+): Boolean {
+    var left = unread
+    for ((id, counts) in messages) {
+        if (id == messageId) return true
+        if (counts && --left <= 0) return false
+    }
+    return true
 }
 
 private const val TAG = "MeronChats"
@@ -124,6 +145,9 @@ private const val KEY_REPLY = "reply"
 /** How long a push waits for its notification to be posted. */
 private const val PUSH_WAIT_SECONDS = 5L
 
+/** The most messages looked through for one that is on screen. */
+private const val MAX_READ_BACK = 200L
+
 /** How often marking a chat read is tried on a server that can't be reached. */
 private const val MAX_READ_ATTEMPTS = 5
 
@@ -135,6 +159,13 @@ object AndroidChatNotifications {
     /** Off the core's thread, which a look at the shade could hold up; one at a
      *  time, so that a chat read while its notification is on the way loses it. */
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "meron-chat-notifications") }
+
+    /** Asks servers what is still unread, which can take long: not on [worker],
+     *  which other notifications wait for. */
+    private val serverReads = Executors.newSingleThreadExecutor { Thread(it, "meron-chat-reads") }
+
+    /** What [serverReads] is yet to ask about: a profile, and an account or all. */
+    private val toReconcile = ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
     /** The chat a notification opens, from the intent it was tapped with. */
     fun targetOf(intent: Intent): Pair<String, Long>? {
@@ -174,14 +205,28 @@ object AndroidChatNotifications {
 
                 "chat.settled" -> ({ settled(context, detail, profileId) })
 
-                "chat.changed" -> ({ reconcile(context, detail.optString("account_id"), profileId) })
+                "chat.changed" -> return queueReconcile(context, detail.optString("account_id"), profileId)
 
                 // A server's events were missed until now.
-                "gateway.streamOpened" -> ({ reconcile(context, "", profileId) })
+                "gateway.streamOpened" -> return queueReconcile(context, "", profileId)
 
                 else -> return null
             }
         return worker.submit { runCatching(step).onFailure { Log.w(TAG, "$name: ${it.message}") } }
+    }
+
+    private fun queueReconcile(
+        context: Context,
+        accountId: String,
+        profileId: String,
+    ): Future<*>? {
+        val about = profileId to accountId
+        if (!toReconcile.add(about)) return null
+        return (if (profileId == LOCAL_PROFILE_ID) worker else serverReads).submit {
+            // First, so that what changes from here on is looked at again.
+            toReconcile.remove(about)
+            runCatching { reconcile(context, accountId, profileId) }.onFailure { Log.w(TAG, "reconcile: ${it.message}") }
+        }
     }
 
     /** Whether chat notifications can be seen: allowed, and their channel not
@@ -252,6 +297,9 @@ object AndroidChatNotifications {
         if (profileId != LOCAL_PROFILE_ID) {
             val identity = ServerProfiles.identity(context, profileId) ?: return
             if (heardFromServer.put("$identity#${arrival.accountId}#${arrival.messageId}", Unit) != null) return
+            // One pushed late, after the open app heard of a newer one.
+            val tag = tag(arrival.accountId, arrival.chatId, profileId)
+            if (shown(context).any { it.tag == tag && it.messageId > arrival.messageId }) return
         }
         if (detail.optBoolean("quiet") || ChatOnScreen.shows(arrival.accountId, arrival.chatId)) return
         post(localizedAppContext(context), arrival, profileId)
@@ -282,23 +330,62 @@ object AndroidChatNotifications {
     ) {
         val showing = shown(context).filter { it.profileId == profileId && it.messageId != 0L && (accountId.isEmpty() || it.accountId == accountId) }
         if (showing.isEmpty()) return
-        val unread =
-            listOf(false, true)
-                .flatMap { archived ->
-                    val params = JSONObject().put("archived", archived)
-                    val answer =
-                        if (profileId == LOCAL_PROFILE_ID) {
-                            invokeChat("chat.list", params)
-                        } else {
-                            val identity = ServerProfiles.identity(context, profileId) ?: return
-                            runBlocking { ServerCalls.invoke(context, profileId, identity, "chat.list", params) } ?: return
-                        }
-                    val chats = answer.optJSONObject("result")?.optJSONArray("chats") ?: return
-                    (0 until chats.length()).map { chats.getJSONObject(it) }
-                }.filter { it.optLong("unread") > 0 }
-                .map { it.optString("account_id") to it.optLong("id") }
-                .toSet()
-        showing.filter { (it.accountId to it.chatId) !in unread }.forEach { cancel(context, it) }
+        val ask: (String, JSONObject) -> JSONObject? =
+            if (profileId == LOCAL_PROFILE_ID) {
+                { method, params -> invokeChat(method, params).optJSONObject("result") }
+            } else {
+                val identity = ServerProfiles.identity(context, profileId) ?: return
+                val answer = { method: String, params: JSONObject ->
+                    runBlocking { ServerCalls.invoke(context, profileId, identity, method, params) }?.optJSONObject("result")
+                }
+                answer
+            }
+        val accounts = ask("chat.accounts", JSONObject())?.optJSONArray("accounts")?.objects() ?: return
+        val silent = accounts.filter { it.optBoolean("muted") || it.optBoolean("paused") }.map { it.optString("id") }.toSet()
+        // Leaves out the archived ones.
+        val chats =
+            ask("chat.list", JSONObject())
+                ?.optJSONArray("chats")
+                ?.objects()
+                ?.associateBy { it.optString("account_id") to it.optLong("id") } ?: return
+        val gone = showing.filter { it.accountId in silent || !isNews(chats[it.accountId to it.chatId], it, ask) }
+        if (gone.isEmpty()) return
+        worker.execute {
+            runCatching {
+                // Not a newer one that took its place meanwhile.
+                val now = shown(context).associateBy { it.tag }
+                gone.filter { now[it.tag]?.messageId == it.messageId }.forEach { cancel(context, it) }
+            }
+        }
+    }
+
+    private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
+
+    /** Whether the user would still want to hear of what is [shown], as the
+     *  core has it (ChatStore::is_news). */
+    private fun isNews(
+        chat: JSONObject?,
+        shown: Shown,
+        ask: (String, JSONObject) -> JSONObject?,
+    ): Boolean {
+        val unread = chat?.optLong("unread") ?: 0
+        if (chat == null || unread <= 0 || chat.optBoolean("muted")) return false
+        // The service may count only mentions, so the count doesn't tell how far
+        // back the unread messages go.
+        if (chat.optBoolean("mentions_only")) return chat.optLong("unread_mentions") > 0
+        val params =
+            JSONObject()
+                .put("account_id", shown.accountId)
+                .put("chat_id", shown.chatId)
+                .put("limit", minOf(unread + 20, MAX_READ_BACK))
+        // One that can't be looked up stays.
+        val messages = ask("chat.messages", params)?.optJSONArray("messages")?.objects() ?: return true
+        // Somebody joining is no message.
+        return isChatMessageUnread(
+            messages.map { it.optLong("id") to (!it.optBoolean("outgoing") && it.isNull("notice")) },
+            shown.messageId,
+            unread,
+        )
     }
 
     private fun ensureChannel(context: Context) {
@@ -560,7 +647,15 @@ class AndroidChatActionWorker(
         val params = JSONObject().put("account_id", account)
         val message = inputData.getLong(EXTRA_CHAT_MESSAGE, 0)
 
-        fun notSent(reason: Int) = AndroidChatNotifications.notSent(applicationContext, account, chat, title, reply, reason, profile)
+        fun notSent(reason: Int) {
+            // Signed out of there, or in as someone else: what was written is
+            // no longer for whoever has the phone to see.
+            val signedIn =
+                profile == LOCAL_PROFILE_ID ||
+                    ServerProfiles.signedIn(applicationContext, profile, inputData.getString(EXTRA_CHAT_IDENTITY).orEmpty()) != null
+            if (signedIn) AndroidChatNotifications.notSent(applicationContext, account, chat, title, reply, reason, profile)
+        }
+
         // Whoever answers has read it.
         val read = run("chat.markRead", JSONObject(params.toString()).put("message_id", message))
         val unread = read != null && logError("chat.markRead", read)

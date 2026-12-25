@@ -21,6 +21,7 @@ private class FakeTransport(
         url: String,
         bodyJson: String?,
         token: String?,
+        slow: Boolean,
     ): ServerReply {
         posts += Triple(url, bodyJson, token)
         return replies[url] ?: ServerReply(404, "")

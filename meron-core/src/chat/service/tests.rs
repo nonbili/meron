@@ -312,6 +312,18 @@ async fn giving_up_after_being_let_in_unnoticed_ends_the_session() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_nobody_goes_on_with_is_given_up() {
+    let f = Fixture::new().await;
+    let (id, _) = f.chats.begin_sign_in("fake").await.unwrap();
+    f.chats.expire_sign_ins(Duration::from_secs(60)).await;
+    assert!(f.dir.join("chat").join(&id).exists());
+    f.chats.expire_sign_ins(Duration::ZERO).await;
+    assert!(!f.dir.join("chat").join(&id).exists());
+    let password = AuthInput::Password("secret".into());
+    assert!(f.chats.continue_sign_in(&id, password).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn signing_out_does_not_wait_for_history() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;
@@ -494,7 +506,7 @@ async fn signing_in_again_brings_the_account_back_with_everything_in_it() {
 
     f.server.ended.store(false, Ordering::SeqCst);
     let (attempt, _) = f.chats.begin_sign_in("fake").await.unwrap();
-    let new = f.chats.sign_ins()[&attempt].clone();
+    let new = f.chats.sign_ins()[&attempt].0.clone();
     let new = new.lock().await.as_ref().unwrap().store.clone();
     new.write_private(&[write("session", b"new")]).unwrap();
     drop(new);
@@ -637,36 +649,33 @@ async fn unread_messages_are_announced_until_they_are_read() {
     eventually("so is the next", || arrivals(&f).len() == 2).await;
     assert_eq!(arrivals(&f)[1], (2, "anyone?".to_string()));
 
-    let settled = News::Settled {
-        account: account.clone(),
-        chat: id,
-        left: Vec::new(),
+    let deleted = f.messages(&chat).await.remove(0);
+    let settled = |left: usize, until: &Value| {
+        f.news.lock().unwrap().iter().any(|news| match news {
+            News::Settled {
+                chat,
+                left: ids,
+                until: last,
+                ..
+            } => *chat == id && ids.len() == left && Some(*last) == until.as_i64(),
+            _ => false,
+        })
     };
-    assert!(!f.news.lock().unwrap().contains(&settled));
+    assert!(!settled(0, &deleted["id"]));
 
     // The words of one that is deleted leave the screen.
-    let deleted = f.messages(&chat).await.remove(0);
     let store = f.chats.store(&account).unwrap();
     let row = store.message(deleted["id"].as_i64().unwrap());
     let refs = row.unwrap().unwrap().refs;
     f.server.push(Change::Deleted(refs));
-    eventually("it is known to be gone", || {
-        f.news.lock().unwrap().iter().any(|news| match news {
-            News::Settled { chat, left, .. } => *chat == id && left.len() == 1,
-            _ => false,
-        })
-    })
-    .await;
+    eventually("it is known to be gone", || settled(1, &deleted["id"])).await;
     let newest = f.messages(&chat).await.remove(0);
     f.ask(
         "chat.markRead",
         json!({ "account_id": account, "message_id": newest["id"] }),
     )
     .await;
-    eventually("reading them ends it", || {
-        f.news.lock().unwrap().contains(&settled)
-    })
-    .await;
+    eventually("reading them ends it", || settled(0, &newest["id"])).await;
 
     // One read right away, as in an open chat, isn't announced, nor is one in
     // a muted chat.
@@ -688,6 +697,36 @@ async fn unread_messages_are_announced_until_they_are_read() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_announced_before_a_restart_is_settled_after_it() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    f.server.say_now("room", "hello");
+    eventually("hello is announced", || arrivals(&f).len() == 1).await;
+    let Fixture {
+        chats, server, dir, ..
+    } = f;
+    drop(chats);
+    let f = start(dir, server).await;
+    let chat = f.chat(|chat| chat["unread"] == 1).await;
+    let hello = f.messages(&chat).await.remove(0);
+    f.ask(
+        "chat.markRead",
+        json!({ "account_id": account, "message_id": hello["id"] }),
+    )
+    .await;
+    let settled = News::Settled {
+        account,
+        chat: chat["id"].as_i64().unwrap(),
+        left: Vec::new(),
+        until: hello["id"].as_i64().unwrap(),
+    };
+    eventually("reading it ends it", || {
+        f.news.lock().unwrap().contains(&settled)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_muted_account_is_quiet() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;
@@ -704,6 +743,7 @@ async fn a_muted_account_is_quiet() {
         account: account.clone(),
         chat: 0,
         left: Vec::new(),
+        until: 0,
     };
     eventually("the notification goes", || {
         f.news.lock().unwrap().contains(&settled)
@@ -780,6 +820,7 @@ async fn a_paused_account_is_only_read() {
         account: account.clone(),
         chat: 0,
         left: Vec::new(),
+        until: 0,
     };
     assert!(f.news.lock().unwrap().contains(&settled));
 
@@ -1499,6 +1540,7 @@ async fn accounts_asleep_are_disconnected_and_go_on_once_awake() {
         account: account.clone(),
         chat: chat["id"].as_i64().unwrap(),
         left: Vec::new(),
+        until: hello["id"].as_i64().unwrap(),
     };
     eventually("hello is settled", || {
         f.news.lock().unwrap().contains(&left)

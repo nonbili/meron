@@ -47,4 +47,20 @@ class AndroidChatNotificationTest {
         assertFalse(ChatSettlement("a", 7, emptyList()).covers("a", 7, 0))
         assertFalse(ChatSettlement("a", 0, emptyList()).covers("a", 7, 0))
     }
+
+    @Test
+    fun aLateSettlementLeavesWhatCameAfterIt() {
+        assertFalse(ChatSettlement("a", 7, emptyList(), until = 30).covers("a", 7, 31))
+        assertTrue(ChatSettlement("a", 7, emptyList(), until = 31).covers("a", 7, 31))
+    }
+
+    @Test
+    fun aMessageIsUnreadIfAmongTheNewestOnes() {
+        // The second is this account's own.
+        val messages = listOf(33L to true, 32L to false, 31L to true)
+        assertFalse(isChatMessageUnread(messages, 31, 1))
+        assertTrue(isChatMessageUnread(messages, 31, 2))
+        assertTrue(isChatMessageUnread(messages, 33, 1))
+        assertTrue(isChatMessageUnread(messages, 9, 5))
+    }
 }

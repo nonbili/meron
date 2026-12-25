@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,6 +122,23 @@ func TestChatProcessStartsOnlyWhenNeeded(t *testing.T) {
 	waitFor(t, "the idle process to end", func() bool { return !g.srv.chats.running(user) })
 }
 
+func TestChatAccountsInAnOddlyNamedFolder(t *testing.T) {
+	chats := &Chats{cfg: Config{Data: filepath.Join(t.TempDir(), "meron[prod]")}}
+	if chats.hasAccounts("u") {
+		t.Fatal("an account out of nowhere")
+	}
+	dir := filepath.Join(chatAccountsDir(chats.cfg.Data, "u"), "a")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "chat.db"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !chats.hasAccounts("u") {
+		t.Fatal("the account isn't found")
+	}
+}
+
 func TestChatProcessIsKept(t *testing.T) {
 	g := scriptedChats(t)
 	client := g.client()
@@ -132,6 +150,18 @@ func TestChatProcessIsKept(t *testing.T) {
 	// As the gateway starts, with nobody signed in.
 	go g.srv.chats.Run(ctx)
 	waitFor(t, "the process", func() bool { return g.srv.chats.running(user) })
+	settled := g.srv.chats.start(user)
+	if status, _ := g.callWith(client, "user.setTimeZone", map[string]any{"time_zone": "Asia/Tokyo"}); status != http.StatusOK {
+		t.Fatalf("user.setTimeZone: %d", status)
+	}
+	// Another device says otherwise before it has ended.
+	g.srv.chats.Restart(user)
+	waitFor(t, "a process in the new time zone", func() bool {
+		g.srv.chats.mu.Lock()
+		defer g.srv.chats.mu.Unlock()
+		p := g.srv.chats.live[user]
+		return p != nil && p != settled
+	})
 	first := g.srv.chats.start(user)
 	if status, _ := g.call(client, "chat.leave", nil); status != http.StatusBadGateway {
 		t.Fatalf("a request that ends the process: %d", status)
@@ -167,6 +197,7 @@ func TestChatFilesGoByKey(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(profile, "outgoing", "a.txt"), []byte("hello"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	attached := filepath.Join(profile, "outgoing", "a.txt")
 	send := func(file map[string]any) (int, string) {
 		status, out := g.callWith(client, "chat.send", map[string]any{"text": "x", "files": []any{file}})
 		return status, string(out["result"]) + string(out["error"])
@@ -178,6 +209,9 @@ func TestChatFilesGoByKey(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(profile, "chat", "tmp", "send-*")); len(left) != 0 {
 		t.Fatalf("copies left: %v", left)
 	}
+	if _, err := os.Stat(attached); err == nil {
+		t.Fatal("a sent file still takes up room")
+	}
 	for _, file := range []map[string]any{
 		{"path": "/etc/passwd", "name": "passwd"},
 		{"key": "outgoing/../../../secret", "name": "x"},
@@ -187,6 +221,32 @@ func TestChatFilesGoByKey(t *testing.T) {
 		if status, answer := send(file); status != http.StatusUnprocessableEntity {
 			t.Fatalf("%v: %d %s", file, status, answer)
 		}
+	}
+
+	// Each time a file is named counts.
+	defer func(limit int64) { maxOutgoing = limit }(maxOutgoing)
+	maxOutgoing = 12
+	a := map[string]any{"key": "outgoing/a.txt", "name": "a.txt"}
+	for count, want := range map[int]int{2: http.StatusOK, 3: http.StatusUnprocessableEntity} {
+		if err := os.WriteFile(attached, []byte("hello"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		files := slices.Repeat([]any{a}, count)
+		if status, out := g.callWith(client, "chat.send", map[string]any{"text": "x", "files": files}); status != want {
+			t.Fatalf("%d files: %d %s", count, status, out)
+		}
+	}
+	if err := os.WriteFile(attached, []byte("larger than that"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := send(a); status != http.StatusUnprocessableEntity {
+		t.Fatalf("one too large: %d", status)
+	}
+	if _, err := os.Stat(attached); err != nil {
+		t.Fatal("a file that wasn't sent is gone")
+	}
+	if len(chatFilesReserved.bytes) != 0 {
+		t.Fatalf("still reserved: %v", chatFilesReserved.bytes)
 	}
 
 	// A received file, and nothing else in the folder.

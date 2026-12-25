@@ -1,5 +1,7 @@
 //! What the chat list, a conversation and search show.
 
+use std::collections::BTreeMap;
+
 use anyhow::Result;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
@@ -331,6 +333,28 @@ impl ChatStore {
                                 -9223372036854775808)))",
             )?
             .query_row([message, crate::chat::runtime::now_ms()], |row| row.get(0))?)
+    }
+
+    /// By chat, the newest message the user would want to hear of.
+    pub fn newest_news(&self) -> Result<BTreeMap<i64, i64>> {
+        let newest: Vec<(i64, i64)> = self
+            .conn()
+            .prepare_cached(
+                "SELECT c.id, (SELECT m.id FROM messages m
+                               WHERE m.conversation_id = c.id AND NOT m.outgoing
+                                 AND (c.mentions_only = 0 OR m.mentions_me = 1)
+                               ORDER BY m.position DESC, m.id DESC LIMIT 1) AS newest
+                 FROM conversations c WHERE c.unread > 0 AND newest IS NOT NULL",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut news = BTreeMap::new();
+        for (chat, id) in newest {
+            if self.is_news(id)? {
+                news.insert(chat, id);
+            }
+        }
+        Ok(news)
     }
 
     pub fn message(&self, id: i64) -> Result<Option<MessageRow>> {

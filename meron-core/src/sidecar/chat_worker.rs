@@ -21,6 +21,10 @@ use crate::{StdinLines, Writer, emit, respond, respond_error};
 /// still to be sent is kept, and goes when the next one starts.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// A sign-in nobody went on with for this long is given up. Whoever closed the
+/// page couldn't say so, and the process stays while there is one.
+const SIGN_IN_IDLE: Duration = Duration::from_secs(30 * 60);
+
 pub(super) fn enabled() -> bool {
     std::env::var_os("MERON_WORKER_CHAT").is_some_and(|value| value == "1")
 }
@@ -31,6 +35,13 @@ pub(super) async fn run(out: Writer, mut lines: StdinLines, key: Option<String>)
         Err(err) => return super::worker::fatal(&out, &format!("chat: {err:#}")).await,
     };
     emit(&out, "ready", ready_event()).await;
+    let signing_in = chats.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            signing_in.expire_sign_ins(SIGN_IN_IDLE).await;
+        }
+    });
     let mut tasks = tokio::task::JoinSet::new();
     while let Ok(Some(line)) = lines.next_line().await {
         while tasks.try_join_next().is_some() {}

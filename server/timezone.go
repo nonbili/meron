@@ -96,6 +96,7 @@ func (s *Server) userCommand(w http.ResponseWriter, session *Session, params jso
 		// The next worker starts in it, once this one has finished what it
 		// was asked.
 		s.pool.Stop(session.User)
+		s.chats.Restart(session.User)
 		s.remindersChanged(session.User)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"result": map[string]bool{"ok": true}})

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,8 +88,9 @@ type chatProcess struct {
 	pending map[uint64]chan reply
 	// used is when it last had a request.
 	used time.Time
-	// stopped marks one that was told to end.
-	stopped bool
+	// stopped marks one that was told to end, and restart one that another
+	// is to follow.
+	stopped, restart bool
 }
 
 func newChats(cfg Config, keys *Keys, users *Users, events *Hub) *Chats {
@@ -104,8 +106,12 @@ func chatAccountsDir(data, user string) string {
 
 // hasAccounts reports whether the user has a chat account, or is adding one.
 func (c *Chats) hasAccounts(user string) bool {
-	databases, _ := filepath.Glob(filepath.Join(chatAccountsDir(c.cfg.Data, user), "*", "chat.db"))
-	return len(databases) > 0
+	dir := chatAccountsDir(c.cfg.Data, user)
+	accounts, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(accounts, func(account os.DirEntry) bool {
+		_, err := os.Stat(filepath.Join(dir, account.Name(), "chat.db"))
+		return err == nil
+	})
 }
 
 // known reports whether there still is such a user: the administrator may have
@@ -202,7 +208,7 @@ func (c *Chats) start(user string) *chatProcess {
 // wasn't told to end.
 func (c *Chats) ended(p *chatProcess, ran time.Duration) {
 	p.mu.Lock()
-	stopped := p.stopped
+	stopped := p.stopped && !p.restart
 	p.mu.Unlock()
 	again := !stopped && c.known(p.user) && c.hasAccounts(p.user)
 	c.mu.Lock()
@@ -390,6 +396,26 @@ func (p *chatProcess) stop() {
 	}()
 }
 
+// Restart has the user's process, if there is one, follow by another, which
+// starts with the user's settings as they are now.
+func (c *Chats) Restart(user string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	p := c.live[user]
+	c.mu.Unlock()
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	if !p.stopped {
+		p.restart = true
+	}
+	p.mu.Unlock()
+	p.stop()
+}
+
 // Close ends every process and waits for them.
 func (c *Chats) Close(ctx context.Context) {
 	c.mu.Lock()
@@ -476,6 +502,8 @@ func (s *Server) chatCommand(w http.ResponseWriter, r *http.Request, session *Se
 	}
 	defer done()
 	parent, timeout := r.Context(), callTimeout(method)
+	// attached is a chat.send as the page asked for it.
+	var attached json.RawMessage
 	switch method {
 	case "chat.send":
 		// Its files are only there until it is answered.
@@ -486,7 +514,7 @@ func (s *Server) chatCommand(w http.ResponseWriter, r *http.Request, session *Se
 			fileError(w, method, err)
 			return
 		}
-		params = staged
+		attached, params = params, staged
 	case "chat.download", "chat.forward":
 		timeout = chatDownloadTimeout
 	}
@@ -496,6 +524,10 @@ func (s *Server) chatCommand(w http.ResponseWriter, r *http.Request, session *Se
 	var coreErr *CoreError
 	switch {
 	case err == nil:
+		if attached != nil {
+			// The core has them now. After a failure the page may try again.
+			releaseChatFiles(cacheDir(s.cfg.Cache, session.User), attached)
+		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
 		apiError(w, http.StatusUnprocessableEntity, coreErr.Message)
@@ -515,7 +547,9 @@ func (s *Server) chatCommand(w http.ResponseWriter, r *http.Request, session *Se
 // key, or dropped.
 func withChatFiles(profile string, params json.RawMessage) (_ json.RawMessage, remove func(), err error) {
 	var copies []string
+	var reserved int64
 	remove = func() {
+		reserveChatFiles(profile, -reserved)
 		if len(copies) == 0 {
 			return
 		}
@@ -573,7 +607,14 @@ func withChatFiles(profile string, params json.RawMessage) (_ json.RawMessage, r
 		}
 		name := filepath.Join("tmp", "send-"+randomID())
 		copies = append(copies, name)
-		if err := copyChatFile(profile, rel, name); err != nil {
+		reserve := func(size int64) error {
+			if !reserveChatFiles(profile, size) {
+				return userErrorf("too many files being sent at once: send fewer, or wait for some to finish")
+			}
+			reserved += size
+			return nil
+		}
+		if err := copyChatFile(profile, rel, name, reserve); err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil, remove, userErrorf("%q is no longer available", file.Name)
 			}
@@ -592,25 +633,69 @@ func withChatFiles(profile string, params json.RawMessage) (_ json.RawMessage, r
 	return params, remove, err
 }
 
+// releaseChatFiles removes the files that a chat.send's params name from the
+// composer's folder.
+func releaseChatFiles(profile string, params json.RawMessage) {
+	var request struct {
+		Files []struct{ Key, Path string }
+	}
+	_ = json.Unmarshal(params, &request)
+	keys := make([]string, 0, len(request.Files))
+	for _, file := range request.Files {
+		keys = append(keys, cmp.Or(file.Key, file.Path))
+	}
+	raw, _ := json.Marshal(map[string]any{"keys": keys})
+	_, _ = composerAnswers["composer.releaseFiles"](profile, raw)
+}
+
+// chatFilesReserved counts, per user folder, the bytes of the copies that
+// chat.sends in progress have.
+var chatFilesReserved = struct {
+	sync.Mutex
+	bytes map[string]int64
+}{bytes: map[string]int64{}}
+
+// reserveChatFiles counts size more bytes of copies for profile, or fewer if it
+// is negative; false if they would be more than may be attached (maxOutgoing).
+func reserveChatFiles(profile string, size int64) bool {
+	chatFilesReserved.Lock()
+	defer chatFilesReserved.Unlock()
+	total := chatFilesReserved.bytes[profile] + size
+	if size > 0 && total > maxOutgoing {
+		return false
+	}
+	if total <= 0 {
+		delete(chatFilesReserved.bytes, profile)
+	} else {
+		chatFilesReserved.bytes[profile] = total
+	}
+	return true
+}
+
 // copyChatFile copies the user's file rel (mediaPath) to name in the chat
-// process's cache.
-func copyChatFile(profile, rel, name string) error {
+// process's cache, once reserve has room for its size.
+func copyChatFile(profile, rel, name string, reserve func(size int64) error) error {
 	from, err := openInCache(profile, rel)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = from.Close() }()
-	if info, err := from.Stat(); err != nil {
+	info, err := from.Stat()
+	if err != nil {
 		return err
-	} else if !info.Mode().IsRegular() {
+	}
+	if !info.Mode().IsRegular() {
 		return fs.ErrNotExist
+	}
+	if err := reserve(info.Size()); err != nil {
+		return err
 	}
 	return inCacheFolder(profile, chatFolder, func(root *os.Root) error {
 		to, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(to, from)
+		_, err = io.Copy(to, io.LimitReader(from, info.Size()))
 		return errors.Join(err, to.Close())
 	})
 }
