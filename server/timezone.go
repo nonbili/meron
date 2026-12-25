@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	// The zones, for a machine without them.
@@ -19,6 +21,51 @@ import (
 // itself.
 var userCommands = map[string]bool{
 	"user.setTimeZone": true,
+}
+
+// renamedZones are the zones browsers and phones still name as before (ICU's
+// names), which a machine's own zones, where the user's worker looks, may leave
+// out: Debian has them in tzdata-legacy.
+var renamedZones = map[string]string{
+	"Africa/Asmera":         "Africa/Asmara",
+	"America/Buenos_Aires":  "America/Argentina/Buenos_Aires",
+	"America/Catamarca":     "America/Argentina/Catamarca",
+	"America/Coral_Harbour": "America/Atikokan",
+	"America/Cordoba":       "America/Argentina/Cordoba",
+	"America/Godthab":       "America/Nuuk",
+	"America/Indianapolis":  "America/Indiana/Indianapolis",
+	"America/Jujuy":         "America/Argentina/Jujuy",
+	"America/Louisville":    "America/Kentucky/Louisville",
+	"America/Mendoza":       "America/Argentina/Mendoza",
+	"Asia/Calcutta":         "Asia/Kolkata",
+	"Asia/Katmandu":         "Asia/Kathmandu",
+	"Asia/Rangoon":          "Asia/Yangon",
+	"Asia/Saigon":           "Asia/Ho_Chi_Minh",
+	"Atlantic/Faeroe":       "Atlantic/Faroe",
+	"Europe/Kiev":           "Europe/Kyiv",
+	"Pacific/Enderbury":     "Pacific/Kanton",
+	"Pacific/Ponape":        "Pacific/Pohnpei",
+	"Pacific/Truk":          "Pacific/Chuuk",
+}
+
+// knownZone is the name to run a worker in zone by, where the machine has
+// those has says: today's, if it lacks the one given.
+func knownZone(zone string, has func(name string) bool) string {
+	if now, renamed := renamedZones[zone]; renamed && !has(zone) {
+		return now
+	}
+	return zone
+}
+
+// machineHasZone reports whether the machine has a valid zone's file, where a
+// worker looks for it.
+func machineHasZone(name string) bool {
+	for _, dir := range []string{"/usr/share/zoneinfo", "/usr/share/lib/zoneinfo", "/etc/zoneinfo"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // validTimeZone reports whether zone is the name of a time zone, as in
@@ -39,7 +86,7 @@ func (s *Server) userCommand(w http.ResponseWriter, session *Session, params jso
 		apiError(w, http.StatusUnprocessableEntity, "time_zone must be a time zone's name, as in Asia/Tokyo")
 		return
 	}
-	changed, err := s.users.setTimeZone(session.User, request.TimeZone)
+	changed, err := s.users.setTimeZone(session.User, knownZone(request.TimeZone, machineHasZone))
 	if err != nil {
 		log.Printf("time zone of %s: %v", shortUser(session.User), err)
 		apiError(w, http.StatusInternalServerError, "something went wrong")

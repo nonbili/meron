@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"sync"
 	"time"
 )
@@ -17,6 +18,10 @@ import (
 // reminders (/api/events?reminders=1). With neither, nothing is claimed: what
 // falls due waits a day for one, as in the desktop app's web version.
 //
+// An app that is asleep, or off its network, has a stream that looks open for a
+// while yet: each reminder sent on one has an id, which the app names as it
+// opens its next (Last-Event-ID) to be sent those since.
+//
 // Nothing is kept on disk: as the gateway starts, or an app opens, a worker
 // is asked.
 
@@ -27,6 +32,11 @@ const (
 	remindersDue = "worker.reminders"
 	// reminderEvent is what apps get for each, in a worker event's shape.
 	reminderEvent = "reminder.due"
+	// remindersStill is the worker's command that says which of some reminders
+	// sent before still stand.
+	remindersStill = "worker.remindersStill"
+	// stillWait is how long it may take to: the app's events wait for it.
+	stillWait = 20 * time.Second
 	// remindersCheck is how often a user's plan is asked for again with
 	// nothing due sooner: it covers a month.
 	remindersCheck = 12 * time.Hour
@@ -39,6 +49,10 @@ const (
 	maxRemindersAsked = 4
 	// maxReminderText bounds a title or a place, for a push to carry both.
 	maxReminderText = 300
+	// remindersKept is how long, and maxRemindersKept how many of a user's, the
+	// reminders sent are kept for a stream that dropped with them.
+	remindersKept    = 24 * time.Hour
+	maxRemindersKept = 64
 )
 
 // Reminders keeps whose reminders are shown, and when each is to be asked for.
@@ -50,6 +64,19 @@ type Reminders struct {
 	turns chan struct{}
 	// settle is remindersSettle; shorter in tests.
 	settle time.Duration
+	// sent are each user's sent lately, and lastID the last one's id.
+	sent   map[string][]sentReminder
+	lastID int64
+}
+
+// sentReminder is an event sent to a user's streams.
+type sentReminder struct {
+	// id is when it was, in Unix nanoseconds, so that ids grow across
+	// restarts too.
+	id int64
+	// key is the reminder's.
+	key  string
+	line []byte
 }
 
 type reminderState struct {
@@ -68,7 +95,78 @@ func newReminders() *Reminders {
 		wake:   make(chan struct{}, 1),
 		turns:  make(chan struct{}, maxRemindersAsked),
 		settle: remindersSettle,
+		sent:   map[string][]sentReminder{},
 	}
+}
+
+// send has publish send line, an event, to user's streams, with its id, and
+// keeps it for those that miss it.
+func (r *Reminders) send(user, key string, line []byte, publish func(user string, line []byte)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	r.lastID = max(now.UnixNano(), r.lastID+1)
+	// The stream's id field follows its data on a line of its own.
+	line = fmt.Appendf(line, "\nid: %d", r.lastID)
+	r.sent[user] = append(r.sent[user], sentReminder{r.lastID, key, line})
+	old := now.Add(-remindersKept).UnixNano()
+	for user, sent := range r.sent {
+		sent = slices.DeleteFunc(sent, func(s sentReminder) bool { return s.id < old })
+		if len(sent) == 0 {
+			delete(r.sent, user)
+			continue
+		}
+		r.sent[user] = sent[max(0, len(sent)-maxRemindersKept):]
+	}
+	// With the lock held: a stream opening hears it or missed it, never both.
+	publish(user, line)
+}
+
+// missed are the events sent to user's streams since the one named last, by an
+// app whose stream dropped, and the id its new stream starts from; none for
+// an app just opened, which names none. subscribe opens the new stream: those
+// sent from then on are heard there.
+func (r *Reminders) missed(user string, last int64, subscribe func()) (at int64, missed []sentReminder) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	subscribe()
+	if last <= 0 {
+		return max(time.Now().UnixNano(), r.lastID), nil
+	}
+	last = max(last, time.Now().Add(-remindersKept).UnixNano())
+	for _, sent := range r.sent[user] {
+		if sent.id > last {
+			missed = append(missed, sent)
+		}
+	}
+	return last, missed
+}
+
+// stillDue are the missed reminders of session's user that still stand, as
+// their worker says: not of a task done since, or an event that is over. All,
+// if it can't say.
+func (s *Server) stillDue(session *Session, missed []sentReminder) []sentReminder {
+	keys := make([]string, len(missed))
+	for i, sent := range missed {
+		keys[i] = sent.key
+	}
+	params, _ := json.Marshal(map[string]any{"keys": keys})
+	ctx, cancel := context.WithTimeout(context.Background(), stillWait)
+	defer cancel()
+	raw, err := s.pool.Call(ctx, session, remindersStill, params)
+	var answer struct {
+		Keys *[]string `json:"keys"`
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &answer)
+	}
+	if err != nil || answer.Keys == nil {
+		if err != nil && !errors.Is(err, errSignedOut) {
+			log.Printf("reminders of %s: %v; sending those missed again unchecked", shortUser(session.User), err)
+		}
+		return missed
+	}
+	return slices.DeleteFunc(missed, func(sent sentReminder) bool { return !slices.Contains(*answer.Keys, sent.key) })
 }
 
 func (r *Reminders) nudge() {
@@ -314,7 +412,7 @@ func (s *Server) remind(user string) {
 			continue
 		}
 		line, _ := json.Marshal(map[string]any{"event": reminderEvent, "detail": json.RawMessage(detail)})
-		s.events.publish(user, line)
+		s.reminders.send(user, r.Key, line, s.events.publish)
 		if s.pusher != nil && s.pushes.reminds(user) {
 			go s.pushEvent(user, reminderEvent, detail, func(reg pushRegistration) bool { return reg.Reminders })
 		}

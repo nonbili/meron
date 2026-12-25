@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // AI assistants and other MCP clients reach a user's mail at /mcp, as those
@@ -302,7 +303,7 @@ func (s *Server) newMCPSession(session *Session, name string) (string, error) {
 // changes what one there may do.
 func (s *Server) saveMCPClient(session *Session, client mcpClient) (token string, err error) {
 	client.Name = strings.TrimSpace(client.Name)
-	if client.Name == "" || len(client.Name) > 80 {
+	if client.Name == "" || utf8.RuneCountInString(client.Name) > 80 {
 		return "", userErrorf("a client's name is 1 to 80 characters")
 	}
 	client.SendWithoutConfirmation = client.Send && client.SendWithoutConfirmation

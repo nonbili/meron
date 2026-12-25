@@ -322,12 +322,17 @@ plan them.
 - A reminder goes to the user's devices and browsers registered for
   [push](#push) with `"reminders":true`, and as a `reminder.due` event to open
   apps that show reminders (`/api/events?reminders=1`), once each: both carry
-  its `key`.
+  its `key`. The event has an `id` too: an app whose stream dropped names the
+  last it got as it opens the next (`Last-Event-ID`), and is sent those since,
+  up to a day's, that still stand.
 - With neither around, it waits up to a day for one.
 - Apps say which time zone their user is in as they open (`user.setTimeZone`,
   `{"time_zone":"Asia/Tokyo"}`), the last to say so having it. The user's
   worker runs in that zone, so a day in their tasks and calendar is a day
-  where they are. Until an app has said, it is the server's.
+  where they are. Until an app has said, it is the server's. The names
+  browsers still give some zones (`Asia/Calcutta`) are taken as today's; for
+  other old names, install `tzdata-legacy` where the system has it apart
+  (Debian 13, Ubuntu 24.04), as the container image does.
 
 ### What the gateway keeps
 

@@ -614,7 +614,7 @@ func (c *mcpCall) operationStatus() (any, error) {
 		defer c.s.mcpChanged(c.session.User, "mcp.approvals")
 	}
 	op := m.operations[c.args.OperationID]
-	if op == nil || op.user != c.session.User || op.client.ID != c.client.ID {
+	if op == nil || op.user != c.session.User || op.client.ID != c.client.ID || !c.client.reads(op.account) {
 		return nil, userErrorf("operation not found")
 	}
 	return op.response(), nil

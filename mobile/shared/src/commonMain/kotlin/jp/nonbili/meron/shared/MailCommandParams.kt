@@ -288,7 +288,10 @@ data class SendMailParams(
         jsonObject(
             "id" to queueId?.jsonString(),
             "send_at" to sendAt?.toString(),
+            // The draft it replaces, as the core on the device names it, and
+            // as a Meron server's does.
             "source_draft_id" to sourceDraftId?.jsonString(),
+            "draft_id" to sourceDraftId?.jsonString(),
             "account_id" to accountId.jsonString(),
             "encrypt" to encrypt?.toString(),
             "plain" to encrypt?.not()?.toString(),

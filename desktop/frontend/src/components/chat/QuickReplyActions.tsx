@@ -115,7 +115,7 @@ export function QuickReplyActions({
                     onAttach()
                   }}
                 />
-                {/* The multi-user gateway runs no scheduler: mail kept to send later would never go. */}
+                {/* Not on a Meron server that works for nobody in the background: it would never go. */}
                 {canSendLater() && (
                   <MenuItem
                     icon={<CalendarClock size={14} />}

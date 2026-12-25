@@ -25,6 +25,7 @@ import { getComposeSession, closeComposeSessionKeepingDraft } from './states/com
 import { loadThread, mail$, normalizeMessageId } from './states/mail'
 import { settleReactions } from './states/reactions'
 import { ensureThreadData } from './states/threadData'
+import { loadSendLater } from './states/scheduled'
 import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
 import { openThreadSearch } from './states/thread'
 import { restoreThreadView, type ThreadViewSnapshot } from './states/threadView'
@@ -126,6 +127,7 @@ export function ThreadWindow({ session }: { session: string }) {
               thread_id: data.thread_id,
               limit: CONVERSATION_PAGE_SIZE,
             }),
+        loadSendLater(),
       ])
       hydrateSettings(prefs)
       accounts$.set(accounts.accounts)

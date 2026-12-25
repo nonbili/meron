@@ -61,6 +61,9 @@ class HttpServerTransport : ServerTransport {
             Thread({
                 var backoffMs = MIN_BACKOFF_MS
                 var failure: Throwable? = null
+                // Of the last event that has an id, a reminder's: the server
+                // sends again those since, lost with a stream that dropped.
+                var lastEvent = ""
                 while (!closed.get()) {
                     try {
                         val opened = open(url, "GET", token, STREAM_READ_TIMEOUT_MS)
@@ -68,6 +71,7 @@ class HttpServerTransport : ServerTransport {
                         // Closed meanwhile, past the handle's disconnect.
                         if (closed.get()) break
                         opened.setRequestProperty("Accept", "text/event-stream")
+                        if (lastEvent.isNotEmpty()) opened.setRequestProperty("Last-Event-ID", lastEvent)
                         when (opened.responseCode) {
                             HttpURLConnection.HTTP_OK -> {
                                 backoffMs = MIN_BACKOFF_MS
@@ -75,6 +79,7 @@ class HttpServerTransport : ServerTransport {
                                     for (line in lines) {
                                         if (closed.get()) break
                                         if (line.startsWith("data:")) onData(line.removePrefix("data:").trim())
+                                        if (line.startsWith("id:")) lastEvent = line.removePrefix("id:").trim()
                                     }
                                 }
                             }

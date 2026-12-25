@@ -10,6 +10,8 @@ const CACHE = 'meron-sw'
 // out deletes it, and pushes aren't shown without it: one the push service
 // still held for the user who left must not show to the next.
 const LABELS = '/meron-sw/labels'
+// The keys of the reminders shown last.
+const REMINDED = '/meron-sw/reminded'
 
 const fallbackLabels = {
   language: 'en',
@@ -108,6 +110,26 @@ async function showNewMail(detail, user, pushed) {
   await self.registration.showNotification(title, options)
 }
 
+// Notes that a reminder is shown, and says whether it was already. One at a
+// time, for two that come together.
+let noting = Promise.resolve()
+function noteReminder(key) {
+  const noted = noting.then(async () => {
+    try {
+      const cache = await caches.open(CACHE)
+      const response = await cache.match(REMINDED)
+      const keys = response ? await response.json() : []
+      if (keys.includes(key)) return true
+      await cache.put(REMINDED, new Response(JSON.stringify([...keys, key].slice(-200))))
+    } catch {
+      // No cache storage.
+    }
+    return false
+  })
+  noting = noted
+  return noted
+}
+
 // A task's or an event's reminder, worded as the desktop app's
 // (reminders.go): its title, and which of the two with the event's place. A
 // click only brings Meron to the front.
@@ -115,6 +137,9 @@ async function showReminder(detail, user, pushed) {
   if (!detail || typeof detail !== 'object' || typeof detail.key !== 'string') return
   const stored = await storedLabels()
   if (stored ? stored.user !== user : pushed) return
+  // A page whose stream dropped is sent again what a push may have brought.
+  // Browsers want each push shown.
+  if ((await noteReminder(detail.key)) && !pushed) return
   const l = stored ?? fallbackLabels
   const kind = detail.kind === 'tasks' ? l.tasks : l.calendar
   const place = typeof detail.body === 'string' ? detail.body : ''

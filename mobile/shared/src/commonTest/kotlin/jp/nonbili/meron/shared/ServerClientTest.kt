@@ -126,6 +126,18 @@ class ServerClientTest {
     }
 
     @Test
+    fun sendLaterMayBeOffForOneUser() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        transport.replies["https://example.org/api/info"] =
+            ServerReply(200, """{"server":"meron","api":1,"commands":["scheduled.create"]}""")
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"send_later":true}}""")
+        assertTrue(runServer { core.sendsLater() })
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"send_later":false}}""")
+        assertFalse(runServer { core.sendsLater() })
+    }
+
+    @Test
     fun remoteCoreReadsAttachmentsFromTheServersMedia() {
         val transport = FakeTransport()
         val core = RemoteMeronCore("https://example.org", "t0k", transport)

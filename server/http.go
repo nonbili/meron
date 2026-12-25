@@ -16,6 +16,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -630,7 +631,14 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if answer, ok := gatewayAnswers[request.Method]; ok {
-		writeJSON(w, http.StatusOK, map[string]any{"result": answer(s.cfg)})
+		cfg := s.cfg
+		// As it is for this user: theirs may be off alone.
+		if allowed, err := s.users.backgroundAllowed(session.User, cfg.Background); err != nil {
+			log.Printf("%s of %s: %v", request.Method, shortUser(session.User), err)
+		} else {
+			cfg.Background = allowed
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"result": answer(cfg)})
 		return
 	}
 	if len(request.Params) > 0 && request.Params[0] != '{' {
@@ -686,12 +694,14 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		}
 		defer delivered()
 	}
+	// unanswered is set once the worker was given up on, still at work maybe.
+	unanswered := false
 	if schedules[request.Method] {
 		if err := s.beginSchedule(r.Context(), session, request.Params); err != nil {
 			scheduleError(w, session.User, err)
 			return
 		}
-		defer s.endSchedule(session.User)
+		defer func() { s.endSchedule(session.User, unanswered) }()
 	} else if changesOutbox(request.Method) && s.outbox != nil {
 		defer s.tendOutbox(session.User)
 	}
@@ -715,9 +725,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		request.Params = params
 	}
 	parent := r.Context()
-	if delivers[request.Method] {
+	if delivers[request.Method] || changesOutbox(request.Method) {
 		// A closed tab must not cut the wait short either: the worker would go
-		// idle and stop in the middle of the delivery.
+		// idle and stop in the middle of the delivery, or be asked when the
+		// outbox is due before it has the message.
 		parent = context.WithoutCancel(parent)
 	}
 	ctx, cancel := context.WithTimeout(parent, callTimeout(request.Method))
@@ -730,6 +741,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(params, &pref)
 	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
+	unanswered = ctx.Err() != nil && err != nil
 	var coreErr *CoreError
 	switch {
 	case err == nil:
@@ -815,7 +827,23 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	ch, ok := s.events.subscribe(session.User)
+	var ch chan []byte
+	subscribe := func() { ch, ok = s.events.subscribe(session.User) }
+	opened := "data: " + streamOpenedLine + "\n\n"
+	// again brings what the app's last stream was sent but never brought it.
+	var again chan []sentReminder
+	reminds := r.URL.Query().Get("reminders") == "1"
+	if reminds {
+		last, _ := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
+		at, missed := s.reminders.missed(session.User, last, subscribe)
+		opened = "data: " + streamOpenedLine + "\nid: " + strconv.FormatInt(at, 10) + "\n\n"
+		if len(missed) > 0 {
+			again = make(chan []sentReminder, 1)
+			go func() { again <- s.stillDue(session, missed) }()
+		}
+	} else {
+		subscribe()
+	}
 	if !ok {
 		apiError(w, http.StatusTooManyRequests, "too many open pages")
 		return
@@ -824,7 +852,7 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.MaxWatchers > 0 {
 		defer s.watchers.attach(session)()
 	}
-	if r.URL.Query().Get("reminders") == "1" {
+	if reminds {
 		// The app shows reminders: those due while none did come now.
 		defer s.reminders.attach(session)()
 	}
@@ -833,13 +861,18 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	// Opened, or opened again after a drop: what was sent meanwhile is
 	// lost, so the page reads again what it must not miss (its accounts).
-	if _, err := io.WriteString(w, "data: "+streamOpenedLine+"\n\n"); err != nil {
+	if _, err := io.WriteString(w, opened); err != nil {
 		return
 	}
 	flusher.Flush()
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()
 	for {
+		live := ch
+		if again != nil {
+			// Those missed first: the app names the last it got.
+			live = nil
+		}
 		select {
 		case <-r.Context().Done():
 			return
@@ -847,9 +880,16 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-session.Ended():
 			return
-		case line := <-ch:
+		case line := <-live:
 			if _, err := io.WriteString(w, "data: "+string(line)+"\n\n"); err != nil {
 				return
+			}
+		case missed := <-again:
+			again = nil
+			for _, sent := range missed {
+				if _, err := io.WriteString(w, "data: "+string(sent.line)+"\n\n"); err != nil {
+					return
+				}
 			}
 		case <-heartbeat.C:
 			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {

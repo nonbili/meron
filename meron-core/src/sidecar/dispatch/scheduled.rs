@@ -82,7 +82,7 @@ pub(crate) fn next(engine: &Engine) -> anyhow::Result<Value> {
 /// sending, however many are due.
 pub(crate) async fn run_once(engine: &Arc<Engine>, out: &Writer) -> anyhow::Result<Value> {
     send_next(engine, out).await?;
-    scheduled::clean_drafts(engine, None).await?;
+    scheduled::clean_drafts_on_server(engine).await?;
     next(engine)
 }
 

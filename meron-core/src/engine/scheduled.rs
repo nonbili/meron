@@ -390,24 +390,42 @@ fn insert_scheduled(
 /// Discard source drafts once their snapshots are durable. Calls on the same
 /// engine share a lock so they do not race to remove the same draft.
 pub async fn clean_drafts(engine: &Arc<Engine>, accounts: Option<&[String]>) -> Result<()> {
+    // Soon again: a device was most likely offline.
+    discard_drafts(engine, accounts, |_| 30).await
+}
+
+/// [`clean_drafts`] for a multi-user server, which tries further and further
+/// apart, and in the end leaves in Drafts what could not be discarded (a
+/// password refused, no Drafts folder): it would otherwise keep signing in to
+/// the mailbox, and keep its credentials, for this alone.
+pub async fn clean_drafts_on_server(engine: &Arc<Engine>) -> Result<()> {
+    discard_drafts(engine, None, draft_retry_delay).await?;
+    give_up_on_drafts(&engine.db.lock().unwrap())
+}
+
+async fn discard_drafts(
+    engine: &Arc<Engine>,
+    accounts: Option<&[String]>,
+    delay: fn(u32) -> i64,
+) -> Result<()> {
     let Ok(_worker) = engine.scheduled_draft_cleanup.try_lock() else {
         return Ok(());
     };
     let accounts = accounts.map(serde_json::to_string).transpose()?;
     loop {
-        let row: Option<(String, String)> = engine
+        let row: Option<(String, String, u32)> = engine
             .db
             .lock()
             .unwrap()
             .query_row(
-                "SELECT account, draft_id FROM scheduled_draft_cleanup WHERE retry_at <= ?1
+                "SELECT account, draft_id, retry_count FROM scheduled_draft_cleanup WHERE retry_at <= ?1
              AND (?2 IS NULL OR account IN (SELECT value FROM json_each(?2)))
              ORDER BY retry_at, account, draft_id LIMIT 1",
                 params![now(), accounts],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((account, draft_id)) = row else {
+        let Some((account, draft_id, retry_count)) = row else {
             return Ok(());
         };
         let result = discard_draft(engine, &account, &draft_id, None).await;
@@ -419,11 +437,30 @@ pub async fn clean_drafts(engine: &Arc<Engine>, accounts: Option<&[String]>) -> 
             )?;
         } else {
             db.execute(
-                "UPDATE scheduled_draft_cleanup SET retry_at = ?3 WHERE account = ?1 AND draft_id = ?2",
-                params![account, draft_id, now() + 30],
+                "UPDATE scheduled_draft_cleanup SET retry_at = ?3, retry_count = retry_count + 1
+                 WHERE account = ?1 AND draft_id = ?2",
+                params![account, draft_id, now() + delay(retry_count)],
             )?;
         }
     }
+}
+
+/// Apart up to an hour: a draft left a while longer harms nobody, a password
+/// refused over and over may lock its account.
+fn draft_retry_delay(retry_count: u32) -> i64 {
+    (30 * 2_i64.pow(retry_count.min(7))).min(60 * 60)
+}
+
+/// How often a multi-user server tries to discard a draft: for some three
+/// days, longer than a mail server is down.
+const MAX_DRAFT_TRIES: u32 = 80;
+
+fn give_up_on_drafts(db: &Connection) -> Result<()> {
+    db.execute(
+        "DELETE FROM scheduled_draft_cleanup WHERE retry_count >= ?1",
+        [MAX_DRAFT_TRIES],
+    )?;
+    Ok(())
 }
 
 fn finish(db: &Connection, id: &str, status: &str, detail: &str, retry_at: i64) -> Result<()> {
@@ -933,6 +970,10 @@ mod tests {
             "../store/db/migrations/0042_scheduled_mail.sql"
         ))
         .unwrap();
+        db.execute_batch(include_str!(
+            "../store/db/migrations/0046_draft_cleanup_retries.sql"
+        ))
+        .unwrap();
         db.execute_batch(
             "INSERT INTO scheduled_mail(id, send_at, retry_at, account, recipients, subject, payload) VALUES
             ('due', 10, 0, 'a', 'you@example.com', '', '{}'),
@@ -978,6 +1019,21 @@ mod tests {
             .unwrap(),
             "original@example.com"
         );
+        let drafts = || -> u32 {
+            db.query_row("SELECT COUNT(*) FROM scheduled_draft_cleanup", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        for (tries, left) in [(MAX_DRAFT_TRIES - 1, 1), (MAX_DRAFT_TRIES, 0)] {
+            db.execute(
+                "UPDATE scheduled_draft_cleanup SET retry_count = ?1",
+                [tries],
+            )
+            .unwrap();
+            give_up_on_drafts(&db).unwrap();
+            assert_eq!(drafts(), left);
+        }
         db.execute("DELETE FROM accounts WHERE id = 'a'", [])
             .unwrap();
         assert!(claim_due(&db, 100, None).unwrap().is_none());

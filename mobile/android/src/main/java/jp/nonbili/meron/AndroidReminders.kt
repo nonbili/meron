@@ -193,6 +193,7 @@ class AndroidReminderReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
+        if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) ServerPush.timeZoneChanged(context)
         val pending = goAsync()
         AndroidReminders.receive(context) { pending.finish() }
     }

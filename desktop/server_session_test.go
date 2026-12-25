@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -572,7 +573,7 @@ func TestServerEventsAreRelayed(t *testing.T) {
 	f.events <- "data: not json\n\n"
 	f.events <- `data: {"event":"mail.newMessages","detail":{"count":2}}` + "\n\n"
 	go func() {
-		_ = c.events(ctx, func(name string, detail any) { got <- fmt.Sprintf("%s %v", name, detail) })
+		_ = c.events(ctx, true, func(name string, detail any) { got <- fmt.Sprintf("%s %v", name, detail) })
 	}()
 	for _, want := range []string{"mail.synced map[account:mail-1]", "mail.newMessages map[count:2]"} {
 		select {
@@ -587,8 +588,33 @@ func TestServerEventsAreRelayed(t *testing.T) {
 	f.mu.Lock()
 	f.revoked = true
 	f.mu.Unlock()
-	if err := c.events(ctx, func(string, any) {}); err != errSignedOut {
+	if err := c.events(ctx, true, func(string, any) {}); err != errSignedOut {
 		t.Fatalf("revoked stream: %v", err)
+	}
+}
+
+// A stream takes up where the last ended, to be sent the reminders lost with it.
+func TestServerEventsResume(t *testing.T) {
+	var asked []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Header.Get("Last-Event-ID"))
+		_, _ = io.WriteString(w, "data: {\"event\":\"reminder.due\",\"detail\":{}}\nid: 7\n\n")
+	}))
+	defer server.Close()
+	c := newServerClient(server.URL, "device-token")
+	for range 2 {
+		if err := c.events(context.Background(), true, func(string, any) {}); err != io.EOF {
+			t.Fatal(err)
+		}
+	}
+	// Not shown for a while, they start anew.
+	for _, reminds := range []bool{false, true} {
+		if err := c.events(context.Background(), reminds, func(string, any) {}); err != io.EOF {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(asked, []string{"", "7", "", ""}) {
+		t.Fatalf("asked from %q", asked)
 	}
 }
 

@@ -29,6 +29,7 @@ import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.RemoteMeronCore
 import jp.nonbili.meron.shared.ServerApi
 import jp.nonbili.meron.shared.ServerException
+import jp.nonbili.meron.shared.ServerInfo
 import jp.nonbili.meron.shared.ServerSignedOutException
 import jp.nonbili.meron.ui.ServerPushStatus
 import org.json.JSONObject
@@ -83,9 +84,10 @@ object ServerPush {
     fun sync(activity: Activity) {
         val context = activity.applicationContext
         val servers = ServerProfiles.allSignedIn(context)
-        val allowed = AndroidNotificationService.canNotifyNewMail(context)
-        val wasAllowed = syncedAllowed
-        syncedAllowed = allowed
+        val shown = shown(context)
+        val allowed = shown.any
+        val wasAllowed = synced?.any
+        synced = shown
         if (servers.isEmpty()) return
         if (!allowed) {
             // Pushes nobody could see: the server is told to stop, and
@@ -404,13 +406,30 @@ object ServerPush {
             .onFailure { Log.w(TAG, "nowhere to go: ${it.javaClass.simpleName}") }
     }
 
-    /** Whether notifications were allowed at the last [sync]. */
+    /** Which of what servers push can be shown: each has a channel of its
+     *  own to mute. */
+    private data class Shown(
+        val mail: Boolean,
+        val reminders: Boolean,
+    ) {
+        val any get() = mail || reminders
+    }
+
+    private fun shown(context: Context) = Shown(AndroidNotificationService.canNotifyNewMail(context), AndroidReminders.canShow(context))
+
+    /** Whether anything a server pushes can be shown. */
+    internal fun canShow(context: Context): Boolean = shown(context).any
+
+    /** What could be shown at the last [sync]. */
     @Volatile
-    private var syncedAllowed: Boolean? = null
+    private var synced: Shown? = null
+
+    /** Tells each signed-in server the time zone the phone is in now. */
+    fun timeZoneChanged(context: Context) = registerAll(context.applicationContext)
 
     /** [sync]s again when notifications were allowed or refused since. */
     fun syncIfPermissionChanged(activity: Activity) {
-        if (syncedAllowed != null && syncedAllowed != AndroidNotificationService.canNotifyNewMail(activity)) sync(activity)
+        if (synced != null && synced != shown(activity)) sync(activity)
     }
 
     /** Stops pushes to [id], a profile signed out or forgotten. The server
@@ -505,7 +524,7 @@ class PushRegisterWorker(
             inputData
                 .getString(KEY_ENDPOINT)
                 .orEmpty()
-                .takeIf { AndroidNotificationService.canNotifyNewMail(applicationContext) }
+                .takeIf { ServerPush.canShow(applicationContext) }
                 .orEmpty()
         val method = if (endpoint.isEmpty()) "push.unregister" else "push.register"
         val params =
@@ -516,7 +535,7 @@ class PushRegisterWorker(
                     .put("endpoint", endpoint)
                     .put("p256dh", inputData.getString(KEY_P256DH).orEmpty())
                     .put("auth", inputData.getString(KEY_AUTH).orEmpty())
-                    .put("reminders", true)
+                    .put("reminders", AndroidReminders.canShow(applicationContext))
             }
         // Signed out, or forgotten: nothing to tell.
         val response = ServerCalls.invoke(applicationContext, profileId, identity, method, params) ?: return Result.success()
@@ -555,30 +574,49 @@ class PushDiscoverWorker(
                 Log.i(TAG, "push discovery failed: ${it.javaClass.simpleName}")
                 return if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.success()
             }
-        if (SET_TIME_ZONE in info.commands) {
-            // The server's days are the user's: a task due on one is
-            // reminded of at nine here.
-            val zone = JSONObject().put("time_zone", TimeZone.getDefault().id)
-            ServerCalls.invoke(applicationContext, profileId, identity, SET_TIME_ZONE, zone)
-        }
+        val zoneTold = tellTimeZone(info, profileId, identity)
+        register(info, profile, profileId)
+        return if (zoneTold || runAttemptCount >= MAX_ATTEMPTS) Result.success() else Result.retry()
+    }
+
+    /** Tells the server the phone's time zone, as its days are the user's: a
+     *  task due on one is reminded of at nine here. False when it is worth
+     *  trying again. */
+    private suspend fun tellTimeZone(
+        info: ServerInfo,
+        profileId: String,
+        identity: String,
+    ): Boolean {
+        if (SET_TIME_ZONE !in info.commands) return true
+        val zone = JSONObject().put("time_zone", TimeZone.getDefault().id)
+        val answer = ServerCalls.invoke(applicationContext, profileId, identity, SET_TIME_ZONE, zone)
+        return answer?.optJSONObject("error")?.optBoolean("transient") != true
+    }
+
+    /** Registers this device with the server's pushes, if it has any and
+     *  they could be shown. */
+    private fun register(
+        info: ServerInfo,
+        profile: ServerProfile,
+        profileId: String,
+    ) {
         val key = info.push?.vapidKey.orEmpty()
         ServerPush.setPushes(applicationContext, profileId, key.isNotBlank())
         if (key.isBlank()) {
             // The server pushes no longer, or never did.
             ServerPush.forget(applicationContext, profileId)
-            return Result.success()
+            return
         }
         // Nothing could be shown: sync registers once notifications are on.
-        if (!AndroidNotificationService.canNotifyNewMail(applicationContext)) return Result.success()
+        if (!ServerPush.canShow(applicationContext)) return
         // No usable push app chosen: sync registers once there is one.
         val saved = UnifiedPush.getSavedDistributor(applicationContext)
-        if (saved == null || saved !in ServerPush.distributors(applicationContext)) return Result.success()
+        if (saved == null || saved !in ServerPush.distributors(applicationContext)) return
         // Pending, it is unregistered too when forgotten.
         ServerPush.registering(applicationContext, profileId)
         val label = profile.name.ifBlank { profile.serverName }.ifBlank { profile.url }
         runCatching { UnifiedPush.register(applicationContext, profileId, "Meron: $label", key) }
             .onFailure { Log.w(TAG, "register failed: ${it.javaClass.simpleName}") }
-        return Result.success()
     }
 
     private companion object {
@@ -601,7 +639,7 @@ class MeronPushService : PushService() {
             return
         }
         // Refused since the registration began: nothing could be shown.
-        if (!AndroidNotificationService.canNotifyNewMail(this)) {
+        if (!ServerPush.canShow(this)) {
             ServerPush.withdraw(this, instance)
             return
         }

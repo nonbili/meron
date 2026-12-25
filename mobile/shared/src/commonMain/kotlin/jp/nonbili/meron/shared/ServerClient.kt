@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -212,6 +213,22 @@ class RemoteMeronCore(
                 .getOrNull()
                 ?.also { commands = it }
         return known == null || command in known
+    }
+
+    /** Whether the server sends mail later for this user: it may be off for
+     *  them alone. When it doesn't say, scheduling is tried. */
+    suspend fun sendsLater(): Boolean {
+        if (!offers(MobileCommand.ScheduledCreate)) return false
+        val check =
+            try {
+                serverJson.parseToJsonElement(invoke("system.check", "{}")) as? JsonObject
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+        val told = (check?.get("result") as? JsonObject)?.get("send_later") as? JsonPrimitive
+        return told?.content != "false"
     }
 
     override suspend fun invoke(

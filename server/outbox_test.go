@@ -196,6 +196,69 @@ func TestSendLaterIsOffWithoutBackgroundWork(t *testing.T) {
 	}
 }
 
+// A user whose background work alone is off isn't offered it either.
+func TestSendLaterIsOfferedPerUser(t *testing.T) {
+	g := outboxGateway(t, scriptCore(t, outboxCore), t.TempDir())
+	client := g.client()
+	g.signIn(client, "ada@example.com", "user1password")
+	offered := func() bool {
+		status, body := g.invoke(client, "system.check", nil)
+		if status != http.StatusOK {
+			t.Fatalf("system.check: %d %s", status, body)
+		}
+		return strings.Contains(body, `"send_later":true`)
+	}
+	if !offered() {
+		t.Fatal("not offered")
+	}
+	users, user, off := g.srv.users, g.userID("ada@example.com"), false
+	users.mu.Lock()
+	record, err := users.load(user)
+	if err == nil {
+		record.Background = &off
+		err = users.save(record)
+	}
+	users.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offered() {
+		t.Fatal("offered to a user it is off for")
+	}
+	// Mail waiting from before has no credentials kept again as they sign in.
+	if err := g.srv.outbox.begin(user, time.Now().Unix()+3600); err != nil {
+		t.Fatal(err)
+	}
+	session := &Session{Email: "ada@example.com", User: user, Credentials: users.credentials(user, "user1password"), ended: g.srv.neverEnded}
+	if g.srv.refreshBackground(session) || g.srv.background.has(user) {
+		t.Fatal("credentials kept for a user background work is off for")
+	}
+}
+
+// A client gone while its message is being queued doesn't have the gateway
+// forget it.
+func TestAMessageQueuedAfterItsClientLeftStillGoes(t *testing.T) {
+	data := t.TempDir()
+	// Slow to queue, answering other requests meanwhile, as the core does.
+	slow := strings.Replace(outboxCore, `*'"scheduled.create"'*) `,
+		`*'"scheduled.create"'*) (sleep 1; date +%s > "$HOME/next.new"; mv "$HOME/next.new" "$HOME/next"; echo "{\"id\":$id,\"result\":{}}") & continue ;;
+    never) `, 1)
+	g := outboxGateway(t, scriptCore(t, slow), data)
+	client := g.client()
+	g.signIn(client, "ada@example.com", "user1password")
+	user := g.userID("ada@example.com")
+	ctx, leave := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer leave()
+	body := fmt.Sprintf(`{"method":"scheduled.create","params":{"to":"bob@example.com","send_at":%d}}`, time.Now().Unix()+1)
+	request, _ := http.NewRequestWithContext(ctx, http.MethodPost, g.server.URL+"/api/call", strings.NewReader(body))
+	request.Header.Set("X-Meron-Request", "1")
+	if response, err := client.Do(request); err == nil {
+		_ = response.Body.Close()
+		t.Fatal("answered before the client left")
+	}
+	eventually(t, "the message sent", func() bool { return sentBy(data, user) == "user1password" })
+}
+
 func TestOutboxTakesUpOnlyWhatIsCurrent(t *testing.T) {
 	data := t.TempDir()
 	keys, err := loadKeys(filepath.Join(data, "master.key"))
@@ -216,10 +279,24 @@ func TestOutboxTakesUpOnlyWhatIsCurrent(t *testing.T) {
 	if empty, _ := o.settle(user, before, nil); empty || !o.has(user) {
 		t.Fatal("a message being queued was forgotten")
 	}
-	o.end(user)
+	o.end(user, true)
 	if empty, _ := o.settle(user, before, nil); empty {
 		t.Fatal("an answer from before the change was taken up")
 	}
+	// The worker never answered the change: it may be queuing still.
+	_, unanswered, _ := o.tend(user, now)
+	if empty, _ := o.settle(user, unanswered, nil); empty || !o.has(user) {
+		t.Fatal("a message that may be queued still was forgotten")
+	}
+	// What it does say is due meanwhile isn't held up.
+	_, unanswered, _ = o.tend(user, now)
+	if _, err := o.settle(user, unanswered, new(now.Unix())); err != nil {
+		t.Fatal(err)
+	}
+	if _, due := o.next(now.Add(2 * time.Second)); !slices.Equal(due, []string{user}) {
+		t.Fatal("mail that is due was held up by a request unanswered")
+	}
+	o.byUser[user].unsure = time.Time{}
 	_, current, _ := o.tend(user, now)
 	next := now.Unix() + 50
 	if empty, err := o.settle(user, current, &next); empty || err != nil {

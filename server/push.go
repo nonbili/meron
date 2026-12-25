@@ -739,6 +739,16 @@ func (s *Server) refreshBackground(session *Session) bool {
 	if !s.needsBackground(session.User) {
 		return false
 	}
+	if allowed, err := s.users.backgroundAllowed(session.User, s.cfg.Background); err != nil || !allowed {
+		// Turned off with mail of theirs still waiting: nothing is kept for it.
+		if err == nil {
+			err = s.background.remove(session.User)
+		}
+		if err != nil {
+			log.Printf("background of %s: %v", shortUser(session.User), err)
+		}
+		return false
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	changed, err := s.keepBackground(ctx, session)

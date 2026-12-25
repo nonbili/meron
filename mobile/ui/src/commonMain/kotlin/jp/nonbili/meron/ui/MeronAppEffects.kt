@@ -24,7 +24,7 @@ private fun ScheduledMailEffects(state: MeronMobileState) {
     with(state) {
         LaunchedEffect(core, coreLoaded) {
             sendLaterOffered = false
-            if (coreLoaded) sendLaterOffered = withContext(ioDispatcher) { core.offers(MobileCommand.ScheduledCreate) }
+            if (coreLoaded) sendLaterOffered = withContext(ioDispatcher) { core.remote?.sendsLater() ?: true }
         }
 
         // Android only: iOS has no scheduled sending yet.
@@ -207,6 +207,8 @@ internal fun CoreEventSubscription(
                             // stream opened again.
                             "gateway.accountChanged", "gateway.prefsChanged", "gateway.streamOpened" -> {
                                 onGatewayEvent(event.name, event.detailJson)
+                                // What was sent while the stream was down.
+                                if (event.name == "gateway.streamOpened") scope.launch { scheduledMailRevision++ }
                             }
 
                             "error" -> {

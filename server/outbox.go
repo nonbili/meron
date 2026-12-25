@@ -51,6 +51,9 @@ const (
 	outboxCheck = time.Minute
 	// outboxPause is the least time between two messages of one user's.
 	outboxPause = time.Second
+	// outboxUnsure is how long a change a worker didn't answer in time is
+	// taken to be under way.
+	outboxUnsure = 10 * time.Minute
 )
 
 // outboxRetry is how long until an outbox is tended again after the nth
@@ -79,6 +82,9 @@ type outboxState struct {
 	// open those under way: what a worker said before one is out of date.
 	changes uint64
 	open    int
+	// unsure is until when a change the worker never answered may still be
+	// under way there, unseen in what it says.
+	unsure time.Time
 	// busy is set while the outbox is tended.
 	busy bool
 	// idle is set while there are no credentials to send with: until the
@@ -190,13 +196,17 @@ func (o *Outbox) begin(user string, due int64) error {
 	return nil
 }
 
-// end is a change begun having ended, well or not.
-func (o *Outbox) end(user string) {
+// end is a change begun having ended, well or not; unanswered, the worker may
+// be at it still.
+func (o *Outbox) end(user string, unanswered bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if state := o.byUser[user]; state != nil {
 		state.changes++
 		state.open--
+		if unanswered {
+			state.unsure = time.Now().Add(outboxUnsure)
+		}
 	}
 }
 
@@ -265,6 +275,12 @@ func (o *Outbox) settle(user string, changes uint64, next *int64) (empty bool, e
 	state.failures, state.after = 0, time.Now().Add(outboxPause)
 	if state.open > 0 || state.changes != changes {
 		return false, nil
+	}
+	if time.Now().Before(state.unsure) {
+		// Asked again until it is sure to say all there is.
+		if soon := time.Now().Add(outboxCheck).Unix(); next == nil || *next > soon {
+			next = &soon
+		}
 	}
 	if next == nil {
 		if err := os.Remove(o.path(user)); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -445,9 +461,9 @@ func (s *Server) beginSchedule(ctx context.Context, session *Session, params jso
 }
 
 // endSchedule ends what beginSchedule began, and asks the worker when the
-// outbox is due now.
-func (s *Server) endSchedule(user string) {
-	s.outbox.end(user)
+// outbox is due now; unanswered, it may still be at the change.
+func (s *Server) endSchedule(user string, unanswered bool) {
+	s.outbox.end(user, unanswered)
 	s.tendOutbox(user)
 }
 

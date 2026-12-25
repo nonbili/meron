@@ -30,6 +30,8 @@ while IFS= read -r line; do
         [ -s "$HOME/due" ] && next=$(date +%s)
       fi
       echo "{\"id\":$id,\"result\":{\"due\":[$due],\"next\":$next}}" ;;
+    *'"worker.remindersStill"'*)
+      echo "{\"id\":$id,\"result\":{\"keys\":[\"missed\"]}}" ;;
     *'"tasks.create"'*)
       echo "{\"id\":$id,\"result\":{\"ok\":true}}"
       echo '{"event":"tasks.changed","detail":{"method":"tasks.create"}}' ;;
@@ -208,6 +210,96 @@ func TestWorkersRunInTheUsersTimeZone(t *testing.T) {
 		if got := workerFile(data, user, "zone"); got != zone {
 			t.Fatalf("worker in %q, want %q", got, zone)
 		}
+	}
+}
+
+// A stream that dropped, with a reminder sent on it that never arrived, has it
+// on the app's next, which says where the last one ended; an app just opened
+// has none of the old.
+func TestRemindersAreSentAgainToAStreamThatDropped(t *testing.T) {
+	g := newGateway(t, scriptCore(t, reminderCore))
+	client := g.client()
+	g.signIn(client, "ada@example.com", "user1password")
+	user := g.userID("ada@example.com")
+	open := func(last string) (id string, lines *bufio.Scanner) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		t.Cleanup(cancel)
+		request, _ := http.NewRequestWithContext(ctx, http.MethodGet, g.server.URL+"/api/events?reminders=1", nil)
+		if last != "" {
+			request.Header.Set("Last-Event-ID", last)
+		}
+		response, err := client.Do(request)
+		if err != nil || response.StatusCode != http.StatusOK {
+			t.Fatalf("events: %v %v", response, err)
+		}
+		t.Cleanup(func() { _ = response.Body.Close() })
+		lines = bufio.NewScanner(response.Body)
+		for lines.Scan() {
+			if id, ok := strings.CutPrefix(lines.Text(), "id: "); ok {
+				return id, lines
+			}
+		}
+		t.Fatal("no id")
+		return "", nil
+	}
+	next := func(lines *bufio.Scanner) string {
+		for lines.Scan() {
+			if data, ok := strings.CutPrefix(lines.Text(), "data: "); ok {
+				return data
+			}
+		}
+		t.Fatal("the stream ended")
+		return ""
+	}
+	first, _ := open("")
+	for _, key := range []string{"done since", "missed"} {
+		g.srv.reminders.send(user, key, []byte(`{"event":"reminder.due","detail":{"key":"`+key+`"}}`), func(string, []byte) {})
+	}
+	again, lines := open(first)
+	if again != first {
+		t.Fatalf("the stream starts from %s, not %s", again, first)
+	}
+	if line := next(lines); !strings.Contains(line, `"missed"`) {
+		t.Fatalf("sent %s", line)
+	}
+	// Days old, it is let go.
+	g.srv.reminders.mu.Lock()
+	for i := range g.srv.reminders.sent[user] {
+		g.srv.reminders.sent[user][i].id -= int64(3 * remindersKept)
+	}
+	g.srv.reminders.mu.Unlock()
+	if _, missed := g.srv.reminders.missed(user, 1, func() {}); len(missed) != 0 {
+		t.Fatalf("sent again days later: %v", missed)
+	}
+	_, lines = open("")
+	g.srv.events.publish(user, []byte(`{"event":"mail.synced","detail":{}}`))
+	if line := next(lines); strings.Contains(line, `"missed"`) {
+		t.Fatal("an app just opened was sent an old reminder")
+	}
+}
+
+// A zone under the name browsers still give it is the one it is today, where
+// the machine doesn't have it under that.
+func TestRenamedTimeZones(t *testing.T) {
+	for old, now := range renamedZones {
+		if !validTimeZone(old) || !validTimeZone(now) {
+			t.Errorf("%s, now %s: not both zones", old, now)
+		}
+	}
+	g := newGateway(t, scriptCore(t, reminderCore))
+	client := g.client()
+	g.signIn(client, "ada@example.com", "user1password")
+	if status, body := g.invoke(client, "user.setTimeZone", map[string]any{"time_zone": "Asia/Calcutta"}); status != http.StatusOK {
+		t.Fatalf("user.setTimeZone: %d %s", status, body)
+	}
+	if zone := g.srv.users.timeZone(g.userID("ada@example.com")); zone != knownZone("Asia/Calcutta", machineHasZone) {
+		t.Fatalf("kept %q", zone)
+	}
+	if zone := knownZone("Asia/Calcutta", func(string) bool { return false }); zone != "Asia/Kolkata" {
+		t.Fatalf("a machine without the old name is given %q", zone)
+	}
+	if zone := knownZone("Europe/Kiev", func(name string) bool { return name == "Europe/Kiev" }); zone != "Europe/Kiev" {
+		t.Fatalf("a machine without the new name is given %q", zone)
 	}
 }
 

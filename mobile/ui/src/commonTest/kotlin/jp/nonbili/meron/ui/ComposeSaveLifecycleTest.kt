@@ -396,6 +396,8 @@ class ComposeSaveLifecycleTest {
             val payload = core.schedulePayloads.single()
             assertTrue(payload.contains("\"send_at\":4000000000"))
             assertTrue(payload.contains("\"source_draft_id\":\"reply-draft@example.com\""))
+            // A Meron server's name for it.
+            assertTrue(payload.contains("\"draft_id\":\"reply-draft@example.com\""))
             assertTrue(payload.contains("original@example.com"))
             assertEquals(0, core.sendCalls)
             assertTrue(core.discardPayloads.isEmpty())

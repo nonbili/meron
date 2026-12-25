@@ -61,6 +61,16 @@ pub(crate) async fn dispatch(
             })
             .await
         }
+        // Which of the reminders named still stand, to show them again.
+        "worker.remindersStill" if crate::sidecar::worker::enabled() => {
+            let keys: Vec<String> = serde_json::from_value(p["keys"].clone())?;
+            crate::sidecar::db::run(&engine.db, "worker.remindersStill", move |db| {
+                let still =
+                    meron_core::reminders::still_due(db, &keys, meron_core::store::now_unix())?;
+                Ok(serde_json::json!({ "keys": still }))
+            })
+            .await
+        }
         "worker.outboxNext" if crate::sidecar::worker::enabled() => scheduled::next(engine),
         "worker.outboxRun" if crate::sidecar::worker::enabled() => {
             scheduled::run_once(engine, out).await

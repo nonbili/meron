@@ -349,10 +349,29 @@ func (s *serverSession) runEvents() {
 	if s.wait(s.ctx) != nil {
 		return
 	}
+	// Its mail and reminders are notified here, with no account of this
+	// computer's own to have asked for it.
+	requestNotificationPermission()
 	backoff := time.Second
 	for s.ctx.Err() == nil {
 		started := time.Now()
-		err := s.client.events(s.ctx, s.onEvent)
+		ctx, cancel := context.WithCancel(s.ctx)
+		reminds := remindersShown()
+		go func() {
+			// Notifications allowed or refused since: the stream says so anew.
+			ticker := time.NewTicker(time.Minute)
+			defer ticker.Stop()
+			for remindersShown() == reminds {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+			cancel()
+		}()
+		err := s.client.events(ctx, reminds, s.onEvent)
+		cancel()
 		if s.ctx.Err() != nil {
 			return
 		}
@@ -372,6 +391,22 @@ func (s *serverSession) runEvents() {
 		backoff = min(backoff*2, 30*time.Second)
 	}
 }
+
+// remindersShown says whether this computer shows reminders: the server keeps
+// those due for an app that does.
+func remindersShown() bool {
+	switch notificationPermission() {
+	case "granted", "unsupported":
+		remindersWereShown.Store(true)
+	case "denied":
+		remindersWereShown.Store(false)
+	}
+	// Undetermined, it is not asked yet, or didn't say in time: as before.
+	return remindersWereShown.Load()
+}
+
+// remindersWereShown is what remindersShown last learnt.
+var remindersWereShown atomic.Bool
 
 func (s *serverSession) onEvent(name string, detail any) {
 	if currentServerSession() != s || s.app.ctx == nil {
@@ -559,6 +594,10 @@ func (a *App) systemCheckOnServer(ctx context.Context, s *serverSession) (any, e
 	}
 	merged["mailboxes_addable"] = takes("account.addPassword")
 	merged["send_later"] = takes("scheduled.create")
+	if m, ok := remote.(map[string]any); ok && m["send_later"] == false {
+		// Off for this user alone.
+		merged["send_later"] = false
+	}
 	merged["mcp"] = takes("mcp.status")
 	merged["gmail_oauth_configured"] = takes("oauth.gmailBegin")
 	merged["outlook_oauth_configured"] = takes("oauth.outlookBegin")

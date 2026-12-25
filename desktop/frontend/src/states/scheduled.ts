@@ -6,6 +6,7 @@ import { invoke } from '../lib/bridge'
 import { onMeronServer } from '../lib/gateway'
 import { t } from '../lib/i18n'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
+import type { SystemCheck } from '../types'
 import { showToast, ui$ } from './ui'
 
 export type ScheduledMessage = {
@@ -33,6 +34,15 @@ export type ScheduledMessage = {
  * works in the background for its users. */
 export function canSendLater(): boolean {
   return !onMeronServer() || ui$.system.get()?.send_later === true
+}
+
+/** Learns what [canSendLater] says in a window that doesn't boot(). One that
+ * can't tell offers no send later. */
+export async function loadSendLater() {
+  if (!onMeronServer() || ui$.system.peek()) return
+  await invoke<SystemCheck>('system.check')
+    .then((system) => ui$.system.set(system))
+    .catch(console.error)
 }
 
 /** Whether a message is stuck until the user acts on it. */

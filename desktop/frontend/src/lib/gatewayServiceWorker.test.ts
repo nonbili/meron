@@ -16,9 +16,12 @@ function startWorker(labels: Record<string, string> | null) {
         void shown.push({ title, body, tag }),
     },
   }
+  const stored = new Map<string, string>()
+  if (labels) stored.set('/meron-sw/labels', JSON.stringify(labels))
   const caches = {
     open: async () => ({
-      match: async () => (labels ? new Response(JSON.stringify(labels)) : undefined),
+      match: async (path: string) => (stored.has(path) ? new Response(stored.get(path)) : undefined),
+      put: async (path: string, response: Response) => void stored.set(path, await response.text()),
     }),
   }
   new Function('self', 'caches', source)(self, caches)
@@ -50,7 +53,7 @@ const task = {
 }
 const labels = { user: 'ada', calendar: 'Kalender', tasks: 'Aufgaben' }
 
-it('shows a reminder pushed or heard by a page under one tag, in the words of the page', async () => {
+it('shows a reminder pushed and heard by a page once, in the words of the page', async () => {
   const worker = startWorker(labels)
   await worker.push({
     v: 1,
@@ -65,11 +68,7 @@ it('shows a reminder pushed or heard by a page under one tag, in the words of th
     body: 'Kalender · Harbour office',
     tag: 'meron-reminder-event:1:2:3',
   }
-  expect(worker.shown).toEqual([
-    planning,
-    planning,
-    { title: 'Tide tables', body: 'Aufgaben', tag: 'meron-reminder-task:1:2' },
-  ])
+  expect(worker.shown).toEqual([planning, { title: 'Tide tables', body: 'Aufgaben', tag: 'meron-reminder-task:1:2' }])
 })
 
 it("shows nobody another user's reminders", async () => {
