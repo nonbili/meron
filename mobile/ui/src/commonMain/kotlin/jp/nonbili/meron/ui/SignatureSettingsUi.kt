@@ -24,9 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.SignatureSpec
-import jp.nonbili.meron.shared.plainTextToHtml
-import jp.nonbili.meron.shared.signatureIsBlank
 import jp.nonbili.meron.shared.signaturePlainText
+import jp.nonbili.meron.shared.signatureTextToHtml
 
 // Signatures are stored as HTML so the desktop composer can send rich ones.
 // This screen edits them as plain text, and only rewrites the stored HTML when
@@ -116,12 +115,7 @@ internal fun SettingsAccountSignatureRow(
 private fun savedSignatureHtml(
     originalHtml: String,
     text: String,
-): String =
-    when {
-        text.trim() == signaturePlainText(originalHtml) -> originalHtml
-        signatureIsBlank(plainTextToHtml(text.trim())) -> ""
-        else -> plainTextToHtml(text.trim())
-    }
+): String = if (text.trim() == signaturePlainText(originalHtml)) originalHtml else signatureTextToHtml(text)
 
 @Composable
 private fun SignatureEditorDialog(

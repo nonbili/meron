@@ -80,6 +80,18 @@ fun signaturePlainText(html: String): String {
         .trim()
 }
 
+/**
+ * Signature text as edited here, as the HTML it is stored as; "" when blank.
+ * Every line is kept as typed, blank ones included, so [signaturePlainText]
+ * reads the same text back. Not `plainTextToHtml`: that turns blank lines into
+ * paragraph breaks, and the end of a paragraph reads back as one line break.
+ */
+fun signatureTextToHtml(text: String): String {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return ""
+    return "<p>" + trimmed.lines().joinToString("<br>") { escapeHtml(it) } + "</p>"
+}
+
 /** A signature this app put in a draft body, and where it put it. */
 data class SignatureMark(
     val text: String,

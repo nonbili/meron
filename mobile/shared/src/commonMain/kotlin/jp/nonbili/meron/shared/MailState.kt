@@ -747,7 +747,7 @@ fun forwardedPlainBody(
     return "\n\n${headers.joinToString("\n")}\n\n${message.body}"
 }
 
-private fun escapeHtml(text: String): String =
+internal fun escapeHtml(text: String): String =
     text
         .replace("&", "&amp;")
         .replace("<", "&lt;")

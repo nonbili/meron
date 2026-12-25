@@ -152,6 +152,30 @@ class FolderTreeTest {
     }
 
     @Test
+    fun destinationRowsNameSubfoldersUnderTheirParents() {
+        val folders =
+            listOf("INBOX", "Work", "Work/Acme", "Clients/Globex", "Personal")
+                .map { FolderSummary(accountId = "acc1", name = it, delimiter = "/") }
+
+        fun rows(current: String) = destinationFolderRows(folders) { it.name == current }.map { Triple(it.node.name, it.depth, it.pickable) }
+
+        assertEquals(
+            listOf(
+                Triple("INBOX", 0, true),
+                // The current folder and a parent that is no folder: labels only.
+                Triple("Work", 0, false),
+                Triple("Acme", 1, true),
+                Triple("Clients", 0, false),
+                Triple("Globex", 1, true),
+                Triple("Personal", 0, true),
+            ),
+            rows("Work"),
+        )
+        // Nothing left to pick under "Clients", so it goes too.
+        assertEquals(listOf("INBOX", "Work", "Acme", "Personal"), rows("Clients/Globex").map { it.first })
+    }
+
+    @Test
     fun threadFolderLabelTranslatesInboxAndShowsTheDecodedLeaf() {
         val folders =
             listOf(
