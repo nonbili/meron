@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.filled.Search
@@ -58,6 +59,7 @@ internal enum class ConversationToolbarAction(
     MoveTo("moveTo", Icons.Outlined.FolderOpen, "threads.actions.moveTo"),
     CopyTo("copyTo", Icons.Filled.ContentCopy, "threads.actions.copyTo"),
     Print("print", Icons.Filled.Print, "chat.actions.printThread"),
+    Mute("mute", Icons.Filled.NotificationsOff, "chats.mute"),
 }
 
 /** What the bar held before it could be changed, so an untouched install keeps it. */

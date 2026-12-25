@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { useValue } from '@legendapp/state/react'
 import {
   Archive,
+  Bell,
+  BellOff,
   ExternalLink,
   SquareDashedMousePointer,
   ChevronRight,
@@ -26,6 +28,7 @@ import { MenuItem } from '../menu/MenuItem'
 import { AddMailToTasksMenu } from '../tasks/AddMailToTasksMenu'
 import { markThreadRead, markThreadUnread, starThread } from '../../states/mailFlags'
 import { mail$ } from '../../states/mail'
+import { setThreadMuted, threadMuted } from '../../states/mailMute'
 import { deletesForever, ensureAccountFolders, isDraftFolder } from '../../states/mailFolders'
 import { archiveThread, deleteThread, moveThreadToFolder } from '../../states/mailMoves'
 import { exportThreadsAsEml } from '../../states/emlExport'
@@ -186,6 +189,7 @@ export function ThreadContextMenu({
   const foldersByAccount = useValue(mail$.foldersByAccount)
   const feedMenu = menu?.kind === 'feed'
   const tasksEnabled = useValue(settings$.tasksEnabled)
+  const muted = useValue(() => menu?.kind === 'mail' && threadMuted(menu.threadId))
   // With conversation tabs off a conversation opens in Current, as a click does.
   const conversationTabs = useValue(settings$.conversationTabs)
 
@@ -422,7 +426,7 @@ export function ThreadContextMenu({
       />
       <MenuItem
         icon={<Star size={13} className={menu.starred ? 'fill-amber-500 text-amber-500' : 'text-secondary'} />}
-        label={menu.starred ? t('threads.actions.unstarThread') : t('threads.actions.starThread')}
+        label={menu.starred ? t('chat.unstar') : t('chat.star')}
         onClick={() => {
           const action = menu.starred ? 'unstar' : 'star'
           const starred = !menu.starred
@@ -441,6 +445,19 @@ export function ThreadContextMenu({
         />
       )}
       <ThreadTagItem key={menu.threadId} threadId={menu.threadId} close={close} />
+      {!isLocalAccountId(menu.accountId) && (
+        <MenuItem
+          icon={
+            muted ? <Bell size={13} className="text-secondary" /> : <BellOff size={13} className="text-secondary" />
+          }
+          label={t(muted ? 'chats.unmute' : 'chats.mute')}
+          onClick={() => {
+            const { threadId } = menu
+            close()
+            void setThreadMuted(threadId, !muted)
+          }}
+        />
+      )}
       <div className="my-1 border-t border-border" />
       {conversationTabs && (
         <MenuItem

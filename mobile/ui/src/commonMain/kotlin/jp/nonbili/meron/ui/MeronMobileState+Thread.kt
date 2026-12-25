@@ -265,6 +265,16 @@ private suspend fun MeronMobileState.readFirstThreadPage(thread: ThreadSummary):
     return parseThreadReadPage(response)
 }
 
+/** Whether [thread] is muted, as reading it says: one opened from a
+ *  notification or a task has no list row to say so. */
+private fun MeronMobileState.noteThreadMuted(
+    thread: ThreadSummary,
+    page: ThreadReadPage,
+) {
+    val open = selectedCoreThread ?: return
+    if (open.id == thread.id && page.messages.isNotEmpty() && open.muted != page.muted) selectedCoreThread = open.copy(muted = page.muted)
+}
+
 internal fun draftThreadShouldOpenConversation(messages: List<MessageBody>): Boolean =
     messages.any { it.folderId.isNotBlank() && !folderIsDrafts(it.folderId) } ||
         messages.any { folderIsDrafts(it.folderId) && (it.references.isNotBlank() || it.inReplyTo.isNotBlank()) }
@@ -369,6 +379,7 @@ internal fun MeronMobileState.readCoreThread(
             }
             messages = mergeLocalSendMessages(messages, page.messages)
             messageCursor = page.nextCursor
+            noteThreadMuted(thread, page)
             hydrateQuickReplyFromTailDraft(backendThreadId, messages)
             routeDraftThread(page.messages)
         }.onFailure {
@@ -536,6 +547,7 @@ internal suspend fun MeronMobileState.reloadCurrentThreadMessages(reportOlderPag
         val older = if (wholeThread) emptyList() else messagesOlderThan(messages, loaded)
         messages = mergeLocalSendMessages(messages, older + loaded)
         if (older.isEmpty()) messageCursor = page.nextCursor
+        noteThreadMuted(thread, page)
         if (wholeThread || page.messages.isEmpty() || refreshReachedBoundary(loaded, boundary)) return
         // An older page that cannot be read keeps what it showed before; the
         // newer pages above are already refreshed. Only a caller with somewhere

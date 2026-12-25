@@ -105,6 +105,7 @@ object MobileCommand {
     const val EmptyFolder = "mail.emptyFolder"
     const val MarkStarred = "mail.markStarred"
     const val SetTags = "mail.setTags"
+    const val SetMuted = "mail.setMuted"
     const val TagList = "mail.tagList"
     const val ReplaceTag = "mail.replaceTag"
     const val Rules = "mail.rules"

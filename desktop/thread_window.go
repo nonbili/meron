@@ -16,7 +16,7 @@ import (
 // Mutations in one webview invalidate the other readers after the store write.
 var windowMailMutations = map[string]bool{
 	"mail.send": true, "mail.saveDraft": true, "mail.discardDraft": true,
-	"mail.markRead": true, "mail.markStarred": true, "mail.setTags": true,
+	"mail.markRead": true, "mail.markStarred": true, "mail.setTags": true, "mail.setMuted": true,
 	"mail.move": true, "mail.copy": true, "mail.archive": true, "mail.delete": true,
 }
 

@@ -2402,6 +2402,14 @@ data class MailSendParams(
     val attachments: List<MailAttachmentParams>? = null,
 )
 
+/** `mail.setMuted`: whether a conversation's new mail raises no notification. */
+@Serializable
+data class MailSetMutedParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    val muted: Boolean,
+)
+
 /** `mail.setRules`: every rule, replacing them. */
 @Serializable
 data class MailSetRulesParams(
@@ -3152,6 +3160,8 @@ data class StarredItem(
     val messageCount: Long? = null,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** New mail in it raises no notification. */
+    val muted: Boolean? = null,
     @SerialName("has_draft")
     val hasDraft: Boolean? = null,
     @SerialName("has_attachments")
@@ -3588,6 +3598,8 @@ data class ThreadCard(
     val messageCount: Long? = null,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** New mail in it raises no notification. */
+    val muted: Boolean? = null,
     @SerialName("has_draft")
     val hasDraft: Boolean = false,
     @SerialName("has_attachments")
@@ -3760,6 +3772,8 @@ data class ThreadMessage(
     val unread: Boolean = false,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** New mail in its conversation raises no notification. */
+    val muted: Boolean? = null,
     /** The user forwarded it, here or in another mail client. */
     val forwarded: Boolean? = null,
     @SerialName("has_attachments")

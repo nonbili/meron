@@ -134,6 +134,7 @@ lenient!(
     MailParseRuleParams,
     MailRuleIdParams,
     MailSetTagsParams,
+    MailSetMutedParams,
     CalendarEventsParams,
     CalendarGetParams,
     InviteParams,
@@ -553,6 +554,15 @@ pub struct MailSetTagsParams {
     pub add: Vec<String>,
     #[serde(default, deserialize_with = "strings::or_empty")]
     pub remove: Vec<String>,
+}
+
+/// `mail.setMuted`: whether a conversation's new mail raises no notification.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailSetMutedParams {
+    #[serde(default)]
+    pub thread_id: String,
+    pub muted: bool,
 }
 
 /// `mail.replaceTag`: rename a tag everywhere, or delete it.

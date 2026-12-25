@@ -1707,6 +1707,12 @@ type MailSendParams struct {
 	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
 }
 
+// `mail.setMuted`: whether a conversation's new mail raises no notification.
+type MailSetMutedParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	Muted    bool    `json:"muted"`
+}
+
 // `mail.setRules`: every rule, replacing them.
 type MailSetRulesParams struct {
 	Rules []Rule `json:"rules"`
@@ -2445,11 +2451,13 @@ type ThreadCard struct {
 	Unread      bool   `json:"unread"`
 	UnreadCount uint32 `json:"unread_count"`
 	// Every message in the thread, read or not.
-	MessageCount   *uint32  `json:"message_count,omitempty"`
-	Starred        bool     `json:"starred"`
-	Tags           []string `json:"tags"`
-	HasDraft       bool     `json:"has_draft"`
-	HasAttachments bool     `json:"has_attachments"`
+	MessageCount *uint32  `json:"message_count,omitempty"`
+	Starred      bool     `json:"starred"`
+	Tags         []string `json:"tags"`
+	// New mail in it raises no notification.
+	Muted          *bool `json:"muted,omitempty"`
+	HasDraft       bool  `json:"has_draft"`
+	HasAttachments bool  `json:"has_attachments"`
 	// The thread's attachments in thread order, for the chips under the row;
 	// only messages whose body is cached are known.
 	Files []CardFile `json:"files"`
@@ -2555,6 +2563,8 @@ type ThreadMessage struct {
 	Unread  bool     `json:"unread"`
 	Starred bool     `json:"starred"`
 	Tags    []string `json:"tags"`
+	// New mail in its conversation raises no notification.
+	Muted *bool `json:"muted,omitempty"`
 	// The user forwarded it, here or in another mail client.
 	Forwarded      *bool        `json:"forwarded,omitempty"`
 	HasAttachments bool         `json:"has_attachments"`

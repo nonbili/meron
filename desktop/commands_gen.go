@@ -55,6 +55,7 @@ var manifestCommands = []string{
 	"mail.ruleStatus",
 	"mail.stopRule",
 	"mail.setTags",
+	"mail.setMuted",
 	"mail.tagList",
 	"mail.replaceTag",
 	"mail.delete",

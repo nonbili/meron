@@ -196,6 +196,7 @@ export function ThreadWindow({ session }: { session: string }) {
                   thread.thread_id === id
                     ? {
                         ...thread,
+                        muted: messages.some((message) => message.muted),
                         starred:
                           messages.some((message) => message.starred) ||
                           (!!ensureThreadData(id).cursor.peek() && thread.starred),

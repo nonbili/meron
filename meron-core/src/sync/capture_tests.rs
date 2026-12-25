@@ -147,6 +147,7 @@ fn settings_rules_tasks_and_events_are_captured_but_proxy_passwords_are_not() {
     store::setting_set(&conn, "tasks_enabled", &json!(true)).unwrap();
     store::setting_set(&conn, "theme_id", &json!("dark")).unwrap();
     store::setting_set(&conn, "contact_note:ada@example.test", &json!("Note")).unwrap();
+    store::set_thread_muted(&conn, "root@example.test#Trip", true).unwrap();
     store::set_rules(&conn, vec![]).unwrap();
     store::setting_set(
         &conn,
@@ -160,6 +161,7 @@ fn settings_rules_tasks_and_events_are_captured_but_proxy_passwords_are_not() {
             ("settings", "tasks_enabled", false),
             ("settings", "theme_id", false),
             ("settings", "contact_note:ada@example.test", false),
+            ("settings", "muted_thread:root@example.test#Trip", false),
             ("settings", "rules", false),
             ("settings", "proxy", false),
         ],

@@ -481,6 +481,7 @@ private fun ThreadCard.toSummary(): ThreadSummary =
         sendersTruncated = sendersTruncated,
         starred = starred,
         tags = tags,
+        muted = muted == true,
         hasStarredItems = hasStarredItems == true,
         hasDraft = hasDraft,
         hasAttachments = hasAttachments,
@@ -501,6 +502,8 @@ fun parseContactThreadsPage(responseJson: String): ThreadListPage = parseThreadL
 data class ThreadReadPage(
     val messages: List<MessageBody>,
     val nextCursor: String,
+    /** New mail in the conversation raises no notification. */
+    val muted: Boolean = false,
 )
 
 data class StarredItemsPage(
@@ -541,15 +544,13 @@ fun parseThreadReadPage(responseJson: String): ThreadReadPage {
     val response =
         protocolResponse(responseJson)
             ?: return ThreadReadPage(messages = emptyList(), nextCursor = "")
-    val messages =
-        response
-            .decodeItems<ThreadMessage>("messages")
-            .filter { it.id.isNotBlank() }
-            .map(ThreadMessage::toBody)
+    val read = response.decodeItems<ThreadMessage>("messages").filter { it.id.isNotBlank() }
+    val messages = read.map(ThreadMessage::toBody)
     return ThreadReadPage(
         // Message ids key the conversation LazyColumn items; duplicates crash.
         messages = messages.distinctBy { it.id },
         nextCursor = response.stringField("next_cursor").orEmpty(),
+        muted = read.any { it.muted == true },
     )
 }
 

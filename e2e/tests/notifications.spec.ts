@@ -150,3 +150,32 @@ test('reminds of mail at a time chosen in its menu, and opens it', async ({ page
   await page.evaluate((tag) => (window as any).__clickNotification(tag), (await reminder())!.tag)
   await expect(page.locator('.message-scroll').getByText('Please send the form back next week.')).toBeVisible()
 })
+
+test('keeps new mail in a muted conversation quiet', async ({ page }) => {
+  await openSignedUp(page, { markAsReadAfter: -1 })
+  const subject = `Allotment rota ${Date.now()}`
+  const root = `<rota-${Date.now()}@example.test>`
+  await withImap(imapPort(), ALICE, (imap) =>
+    imap.append('INBOX', message({ subject, text: 'Who can water on Friday?', messageId: root })),
+  )
+  await waitForNotification(page, subject)
+
+  const row = page.getByText(subject, { exact: true }).first()
+  await row.click({ button: 'right' })
+  await page.getByRole('button', { name: 'Mute', exact: true }).click()
+  await expect(page.getByLabel('Muted')).toBeVisible()
+  await row.click()
+  await page.getByRole('button', { name: 'More actions' }).first().click()
+  await expect(page.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'More actions' }).first().click()
+
+  await withImap(imapPort(), ALICE, (imap) =>
+    imap.append('INBOX', message({ subject: `Re: ${subject}`, text: 'I can do Friday.', replyTo: [root] })),
+  )
+  // The reply arrives, and what comes after it notifies, but it never did.
+  await expect(page.locator('.message-scroll').getByText('I can do Friday.')).toBeVisible({ timeout: 45_000 })
+  const later = `Seed swap ${Date.now()}`
+  await deliver(later, 'Bring your spare tomatoes.')
+  await waitForNotification(page, later)
+  expect(await shownMentioning(page, subject)).toHaveLength(1)
+})

@@ -81,6 +81,7 @@ export const CONVERSATION_TOOLBAR_ACTIONS = [
   'print',
   'saveEml',
   'openInNewWindow',
+  'mute',
 ] as const
 export type ConversationToolbarAction = (typeof CONVERSATION_TOOLBAR_ACTIONS)[number]
 export const DEFAULT_CONVERSATION_TOOLBAR: ConversationToolbarAction[] = ['archive', 'delete', 'tasks', 'star']

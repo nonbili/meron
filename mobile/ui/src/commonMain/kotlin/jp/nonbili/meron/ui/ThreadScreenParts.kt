@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -77,6 +78,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -506,6 +508,10 @@ internal fun ThreadBarActions(
                         TasksActionIcon(toolbar, tr(tasksActionLabelKey(toolbar)))
                     }
 
+                    ConversationToolbarAction.Mute -> {
+                        Icon(muteActionIcon(thread), contentDescription = tr(muteActionLabelKey(thread)))
+                    }
+
                     else -> {
                         Icon(action.icon, contentDescription = tr(action.labelKey))
                     }
@@ -603,6 +609,13 @@ private fun ThreadOverflowMenuItems(
             text = { Text(tr(tasksActionLabelKey(toolbar))) },
             leadingIcon = { TasksActionIcon(toolbar, null) },
             onClick = { menuAction(ConversationToolbarAction.Tasks) },
+        )
+    }
+    if (inMenu(ConversationToolbarAction.Mute)) {
+        DropdownMenuItem(
+            text = { Text(tr(muteActionLabelKey(thread))) },
+            leadingIcon = { Icon(muteActionIcon(thread), contentDescription = null) },
+            onClick = { menuAction(ConversationToolbarAction.Mute) },
         )
     }
     if (inMenu(ConversationToolbarAction.Archive)) {
@@ -1920,6 +1933,10 @@ private fun FeedMenuItems(
         },
     )
 }
+
+private fun muteActionLabelKey(thread: ThreadSummary?): String = if (thread?.muted == true) "chats.unmute" else "chats.mute"
+
+private fun muteActionIcon(thread: ThreadSummary?): ImageVector = if (thread?.muted == true) Icons.Filled.Notifications else ConversationToolbarAction.Mute.icon
 
 /** The tick's green, as on desktop. */
 private val TASK_DONE_TINT = Color(0xFF10B981)

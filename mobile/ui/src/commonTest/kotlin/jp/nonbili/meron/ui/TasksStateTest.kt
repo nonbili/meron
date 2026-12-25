@@ -10,6 +10,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -106,6 +107,27 @@ class TasksStateTest {
             assertEquals(at.toString(), payload["due_at"]?.jsonPrimitive?.content)
             assertEquals("true", payload["due_has_time"]?.jsonPrimitive?.content)
             assertEquals(true, state.status.startsWith("Reminder set for"))
+        }
+
+    @Test
+    fun mutingFlipsTheOpenConversationAndItsRow() =
+        runBlocking {
+            val core = RecordingCore()
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = TASK_THREAD_ID, accountId = "account", folder = "INBOX", subject = "Rent", sender = "sender")
+            state.coreThreads = listOf(thread)
+            state.selectedCoreThread = thread
+            for (muted in listOf(true, false)) {
+                state.toggleMute(state.selectedCoreThread!!)
+                coroutineContext.job.children
+                    .toList()
+                    .joinAll()
+                val payload = Json.parseToJsonElement(core.mutedPayload).jsonObject
+                assertEquals(TASK_THREAD_ID, payload["thread_id"]?.jsonPrimitive?.content)
+                assertEquals(muted.toString(), payload["muted"]?.jsonPrimitive?.content)
+                assertEquals(muted, state.selectedCoreThread?.muted)
+                assertEquals(muted, state.coreThreads.single().muted)
+            }
         }
 
     @Test
@@ -369,6 +391,7 @@ class TasksStateTest {
         val commands = mutableListOf<String>()
         var createdPayload = ""
         var setDonePayload = ""
+        var mutedPayload = ""
         var lists = """[{"id":"list-1","title":"First"},{"id":"list-2","title":"Second"}]"""
         var threadMessages = "[]"
         var threadTasks = "[]"
@@ -382,6 +405,7 @@ class TasksStateTest {
             commands += command
             if (command == "tasks.lists") return """{"lists":$lists,"default_list_id":"list-1"}"""
             if (command == "tasks.create") createdPayload = payloadJson
+            if (command == "mail.setMuted") mutedPayload = payloadJson
             if (command == "tasks.setDone") {
                 setDonePayload = payloadJson
                 val payload = Json.parseToJsonElement(payloadJson).jsonObject

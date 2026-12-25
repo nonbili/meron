@@ -20,11 +20,15 @@ export function AddMailToTasksMenu({
   account,
   threadId,
   onAdded,
+  itemClassName,
+  iconSize = 13,
 }: {
   title: string
   account: string
   threadId: string
   onAdded: () => void
+  itemClassName?: string
+  iconSize?: number
 }) {
   const { t } = useTranslation()
   const [lists, setLists] = useState<TaskList[]>([])
@@ -64,9 +68,10 @@ export function AddMailToTasksMenu({
       }}
     >
       <MenuItem
-        icon={<ListPlus size={13} className="text-secondary" />}
+        icon={<ListPlus size={iconSize} className="shrink-0 text-secondary" />}
         label={t('tasks.addOrRemind')}
         disabled={!lists.length}
+        className={itemClassName}
         submenuOpen={open}
         trailing={<ChevronRight size={13} className="text-secondary" />}
         onClick={() => setOpen(true)}

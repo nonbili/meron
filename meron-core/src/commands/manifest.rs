@@ -160,6 +160,7 @@ manifest! {
     "mail.ruleStatus" => Allowed, NoParams -> RuleStatus;
     "mail.stopRule" => Allowed, MailRuleIdParams -> _;
     "mail.setTags" => Allowed, MailSetTagsParams -> TagsSet;
+    "mail.setMuted" => Allowed, MailSetMutedParams -> _;
     "mail.tagList" => Allowed, NoParams -> TagCounts;
     "mail.replaceTag" => Allowed, MailReplaceTagParams -> TagReplacement;
     "mail.delete" => Allowed, MailDeleteParams -> _;

@@ -123,6 +123,8 @@ object CoreCommands {
         CoreCommand("mail.stopRule", remote = true, MailRuleIdParams.serializer(), JsonElement.serializer())
     val mailSetTags =
         CoreCommand("mail.setTags", remote = true, MailSetTagsParams.serializer(), TagsSet.serializer())
+    val mailSetMuted =
+        CoreCommand("mail.setMuted", remote = true, MailSetMutedParams.serializer(), JsonElement.serializer())
     val mailTagList =
         CoreCommand("mail.tagList", remote = true, NoParams.serializer(), TagCounts.serializer())
     val mailReplaceTag =
@@ -330,6 +332,7 @@ object CoreCommands {
             mailRuleStatus,
             mailStopRule,
             mailSetTags,
+            mailSetMuted,
             mailTagList,
             mailReplaceTag,
             mailDelete,

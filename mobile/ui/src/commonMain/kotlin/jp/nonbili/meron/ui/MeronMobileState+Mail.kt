@@ -373,6 +373,20 @@ internal suspend fun MeronMobileState.setThreadTags(
     return tags
 }
 
+/** Stop [thread]'s new mail from notifying, or let it again. */
+internal fun MeronMobileState.toggleMute(thread: ThreadSummary) {
+    val muted = !thread.muted
+    scope.launch {
+        runCatching {
+            requireCoreOk(withContext(ioDispatcher) { MobileMailCommandClient(core).setThreadMuted(thread.backendThreadId(), muted) })
+        }.onSuccess {
+            updateThreadEverywhere(selectedCoreThread?.takeIf { it.id == thread.id } ?: thread) { it.copy(muted = muted) }
+        }.onFailure {
+            status = it.message.orEmpty().ifBlank { trs(if (muted) "chats.mute" else "chats.unmute") }
+        }
+    }
+}
+
 /** A tag column may gain or lose threads, which no sync announces. */
 private fun MeronMobileState.reloadTagColumns() {
     kanbanBoards

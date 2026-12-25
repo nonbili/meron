@@ -89,6 +89,7 @@ import type {
   MailRuleSourceParams,
   MailSaveDraftParams,
   MailSendParams,
+  MailSetMutedParams,
   MailSetRulesParams,
   MailSetTagsParams,
   MailStarredItemsParams,
@@ -189,6 +190,7 @@ export const coreCommands = [
   'mail.ruleStatus',
   'mail.stopRule',
   'mail.setTags',
+  'mail.setMuted',
   'mail.tagList',
   'mail.replaceTag',
   'mail.delete',
@@ -311,6 +313,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'mail.ruleStatus',
   'mail.stopRule',
   'mail.setTags',
+  'mail.setMuted',
   'mail.tagList',
   'mail.replaceTag',
   'mail.delete',
@@ -410,6 +413,7 @@ export type CoreCommandParams = {
   'mail.ruleStatus': NoParams
   'mail.stopRule': MailRuleIdParams
   'mail.setTags': MailSetTagsParams
+  'mail.setMuted': MailSetMutedParams
   'mail.tagList': NoParams
   'mail.replaceTag': MailReplaceTagParams
   'mail.delete': MailDeleteParams

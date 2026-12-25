@@ -301,6 +301,11 @@ class MobileMailCommandClient(
 
     suspend fun markStarred(params: MarkStarredParams): String = core.invoke(MobileCommand.MarkStarred, params.toJson())
 
+    suspend fun setThreadMuted(
+        threadId: String,
+        muted: Boolean,
+    ): String = core.invoke(MobileCommand.SetMuted, jsonObject("thread_id" to threadId.jsonString(), "muted" to muted.toString()))
+
     suspend fun setTags(params: SetTagsParams): String = core.invoke(MobileCommand.SetTags, params.toJson())
 
     suspend fun tagList(): String = core.invoke(MobileCommand.TagList, "{}")

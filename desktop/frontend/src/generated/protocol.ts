@@ -1944,6 +1944,12 @@ export type MailSendParams = {
   attachments?: MailAttachmentParams[] | null
 }
 
+/** `mail.setMuted`: whether a conversation's new mail raises no notification. */
+export type MailSetMutedParams = {
+  thread_id?: string
+  muted: boolean
+}
+
 /** `mail.setRules`: every rule, replacing them. */
 export type MailSetRulesParams = {
   rules: Rule[]
@@ -2758,6 +2764,8 @@ export type ThreadCard = {
   message_count?: number
   starred: boolean
   tags: string[]
+  /** New mail in it raises no notification. */
+  muted?: boolean
   has_draft: boolean
   has_attachments: boolean
   /**
@@ -2897,6 +2905,8 @@ export type ThreadMessage = {
   unread: boolean
   starred: boolean
   tags: string[]
+  /** New mail in its conversation raises no notification. */
+  muted?: boolean
   /** The user forwarded it, here or in another mail client. */
   forwarded?: boolean
   has_attachments: boolean

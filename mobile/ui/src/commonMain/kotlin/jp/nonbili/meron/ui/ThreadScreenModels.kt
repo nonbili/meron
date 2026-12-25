@@ -132,6 +132,8 @@ internal class ThreadToolbarCallbacks(
     val onDelete: () -> Unit,
     val onToggleStar: () -> Unit,
     val onMarkAsSpam: (() -> Unit)?,
+    /** Null for a feed, which is muted with its account. */
+    val onToggleMute: (() -> Unit)?,
     /** Null for a feed, which has no tags. */
     val onTags: (() -> Unit)?,
     /** Null when Tasks is switched off, which hides the action entirely. */
@@ -177,6 +179,8 @@ internal class ThreadToolbar(
 
             ConversationToolbarAction.Tags -> callbacks.onTags != null
 
+            ConversationToolbarAction.Mute -> callbacks.onToggleMute != null
+
             ConversationToolbarAction.Tasks -> callbacks.onAddToTasks != null
 
             // A feed's delete is its archive action.
@@ -206,6 +210,10 @@ internal class ThreadToolbar(
 
             ConversationToolbarAction.Tags -> {
                 callbacks.onTags?.invoke()
+            }
+
+            ConversationToolbarAction.Mute -> {
+                callbacks.onToggleMute?.invoke()
             }
 
             ConversationToolbarAction.Tasks -> {
@@ -594,6 +602,10 @@ internal fun MeronMobileState.threadToolbarCallbacks(
             pageThread
                 ?.takeIf { active && spamFolderForThread(it) != null }
                 ?.let { thread -> { markThreadAsSpam(thread, onMoved = popAppBack) } },
+        onToggleMute =
+            selectedCoreThread
+                ?.takeIf { !threadIdIsRss(it.id) }
+                ?.let { thread -> { toggleMute(thread) } },
         onTags =
             selectedCoreThread
                 ?.takeIf { !threadIdIsRss(it.id) }

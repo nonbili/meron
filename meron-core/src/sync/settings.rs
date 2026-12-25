@@ -154,7 +154,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "update_channel",
 ];
 
-const SYNCED_PREFIXES: &[&str] = &["contact_note:"];
+const SYNCED_PREFIXES: &[&str] = &["contact_note:", crate::store::MUTED_THREAD_PREFIX];
 
 /// Unknown settings are device-local.
 pub fn setting_label(key: &str) -> SettingLabel {
@@ -354,10 +354,11 @@ fn toolbar_actions(platform: Platform) -> &'static [&'static str] {
             "print",
             "saveEml",
             "openInNewWindow",
+            "mute",
         ],
         Platform::Mobile => &[
             "archive", "spam", "delete", "tags", "tasks", "star", "search", "moveTo", "copyTo",
-            "print",
+            "print", "mute",
         ],
     }
 }
@@ -517,7 +518,7 @@ fn shared(key: &str) -> bool {
             | "reminder_lead_minutes"
             | "remote_image_senders"
             | "signature"
-    ) || key.starts_with("contact_note:")
+    ) || SYNCED_PREFIXES.iter().any(|prefix| key.starts_with(prefix))
 }
 
 fn mobile_only(key: &str) -> bool {

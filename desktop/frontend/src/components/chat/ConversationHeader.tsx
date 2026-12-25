@@ -10,6 +10,8 @@ import {
   Code,
   FileText,
   LoaderCircle,
+  Mail,
+  MailOpen,
   MoreHorizontal,
   PanelRight,
   Reply,
@@ -22,6 +24,7 @@ import { threadWindowSession } from '../../lib/windowSession'
 import { useTranslation } from '../../lib/i18n'
 import { ui$ } from '../../states/ui'
 import { settings$ } from '../../states/settings'
+import { markThreadRead, markThreadUnread } from '../../states/mailFlags'
 import { goToSearchMatch, setAllMessagesExpanded } from '../../states/thread'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
 import { isRssAccount } from '../../lib/threadActions'
@@ -36,6 +39,7 @@ import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { MenuDivider } from '../menu/MenuSections'
 import { targetWithin } from '../menu/useDismissOnOutside'
+import { AddMailToTasksMenu } from '../tasks/AddMailToTasksMenu'
 import { AddToTasksButton } from '../tasks/AddToTasksButton'
 import { ThreadMoveCopyItems } from '../threads/ThreadMoveCopyItems'
 import { ThreadTagItem } from '../threads/ThreadTagItem'
@@ -47,6 +51,8 @@ import type { ConversationToolbarAction } from '../../states/settings'
 
 // The only toggle among the actions is the star.
 const STARRED_ICON = 'fill-amber-500 text-amber-500'
+// A row of the ⋯ menu, roomier than a context menu's.
+const MENU_ITEM = 'h-auto! gap-2.5! px-3! py-2 text-xs! font-medium!'
 
 // The conversation toolbar, two pills floating over the top of the message
 // list: back/close affordances and the actions pinned in Settings on the left;
@@ -134,7 +140,7 @@ export function ConversationHeader({
         label={action.label}
         danger={action.danger}
         disabled={action.disabled}
-        className="h-auto! gap-2.5! px-3! py-2 text-xs! font-medium! disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent"
+        className={`${MENU_ITEM} disabled:opacity-50 disabled:cursor-default disabled:hover:bg-transparent`}
         onClick={() => {
           closeActionMenus()
           action.run()
@@ -146,8 +152,43 @@ export function ConversationHeader({
   // right-click on the blank part of the conversation, at the pointer.
   const actionItems = (
     <>
+      {/* In the order of the thread list's own menu (ThreadContextMenu), with
+          what only an open conversation can do between its groups. */}
+      {!isRSS && (
+        <MenuItem
+          icon={activeThread.unread ? <MailOpen size={15} /> : <Mail size={15} />}
+          label={t(activeThread.unread ? 'threads.actions.markAsRead' : 'threads.actions.markAsUnread')}
+          className={MENU_ITEM}
+          onClick={() => {
+            closeActionMenus()
+            void (activeThread.unread ? markThreadRead : markThreadUnread)(activeThread.thread_id)
+          }}
+        />
+      )}
+      {menuAction('star')}
+      {actions.tasks.available && (
+        <AddMailToTasksMenu
+          key={activeThread.thread_id}
+          title={activeThread.subject}
+          account={activeThread.account_id}
+          threadId={activeThread.thread_id}
+          onAdded={closeActionMenus}
+          itemClassName={MENU_ITEM}
+          iconSize={15}
+        />
+      )}
+      {!isRSS && (
+        <ThreadTagItem
+          key={`tags:${activeThread.thread_id}`}
+          threadId={activeThread.thread_id}
+          close={closeActionMenus}
+          itemClassName={MENU_ITEM}
+          iconSize={15}
+        />
+      )}
+      {menuAction('mute')}
+      {(!isRSS || actions.star.available) && <MenuDivider />}
       {menuAction('openInNewWindow')}
-
       <button
         onClick={() => {
           if (account) thread$.conversationModeOverrides[account.id].set('html')
@@ -186,7 +227,7 @@ export function ConversationHeader({
           {expandAllAction === 'expand' ? t('chat.expandAll') : t('chat.collapseAll')}
         </button>
       )}
-      <MenuDivider />
+      {!isRSS && (replyAll || isLocalAccountId(activeThread.account_id)) && <MenuDivider />}
       {/* Local conversations have no quick reply box: reply from the full editor. */}
       {!isRSS && isLocalAccountId(activeThread.account_id) && (
         <button
@@ -210,16 +251,11 @@ export function ConversationHeader({
           <ReplyAll size={15} className="shrink-0" /> {t('chat.actions.replyAll')}
         </button>
       )}
-      {menuAction('star')}
       {!isRSS && (
         <>
-          <ThreadTagItem
-            key={activeThread.thread_id}
-            threadId={activeThread.thread_id}
-            close={closeActionMenus}
-            itemClassName="h-auto! gap-2.5! px-3! py-2 text-xs! font-medium!"
-            iconSize={15}
-          />
+          <MenuDivider />
+          {menuAction('print')}
+          {menuAction('saveEml')}
           {menuAction('archive')}
           {menuAction('spam')}
           <ThreadMoveCopyItems
@@ -227,12 +263,9 @@ export function ConversationHeader({
             accountId={activeThread.account_id}
             folderId={activeThread.folder_id}
             close={closeActionMenus}
-            itemClassName="h-auto! gap-2.5! px-3! py-2 text-xs! font-medium!"
+            itemClassName={MENU_ITEM}
             iconSize={15}
           />
-          <MenuDivider />
-          {menuAction('print')}
-          {menuAction('saveEml')}
           <MenuDivider />
           {menuAction('delete')}
         </>

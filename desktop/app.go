@@ -468,6 +468,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		}
 		return waitsForCore(a, payload)
 	},
+	"mail.setMuted":   waitsForCore,
 	"mail.replaceTag": waitsForCore,
 	// Mail that names nothing to move stays put; any other waits.
 	"mail.delete":  movesNothingWithout("thread_id"),

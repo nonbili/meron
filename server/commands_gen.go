@@ -45,6 +45,7 @@ var workerCommands = map[string]bool{
 	"mail.ruleStatus":             true,
 	"mail.stopRule":               true,
 	"mail.setTags":                true,
+	"mail.setMuted":               true,
 	"mail.tagList":                true,
 	"mail.replaceTag":             true,
 	"mail.delete":                 true,

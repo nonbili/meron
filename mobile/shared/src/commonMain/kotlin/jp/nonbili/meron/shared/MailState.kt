@@ -148,6 +148,8 @@ data class ThreadSummary(
     val starred: Boolean = false,
     /** Tags on the thread's messages, sorted. */
     val tags: List<String> = emptyList(),
+    /** New mail in it raises no notification. */
+    val muted: Boolean = false,
     val hasStarredItems: Boolean = false,
     val hasDraft: Boolean = false,
     val hasAttachments: Boolean = false,

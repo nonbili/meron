@@ -141,6 +141,8 @@ export type Message = {
   message_count?: number
   starred: boolean
   tags?: string[]
+  /** New mail in the conversation raises no notification. */
+  muted?: boolean
   /** RSS thread only: at least one item in the feed is starred. This does not
    * mean the feed card itself is starred. */
   has_starred_items?: boolean

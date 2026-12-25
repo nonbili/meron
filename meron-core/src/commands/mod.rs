@@ -22,6 +22,7 @@ mod folders;
 mod labels;
 mod manifest;
 mod marks;
+mod mutes;
 mod organize;
 mod outbox;
 mod params;
@@ -52,6 +53,7 @@ pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{check_replace_tag, replace_tag, set_tags, tag_list};
 pub use manifest::{COMMANDS, Command, Remote, command};
 pub use marks::{BeforeWrite, mark_read, mark_read_checked, mark_starred, mark_starred_checked};
+pub use mutes::set_muted;
 pub use params::*;
 pub use placement::{
     archive_messages, copy_messages, copy_messages_checked, delete_messages,
@@ -194,6 +196,10 @@ pub async fn dispatch(
             rules::dispatch(engine, host, command, params).await
         }
         "mail.setTags" => labels::set(engine, parse(command, params)?).await,
+        "mail.setMuted" => {
+            let p: MailSetMutedParams = parse(command, params)?;
+            set_muted(&engine.db.lock().unwrap(), &p)
+        }
         "mail.tagList" => {
             parse::<NoParams>(command, params)?;
             tag_list(engine, &serde_json::json!({}))

@@ -1,5 +1,5 @@
 import type { DragEvent, MouseEvent, Ref } from 'react'
-import { Check, Lock, Rss, Star } from 'lucide-react'
+import { BellOff, Check, Lock, Rss, Star } from 'lucide-react'
 import { TONE_CLASS } from '../../lib/crypto'
 import type { Account, Message } from '../../types'
 import { Avatar } from '../avatar/Avatar'
@@ -203,6 +203,7 @@ export function ThreadListItem({
 
           <div className="flex items-center gap-1.5 min-w-0">
             {!bulkSelectable && thread.starred && <Star size={11} className="fill-amber-500 text-amber-500 shrink-0" />}
+            {thread.muted && <BellOff size={11} className="shrink-0 text-secondary/70" aria-label={t('chats.muted')} />}
             {thread.encrypted && (
               <Lock
                 size={11}
