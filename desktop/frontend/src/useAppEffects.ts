@@ -446,7 +446,8 @@ export function useAppEffects() {
     // The accounts as they are at each sync: editing one restarts nothing.
     const stopPolling = startGatewayPolling(() => {
       for (const account of accounts$.peek()) {
-        if (account.paused) continue
+        // Feeds are fetched as often as their account says, below.
+        if (account.paused || account.provider === 'rss' || account.auth_type === 'rss') continue
         void invoke('mail.sync', { account_id: account.id }).catch(() => {})
       }
     })
@@ -520,6 +521,8 @@ export function useAppEffects() {
         Math.max(MIN_RSS_SYNC_INTERVAL_MINUTES, account.rss_sync_interval_minutes ?? DEFAULT_RSS_SYNC_INTERVAL_MINUTES),
       )
       const timer = window.setInterval(() => {
+        // A server that fetches them itself needs no asking, by every open app.
+        if (ui$.system.peek()?.feeds_scheduled) return
         void invoke('mail.sync', { account_id: account.id }).catch(() => {})
       }, minutes * 60_000)
       timers.push(timer)

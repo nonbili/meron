@@ -1,3 +1,4 @@
+import { chooseBrowserFiles } from './browserFilePicker'
 import { onServerProfile } from './profileStorage'
 import { mailboxSignIn } from './gatewayMailboxSignIn'
 import { setServedToWebBrowser } from './servedToWebBrowser'
@@ -39,6 +40,21 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
     return { saved: false }
   },
   'mail.openAttachment': () => ({ opened: false }),
+  // A feed account's OPML: the desktop app asks where to put or find the
+  // file; here it is a download, or one the browser has the user pick.
+  'rss.exportOpml': async (payload: { account?: string }) => {
+    const { opml } = (await callGateway('rss.exportOpml', payload)) as { opml?: string }
+    const url = URL.createObjectURL(new Blob([opml ?? ''], { type: 'text/x-opml' }))
+    downloadFromGateway(url, 'meron-feeds.opml')
+    // Once the browser has begun the download.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    return { saved: false }
+  },
+  'rss.importOpml': async ({ account }: { account?: string }) => {
+    const files = await chooseBrowserFiles({ accept: '.opml,.xml' })
+    if (!files) return { imported: 0, cancelled: true }
+    return callGateway('rss.importOpml', { account, opml: await files[0].text() })
+  },
   // The desktop window, tray, Dock and app icon: a browser tab has none.
   'window.ready': () => ({ ok: true }),
   'window.resized': () => ({ rounded: false, maximised: false }),

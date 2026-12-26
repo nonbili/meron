@@ -350,7 +350,8 @@ internal suspend fun MeronMobileState.syncAccountFromServer(
  *
  * Runs quietly: nothing blocks, failures are only logged, and it runs at most
  * once a minute. With live push on, IDLE already keeps every mail account
- * current, so only RSS accounts are fetched. A UI-invoked sync emits no
+ * current, so only RSS accounts are fetched; and not those either on a server
+ * that fetches feeds as they fall due by itself. A UI-invoked sync emits no
  * `mail.synced` or `mail.newMessages`, so this does their work itself: it
  * posts the notifications for the arrivals it found unless the inbox list on
  * screen shows them (the worker's next sync won't see them as new), then
@@ -376,7 +377,11 @@ internal fun MeronMobileState.syncOtherAccountsInBackground(skipAccountId: Strin
     scope.launch {
         try {
             val client = MobileMailCommandClient(core)
+            val feedsScheduled =
+                targets.any { accountSummaryIsRss(it) } &&
+                    withContext(ioDispatcher) { core.remote?.schedulesFeeds() ?: false }
             for (queued in targets) {
+                if (feedsScheduled && accountSummaryIsRss(queued)) continue
                 // Slow fetches give the user time to pause or remove a queued
                 // account; rss.sync does not check the paused setting itself.
                 val account = coreAccounts.firstOrNull { it.id == queued.id } ?: continue

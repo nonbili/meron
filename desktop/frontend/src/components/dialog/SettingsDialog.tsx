@@ -29,6 +29,7 @@ import {
   addLocalAccount,
   isLocalAccountId,
   mailboxesAddable,
+  offersFeeds,
   offersMcp,
 } from '../../states/accounts'
 import { settings$, type KanbanBoard } from '../../states/settings'
@@ -84,6 +85,7 @@ export function SettingsDialog() {
   const accounts = useValue(accounts$)
   const locked = useValue(accountsLocked)
   const addable = useValue(mailboxesAddable)
+  const feeds = useValue(offersFeeds)
   const mcp = useValue(offersMcp)
   const boards = useValue(settings$.kanbanBoards)
   const chatLabel = useChatLabels()
@@ -223,7 +225,7 @@ export function SettingsDialog() {
             accounts={feedAccounts}
             activeKey={activeKey}
             onSelect={selectAccount}
-            onAdd={locked ? undefined : () => onAddAccount('rss')}
+            onAdd={feeds ? () => onAddAccount('rss') : undefined}
             emptyLabel={t('settings.sections.noFeedAccounts')}
           />
           <AccountGroup

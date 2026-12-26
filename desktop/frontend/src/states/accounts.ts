@@ -36,6 +36,12 @@ export function mailServersFixed() {
   return onMeronServer() && ui$.system.get()?.mailbox_hosts === 'configured'
 }
 
+/** Whether feed accounts can be added and removed: a Meron server, whose
+ * accounts are locked, says so where it keeps them. */
+export function offersFeeds() {
+  return !accountsLocked() || ui$.system.get()?.feeds === true
+}
+
 /** Whether AI assistants can be given access: a Meron server says so. */
 export function offersMcp() {
   return !onMeronServer() || ui$.system.get()?.mcp === true

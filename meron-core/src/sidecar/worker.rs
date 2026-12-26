@@ -22,7 +22,9 @@
 //! `gmail_oauth` or `outlook_oauth`, whose secrets are `access_token` and
 //! `refresh_token`, with the access token's `token_expires_at`), removes
 //! stored ones the list leaves out,
-//! and refuses to add or remove any itself. Names are set when an account is
+//! and refuses to add or remove any itself. Feed accounts, which hold no
+//! credentials, are the store's alone: the user adds and removes them in the
+//! worker, and their feeds are fetched as the guard allows. Names are set when an account is
 //! created; after that they are the user's.
 //! With a `guard`, the worker connects to servers other than the `trusted`
 //! ones (the administrator's own) on public addresses only. With `any_host`,
@@ -44,7 +46,9 @@
 //! (`worker.outboxRun`; `worker.outboxNext` says when, and it forwards neither
 //! from a client). Reminders of tasks and events likewise: `worker.reminders`
 //! claims those due, for the server to show, and says when the next is;
-//! `worker.remindersStill` says which of some claimed still stand. The
+//! `worker.remindersStill` says which of some claimed still stand. And feeds:
+//! `worker.feedsRun` fetches those due and says when the next are; the server
+//! may start a worker for it without any secrets. The
 //! user's days and hours are those of the zone in `TZ`. On closing stdin the worker finishes the requests it was
 //! given, and the work they started, then exits.
 
@@ -79,7 +83,7 @@ pub(crate) fn enabled() -> bool {
 /// Why a worker refuses `req`, if it does: what the server manages itself
 /// (adding, reconnecting and removing accounts, whose credentials it holds,
 /// and where they connect) or doesn't offer (local folders, backups, IDLE
-/// watches, device sync).
+/// watches, device sync). Feed accounts are the worker's own.
 pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
     if !enabled() {
         return None;
@@ -96,9 +100,7 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
             "caldav.",
             "carddav.",
             "googleTasks.",
-            // Feeds and OpenPGP key lookups reach hosts of the user's
-            // choosing; a worker reaches only the servers the gateway names.
-            "rss.",
+            // Keyrings and key lookups the server doesn't offer.
             "pgp.",
         ]
             .iter()
@@ -109,8 +111,6 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
         || matches!(
             method,
             "account.connect"
-                | "account.addRss"
-                | "account.remove"
                 // Where an account connects the server keeps with the account;
                 // a user-set proxy or alias server would reach hosts of the
                 // user's choosing from inside the server's network.
@@ -145,6 +145,8 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 | "save_draft"
                 | "discard_draft"
         )
+        // Only a feed account is the worker's to remove.
+        || (method == "account.remove" && !names_a_feed_account(&req.params))
         // A server's certificate, where mailboxes may be on servers of the
         // user's choosing, reached as the guard allows: through no proxy of
         // the request's (the app-wide one a worker can't set).
@@ -170,6 +172,16 @@ pub(crate) fn refusal(req: &Request) -> Option<&'static str> {
                 .and_then(serde_json::Value::as_str)
                 .is_some_and(guarded_setting));
     refused.then_some("not available in a worker")
+}
+
+/// Whether an `account.remove` names a feed account, whose ids alone start
+/// with `rss-`: by the param the command reads first (`account`, then `id`).
+fn names_a_feed_account(params: &Value) -> bool {
+    params
+        .get("account")
+        .and_then(Value::as_str)
+        .or_else(|| params.get("id").and_then(Value::as_str))
+        .is_some_and(|id| id.starts_with("rss-"))
 }
 
 /// `worker.accessToken {account}`: an OAuth mailbox's access token, renewed

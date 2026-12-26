@@ -77,6 +77,9 @@ pub(crate) async fn dispatch(
         "worker.outboxRun" if crate::sidecar::worker::enabled() => {
             scheduled::run_once(engine, out).await
         }
+        "worker.feedsRun" if crate::sidecar::worker::enabled() => {
+            crate::sidecar::spawn::run_due_feeds(engine, out).await
+        }
         "eml.read" => {
             let path = crate::sidecar::params::req_str(p, "path")?;
             let session = crate::sidecar::params::req_str(p, "session")?;
@@ -200,8 +203,10 @@ pub(crate) async fn dispatch(
             accounts::dispatch(engine, req, out).await
         }
 
-        "account.addRss" | "rss.exportOpml" | "rss.importOpml" | "rss.thread" | "rss.markRead"
-        | "rss.markAllRead" | "rss.markStarred" => feeds::dispatch(engine, req, out).await,
+        "account.addRss" | "account.addRSS" | "rss.exportOpml" | "rss.importOpml"
+        | "rss.thread" | "rss.markRead" | "rss.markAllRead" | "rss.markStarred" => {
+            feeds::dispatch(engine, req, out).await
+        }
 
         "calendar.previewImport" | "calendar.importIcs" | "calendar.exportIcs" => {
             calendar::dispatch(engine, req, out).await

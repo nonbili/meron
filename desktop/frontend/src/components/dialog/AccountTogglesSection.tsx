@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Archive, BellOff, CalendarCheck, Clock, Code, Eye, Image as ImageIcon, Inbox, Pause, Send } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
+import { onMeronServer } from '../../lib/gateway'
 import { useTranslation } from '../../lib/i18n'
 import {
   setAccountImages,
@@ -208,13 +209,16 @@ export function AccountTogglesSection({
             checked={muted}
             onChange={() => setAccountMuted(account.id, !muted)}
           />
-          <ToggleRow
-            icon={<Pause size={15} />}
-            title={t('settings.account.pauseAccount')}
-            hint={t('settings.account.pauseAccountHint')}
-            checked={paused}
-            onChange={() => setAccountPaused(account.id, !paused)}
-          />
+          {/* A Meron server keeps which accounts are paused itself. */}
+          {!onMeronServer() && (
+            <ToggleRow
+              icon={<Pause size={15} />}
+              title={t('settings.account.pauseAccount')}
+              hint={t('settings.account.pauseAccountHint')}
+              checked={paused}
+              onChange={() => setAccountPaused(account.id, !paused)}
+            />
+          )}
           {isRSS && (
             <NumberRow
               icon={<Clock size={15} />}

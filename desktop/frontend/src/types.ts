@@ -361,6 +361,10 @@ export type SystemCheck = {
   mailboxes_addable?: boolean
   /** On a Meron server: where its mailboxes may be (server/hosts.go). */
   mailbox_hosts?: 'configured' | 'any'
+  /** On a Meron server, whether it keeps feed accounts. */
+  feeds?: boolean
+  /** On a Meron server, whether it fetches feeds as they fall due by itself. */
+  feeds_scheduled?: boolean
   /** On a Meron server, whether it sends mail later. */
   send_later?: boolean
   /** On a Meron server, whether AI assistants are given access there. */

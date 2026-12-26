@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.FolderSummary
+import jp.nonbili.meron.shared.MobileCommand
 import jp.nonbili.meron.shared.ProxySpec
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.accountSummaryIsRss
@@ -128,12 +130,17 @@ internal fun SettingsAccountDetailPage(
     var wallpaperCustomUrl by remember(account.id, account.chatWallpaperKind, account.chatWallpaperUrl) {
         mutableStateOf(if (account.chatWallpaperKind == "custom") account.chatWallpaperUrl else "")
     }
-    var loadRemoteImages by remember(account.id) { mutableStateOf(account.loadRemoteImages || isRss) }
+    var loadRemoteImages by remember(account.id) { mutableStateOf(account.loadRemoteImages) }
     var conversationHtml by remember(account.id) { mutableStateOf(account.conversationHtml) }
     var includedInUnified by remember(account.id) { mutableStateOf(account.includedInUnified) }
     var visibleInNavigation by remember(account.id, showInNavigation) { mutableStateOf(showInNavigation) }
     var muted by remember(account.id) { mutableStateOf(account.muted) }
     var paused by remember(account.id) { mutableStateOf(account.paused) }
+    // A server keeps which accounts are paused itself.
+    val core = LocalCryptoState.current?.core
+    val canPause by produceState(core?.remote == null, core) {
+        value = withContext(ioDispatcher) { core?.offers(MobileCommand.AccountSetPaused) ?: true }
+    }
     var intervalText by remember(account.id) { mutableStateOf(account.rssSyncIntervalMinutes.toString()) }
     var aliasEntries by remember(account.id) {
         mutableStateOf(account.aliases.map { it.email to it.name })
@@ -409,15 +416,17 @@ internal fun SettingsAccountDetailPage(
                 persist()
             }
         }
-        item {
-            SettingsToggleRow(
-                icon = Icons.Filled.PauseCircle,
-                title = tr("settings.account.pauseAccount"),
-                subtitle = null,
-                checked = paused,
-            ) {
-                paused = !paused
-                persist()
+        if (canPause) {
+            item {
+                SettingsToggleRow(
+                    icon = Icons.Filled.PauseCircle,
+                    title = tr("settings.account.pauseAccount"),
+                    subtitle = null,
+                    checked = paused,
+                ) {
+                    paused = !paused
+                    persist()
+                }
             }
         }
         if (isRss) {

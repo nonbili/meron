@@ -20,7 +20,7 @@ func meronServerCommands(t *testing.T) map[string]bool {
 	sets := map[string]bool{
 		"workerCommands": true, "accountCommands": true, "anyHostCommands": true, "oauthCommands": true,
 		"composerAnswers": true, "gatewayAnswers": true, "pushCommands": true, "userCommands": true,
-		"mcpCommands": true, "chatCommands": true,
+		"mcpCommands": true, "chatCommands": true, "feedCommands": true,
 	}
 	files, err := filepath.Glob(filepath.Join("..", "server", "*.go"))
 	if err != nil || len(files) == 0 {
@@ -108,8 +108,8 @@ func frontendCommands(t *testing.T) map[string]bool {
 var refusedOnServerPrefixes = []string{
 	// Calendars, address books and Google Tasks are this computer's.
 	"caldav.", "carddav.", "googleTasks.",
-	// OpenPGP, device sync, RSS, backups: not on a server.
-	"pgp.", "sync.", "rss.", "backup.",
+	// OpenPGP, device sync, backups: not on a server.
+	"pgp.", "sync.", "backup.",
 	// The message source window reads this computer's store.
 	"source.",
 }
@@ -117,11 +117,11 @@ var refusedOnServerPrefixes = []string{
 var refusedOnServer = map[string]bool{
 	// A server's MCP access is always on, at the server's own address.
 	"mcp.enable": true, "mcp.setPort": true,
-	// Accounts on a server are mail accounts, set up by the server's rules.
-	"account.addLocal": true, "account.addRSS": true, "account.localBackup": true,
+	// Accounts on a server are mail accounts, set up by the server's rules,
+	// and feeds.
+	"account.addLocal": true, "account.localBackup": true,
 	"account.localRestore": true, "account.localStats": true, "account.reorder": true,
 	"account.setAliasSmtp": true, "account.setCertPin": true, "account.setProxy": true,
-	"account.setRSSRetention": true, "account.setRSSSyncInterval": true,
 	// Pictures are the server's (Gmail's) or none, for now.
 	"account.setAvatar": true, "account.writeAvatarFile": true,
 	"account.setChatWallpaper": true, "account.writeChatWallpaperFile": true,

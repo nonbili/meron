@@ -50,7 +50,7 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"server": "meron", "api": 1, "name": "Studio mail", "sign_in": "local", "mailbox_hosts": "any",
 			"commands": []string{"mail.threadList", "system.check", "composer.attachmentDigest", "account.addPassword",
-				"oauth.gmailBegin", "oauth.completeRedirect", "oauth.cancelRedirect"},
+				"oauth.gmailBegin", "oauth.completeRedirect", "oauth.cancelRedirect", "account.addRSS", "rss.exportOpml"},
 		})
 	})
 	mux.HandleFunc("POST /api/sign-in", func(w http.ResponseWriter, r *http.Request) {
@@ -934,5 +934,18 @@ func TestRelayedTransfersEndWithTheSession(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the transfer went on")
+	}
+}
+
+// A feed account's OPML is the server's: it is asked for before any dialog.
+func TestExportsTheServersFeeds(t *testing.T) {
+	f := newFakeMeronServer(t)
+	a, s := openTestServerSession(t, f)
+	_, err := a.invokeOnServer(context.Background(), s, "rss.exportOpml", map[string]any{"account": "rss-1"})
+	if err == nil || err.Error() != "no feeds to export" {
+		t.Fatalf("export: %v", err)
+	}
+	if calls, _, _ := f.seen(); !slices.Contains(calls, "rss.exportOpml") {
+		t.Fatalf("the server was asked for %v", calls)
 	}
 }

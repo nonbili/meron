@@ -182,6 +182,37 @@ class ServerApi(
  *  server gives longer (chatDownloadTimeout in server/chat.go). */
 private val slowCommands = setOf("chat.download", "chat.forward")
 
+/** The commands for feeds that this app's own core takes under names of its
+ *  own, by the names every core shares, which a server lists. */
+private val sharedFeedCommands =
+    mapOf(
+        MobileCommand.AccountAddRss to "account.addRSS",
+        MobileCommand.FeedAdd to "rss.addFeed",
+        MobileCommand.FeedSettings to "rss.feedSettings",
+        MobileCommand.FeedRemove to "rss.removeFeed",
+        MobileCommand.FeedMove to "rss.moveFeed",
+        MobileCommand.FeedRename to "rss.renameFeed",
+        MobileCommand.FeedSetFolder to "rss.setFeedFolder",
+        MobileCommand.RssSync to MobileCommand.Sync,
+        MobileCommand.RssThread to MobileCommand.ThreadRead,
+        MobileCommand.RssMarkRead to MobileCommand.MarkRead,
+        MobileCommand.RssMarkStarred to MobileCommand.MarkStarred,
+    )
+
+private fun serverCommand(command: String): String = sharedFeedCommands[command] ?: command
+
+/** [params] of [command] as the server reads them: it knows the account a feed
+ *  is added to by another name. */
+private fun serverParams(
+    command: String,
+    params: String,
+): String {
+    if (command != MobileCommand.FeedAdd) return params
+    val fields = runCatching { serverJson.parseToJsonElement(params) as JsonObject }.getOrNull() ?: return params
+    val account = fields["account"] ?: return params
+    return JsonObject(fields - "account" + ("account_id" to account)).toString()
+}
+
 /** The message a server's error reply carries, or one for its status. */
 internal fun errorMessage(reply: ServerReply): String =
     runCatching { (serverJson.parseToJsonElement(reply.body) as JsonObject)["error"]?.stringOrNull() }
@@ -223,7 +254,7 @@ class RemoteMeronCore(
     override suspend fun offers(command: String): Boolean {
         if (command == MobileCommand.AttachmentRead) return true
         val known = knownCommands()
-        return known == null || command in known
+        return known == null || serverCommand(command) in known
     }
 
     private suspend fun knownCommands(): Set<String>? =
@@ -247,6 +278,16 @@ class RemoteMeronCore(
      *  them alone. When it doesn't say, scheduling is tried. */
     suspend fun sendsLater(): Boolean {
         if (!offers(MobileCommand.ScheduledCreate)) return false
+        return checked("send_later") != "false"
+    }
+
+    /** Whether the server fetches this user's feeds as they fall due by
+     *  itself, so that the app needn't. */
+    suspend fun schedulesFeeds(): Boolean = checked("feeds_scheduled") == "true"
+
+    /** What the server's system.check says of [name] for this user; null when
+     *  it doesn't. */
+    private suspend fun checked(name: String): String? {
         val check =
             try {
                 serverJson.parseToJsonElement(invoke("system.check", "{}")) as? JsonObject
@@ -255,8 +296,7 @@ class RemoteMeronCore(
             } catch (_: Exception) {
                 null
             }
-        val told = (check?.get("result") as? JsonObject)?.get("send_later") as? JsonPrimitive
-        return told?.content != "false"
+        return ((check?.get("result") as? JsonObject)?.get(name) as? JsonPrimitive)?.content
     }
 
     override suspend fun invoke(
@@ -265,7 +305,8 @@ class RemoteMeronCore(
     ): String {
         val params = payloadJson.ifBlank { "{}" }
         if (command == MobileCommand.AttachmentRead || command == "mail.readAttachment") return readMedia(params)
-        val body = """{"method":${command.jsonString()},"params":$params}"""
+        val method = serverCommand(command)
+        val body = """{"method":${method.jsonString()},"params":${serverParams(command, params)}}"""
         val reply = transport.post("$base/api/call", body, token, slow = command in slowCommands)
         val id = nextId++
         return when (reply.status) {

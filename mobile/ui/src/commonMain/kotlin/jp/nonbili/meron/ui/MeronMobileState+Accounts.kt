@@ -24,6 +24,7 @@ import jp.nonbili.meron.shared.AppPrefsSetParams
 import jp.nonbili.meron.shared.AutodiscoverAccountParams
 import jp.nonbili.meron.shared.CertificateProtocol
 import jp.nonbili.meron.shared.ExportOpmlParams
+import jp.nonbili.meron.shared.MobileCommand
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.ProxyParams
 import jp.nonbili.meron.shared.ProxySpec
@@ -1356,8 +1357,13 @@ internal fun MeronMobileState.saveAccountSettings(
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
                 client.setAccountName(AccountNameParams(account.id, displayName.trim()))
-                client.setAccountAvatar(AccountAvatarParams(account.id, avatarUrl.trim()))
-                client.setAccountChatWallpaper(AccountChatWallpaperParams(account.id, presetId = wallpaperPresetId.trim()))
+                // A server keeps no pictures, and which accounts are paused itself.
+                if (core.offers(MobileCommand.AccountSetAvatar)) {
+                    client.setAccountAvatar(AccountAvatarParams(account.id, avatarUrl.trim()))
+                }
+                if (core.offers(MobileCommand.AccountSetChatWallpaper)) {
+                    client.setAccountChatWallpaper(AccountChatWallpaperParams(account.id, presetId = wallpaperPresetId.trim()))
+                }
                 if (!accountSummaryIsRss(account)) {
                     client.setAccountSenderName(AccountNameParams(account.id, senderName.trim()))
                     client.setAccountAliases(AccountAliasesParams(account.id, aliases))
@@ -1366,7 +1372,9 @@ internal fun MeronMobileState.saveAccountSettings(
                 client.setAccountConversationHtml(AccountFlagParams(account.id, conversationHtml))
                 client.setAccountUnified(AccountFlagParams(account.id, includedInUnified))
                 client.setAccountMuted(AccountFlagParams(account.id, muted))
-                client.setAccountPaused(AccountFlagParams(account.id, paused))
+                if (core.offers(MobileCommand.AccountSetPaused)) {
+                    client.setAccountPaused(AccountFlagParams(account.id, paused))
+                }
                 if (accountSummaryIsRss(account)) {
                     client.setAccountRssSyncInterval(AccountRssSyncIntervalParams(account.id, rssSyncIntervalMinutes.coerceIn(5, 1440)))
                 }

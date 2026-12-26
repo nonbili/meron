@@ -342,11 +342,22 @@ describe('account setup, reconnect and edit', () => {
       }
     })
 
-    it('offers no feeds: the server keeps them', () => {
+    it('offers feeds where the server keeps them, on its own mail servers too', () => {
       ui$.reconnectAccountId.set('')
       ui$.setupMode.set('rss')
-      const hook = renderHook(() => useAccountDialog())
-      expect(hook.result.current.mode).toBe('gmail')
+      const server = { accounts_locked: true, mailboxes_addable: true } as SystemCheck
+      const mode = (system: SystemCheck) => {
+        ui$.system.set(system)
+        const hook = renderHook(() => useAccountDialog())
+        const { mode } = hook.result.current
+        hook.unmount()
+        return mode
+      }
+      expect(mode({ ...server, mailbox_hosts: 'any', feeds: true })).toBe('rss')
+      expect(mode({ ...server, mailbox_hosts: 'configured', feeds: true })).toBe('rss')
+      // One from before it did says nothing of them.
+      expect(mode({ ...server, mailbox_hosts: 'any' })).toBe('gmail')
+      expect(mode({ ...server, mailbox_hosts: 'configured' })).toBe('custom')
     })
   })
 

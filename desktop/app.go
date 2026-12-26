@@ -770,9 +770,9 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 	case "account.localRestore":
 		return a.accountLocalRestore(ctx, payload)
 	case "rss.exportOpml":
-		return a.exportOpml(ctx, payload)
+		return a.exportOpml(ctx, payload, a.callCore)
 	case "rss.importOpml":
-		return a.importOpml(ctx, payload)
+		return a.importOpml(ctx, payload, a.callCore)
 	case "calendar.previewImport", "calendar.importIcs":
 		return a.importCalendarFile(ctx, command, payload)
 	case "calendar.exportIcs":

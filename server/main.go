@@ -134,6 +134,7 @@ func main() {
 	}()
 	go gateway.runOutbox(ctx)
 	go gateway.runReminders(ctx)
+	go gateway.runFeeds(ctx)
 	if gateway.chats != nil {
 		go gateway.chats.Run(ctx)
 	}

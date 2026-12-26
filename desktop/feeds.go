@@ -32,17 +32,26 @@ func (a *App) accountAddRSS(payload map[string]any) (any, error) {
 	return map[string]any{"account": account}, nil
 }
 
-// exportOpml asks the sidecar for an OPML document of one RSS account's feeds,
-// then writes it to a user-chosen path via a native save dialog.
-func (a *App) exportOpml(ctx context.Context, payload map[string]any) (any, error) {
+// coreCall runs a command where a feed account is kept: in this computer's
+// core (callCore), or on the server of a server profile.
+type coreCall func(method string, params map[string]any) (any, error)
+
+// callCore is the coreCall of this computer's core.
+func (a *App) callCore(method string, params map[string]any) (any, error) {
 	if a.sidecar == nil || !a.sidecar.Started() {
 		return nil, a.engineUnavailable()
 	}
+	return a.sidecar.Call(method, params)
+}
+
+// exportOpml asks call for an OPML document of one RSS account's feeds, then
+// writes it to a user-chosen path via a native save dialog.
+func (a *App) exportOpml(ctx context.Context, payload map[string]any, call coreCall) (any, error) {
 	account, _ := payload["account"].(string)
 	if account == "" {
 		return nil, errors.New("account id required")
 	}
-	res, err := a.sidecar.Call("rss.exportOpml", map[string]any{"account": account})
+	res, err := call("rss.exportOpml", map[string]any{"account": account})
 	if err != nil {
 		return nil, err
 	}
@@ -74,12 +83,9 @@ func (a *App) exportOpml(ctx context.Context, payload map[string]any) (any, erro
 }
 
 // importOpml reads a user-chosen OPML file via a native open dialog and hands its
-// contents to the sidecar, which adds the feeds to the given RSS account. Returns
-// the number of feeds added.
-func (a *App) importOpml(ctx context.Context, payload map[string]any) (any, error) {
-	if a.sidecar == nil || !a.sidecar.Started() {
-		return nil, a.engineUnavailable()
-	}
+// contents to call, which adds the feeds to the given RSS account. Returns the
+// number of feeds added.
+func (a *App) importOpml(ctx context.Context, payload map[string]any, call coreCall) (any, error) {
 	account, _ := payload["account"].(string)
 	if account == "" {
 		return nil, errors.New("account id required")
@@ -101,7 +107,7 @@ func (a *App) importOpml(ctx context.Context, payload map[string]any) (any, erro
 		return nil, fmt.Errorf("read OPML: %w", err)
 	}
 
-	res, err := a.sidecar.Call("rss.importOpml", map[string]any{"opml": string(data), "account": account})
+	res, err := call("rss.importOpml", map[string]any{"opml": string(data), "account": account})
 	if err != nil {
 		return nil, err
 	}

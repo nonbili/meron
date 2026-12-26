@@ -34,12 +34,12 @@ func TestInfoTellsHowToSignInAndWhatToCall(t *testing.T) {
 		if !slices.IsSorted(info.Commands) {
 			t.Error("commands not sorted")
 		}
-		for _, method := range []string{"ping", "system.check", "account.list", "mail.send", "account.addPassword", "account.remove", "composer.stageAttachment"} {
+		for _, method := range []string{"ping", "system.check", "account.list", "mail.send", "account.addPassword", "account.remove", "account.addRSS", "rss.addFeed", "rss.importOpml", "composer.stageAttachment"} {
 			if !slices.Contains(info.Commands, method) {
 				t.Errorf("%s: %s not listed", c.hosts, method)
 			}
 		}
-		for _, method := range []string{"account.setProxy", "account.setCertPin", "rss.addFeed"} {
+		for _, method := range []string{"account.setProxy", "account.setCertPin", "rss.thread"} {
 			if slices.Contains(info.Commands, method) {
 				t.Errorf("%s: refused %s listed", c.hosts, method)
 			}
