@@ -83,6 +83,18 @@ impl Fixture {
         .await;
     }
 
+    /// Wait until nothing is being sent, received or looked up, which typing
+    /// gives way to.
+    async fn idle(&self) {
+        eventually("nothing is going on", || {
+            self.server.waiting() == 0
+                && self.store.outbox().unwrap().is_empty()
+                && self.store.next_job(now_ms()).unwrap().is_none()
+                && self.store.private_turn.try_lock().is_ok()
+        })
+        .await;
+    }
+
     fn chat(&self, conversation: &str) -> Option<ConversationRow> {
         let mut all = self.store.conversations(false).unwrap();
         all.extend(self.store.conversations(true).unwrap());
@@ -1770,13 +1782,13 @@ async fn others_see_that_one_is_writing() {
     };
     // Not a stranger.
     f.say(BOB, "hi");
-    f.settled().await;
+    f.idle().await;
     runtime().typing(BOB, true).await.unwrap();
     runtime().typing(BOB, false).await.unwrap();
     assert_eq!(told(), []);
 
     send(&f.store, BOB, "hello");
-    f.sent().await;
+    f.idle().await;
     // Once is enough for a while, and nobody hears twice that it is over.
     for active in [true, true, false, false] {
         runtime().typing(BOB, active).await.unwrap();
