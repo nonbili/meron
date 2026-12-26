@@ -1243,8 +1243,10 @@ fn only_feeds_due_are_fetched() {
     let mut fetched = fetch(Instant::now() + std::time::Duration::from_secs(60));
     fetched.sort();
     assert_eq!(fetched, ["feed-1", "feed-2"]);
+    // Asked now, after the fetches: a clock that has ticked past `now` since
+    // would make those look tried in the future, and so never.
     assert_eq!(
-        accounts_due(&db.lock().unwrap(), now).unwrap()[0].1,
+        accounts_due(&db.lock().unwrap(), store::now_unix()).unwrap()[0].1,
         now - 600 + 3600
     );
 }
