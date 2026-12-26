@@ -9,7 +9,7 @@ use super::marks::parse_uid;
 use super::read::{Target, mail_target};
 use super::send::message_request;
 use super::{CommandHost, MailDiscardDraftParams, MailSaveDraftParams};
-use crate::engine::{Engine, discard_draft, save_draft};
+use crate::engine::{Engine, discard_draft, save_draft, save_draft_keeping_attachments};
 
 /// Save the draft, replacing its earlier save. A draft need not have a
 /// recipient yet; its attachments are read as a send's are.
@@ -18,8 +18,12 @@ pub(super) async fn save(
     host: &dyn CommandHost,
     params: MailSaveDraftParams,
 ) -> anyhow::Result<Value> {
-    let request = message_request(params.composed(), host.reads_local_files())?;
-    save_draft(engine, &request).await?;
+    let mut request = message_request(params.composed(), host.reads_local_files())?;
+    if params.keep_attachments {
+        save_draft_keeping_attachments(engine, &mut request).await?;
+    } else {
+        save_draft(engine, &request).await?;
+    }
     Ok(json!({ "ok": true }))
 }
 

@@ -13,6 +13,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -74,33 +75,36 @@ var errMCPDenied = userErrorf("access denied: the user gave this client no such 
 // mcpArgs are the arguments of every tool; each says which it takes
 // (mcpTool.takes).
 type mcpArgs struct {
-	AccountID      string   `json:"account_id,omitempty"`
-	FolderID       string   `json:"folder_id,omitempty"`
-	Query          string   `json:"query,omitempty"`
-	Filter         string   `json:"filter,omitempty"`
-	BeforeCursor   string   `json:"before_cursor,omitempty"`
-	ServerSearch   bool     `json:"server_search,omitempty"`
-	ThreadID       string   `json:"thread_id,omitempty"`
-	Key            string   `json:"key,omitempty"`
-	From           string   `json:"from,omitempty"`
-	To             string   `json:"to,omitempty"`
-	Cc             string   `json:"cc,omitempty"`
-	Bcc            string   `json:"bcc,omitempty"`
-	Subject        string   `json:"subject,omitempty"`
-	Body           string   `json:"body,omitempty"`
-	Signature      string   `json:"signature,omitempty"`
-	HTML           string   `json:"html,omitempty"`
-	InReplyTo      string   `json:"in_reply_to,omitempty"`
-	References     string   `json:"references,omitempty"`
-	DraftID        string   `json:"draft_id,omitempty"`
-	UIDs           []uint32 `json:"uids,omitempty"`
-	Name           string   `json:"name,omitempty"`
-	Action         string   `json:"action,omitempty"`
-	TargetFolderID string   `json:"target_folder_id,omitempty"`
-	Add            []string `json:"add,omitempty"`
-	Remove         []string `json:"remove,omitempty"`
-	RequestID      string   `json:"request_id,omitempty"`
-	OperationID    string   `json:"operation_id,omitempty"`
+	AccountID       string   `json:"account_id,omitempty"`
+	FolderID        string   `json:"folder_id,omitempty"`
+	Query           string   `json:"query,omitempty"`
+	Filter          string   `json:"filter,omitempty"`
+	BeforeCursor    string   `json:"before_cursor,omitempty"`
+	ServerSearch    bool     `json:"server_search,omitempty"`
+	ThreadID        string   `json:"thread_id,omitempty"`
+	Key             string   `json:"key,omitempty"`
+	From            string   `json:"from,omitempty"`
+	To              string   `json:"to,omitempty"`
+	Cc              string   `json:"cc,omitempty"`
+	Bcc             string   `json:"bcc,omitempty"`
+	Subject         string   `json:"subject,omitempty"`
+	Body            string   `json:"body,omitempty"`
+	Signature       string   `json:"signature,omitempty"`
+	HTML            string   `json:"html,omitempty"`
+	InReplyTo       string   `json:"in_reply_to,omitempty"`
+	References      string   `json:"references,omitempty"`
+	DraftID         string   `json:"draft_id,omitempty"`
+	UIDs            []uint32 `json:"uids,omitempty"`
+	Name            string   `json:"name,omitempty"`
+	Action          string   `json:"action,omitempty"`
+	TargetFolderID  string   `json:"target_folder_id,omitempty"`
+	Add             []string `json:"add,omitempty"`
+	Remove          []string `json:"remove,omitempty"`
+	RequestID       string   `json:"request_id,omitempty"`
+	OperationID     string   `json:"operation_id,omitempty"`
+	Filename        string   `json:"filename,omitempty"`
+	Attachments     []string `json:"attachments,omitempty"`
+	KeepAttachments *bool    `json:"keep_attachments,omitempty"`
 }
 
 func text(description string) map[string]any {
@@ -143,6 +147,7 @@ func mcpDraftOf(more map[string]any) map[string]any {
 	properties := mcpMessage(more)
 	properties["body"] = text("Plain text body. Give either body or html.")
 	properties["html"] = text("Formatted body, instead of body: paragraphs, headings, lists, links, quotes, bold, italic, underline, strikethrough and code. Images, tables and styles aren't supported. The plain text version is made from it.")
+	properties["attachments"] = list("string", "Files to attach: the upload_id of each, from create_upload, once its file was sent")
 	return properties
 }
 
@@ -234,15 +239,27 @@ var mcpTools = []mcpTool{
 		needs: []string{"account_id"},
 	},
 	{
+		name: "create_upload", permission: mcpDraft, run: (*mcpCall).createUpload,
+		about: "Get a one-time URL to send a file to, so it can be attached to a draft. Send the file's bytes as the body of a PUT request, for example with curl --fail-with-body -T report.pdf <upload_url>; no Authorization header is needed. Then pass the upload_id in attachments of create_draft or update_draft. Up to 50 MB a file and 64 MB a draft. An upload is used up by the draft it is saved in, and expires after an hour.",
+		takes: map[string]any{
+			"account_id": text("Account the draft is in"),
+			"filename":   text("Name the attachment has in the message, with its extension, such as report.pdf"),
+		},
+		needs: []string{"account_id", "filename"},
+	},
+	{
 		name: "create_draft", permission: mcpDraft, run: (*mcpCall).createDraft,
-		about: "Create a NEW draft, plain text or formatted, for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. Attachments are not supported.",
+		about: "Create a NEW draft, plain text or formatted, for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. To attach files, send each to a create_upload URL first.",
 		takes: mcpDraftOf(nil),
 		needs: []string{"account_id"},
 	},
 	{
 		name: "update_draft", permission: mcpDraft, run: (*mcpCall).updateDraft,
-		about: "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The whole draft is overwritten, so send every field again, not only the changed ones: anything omitted is cleared, the signature too, and without from it goes from the account's own address. Never sends.",
-		takes: mcpDraftOf(map[string]any{"draft_id": text("The draft_id create_draft returned for this draft")}),
+		about: "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The text and headers are overwritten, so send every field again, not only the changed ones: anything omitted is cleared, the signature too, and without from it goes from the account's own address. The files attached to it are kept, and those in attachments added; images in the old text go with it. Never sends.",
+		takes: mcpDraftOf(map[string]any{
+			"draft_id":         text("The draft_id create_draft returned for this draft"),
+			"keep_attachments": map[string]any{"type": "boolean", "description": "Set to false to drop the files the draft has. Omit to keep them."},
+		}),
 		needs: []string{"account_id", "draft_id"},
 	},
 	{
@@ -319,12 +336,14 @@ type mcpCall struct {
 	args    mcpArgs
 	// accounts are the user's that the client may read.
 	accounts []MailAccount
+	// url is the gateway's address, as the client has it.
+	url string
 }
 
 // runMCPTool runs a tool for client, whose session is session, as far as its
 // user lets it now. Its error is for the client to read.
-func (s *Server) runMCPTool(ctx context.Context, session *Session, client mcpClient, tool mcpTool, raw json.RawMessage) (any, error) {
-	call := &mcpCall{s: s, session: session, client: client, tool: tool}
+func (s *Server) runMCPTool(ctx context.Context, url string, session *Session, client mcpClient, tool mcpTool, raw json.RawMessage) (any, error) {
+	call := &mcpCall{s: s, session: session, client: client, tool: tool, url: url}
 	account, result, err := call.run(ctx, raw)
 	if outcome, ok := result.(map[string]any); !ok || outcome["operation_id"] == nil {
 		// An operation is recorded as it runs, not as it is asked for.
@@ -410,7 +429,11 @@ func (c *mcpCall) core(ctx context.Context, method string, params map[string]any
 	if err != nil {
 		return nil, err
 	}
-	result, err := c.s.pool.Call(ctx, c.session, method, encoded)
+	return c.coreRaw(ctx, method, encoded)
+}
+
+func (c *mcpCall) coreRaw(ctx context.Context, method string, params json.RawMessage) (json.RawMessage, error) {
+	result, err := c.s.pool.Call(ctx, c.session, method, params)
 	var coreErr *CoreError
 	switch {
 	case err == nil:
@@ -422,6 +445,27 @@ func (c *mcpCall) core(ctx context.Context, method string, params map[string]any
 	}
 	log.Printf("mcp %s: %v", c.tool.name, err)
 	return nil, errors.New("something went wrong")
+}
+
+// coreWithFiles runs method, whose params name files by key: the worker is
+// handed their bytes, in a turn of the user's own, as for a page
+// (withAttachmentData).
+func (c *mcpCall) coreWithFiles(method string, params map[string]any) error {
+	encoded, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	filled, release, err := withAttachmentData(cacheDir(c.s.cfg.Cache, c.session.User), encoded, func() (func(), error) {
+		return acquireAttachmentSend(c.ctx, c.session.User)
+	})
+	if err != nil {
+		return err
+	}
+	var once sync.Once
+	sent := func() { once.Do(release) }
+	defer sent()
+	_, err = c.coreRaw(withSent(c.ctx, sent), method, filled)
+	return err
 }
 
 // mcpAddress is one an account may send from.
@@ -784,16 +828,18 @@ func (c *mcpCall) compose(message map[string]any) error {
 	return nil
 }
 
-func (c *mcpCall) createDraft() (any, error) { return c.saveDraft(newMessageID()) }
+func (c *mcpCall) createDraft() (any, error) { return c.saveDraft(newMessageID(), false) }
 
 func (c *mcpCall) updateDraft() (any, error) {
 	if !validMessageID(c.args.DraftID) {
 		return nil, userErrorf("draft_id must be a Message-ID such as <id@example.com>")
 	}
-	return c.saveDraft(c.args.DraftID)
+	return c.saveDraft(c.args.DraftID, c.args.KeepAttachments == nil || *c.args.KeepAttachments)
 }
 
-func (c *mcpCall) saveDraft(id string) (any, error) {
+// saveDraft saves the draft the call describes as id, with the uploaded files
+// it names. With keep, those of the saved draft it replaces stay before them.
+func (c *mcpCall) saveDraft(id string, keep bool) (any, error) {
 	params, err := c.message()
 	if err != nil {
 		return nil, err
@@ -808,9 +854,23 @@ func (c *mcpCall) saveDraft(id string) (any, error) {
 	if err := c.compose(params); err != nil {
 		return nil, err
 	}
-	if _, err := c.core(c.ctx, "mail.saveDraft", params); err != nil {
+	files, done, err := c.takeUploads()
+	if err != nil {
 		return nil, err
 	}
+	saved := false
+	defer func() { done(saved) }()
+	if len(files) > 0 {
+		images, _ := params["attachments"].([]any)
+		params["attachments"] = append(files, images...)
+	}
+	if keep {
+		params["keep_attachments"] = true
+	}
+	if err := c.coreWithFiles("mail.saveDraft", params); err != nil {
+		return nil, err
+	}
+	saved = true
 	c.s.mcpMailChanged(c.session.User, c.args.AccountID)
 	return map[string]any{"ok": true, "draft_id": id, "account_id": c.args.AccountID}, nil
 }

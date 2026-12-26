@@ -291,6 +291,8 @@ func (s *Server) routes() http.Handler {
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		mux.HandleFunc(method+" /mcp", s.mcpEndpoint)
 	}
+	mux.HandleFunc("PUT /mcp/uploads/{id}", s.mcpUploadEndpoint)
+	mux.HandleFunc("POST /mcp/uploads/{id}", s.mcpUploadEndpoint)
 	mux.HandleFunc("GET /media/", s.media)
 	mux.HandleFunc("POST /composer/upload", s.composerUpload)
 	mux.HandleFunc("GET /", s.app)

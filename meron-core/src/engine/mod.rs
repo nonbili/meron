@@ -30,8 +30,8 @@ pub use background_sync::{BackgroundSyncCancelled, BackgroundSyncTimedOut, retry
 pub use folders::*;
 pub use outgoing::{
     CredsCheck, DRAFT_FORWARDS_HEADER, DraftForwards, SendTransport, SentMessage, discard_draft,
-    draft_forwards, draft_message, save_draft, send_message, send_message_checked, set_alias_smtp,
-    transport_creds,
+    draft_forwards, draft_message, save_draft, save_draft_keeping_attachments, send_message,
+    send_message_checked, set_alias_smtp, transport_creds,
 };
 pub use prefetch::*;
 pub use read::*;

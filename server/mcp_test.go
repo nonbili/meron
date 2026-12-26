@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -576,6 +577,7 @@ func TestMCPToolSchemas(t *testing.T) {
 		AccountID: "x", FolderID: "x", Query: "x", Filter: "x", BeforeCursor: "x", ServerSearch: true, ThreadID: "x", Key: "x",
 		To: "x", Cc: "x", Bcc: "x", Subject: "x", Signature: "x", From: "x", Body: "x", HTML: "x", InReplyTo: "x", References: "x", DraftID: "x", UIDs: []uint32{1},
 		Name: "x", Action: "x", TargetFolderID: "x", Add: []string{"x"}, Remove: []string{"x"}, RequestID: "x", OperationID: "x",
+		Filename: "x", Attachments: []string{"x"}, KeepAttachments: new(bool),
 	})
 	var known map[string]any
 	_ = json.Unmarshal(encoded, &known)
@@ -639,5 +641,130 @@ func TestTheCoreAnswersMCP(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("never sent")
+	}
+}
+
+func TestMCPDraftAttachments(t *testing.T) {
+	f := newMCPFixture(t)
+	reader, _ := f.give(nil)
+	if _, failed := f.use(reader, "create_upload", map[string]any{"account_id": mailAccount, "filename": "a.pdf"}); !failed {
+		t.Error("an upload for a client that may not write drafts")
+	}
+	token, id := f.give(map[string]any{"drafts": true})
+	other, _ := f.give(map[string]any{"drafts": true})
+	upload := func(name string) (id, url string) {
+		t.Helper()
+		answer, failed := f.use(token, "create_upload", map[string]any{"account_id": mailAccount, "filename": name})
+		var made struct {
+			ID  string `json:"upload_id"`
+			URL string `json:"upload_url"`
+		}
+		if failed || json.Unmarshal([]byte(answer), &made) != nil || !strings.HasPrefix(made.URL, f.server.URL+"/mcp/uploads/") {
+			t.Fatal(answer)
+		}
+		return made.ID, made.URL
+	}
+	send := func(url, content string, header ...string) int {
+		t.Helper()
+		request, _ := http.NewRequest(http.MethodPut, url, strings.NewReader(content))
+		if len(header) == 2 {
+			request.Header.Set(header[0], header[1])
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	stored := func() int {
+		files, _ := os.ReadDir(filepath.Join(cacheDir(f.cfg.Cache, f.user), outgoingFolder))
+		return len(files)
+	}
+
+	file, url := upload("../Report.pdf")
+	draft := map[string]any{"account_id": mailAccount, "body": "Hi", "attachments": []string{file}}
+	if _, failed := f.use(token, "create_draft", draft); !failed {
+		t.Error("attached a file that was never sent")
+	}
+	for want, status := range map[int]int{
+		http.StatusForbidden:            send(url, "x", "Origin", "https://example.com"),
+		http.StatusUnsupportedMediaType: send(url, "x", "Content-Type", "multipart/form-data; boundary=x"),
+		http.StatusNotFound:             send(f.server.URL+"/mcp/uploads/unknown", "x"),
+		http.StatusOK:                   send(url, "%PDF-1.7"),
+	} {
+		if status != want {
+			t.Errorf("upload: %d, want %d", status, want)
+		}
+	}
+	if status := send(url, "other"); status != http.StatusConflict || stored() != 1 {
+		t.Errorf("second file: %d, %d stored", status, stored())
+	}
+	if _, failed := f.use(other, "create_draft", draft); !failed {
+		t.Error("another client took the upload")
+	}
+	if _, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "body": "Hi", "attachments": []string{file, file}}); !failed {
+		t.Error("took one upload twice")
+	}
+	if answer, failed := f.use(token, "create_draft", draft); failed {
+		t.Fatal(answer)
+	}
+	data := base64.StdEncoding.EncodeToString([]byte("%PDF-1.7"))
+	saved := f.asked("mail.saveDraft")
+	if len(saved) != 1 || strings.Contains(saved[0], "keep_attachments") || strings.Contains(saved[0], `"key"`) {
+		t.Fatalf("saved: %v", saved)
+	}
+	for _, want := range []string{`"filename":"Report.pdf"`, `"mime":"application/pdf"`, `"data":"` + data + `"`} {
+		if !strings.Contains(saved[0], want) {
+			t.Errorf("no %s in %s", want, saved[0])
+		}
+	}
+	if _, failed := f.use(token, "create_draft", draft); !failed || stored() != 0 {
+		t.Errorf("used upload is still there: %d stored", stored())
+	}
+
+	update := map[string]any{"account_id": mailAccount, "draft_id": "<a@example.com>", "body": "Hi"}
+	for i, keep := range []bool{true, false} {
+		if !keep {
+			update["keep_attachments"] = false
+		}
+		if answer, failed := f.use(token, "update_draft", update); failed {
+			t.Fatal(answer)
+		}
+		if saved := f.asked("mail.saveDraft"); strings.Contains(saved[i+1], `"keep_attachments":true`) != keep {
+			t.Errorf("keep %v: %s", keep, saved[i+1])
+		}
+	}
+
+	// One no draft used goes on its own.
+	file, url = upload("a.txt")
+	if status := send(url, "x"); status != http.StatusOK || stored() != 1 {
+		t.Fatalf("upload: %d, %d stored", status, stored())
+	}
+	f.srv.sweepUploads()
+	if stored() != 1 {
+		t.Error("swept too early")
+	}
+	f.srv.mcp.mu.Lock()
+	f.srv.mcp.uploads[file].expires = time.Now().Add(-time.Second)
+	f.srv.mcp.mu.Unlock()
+	f.srv.sweepUploads()
+	if stored() != 0 {
+		t.Error("expired upload stays")
+	}
+
+	// Once the credential is replaced, or access revoked, a URL handed out
+	// before is worth nothing.
+	_, url = upload("b.txt")
+	var given mcpGiven
+	f.ask("mcp.clientRegenerate", map[string]any{"id": id}, &given)
+	if status := send(url, "x"); status != http.StatusNotFound {
+		t.Errorf("after replacing the credential: %d", status)
+	}
+	token = given.Token
+	_, url = upload("b.txt")
+	f.ask("mcp.clientRevoke", map[string]any{"id": id}, &struct{}{})
+	if status := send(url, "x"); status != http.StatusNotFound {
+		t.Errorf("after revoking: %d", status)
 	}
 }

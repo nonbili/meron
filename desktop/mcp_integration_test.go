@@ -5,7 +5,9 @@ package meron
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -278,6 +280,46 @@ func TestIntegrationMCP(t *testing.T) {
 		operationResult(t, callMCP(t, session, "organize_messages", map[string]any{"account_id": "allowed", "folder_id": "Drafts", "uids": uids, "action": "trash"}))
 		mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", "MCP updated draft", 0)
 		mcpAssertServerCopies(t, server, "alice@mail.test", "Trash", "MCP updated draft", 1)
+	})
+
+	t.Run("draft attachments are added and kept", func(t *testing.T) {
+		session := connectTestMCP(t, s)
+		upload := func(name, content string) string {
+			id, url := newMCPUpload(t, session, name)
+			if code, body := sendMCPUpload(t, s, url, http.MethodPut, content, nil); code != http.StatusOK {
+				t.Fatalf("upload: %d %s", code, body)
+			}
+			return id
+		}
+		requireFiles := func(subject string, names ...string) {
+			t.Helper()
+			uids := mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", subject, 1)
+			client := dialIMAP(t, server.imapPort, "alice@mail.test", testPassword)
+			client.selectFolder("Drafts")
+			raw := strings.Join(client.do("UID FETCH %d (BODY.PEEK[])", uids[0]), "\n")
+			client.close()
+			for _, name := range []string{"first", "second"} {
+				has := strings.Contains(raw, name+".csv") && strings.Contains(raw, name+" file")
+				if has != slices.Contains(names, name) {
+					t.Fatalf("%s: has %s = %v: %s", subject, name, has, raw)
+				}
+			}
+		}
+		args := map[string]any{"account_id": "allowed", "subject": "MCP files one", "body": "One", "attachments": []string{upload("first.csv", "first file")}}
+		created := operationResult(t, callMCP(t, session, "create_draft", args))
+		args["draft_id"] = created["draft_id"]
+		requireFiles("MCP files one", "first")
+		args["subject"], args["attachments"] = "MCP files two", []string{upload("second.csv", "second file")}
+		operationResult(t, callMCP(t, session, "update_draft", args))
+		mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", "MCP files one", 0)
+		requireFiles("MCP files two", "first", "second")
+		delete(args, "attachments")
+		args["subject"] = "MCP files three"
+		operationResult(t, callMCP(t, session, "update_draft", args))
+		requireFiles("MCP files three", "first", "second")
+		args["subject"], args["keep_attachments"] = "MCP files four", false
+		operationResult(t, callMCP(t, session, "update_draft", args))
+		requireFiles("MCP files four")
 	})
 
 	t.Run("formatted draft from an alias", func(t *testing.T) {

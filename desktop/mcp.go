@@ -88,6 +88,8 @@ type mcpService struct {
 	// railMu orders side rail image changes, which run outside mu (they may
 	// download), so two never rewrite the boards or views list over each other.
 	railMu sync.Mutex
+	// uploads are the files clients sent to attach to drafts.
+	uploads mcpUploads
 }
 type mcpClientContextKey struct{}
 
@@ -158,6 +160,7 @@ func (s *mcpService) close() {
 	defer s.mu.Unlock()
 	s.cancelPending()
 	s.stop()
+	s.uploads.clear()
 }
 
 // stop shuts the listener down. Caller holds s.mu. http.Server.Close only
@@ -391,6 +394,10 @@ func (s *mcpService) handler() http.Handler {
 		// mail to a website, even one served from another loopback port.
 		if r.Host != address || len(r.Header.Values("Origin")) != 0 {
 			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, mcpUploadPrefix) && r.URL.RawQuery == "" {
+			s.serveUpload(w, r)
 			return
 		}
 		if r.URL.Path != "/mcp" || r.URL.RawQuery != "" {

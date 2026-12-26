@@ -1670,6 +1670,10 @@ type MailSaveDraftParams struct {
 	// mail".
 	Sign        *bool                   `json:"sign,omitempty"`
 	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
+	// Keep the files of the saved draft this replaces, before any in
+	// `attachments`: for a caller that doesn't hold them itself. Images
+	// shown in the replaced text go with it.
+	KeepAttachments *bool `json:"keep_attachments,omitempty"`
 }
 
 // `mail.send`: a message to send.

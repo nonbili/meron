@@ -575,6 +575,26 @@ pub(super) async fn draft_uids(
     Ok(uids)
 }
 
+/// The newest copy of the draft `message_id` in `folder`, whole; none when
+/// the folder has none.
+pub async fn fetch_draft(
+    session: &mut Session,
+    folder: &str,
+    message_id: &str,
+) -> Result<Option<Vec<u8>>> {
+    let mut uids = draft_uids(session, folder, message_id).await?;
+    uids.sort_unstable();
+    for uid in uids.into_iter().rev() {
+        for copy in fetch_raw_messages_for_copy(session, folder, &[uid]).await? {
+            // A server's search may match only a part of the id.
+            if header_is_message(&copy.raw, message_id) {
+                return Ok(Some(copy.raw));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Whether the header block `header` carries `message_id` (bare, no angle
 /// brackets) as its Message-ID.
 pub(super) fn header_is_message(header: &[u8], message_id: &str) -> bool {

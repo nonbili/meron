@@ -157,8 +157,9 @@ results are kept for one hour while Meron runs.
 | `read_attachment` | Returns one cached attachment from an approved account as base64, up to 5 MiB. The key comes from `read_thread`; bytes exist only after that call cached the message. |
 | `open_message` | Shows a conversation in Meron and brings its window to the front, by `thread_id` from search or `read_thread`. With `message_id` (a message's `id` or `message_id` from `read_thread`), it scrolls to that message and expands it. `window: "new"` opens a separate reader window instead of the main one. Returns `opened: true`, or an error when the thread or message is no longer there. Changes nothing in the mailbox; mail is marked read only as the user views it. |
 | `list_signatures` | With a drafts or send permission: the signatures messages from one approved account can end with, as `id`, `name`, the first 200 characters of `text`, and whether new messages start with it (`default`). |
+| `create_upload` | With the drafts permission: returns a one-time URL (`upload_url`) to send a file to and the `upload_id` to attach it to a draft with. See [Attaching files](#attaching-files). |
 | `create_draft` | Optional: creates a new draft with recipients, subject and a plain text `body` or formatted `html`, optionally `from` one of the account's aliases, plus `in_reply_to` and `references` to keep a reply in its thread. Review and send it in Meron. |
-| `update_draft` | Optional: replaces an existing draft, addressed by its Message-ID — one `create_draft` returned, or one started in Meron and reported as `message_id` by `read_thread`. The whole draft is overwritten. |
+| `update_draft` | Optional: replaces an existing draft, addressed by its Message-ID — one `create_draft` returned, or one started in Meron and reported as `message_id` by `read_thread`. The text and headers are overwritten; its attached files stay unless `keep_attachments` is `false`. |
 | `organize_messages` | Optional: marks selected messages read/unread, stars, archives, trashes or moves them within one account. Trash always moves; it never deletes permanently, including from Drafts. Moving needs IMAP MOVE or UIDPLUS. |
 | `create_folder` | Optional, under the organizing permission: creates a folder (a label on Gmail) by its full `name`, nested with the `delimiter` `list_folders` reports, and returns it. Its `id` is the `target_folder_id` for a move. Fails if the folder exists. Renaming and deleting folders is done in Meron. |
 | `tag_messages` | Optional, under the organizing permission: adds or removes tags on selected messages, in every folder holding a copy. Tags never move mail. They are saved locally at once and synced as IMAP keywords where the server supports them. |
@@ -276,8 +277,8 @@ creation always generates a new message ID and never touches an existing draft.
 `update_draft` replaces a draft wholesale, so every field must be sent again;
 anything omitted is cleared. It writes only in the Drafts folder, so a message
 ID from elsewhere in the mailbox adds a draft rather than replacing that
-message. Neither tool can attach files, and updating a draft drops the files
-it had.
+message. The files attached to the draft are the exception: they stay unless
+`keep_attachments` is `false`, and those in `attachments` are added after them.
 
 `from` is one of the addresses in the account's `send_as` list: its own or an
 alias. Any other address is refused before anything is saved or put up for
@@ -315,13 +316,45 @@ own ID as `references`. The recipients come from the same message's `reply`
 object — `to`/`cc` for a reply, `all_to`/`all_cc` for a reply to everyone —
 which the app decides with the rule its own composer uses, with the user's
 addresses already excluded. Deriving recipients from the raw To and Cc headers
-instead risks copying the user back into their own reply. Sending is plain text
+instead risks copying the user back into their own reply. `send_message` is plain text
 only, without attachments, and is separate from the draft permission.
 Attachments are read from Meron's own media cache, one file per call, and only
 from within the approved account's subtree; a larger file stays available
 through save and open in Meron. Supported account settings are available only
 through the separate configuration grants and tools described above. Arbitrary
 filesystem operations are not exposed.
+
+### Attaching files
+
+A tool call can't carry a file: base64 of any size has to pass through the
+model. A path would be the client's, which Meron can't read when either runs in
+a sandbox. So the client uploads the file:
+
+1. `create_upload` with the `account_id` and the `filename` the attachment is to
+   have returns `upload_id` and `upload_url`.
+2. The client sends the file's bytes as the body of a `PUT` (or `POST`), for
+   example `curl --fail-with-body -T report.pdf <upload_url>`. The URL is on the
+   MCP server's own address. It needs no `Authorization` header, so the
+   credential need not reach a shell. A form (`multipart/form-data`) and
+   requests with an `Origin` are refused.
+3. `create_draft` or `update_draft` takes the `upload_id` in `attachments`.
+
+An upload is the client's that asked for it, takes one file, and is used up by
+the draft saved with it. When the upload or the save fails, the same one can be
+used again. It expires an hour after it was last used, and stops working when
+the client loses its access or drafts permission or its credential is replaced.
+A file is at most 50 MB, a draft's files 64 MB together when files are added,
+and a client has at most 32 uploads waiting. On desktop the files that wait take
+at most 64 MB, in the system's temporary folder, and go when Meron quits. On the
+server they count among the user's composer uploads.
+
+To keep a draft's files, `update_draft` reads the saved draft back from the mail
+server first. If that fails, or the draft is encrypted and can't be opened, the
+call fails and the draft stays as it was. A draft saved encrypted stays
+encrypted. Images shown in the text of the draft are part of that text, and go
+when it is replaced.
+
+`send_message` can't attach files.
 
 ## Local storage and activity
 

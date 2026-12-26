@@ -51,12 +51,14 @@ type mcpDraftArgs struct {
 	mcpMessageArgs
 	// A pointer tells an empty draft from a body left out by mistake, which
 	// would clear an existing draft's text.
-	Body *string `json:"body,omitempty" jsonschema:"Plain text body. Give either body or html."`
-	HTML string  `json:"html,omitempty" jsonschema:"Formatted body, instead of body: paragraphs, headings, lists, links, quotes, bold, italic, underline, strikethrough and code. Images, tables and styles aren't supported. The plain text version is made from it."`
+	Body        *string  `json:"body,omitempty" jsonschema:"Plain text body. Give either body or html."`
+	HTML        string   `json:"html,omitempty" jsonschema:"Formatted body, instead of body: paragraphs, headings, lists, links, quotes, bold, italic, underline, strikethrough and code. Images, tables and styles aren't supported. The plain text version is made from it."`
+	Attachments []string `json:"attachments,omitempty" jsonschema:"Files to attach: the upload_id of each, from create_upload, once its file was sent"`
 }
 type mcpDraftUpdateArgs struct {
 	mcpDraftArgs
-	DraftID string `json:"draft_id" jsonschema:"The draft_id create_draft returned for this draft"`
+	KeepAttachments *bool  `json:"keep_attachments,omitempty" jsonschema:"Set to false to drop the files the draft has. Omit to keep them."`
+	DraftID         string `json:"draft_id" jsonschema:"The draft_id create_draft returned for this draft"`
 }
 type mcpAttachmentArgs struct {
 	AccountID string `json:"account_id"`
@@ -431,9 +433,10 @@ func mcpRegister[A any](s *mcpService, server *mcp.Server, client mcpClient, nam
 				defer func() { s.mu.Lock(); s.creatingAccount = false }()
 				result, err = run(args, *current)
 			}()
-		case permission == mcpManageRail:
+		case permission == mcpManageRail || permission == mcpDraft:
 			// A side rail image may be downloaded from a caller-selected host,
-			// so it too runs outside the control-plane lock.
+			// and a draft's files take a while to reach the mail server, so
+			// these too run outside the control-plane lock.
 			func() {
 				s.mu.Unlock()
 				defer s.mu.Lock()
@@ -539,29 +542,15 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 		})
 	}
 	if c.Drafts {
-		mcpRegister(s, server, c, "create_draft", "Create a NEW draft, plain text or formatted, for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. Attachments are not supported.", mcpDraft, func(a mcpDraftArgs) string { return a.AccountID }, func(a mcpDraftArgs, _ mcpClient) (any, error) {
-			id := fmt.Sprintf("<%s@meron.local>", uuid.NewString())
-			payload, err := s.mcpDraftPayload(a, id)
-			if err != nil {
-				return nil, err
-			}
-			if _, err := s.app.mailSaveDraft(payload); err != nil {
-				return nil, err
-			}
-			return map[string]any{"ok": true, "draft_id": id, "account_id": a.AccountID}, nil
+		mcpRegister(s, server, c, "create_upload", "Get a one-time URL to send a file to, so it can be attached to a draft. Send the file's bytes as the body of a PUT request, for example with curl --fail-with-body -T report.pdf <upload_url>; no Authorization header is needed. Then pass the upload_id in attachments of create_draft or update_draft. Up to 50 MB a file and 64 MB a draft. An upload is used up by the draft it is saved in, and expires after an hour.", mcpDraft, func(a mcpUploadArgs) string { return a.AccountID }, s.createUpload)
+		mcpRegister(s, server, c, "create_draft", "Create a NEW draft, plain text or formatted, for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. To attach files, send each to a create_upload URL first.", mcpDraft, func(a mcpDraftArgs) string { return a.AccountID }, func(a mcpDraftArgs, c mcpClient) (any, error) {
+			return s.saveDraft(a, c, fmt.Sprintf("<%s@meron.local>", uuid.NewString()), false)
 		})
-		mcpRegister(s, server, c, "update_draft", "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The whole draft is overwritten, so send every field again, not only the changed ones — anything omitted is cleared, the signature too, and without from it goes from the account's own address. Never sends.", mcpDraft, func(a mcpDraftUpdateArgs) string { return a.AccountID }, func(a mcpDraftUpdateArgs, _ mcpClient) (any, error) {
+		mcpRegister(s, server, c, "update_draft", "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The text and headers are overwritten, so send every field again, not only the changed ones — anything omitted is cleared, the signature too, and without from it goes from the account's own address. The files attached to it are kept, and those in attachments added; images in the old text go with it. Never sends.", mcpDraft, func(a mcpDraftUpdateArgs) string { return a.AccountID }, func(a mcpDraftUpdateArgs, c mcpClient) (any, error) {
 			if !mcpValidMessageID(a.DraftID) {
 				return nil, errors.New("draft_id must be a Message-ID such as <id@example.com>")
 			}
-			payload, err := s.mcpDraftPayload(a.mcpDraftArgs, a.DraftID)
-			if err != nil {
-				return nil, err
-			}
-			if _, err := s.app.mailSaveDraft(payload); err != nil {
-				return nil, err
-			}
-			return map[string]any{"ok": true, "draft_id": a.DraftID, "account_id": a.AccountID}, nil
+			return s.saveDraft(a.mcpDraftArgs, c, a.DraftID, a.KeepAttachments == nil || *a.KeepAttachments)
 		})
 	}
 	s.registerMutationTools(server, c)

@@ -1189,7 +1189,16 @@ message_params!(
     /// yet.
     MailSaveDraftParams,
     /// The draft, so a later save replaces it.
-    draft_id
+    draft_id,
+    {
+        /// Keep the files of the saved draft this replaces, before any in
+        /// `attachments`: for a caller that doesn't hold them itself. Images
+        /// shown in the replaced text go with it.
+        #[serde(default)]
+        pub keep_attachments: bool,
+    },
+    // Read as unset, a mistyped one would drop the files.
+    ["keep_attachments"]
 );
 
 /// `scheduled.read`, `scheduled.cancel` and `scheduled.dismiss`: a message

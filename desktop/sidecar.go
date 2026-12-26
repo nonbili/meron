@@ -609,7 +609,9 @@ func sidecarCallTimeout(method string) time.Duration {
 	// in full; so does a move between accounts. Archive looks up the
 	// Archive folder, then moves.
 	// The frontend's own commands for them (mail.*) do the same in the core.
-	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive", "mail.copy", "mail.move", "mail.archive":
+	// A draft is uploaded with its files, which may first be downloaded from
+	// the copy it replaces.
+	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive", "mail.copy", "mail.move", "mail.archive", "mail.saveDraft":
 		return 2 * time.Minute
 	// Device sync can exchange and compact snapshots and segments, then apply records.
 	case "sync.enable", "sync.disable", "sync.join", "sync.now", "sync.remove_device", "sync.update_webdav_password", "sync.set_webdav_proxy":

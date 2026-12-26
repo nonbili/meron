@@ -586,6 +586,94 @@ fn collect_attachments(
     });
 }
 
+/// The files of a saved draft ([`draft_files`]).
+pub(crate) struct DraftFiles {
+    pub files: Vec<crate::smtp::AttachmentInput>,
+    /// Whether the draft was saved encrypted.
+    pub encrypted: bool,
+}
+
+/// The files attached to the draft `raw`, with their content, as the reader
+/// lists them. Images its HTML shows are part of that text, not files. Fails
+/// when the draft can't be opened, rather than report none.
+pub(crate) fn draft_files(
+    raw: &[u8],
+    ring: &crate::openpgp::keyring::Keyring,
+) -> anyhow::Result<DraftFiles> {
+    use crate::openpgp::mime::Content;
+    let mail = parse_mail(raw)?;
+    let (_, from_addr) = from_of(&mail.headers);
+    let opened = crate::openpgp::mime::open(&mail, &from_addr, ring);
+    let inner;
+    let content = match &opened.content {
+        Content::Outer => &mail,
+        Content::SignedPart => mail.subparts.first().unwrap_or(&mail),
+        Content::Inner {
+            bytes,
+            signed_inside,
+        } => {
+            inner = parse_mail(bytes)?;
+            match inner.subparts.first() {
+                Some(signed) if *signed_inside => signed,
+                _ => &inner,
+            }
+        }
+        Content::Nothing => anyhow::bail!("it is encrypted and can't be opened"),
+    };
+    let html = body_sources(content).html.unwrap_or_default();
+    let own_keys = crate::openpgp::mime::sender_key_files(content, &from_addr);
+    let mut files = Vec::new();
+    collect_draft_files(content, &html, &mut files)?;
+    files
+        .retain(|file| !(file.mime == "application/pgp-keys" && own_keys.contains(&file.filename)));
+    Ok(DraftFiles {
+        files,
+        encrypted: opened.status.is_some_and(|status| status.encrypted),
+    })
+}
+
+fn collect_draft_files(
+    part: &ParsedMail,
+    html: &str,
+    out: &mut Vec<crate::smtp::AttachmentInput>,
+) -> anyhow::Result<()> {
+    for sub in &part.subparts {
+        collect_draft_files(sub, html, out)?;
+    }
+    if !part.subparts.is_empty() {
+        return Ok(());
+    }
+    let mime = part.ctype.mimetype.to_ascii_lowercase();
+    let disposition = part.get_content_disposition();
+    let explicit = disposition.disposition == DispositionType::Attachment;
+    let filename = disposition
+        .params
+        .get("filename")
+        .or_else(|| part.ctype.params.get("name"));
+    if !is_attachment_part(&mime, explicit, filename.is_some()) {
+        return Ok(());
+    }
+    let shown = part
+        .headers
+        .get_first_value("Content-ID")
+        .is_some_and(|id| {
+            let id = id.trim().trim_matches(['<', '>']);
+            !id.is_empty() && html.contains(&format!("cid:{id}"))
+        });
+    if shown {
+        return Ok(());
+    }
+    out.push(crate::smtp::AttachmentInput {
+        filename: filename
+            .map(|name| decode_words(&format!(" {name}")))
+            .unwrap_or_else(|| "attachment".to_string()),
+        mime,
+        data: STANDARD.encode(part.get_body_raw()?),
+        ..Default::default()
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
 

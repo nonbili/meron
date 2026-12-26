@@ -1897,6 +1897,12 @@ export type MailSaveDraftParams = {
    */
   sign?: boolean | null
   attachments?: MailAttachmentParams[] | null
+  /**
+   * Keep the files of the saved draft this replaces, before any in
+   * `attachments`: for a caller that doesn't hold them itself. Images
+   * shown in the replaced text go with it.
+   */
+  keep_attachments?: boolean
 }
 
 /** `mail.send`: a message to send. */

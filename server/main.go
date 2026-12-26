@@ -81,6 +81,7 @@ func main() {
 	sweepMCP := func() {
 		if gateway.mcp != nil {
 			gateway.mcp.sessions.sweep()
+			gateway.sweepUploads()
 		}
 	}
 	sweepMCP()

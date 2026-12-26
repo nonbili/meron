@@ -425,6 +425,10 @@ drafts, sending and permanent deletion.
   with the credential as `Authorization: Bearer <credential>`. There is no
   OAuth sign-in, so a client must let its user set that header. Requests from
   web pages (with an `Origin`) are refused.
+- Files to attach to a draft are sent to `/mcp/uploads/<id>`, a one-time URL
+  the assistant gets from `create_upload`, without the credential. A proxy must
+  pass it on like `/mcp`, and take bodies of up to 50 MB there. The files count
+  among the user's composer uploads.
 - The tools and their behavior are the desktop app's, as [docs/mcp.md](../docs/mcp.md)
   describes them, but `open_message` and those that manage accounts, settings
   and mail rules: these aren't offered.

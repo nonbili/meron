@@ -190,6 +190,16 @@ impl AttachmentInput {
         Ok(self)
     }
 
+    /// How large its content is, a few bytes over at most.
+    pub(crate) fn size(&self) -> Result<u64> {
+        if self.path.is_empty() {
+            return Ok(self.data.len() as u64 / 4 * 3);
+        }
+        let file = std::fs::metadata(&self.path)
+            .with_context(|| format!("read attachment {:?}", self.filename))?;
+        Ok(file.len())
+    }
+
     fn content(&self) -> Result<Vec<u8>> {
         if !self.path.is_empty() {
             return std::fs::read(&self.path)

@@ -2349,6 +2349,13 @@ data class MailSaveDraftParams(
      */
     val sign: Boolean? = null,
     val attachments: List<MailAttachmentParams>? = null,
+    /**
+     * Keep the files of the saved draft this replaces, before any in
+     * `attachments`: for a caller that doesn't hold them itself. Images
+     * shown in the replaced text go with it.
+     */
+    @SerialName("keep_attachments")
+    val keepAttachments: Boolean = false,
 )
 
 /** `mail.send`: a message to send. */
