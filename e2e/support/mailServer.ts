@@ -34,11 +34,11 @@ export interface MailServer {
   smtpPort: number
 }
 
-function requireDocker() {
+export function requireDocker() {
   try {
     execFileSync('docker', ['version'], { stdio: 'ignore' })
   } catch {
-    throw new Error('e2e tests need Docker to run the mail server')
+    throw new Error('Docker is needed to run the mail server, and it is not reachable')
   }
 }
 

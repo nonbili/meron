@@ -12,11 +12,17 @@
 //   alice@mail.test / testpass, IMAP 127.0.0.1:1143, SMTP 127.0.0.1:1587,
 //   no encryption
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { withImap } from '../support/imap'
-import { TEST_PASSWORD, runMailServer, waitForMailServer, writeMailServerConfig } from '../support/mailServer'
+import {
+  TEST_PASSWORD,
+  requireDocker,
+  runMailServer,
+  waitForMailServer,
+  writeMailServerConfig,
+} from '../support/mailServer'
 import { ALICE, message, paragraphs } from '../support/messages'
 
 const CONTAINER = 'meron-dev-mail'
@@ -27,15 +33,20 @@ const FOLDERS = ['INBOX', 'Sent', 'Drafts', 'Archive', 'Junk', 'Trash']
 const ALICE_FROM = `Alice Brooks <${ALICE}>`
 const READ = ['\\Seen']
 
+// Mail to any other domain is accepted and dropped: nothing sent while trying
+// the app leaves the machine, and replies to the sample senders don't bounce.
+const POSTFIX_MAIN = `default_transport = discard:
+relay_transport = discard:
+`
+
+/** The container's state, or null when there is none. Throws if Docker fails. */
 function containerState(): string | null {
-  try {
-    return execFileSync('docker', ['inspect', '-f', '{{.State.Status}}', CONTAINER], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
-  } catch {
-    return null
-  }
+  const state = execFileSync(
+    'docker',
+    ['ps', '-a', '--filter', `name=^/${CONTAINER}$`, '--format', '{{.State}}'],
+    { encoding: 'utf8' },
+  ).trim()
+  return state || null
 }
 
 /** The settings stay where the container finds them after a reboot. */
@@ -44,17 +55,21 @@ const CONFIG_DIR = path.join(process.env.XDG_CACHE_HOME ?? path.join(homedir(), 
 function writeConfig(): string {
   mkdirSync(CONFIG_DIR, { recursive: true })
   writeMailServerConfig(CONFIG_DIR)
+  writeFileSync(path.join(CONFIG_DIR, 'postfix-main.cf'), POSTFIX_MAIN)
   return CONFIG_DIR
 }
 
 function start() {
   const state = containerState()
   if (state === 'running') return
+  // Also for an existing container: it reads the settings at every start, and
+  // the cache may have been cleared since the last one.
+  const config = writeConfig()
   if (state !== null) {
     execFileSync('docker', ['start', CONTAINER], { stdio: 'ignore' })
     return
   }
-  runMailServer(writeConfig(), IMAP_PORT, SMTP_PORT, [
+  runMailServer(config, IMAP_PORT, SMTP_PORT, [
     '--name',
     CONTAINER,
     '--restart',
@@ -64,8 +79,14 @@ function start() {
   ])
 }
 
-async function inboxCount(): Promise<number> {
-  return withImap(IMAP_PORT, ALICE, async (imap) => (await imap.search('INBOX', 'ALL')).length)
+/** Whether every seeded folder is empty: an inbox can be cleared by archiving. */
+async function mailboxEmpty(): Promise<boolean> {
+  return withImap(IMAP_PORT, ALICE, async (imap) => {
+    for (const folder of FOLDERS) {
+      if ((await imap.search(folder, 'ALL')).length > 0) return false
+    }
+    return true
+  })
 }
 
 async function emptyFolders() {
@@ -448,22 +469,22 @@ if (!import.meta.main) {
 } else if (command === undefined) {
   console.log(USAGE)
 } else if (command === 'stop') {
-  if (containerState() === 'running') execFileSync('docker', ['stop', CONTAINER], { stdio: 'ignore' })
+  requireDocker()
+  if (containerState() !== null) execFileSync('docker', ['stop', CONTAINER], { stdio: 'ignore' })
   console.log('Stopped. The mail is kept; `bun run dev:mail start` starts it again.')
 } else if (command === 'clean') {
+  requireDocker()
   if (containerState() !== null) execFileSync('docker', ['rm', '-f', CONTAINER], { stdio: 'ignore' })
-  try {
-    execFileSync('docker', ['volume', 'rm', `${CONTAINER}-data`], { stdio: 'ignore' })
-  } catch {
-    // There was no mail yet.
-  }
+  // -f: no error when there is no volume yet.
+  execFileSync('docker', ['volume', 'rm', '-f', `${CONTAINER}-data`], { stdio: 'ignore' })
   rmSync(CONFIG_DIR, { recursive: true, force: true })
   console.log('Removed the mail server with its mail. `bun run dev:mail start` makes a new one.')
 } else if (command === 'start' || command === 'reseed') {
+  requireDocker()
   start()
   await waitForMailServer(IMAP_PORT, SMTP_PORT)
   if (command === 'reseed') await emptyFolders()
-  if ((await inboxCount()) === 0) {
+  if (await mailboxEmpty()) {
     await seed()
     console.log('Seeded sample mail.')
   }
