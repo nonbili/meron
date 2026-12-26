@@ -232,20 +232,44 @@ pub async fn create_folder(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Va
             Box::pin(async move { imap::create_folder(session, &name).await })
         })
         .await?;
-    let mut folder = imap::Folder {
-        name,
-        display_name,
-        delimiter: None,
-        ..Default::default()
-    };
+    // The folder as the server has it: its delimiter, without which a later
+    // delete or rename would miss what is nested in it, and its name. It is
+    // made by now, so failing to list it fails nothing: the next folder sync
+    // fills that in.
+    let mut listed = engine
+        .with_read_session(&account, |session| Box::pin(imap::list_folders(session)))
+        .await
+        .unwrap_or_default();
+    let created = created_folder(&listed, &name).unwrap_or_else(|| {
+        listed.push(imap::Folder {
+            name,
+            display_name,
+            delimiter: None,
+            ..Default::default()
+        });
+        listed.len() - 1
+    });
     {
         let db = engine.db.lock().unwrap();
-        store::upsert_folders(&db, &account, std::slice::from_ref(&folder))?;
+        store::upsert_folders(&db, &account, &listed)?;
         // The role the next folder list will give it (the account's only
         // "Trash" is its Trash), so the client need not guess.
+        let folder = &mut listed[created];
         folder.role = store::folder_role(&db, &account, &folder.name)?;
     }
-    Ok(json!({ "folders": [folder] }))
+    Ok(json!({ "folders": [listed[created]] }))
+}
+
+/// Where in `listed`, the server's folders, is the one a CREATE of `name` made. A
+/// delimiter `name` ends in is no part of it (RFC 3501, 6.3.3).
+fn created_folder(listed: &[imap::Folder], name: &str) -> Option<usize> {
+    let exact = listed.iter().position(|folder| folder.name == name);
+    exact.or_else(|| {
+        listed.iter().position(|folder| {
+            let delimiter = folder.delimiter.as_deref().unwrap_or_default();
+            !delimiter.is_empty() && name.strip_suffix(delimiter) == Some(folder.name.as_str())
+        })
+    })
 }
 
 /// The folder name `p` asks for, as the user typed it (trimmed) and in the
@@ -785,6 +809,24 @@ fn local_starred_cards(engine: &Arc<Engine>, max: u32) -> Vec<mail_model::Thread
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_created_folder_is_found_as_the_server_lists_it() {
+        let folder = |name: &str, delimiter: Option<&str>| imap::Folder {
+            name: name.into(),
+            delimiter: delimiter.map(Into::into),
+            ..Default::default()
+        };
+        let listed = [
+            folder("Work", Some("/")),
+            folder("Work/Invoices", Some("/")),
+            folder("Flat", None),
+        ];
+        assert_eq!(created_folder(&listed, "Work/Invoices"), Some(1));
+        assert_eq!(created_folder(&listed, "Work/"), Some(0));
+        assert_eq!(created_folder(&listed, "Flat/"), None);
+        assert_eq!(created_folder(&listed, "Other"), None);
+    }
 
     /// A folder change answers with the store's rows, nulls and all.
     #[test]
