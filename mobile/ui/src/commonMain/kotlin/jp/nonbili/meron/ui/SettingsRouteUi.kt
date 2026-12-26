@@ -2,8 +2,13 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import jp.nonbili.meron.shared.nextPollIntervalMinutes
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -27,7 +32,15 @@ internal fun SettingsRouteContent(
 ) {
     with(state) {
         LaunchedEffect(Unit) { loadStorageUsage() }
+        var chatDialog by remember { mutableStateOf<ChatDialog?>(null) }
         SettingsScreen(
+            snackbarHost = { SnackbarHost(snackbarHost) },
+            chats = chats,
+            onChatDialog = { chatDialog = it },
+            onChatSignIn = ::openChatSignIn,
+            onPickChatWallpaper = ::pickChatWallpaper,
+            initialChatAccounts = chatAccountsSettingsTarget,
+            onConsumeInitialChatAccounts = { chatAccountsSettingsTarget = false },
             deviceSync = deviceSync,
             syncPage = { modifier -> DeviceSyncPage(this@with, modifier) },
             encryptionRevision = syncedEncryptionRevision,
@@ -335,6 +348,7 @@ internal fun SettingsRouteContent(
             onRestoreBackup = pickBackupFile,
             backupBusy = backupBusy,
         )
+        ChatDialogs(state, chatDialog) { chatDialog = it }
         backupPassphraseMode?.let { mode ->
             BackupPassphraseDialog(
                 mode = mode,

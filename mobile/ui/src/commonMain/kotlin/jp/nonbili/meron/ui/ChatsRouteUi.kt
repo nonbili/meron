@@ -114,6 +114,13 @@ internal fun ChatLoading(state: MeronMobileState) {
     LaunchedEffect(state.core, available) { if (available) state.chats.reload() }
 }
 
+/** Open the settings at the chat accounts. */
+internal fun MeronMobileState.openChatAccountSettings() {
+    chatAccountsSettingsTarget = true
+    previousTopScreen = screen
+    screen = Screen.Settings
+}
+
 /** The Chats route: the list, or the chat opened from it. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -217,7 +224,7 @@ private fun ChatsScreen(
                         IconButton(onClick = { onType("") }) {
                             Icon(Icons.Filled.Search, contentDescription = chatText("search"))
                         }
-                        if (!chats.archived) ChatsMenu(chats, onDialog)
+                        if (!chats.archived) ChatsMenu(chats, onOpenAccounts = state::openChatAccountSettings)
                     }
                 },
             )
@@ -276,7 +283,7 @@ private fun ChatsTitle(chats: ChatsState) {
 @Composable
 private fun ChatsMenu(
     chats: ChatsState,
-    onDialog: (ChatDialog) -> Unit,
+    onOpenAccounts: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
@@ -293,7 +300,7 @@ private fun ChatsMenu(
                 text = { Text(chatText("accounts")) },
                 onClick = {
                     open = false
-                    onDialog(ChatDialog.Accounts)
+                    onOpenAccounts()
                 },
             )
         }
