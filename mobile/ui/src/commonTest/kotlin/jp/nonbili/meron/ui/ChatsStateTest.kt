@@ -32,7 +32,7 @@ private const val TOTAL = 400L
 class ChatsStateTest {
     /** A chat 1 with messages up to [newest], one a second. */
     private class FakeCore : MeronCore {
-        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val calls = Recorded<Pair<String, JsonObject>>()
         var newest = TOTAL
         var unread = 0
         var fails = ""
@@ -49,7 +49,7 @@ class ChatsStateTest {
             payloadJson: String,
         ): String {
             val params = Json.parseToJsonElement(payloadJson).jsonObject
-            synchronizedAdd(command to params)
+            calls += command to params
             if (command == fails) return """{"error":{"message":"it broke"}}"""
             if (command == "chat.download" || command == "chat.list") gate?.await()
             val result =
@@ -87,10 +87,6 @@ class ChatsStateTest {
                     }
                 }
             return """{"ok":true,"result":$result}"""
-        }
-
-        private fun synchronizedAdd(call: Pair<String, JsonObject>) {
-            calls += call
         }
 
         private val chat get() = """{"account_id":"a","id":1,"kind":"group","title":"Friends","can_send":true,"joined":true,"unread":$unread}"""

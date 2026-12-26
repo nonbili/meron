@@ -233,7 +233,10 @@ internal fun MeronMobileState.openChatSignIn(service: String) {
 
 /** The add-account page for chats: a service, and then its questions. */
 @Composable
-internal fun ChatSignInPanel(state: MeronMobileState) {
+internal fun ChatSignInPanel(
+    state: MeronMobileState,
+    shown: Boolean,
+) {
     val chats = state.chats
     var round by remember { mutableStateOf(0) }
     val service = state.chatSignInService
@@ -285,7 +288,7 @@ internal fun ChatSignInPanel(state: MeronMobileState) {
                     signIn.start()
                     onDispose { signIn.close() }
                 }
-                SignInSteps(state, signIn) { round++ }
+                SignInSteps(state, signIn, shown) { round++ }
             }
         }
     }
@@ -346,6 +349,7 @@ private fun SignInNote(
 private fun SignInSteps(
     state: MeronMobileState,
     signIn: ChatSignIn,
+    shown: Boolean,
     onAgain: () -> Unit,
 ) {
     val step = signIn.step
@@ -408,7 +412,8 @@ private fun SignInSteps(
                     keyboardType = field.keyboard,
                     verbatim = true,
                     readOnly = signIn.busy,
-                    autoFocus = signIn.answered,
+                    // Not from another tab, whose field may be typed in.
+                    autoFocus = shown && signIn.answered,
                     onSubmit = submit,
                 )
             }

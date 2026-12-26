@@ -328,7 +328,7 @@ class ManagedGoogleAuthTest {
         private val failureMessage: String = OAUTH_FAILURE_MESSAGE,
         private val failureCommand: String = MobileCommand.Delete,
     ) : MeronCore {
-        val commands = mutableListOf<String>()
+        val commands = Recorded<String>()
 
         override suspend fun invoke(
             command: String,

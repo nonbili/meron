@@ -388,7 +388,7 @@ class TasksStateTest {
     }
 
     private class RecordingCore : MeronCore {
-        val commands = mutableListOf<String>()
+        val commands = Recorded<String>()
         var createdPayload = ""
         var setDonePayload = ""
         var mutedPayload = ""

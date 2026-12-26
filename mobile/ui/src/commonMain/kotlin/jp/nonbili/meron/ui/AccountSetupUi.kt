@@ -141,8 +141,9 @@ internal fun AddAccountScreen(
     onRssDisplayNameChange: (String) -> Unit,
     rssAccountAdding: Boolean,
     onAddRss: (RssFeedSettings?) -> Unit,
-    /** Signs in to a chat service, where there are any. */
-    chatPanel: (@Composable () -> Unit)? = null,
+    /** Signs in to a chat service, where there are any. Told whether it is the
+     *  page on screen, as it is kept while another is. */
+    chatPanel: (@Composable (shown: Boolean) -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
 ) {
     val sections =
@@ -298,7 +299,7 @@ internal fun AddAccountScreen(
                         }
 
                         AddAccountSection.Chat -> {
-                            item { chatPanel?.invoke() }
+                            item { chatPanel?.invoke(pagerState.currentPage == page) }
                         }
 
                         AddAccountSection.Rss -> {
@@ -578,7 +579,7 @@ internal fun SetupField(
                     ) {
                         val clipboardManager = LocalClipboardManager.current
                         if (value.isEmpty()) {
-                            IconButton(onClick = {
+                            IconButton(enabled = !readOnly, onClick = {
                                 val text = clipboardManager.getText()?.text.orEmpty()
                                 if (text.isNotEmpty()) {
                                     onChange(text)

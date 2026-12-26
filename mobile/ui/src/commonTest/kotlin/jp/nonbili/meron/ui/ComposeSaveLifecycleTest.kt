@@ -1817,9 +1817,9 @@ class ComposeSaveLifecycleTest {
         val secondSaveFinished = CompletableDeferred<Unit>()
         val sendFinished = CompletableDeferred<Unit>()
         val discardFinished = CompletableDeferred<Unit>()
-        val savedPayloads = mutableListOf<String>()
-        val sendPayloads = mutableListOf<String>()
-        val discardPayloads = mutableListOf<String>()
+        val savedPayloads = Recorded<String>()
+        val sendPayloads = Recorded<String>()
+        val discardPayloads = Recorded<String>()
         var saveFailuresLeft = 0
         var saveFailure = "save failed"
         val prefs = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
@@ -1832,7 +1832,7 @@ class ComposeSaveLifecycleTest {
         var discardFailuresLeft = 0
         var allocationFails = false
         var sendFails = false
-        val schedulePayloads = mutableListOf<String>()
+        val schedulePayloads = Recorded<String>()
         var scheduleFails = false
         var holdSchedule: CompletableDeferred<Unit>? = null
         var holdDiscard: CompletableDeferred<Unit>? = null
