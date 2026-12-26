@@ -927,6 +927,23 @@ internal fun MeronMobileState.addPasswordAccount() {
         status = coreUnavailableMessage
         return
     }
+    if (mailServersFixed) {
+        // The server knows its own mail servers, and refuses any other.
+        addPasswordAccount(
+            AddPasswordAccountParams(
+                email = email.trim(),
+                displayName = displayName.trim(),
+                senderName = senderName.trim(),
+                imapHost = "",
+                imapPort = 0,
+                smtpHost = "",
+                smtpPort = 0,
+                username = email.trim(),
+                password = password,
+            ),
+        )
+        return
+    }
     addPasswordAccount(
         AddPasswordAccountParams(
             email = email.trim(),
@@ -1053,6 +1070,7 @@ internal fun MeronMobileState.resetPasswordAccountForm() {
 }
 
 internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false) {
+    if (mailServersFixed) return
     val emailValue = email.trim()
     if (!emailValue.contains('@') || emailValue.endsWith('@')) {
         // Don't nag while the user is still typing the address.
@@ -1394,17 +1412,25 @@ internal fun MeronMobileState.saveAccountSettings(
     }
 }
 
-internal fun MeronMobileState.setAccountNavigationVisible(
-    account: AccountSummary,
+/** Give an account, of mail, feeds or chats, a row in the drawer or none. */
+internal fun MeronMobileState.setNavigationVisible(
+    accountId: String,
     visible: Boolean,
 ) {
     hiddenNavigationAccountIds =
         if (visible) {
-            hiddenNavigationAccountIds - account.id
+            hiddenNavigationAccountIds - accountId
         } else {
-            hiddenNavigationAccountIds + account.id
+            hiddenNavigationAccountIds + accountId
         }
     saveAppStringSet(prefs, HIDDEN_NAV_ACCOUNTS_PREF, hiddenNavigationAccountIds)
+}
+
+internal fun MeronMobileState.setAccountNavigationVisible(
+    account: AccountSummary,
+    visible: Boolean,
+) {
+    setNavigationVisible(account.id, visible)
     if (!visible && selectedCoreAccountId == account.id) {
         selectedCoreAccountId = UNIFIED_ACCOUNT_ID
         selectedCoreFolder = INBOX_FOLDER

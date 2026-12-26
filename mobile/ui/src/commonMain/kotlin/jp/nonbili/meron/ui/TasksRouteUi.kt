@@ -558,9 +558,8 @@ internal fun ViewsDrawer(
             },
             onAddAccount = {
                 resetPasswordAccountForm()
-                addSection = 0
                 previousTopScreen = screen
-                screen = Screen.AddAccount
+                showAddAccount(AddAccountSection.Mail)
                 scope.launch { drawerState.close() }
             },
             onOpenSettings = {

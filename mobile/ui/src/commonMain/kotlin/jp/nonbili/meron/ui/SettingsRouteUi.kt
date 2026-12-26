@@ -38,6 +38,7 @@ internal fun SettingsRouteContent(
             chats = chats,
             onChatDialog = { chatDialog = it },
             onChatSignIn = ::openChatSignIn,
+            onChatNavigationChange = ::setNavigationVisible,
             onPickChatWallpaper = ::pickChatWallpaper,
             initialChatAccounts = chatAccountsSettingsTarget,
             onConsumeInitialChatAccounts = { chatAccountsSettingsTarget = false },
@@ -73,15 +74,13 @@ internal fun SettingsRouteContent(
             onCreateKanbanBoard = ::createKanbanBoard,
             onAddMailAccount = {
                 resetPasswordAccountForm()
-                addSection = 0
                 previousTopScreen = Screen.Settings
-                screen = Screen.AddAccount
+                showAddAccount(AddAccountSection.Mail)
             },
             onAddFeedAccount = {
                 resetPasswordAccountForm()
-                addSection = 1
                 previousTopScreen = Screen.Settings
-                screen = Screen.AddAccount
+                showAddAccount(AddAccountSection.Rss)
             },
             onSaveAccountSettings = {
                 account,

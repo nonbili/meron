@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -32,9 +33,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val POLL_MS = 1_000L
-
-/** The chat page among those for adding an account (`addSection`). */
-internal const val CHAT_SECTION = 2
 
 /** A server keeps chats only where its administrator offers it. */
 internal val MeronMobileState.chatsAvailable get() = core.remote == null || serverChatsOffered
@@ -178,12 +176,24 @@ internal class ChatSignIn(
     }
 }
 
-/** Open the page that signs in to a chat account. */
-internal fun MeronMobileState.openChatSignIn(service: String) {
-    chatSignInService = service
-    addSection = CHAT_SECTION
-    previousTopScreen = screen
+/** Open the page that adds an account. A chat service picked there earlier is
+ *  forgotten, as its page starts to sign in to it; one given in [chatService]
+ *  is to be signed in to again. */
+internal fun MeronMobileState.showAddAccount(
+    section: AddAccountSection,
+    chatService: String = "",
+) {
+    chatSignInService = chatService
+    chatSigningInAgain = chatService.isNotEmpty()
+    addSection = section
     screen = Screen.AddAccount
+}
+
+/** Open the page that signs in again to a chat account on [service], or with
+ *  an empty one adds an account. */
+internal fun MeronMobileState.openChatSignIn(service: String) {
+    previousTopScreen = screen
+    showAddAccount(AddAccountSection.Chat, service)
 }
 
 /** The add-account page for chats: a service, and then its questions. */
@@ -193,15 +203,25 @@ internal fun ChatSignInPanel(state: MeronMobileState) {
     var round by remember { mutableStateOf(0) }
     val service = state.chatSignInService
     SetupCard(title = "") {
-        Text(chatText("pickService"), style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            chats.services.forEach { one ->
-                FilterChip(
-                    selected = one == service,
-                    onClick = { state.chatSignInService = one },
-                    label = { Text(serviceName(one)) },
-                    leadingIcon = { ServiceIcon(one, 18.dp) },
-                )
+        if (state.chatSigningInAgain) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ServiceIcon(service, 24.dp)
+                Text(serviceName(service), style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Text(chatText("pickService"), style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                chats.services.forEach { one ->
+                    FilterChip(
+                        selected = one == service,
+                        onClick = { state.chatSignInService = one },
+                        label = { Text(serviceName(one)) },
+                        leadingIcon = { ServiceIcon(one, 18.dp) },
+                    )
+                }
             }
         }
         if (service in chats.services) {

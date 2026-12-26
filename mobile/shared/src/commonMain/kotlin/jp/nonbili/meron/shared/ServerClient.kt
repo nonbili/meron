@@ -253,7 +253,7 @@ class RemoteMeronCore(
     private val base = normalizeServerUrl(baseUrl)
     private var nextId = 1L
     private val eventStream = RemoteEventStream()
-    private var commands: Set<String>? = null
+    private var info: ServerInfo? = null
 
     override val remote: RemoteMeronCore get() = this
 
@@ -269,13 +269,11 @@ class RemoteMeronCore(
         return known == null || serverCommand(command) in known
     }
 
-    private suspend fun knownCommands(): Set<String>? =
-        commands ?: try {
-            ServerApi(base, transport)
-                .info()
-                .commands
-                .toSet()
-                .also { commands = it }
+    private suspend fun knownCommands(): List<String>? = knownInfo()?.commands
+
+    private suspend fun knownInfo(): ServerInfo? =
+        info ?: try {
+            ServerApi(base, transport).info().also { info = it }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -285,6 +283,11 @@ class RemoteMeronCore(
     /** Whether the server keeps chat accounts for its users; null when it
      *  can't be asked now. */
     suspend fun offersChat(): Boolean? = knownCommands()?.contains("chat.accounts")
+
+    /** Whether mailboxes are on the server's own mail servers only: there is
+     *  no provider to sign in to and no server to name. Null when it can't be
+     *  asked now. */
+    suspend fun mailServersFixed(): Boolean? = knownInfo()?.let { !it.mailboxesAnywhere }
 
     /** Whether the server sends mail later for this user: it may be off for
      *  them alone. When it doesn't say, scheduling is tried. */

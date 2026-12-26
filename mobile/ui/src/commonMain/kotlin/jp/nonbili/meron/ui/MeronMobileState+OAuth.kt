@@ -432,9 +432,8 @@ internal fun MeronMobileState.handleOAuthCallback(rawUrl: String) {
         if (result != null) {
             Log.i("Meron.OAuth", "callback parsed provider=$oauthProvider codeLength=${result.code.length}")
             oauthAuthorizationCode = result.code
-            addSection = 0
             passwordServerSettingsOpen = false
-            screen = Screen.AddAccount
+            showAddAccount(AddAccountSection.Mail)
             status = trs("accounts.oauth.finishingSignIn")
             clearPendingOAuthFlow(prefs)
             exchangeOAuthCode()

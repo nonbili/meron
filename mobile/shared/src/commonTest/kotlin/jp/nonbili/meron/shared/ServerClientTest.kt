@@ -93,6 +93,18 @@ class ServerClientTest {
     }
 
     @Test
+    fun asksWhereMailboxesMayBe() {
+        val transport = FakeTransport()
+        val url = "https://example.org/api/info"
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        assertEquals(null, runServer { core.mailServersFixed() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"mailbox_hosts":"configured"}""")
+        assertEquals(true, runServer { core.mailServersFixed() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"mailbox_hosts":"any"}""")
+        assertEquals(false, runServer { RemoteMeronCore("https://example.org", "t0k", transport).mailServersFixed() })
+    }
+
+    @Test
     fun normalizesServerUrls() {
         assertEquals("https://mail.example.org", normalizeServerUrl(" mail.example.org/ "))
         assertEquals("http://192.168.1.2:8090", normalizeServerUrl("http://192.168.1.2:8090"))

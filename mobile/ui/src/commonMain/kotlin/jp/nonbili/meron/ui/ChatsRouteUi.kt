@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -88,18 +89,20 @@ private val Chat.badge get() = if (invited) 1 else unread
 
 private const val SERVER_RETRY_MS = 30_000L
 
-/** Reads the chats once there may be any; from then on the core's events do
- *  (CoreEventSubscription). */
+/** Asks a server what it offers, and reads the chats once there may be any;
+ *  from then on the core's events do (CoreEventSubscription). */
 @Composable
 internal fun ChatLoading(state: MeronMobileState) {
     val remote = state.core.remote
     LaunchedEffect(state.core, state.coreLoaded) {
         state.serverChatsOffered = false
+        state.mailServersFixed = false
         if (!state.coreLoaded || remote == null) return@LaunchedEffect
         while (true) {
             val offered = withContext(ioDispatcher) { remote.offersChat() }
             if (offered != null) {
                 state.serverChatsOffered = offered
+                state.mailServersFixed = remote.mailServersFixed() == true
                 break
             }
             delay(SERVER_RETRY_MS)
@@ -663,33 +666,72 @@ private fun HitRow(
     }
 }
 
-/** The drawer's row for chats; nothing without an account. */
+/** The drawer's rows for chats; none without an account. */
 internal class DrawerChats(
+    /** Whether there is a row for everybody's chats. */
+    val showsAll: Boolean,
     val unread: Long,
-    val onSelect: () -> Unit,
+    /** Those with a row of their own. */
+    val accounts: List<ChatAccount>,
+    /** The account whose chats are listed, or empty. */
+    val listed: String,
+    /** Lists an account's chats, or with an empty id everybody's. */
+    val onSelect: (accountId: String) -> Unit,
 )
+
+/** Whether a row for all chats has a use: with several accounts, or where one
+ *  has no row of its own. As on the desktop's rail. */
+internal fun offersAllChats(
+    accounts: List<ChatAccount>,
+    hidden: Set<String>,
+): Boolean = accounts.size > 1 || accounts.any { it.id in hidden }
 
 internal fun MeronMobileState.drawerChats(drawerState: DrawerState): DrawerChats? {
     if (chats.accounts.isEmpty()) return null
-    return DrawerChats(chats.unread) {
+    return DrawerChats(
+        showsAll = offersAllChats(chats.accounts, hiddenNavigationAccountIds),
+        unread = chats.unread,
+        accounts = chats.accounts.filterNot { it.id in hiddenNavigationAccountIds },
+        listed = chats.listedAccount?.id.orEmpty(),
+    ) { accountId ->
+        chats.showAccount(accountId)
         screen = Screen.Chats
         scope.launch { drawerState.close() }
     }
 }
 
-@Composable
-internal fun DrawerChatsRow(
+internal fun LazyListScope.drawerChatRows(
     chats: DrawerChats,
-    selected: Boolean,
+    onChats: Boolean,
     showUnreadBadges: Boolean,
     colors: ChatColors,
 ) {
-    SidebarRow(
-        selected = selected,
-        chat = colors,
-        onClick = chats.onSelect,
-        leading = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(20.dp)) },
-        title = chatText("title"),
-        trailing = chats.unread.takeIf { showUnreadBadges && it > 0 }?.toString(),
-    )
+    if (chats.showsAll) {
+        item {
+            SidebarRow(
+                // Also for an account without a row of its own.
+                selected = onChats && chats.accounts.none { it.id == chats.listed },
+                chat = colors,
+                onClick = { chats.onSelect("") },
+                leading = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                title = chatText("title"),
+                trailing = chats.unread.takeIf { showUnreadBadges && it > 0 }?.toString(),
+            )
+        }
+    }
+    items(chats.accounts, key = { "chat:${it.id}" }) { account ->
+        SidebarRow(
+            selected = onChats && account.id == chats.listed,
+            chat = colors,
+            onClick = { chats.onSelect(account.id) },
+            leading = { ServiceBadgedAvatar(account, 24.dp, badge = 12.dp) },
+            title = account.name,
+            trailing =
+                if (account.signedOut || account.problem.isNotEmpty()) {
+                    "!"
+                } else {
+                    account.unread.takeIf { showUnreadBadges && it > 0 }?.toString()
+                },
+        )
+    }
 }

@@ -398,7 +398,7 @@ internal fun MailDrawer(
                         )
                     }
                 }
-                chats?.let { item { DrawerChatsRow(it, currentScreen == Screen.Chats, showUnreadBadges, chat) } }
+                chats?.let { drawerChatRows(it, currentScreen == Screen.Chats, showUnreadBadges, chat) }
                 onOpenScheduled?.let { open ->
                     item {
                         SidebarRow(

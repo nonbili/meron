@@ -144,6 +144,7 @@ internal fun SettingsScreen(
     chats: ChatsState,
     onChatDialog: (ChatDialog) -> Unit,
     onChatSignIn: (service: String) -> Unit,
+    onChatNavigationChange: (accountId: String, visible: Boolean) -> Unit,
     onPickChatWallpaper: (accountId: String) -> Unit,
     /** Whether to show the chat accounts first. */
     initialChatAccounts: Boolean,
@@ -739,6 +740,8 @@ internal fun SettingsScreen(
                     ChatAccountSettingsPage(
                         chats = chats,
                         account = account,
+                        showInNavigation = account.id !in hiddenNavigationAccountIds,
+                        onShowInNavigationChange = { onChatNavigationChange(account.id, it) },
                         onSignIn = onChatSignIn,
                         onOpenWallpaper = { settingsNavController.navigate(SettingsRoutes.ChatAccountWallpaper) },
                         onDialog = onChatDialog,
@@ -877,6 +880,7 @@ internal fun SettingsScreen(
                         )
                     }
                     section(tr("settings.sections.kanbanBoards"))
+                    if (kanbanBoards.isEmpty()) item { SettingsEmptyLabel(tr("settings.sections.noBoards")) }
                     items(kanbanBoards, key = { it.id }) { board ->
                         SettingsRow(
                             icon = Icons.Filled.ViewKanban,
@@ -892,7 +896,7 @@ internal fun SettingsScreen(
                     item {
                         SettingsRow(
                             icon = Icons.Filled.Add,
-                            title = tr("settings.kanban.newBoard"),
+                            title = tr("kanban.actions.addBoard"),
                             subtitle = null,
                             onClick = {
                                 selectedSettingsBoardId = onCreateKanbanBoard()
@@ -928,12 +932,12 @@ internal fun SettingsScreen(
                         chatAccountsIndex[0] = entries.size
                         ChatAccountsSection(
                             accounts = chatAccounts,
-                            services = chatServices,
+                            canAdd = chatServices.isNotEmpty(),
                             onOpen = {
                                 selectedChatAccountId = it
                                 settingsNavController.navigate(SettingsRoutes.ChatAccount)
                             },
-                            onSignIn = onChatSignIn,
+                            onAdd = { onChatSignIn("") },
                         )
                     }
                     section(tr("settings.sections.feedAccounts"))

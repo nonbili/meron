@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
@@ -39,13 +40,14 @@ internal val ChatAccount?.wallpaperUrl: String
     get() = (this?.wallpaper as? ChatWallpaper.Custom)?.url.orEmpty()
 
 @Composable
-private fun ServiceBadgedAvatar(
+internal fun ServiceBadgedAvatar(
     account: ChatAccount,
     size: Dp,
+    badge: Dp = 16.dp,
 ) {
     Box {
         ChatAvatar(account.name, account.avatar, size)
-        Box(Modifier.align(Alignment.BottomEnd)) { ServiceIcon(account.service, 16.dp) }
+        Box(Modifier.align(Alignment.BottomEnd)) { ServiceIcon(account.service, badge) }
     }
 }
 
@@ -59,9 +61,9 @@ private fun problemOf(account: ChatAccount): String = if (account.signedOut) cha
 @Composable
 internal fun SettingsListScope.ChatAccountsSection(
     accounts: List<ChatAccount>,
-    services: List<String>,
+    canAdd: Boolean,
     onOpen: (String) -> Unit,
-    onSignIn: (service: String) -> Unit,
+    onAdd: () -> Unit,
 ) {
     section(chatText("accounts"))
     if (accounts.isEmpty()) item { SettingsEmptyLabel(chatText("noAccounts")) }
@@ -94,12 +96,14 @@ internal fun SettingsListScope.ChatAccountsSection(
                 },
         )
     }
-    items(services, key = { "chat-add:$it" }) { service ->
-        SettingsRow(
-            icon = Icons.Filled.Add,
-            title = chatText("addAccount", "service" to serviceName(service)),
-            onClick = { onSignIn(service) },
-        )
+    if (canAdd) {
+        item {
+            SettingsRow(
+                icon = Icons.Filled.Add,
+                title = chatText("addAccount"),
+                onClick = onAdd,
+            )
+        }
     }
 }
 
@@ -108,6 +112,8 @@ internal fun SettingsListScope.ChatAccountsSection(
 internal fun ChatAccountSettingsPage(
     chats: ChatsState,
     account: ChatAccount,
+    showInNavigation: Boolean,
+    onShowInNavigationChange: (Boolean) -> Unit,
     onSignIn: (service: String) -> Unit,
     onOpenWallpaper: () -> Unit,
     onDialog: (ChatDialog) -> Unit,
@@ -137,6 +143,16 @@ internal fun ChatAccountSettingsPage(
                 onClick = onOpenWallpaper,
                 trailing = { WallpaperRowPreview(account.wallpaperPreset, account.wallpaperUrl) },
             )
+        }
+
+        section(tr("settings.account.visibility"))
+        item {
+            SettingsToggleRow(
+                icon = Icons.Filled.Visibility,
+                title = tr("settings.account.showInSideNav"),
+                hint = tr("settings.account.showInSideNavHint"),
+                checked = showInNavigation,
+            ) { onShowInNavigationChange(!showInNavigation) }
         }
 
         section(tr("settings.account.notificationsSync"))

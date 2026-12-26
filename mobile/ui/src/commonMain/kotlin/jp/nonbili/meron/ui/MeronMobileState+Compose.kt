@@ -1549,7 +1549,6 @@ internal fun MeronMobileState.reconnectAccount(account: AccountSummary) {
     val isOAuth = account.authType == "oauth" || account.provider == "gmail" || account.provider == "outlook"
     when {
         accountSummaryIsRss(account) -> {
-            addSection = 1
             passwordServerSettingsOpen = false
         }
 
@@ -1557,7 +1556,7 @@ internal fun MeronMobileState.reconnectAccount(account: AccountSummary) {
             oauthEmail = account.email
             if (account.provider == "gmail" || account.provider == "outlook") oauthProvider = account.provider
             oauthAuthorizationCode = ""
-            addSection = 0
+            addSection = AddAccountSection.Mail
             passwordServerSettingsOpen = false
             errorBanner = null
             if (signInThroughServer(oauthProvider, reconnect = account.id)) return
@@ -1602,11 +1601,10 @@ internal fun MeronMobileState.reconnectAccount(account: AccountSummary) {
                 }
             smtpSecurityTouched =
                 account.smtpPort > 0 && smtpSecurity != mailSecurityForPort(account.smtpPort)
-            addSection = 0
             passwordServerSettingsOpen = true
         }
     }
     errorBanner = null
     previousTopScreen = if (screen == Screen.Kanban) screen else Screen.Mail
-    screen = Screen.AddAccount
+    showAddAccount(if (accountSummaryIsRss(account)) AddAccountSection.Rss else AddAccountSection.Mail)
 }

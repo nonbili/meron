@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -78,6 +79,10 @@ import jp.nonbili.meron.ui.resources.Res
 import jp.nonbili.meron.ui.resources.ic_google_g
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
+import kotlin.math.abs
+
+/** The pages for adding an account, in the order of the desktop's tabs. */
+internal enum class AddAccountSection { Mail, Chat, Rss }
 
 internal enum class MailSecurity {
     TLS,
@@ -89,9 +94,13 @@ internal enum class MailSecurity {
 @Composable
 internal fun AddAccountScreen(
     onBack: () -> Unit,
-    initialSection: Int,
+    initialSection: AddAccountSection,
     /** The form is fixing an existing account's credentials, not adding one. */
     reconnecting: Boolean,
+    /** The same for a chat account: there is nothing else to pick. */
+    signingInAgain: Boolean,
+    /** Mailboxes are on a Meron server's own mail servers only. */
+    mailServersFixed: Boolean,
     displayName: String,
     onDisplayNameChange: (String) -> Unit,
     senderName: String,
@@ -133,25 +142,19 @@ internal fun AddAccountScreen(
     chatPanel: (@Composable () -> Unit)? = null,
     snackbarHost: @Composable () -> Unit = {},
 ) {
-    // Mail (a provider's sign-in, or an address and password), RSS and chat.
-    val pagerState = rememberPagerState(initialPage = initialSection) { if (chatPanel == null) 2 else 3 }
-    val coroutineScope = rememberCoroutineScope()
+    val sections =
+        if (signingInAgain) {
+            listOf(AddAccountSection.Chat)
+        } else {
+            AddAccountSection.entries.filter { it != AddAccountSection.Chat || chatPanel != null }
+        }
+    val initialPage = sections.indexOf(initialSection).coerceAtLeast(0)
+    val currentSections by rememberUpdatedState(sections)
+    val pagerState = rememberPagerState(initialPage = initialPage) { currentSections.size }
     var feedSettings by remember { mutableStateOf(RssFeedSettings()) }
-    val tabs =
-        listOfNotNull(
-            tr("accounts.setup.mailTab"),
-            tr("accounts.setup.rssTab"),
-            chatPanel?.let { chatText("tab") },
-        )
-    val icons =
-        listOf(
-            Icons.Default.Email,
-            Icons.Default.RssFeed,
-            Icons.AutoMirrored.Filled.Chat,
-        )
 
     LaunchedEffect(initialSection) {
-        pagerState.scrollToPage(initialSection)
+        pagerState.scrollToPage(initialPage)
     }
 
     Scaffold(
@@ -161,7 +164,13 @@ internal fun AddAccountScreen(
             TopAppBar(
                 colors = canvasAppBarColors(),
                 title = {
-                    Text(tr(if (reconnecting) "accounts.actions.reconnectAccountTitle" else "accounts.actions.addAccount"))
+                    Text(
+                        when {
+                            signingInAgain -> chatText("signInAgain")
+                            reconnecting -> tr("accounts.actions.reconnectAccountTitle")
+                            else -> tr("accounts.actions.addAccount")
+                        },
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -178,29 +187,14 @@ internal fun AddAccountScreen(
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding),
         ) {
-            SecondaryTabRow(
-                selectedTabIndex = pagerState.currentPage,
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = MaterialTheme.colorScheme.background,
-            ) {
-                tabs.forEachIndexed { index, label ->
-                    LeadingIconTab(
-                        selected = pagerState.currentPage == index,
-                        onClick = {
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(index)
-                            }
-                        },
-                        text = { Text(label, maxLines = 1) },
-                        icon = { Icon(icons[index], contentDescription = label) },
-                        selectedContentColor = MaterialTheme.colorScheme.onSurface,
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            if (sections.size > 1) {
+                AddAccountTabs(sections, pagerState)
             }
 
             HorizontalPager(
                 state = pagerState,
+                // A server may say late that it has chats: stay on the same page.
+                key = { sections[it] },
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -214,41 +208,43 @@ internal fun AddAccountScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    when (page) {
-                        0 -> {
-                            item {
-                                SetupCard(title = "") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            OAuthSignInButton(
-                                                label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.googleName")),
-                                                provider = "google",
-                                                onClick = onConnectGoogleDeviceAccount,
-                                            )
-                                            // The Google button picks one of the device's
-                                            // accounts; this keeps the mailbox off the device.
-                                            if (onConnectGoogleInBrowser != null) {
-                                                TextButton(onClick = onConnectGoogleInBrowser) {
-                                                    Text(tr("accounts.oauth.signInWithBrowser"))
+                    when (sections[page]) {
+                        AddAccountSection.Mail -> {
+                            if (!mailServersFixed) {
+                                item {
+                                    SetupCard(title = "") {
+                                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                OAuthSignInButton(
+                                                    label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.googleName")),
+                                                    provider = "google",
+                                                    onClick = onConnectGoogleDeviceAccount,
+                                                )
+                                                // The Google button picks one of the device's
+                                                // accounts; this keeps the mailbox off the device.
+                                                if (onConnectGoogleInBrowser != null) {
+                                                    TextButton(onClick = onConnectGoogleInBrowser) {
+                                                        Text(tr("accounts.oauth.signInWithBrowser"))
+                                                    }
                                                 }
                                             }
+                                            OAuthSignInButton(
+                                                label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.outlookName")),
+                                                provider = "outlook",
+                                                onClick = onLaunchOAuth,
+                                            )
                                         }
-                                        OAuthSignInButton(
-                                            label = trf("accounts.oauth.signInWithProvider", tr("accounts.providers.outlookName")),
-                                            provider = "outlook",
-                                            onClick = onLaunchOAuth,
-                                        )
-                                    }
-                                    if (oauthAuthorizationCode.isNotBlank()) {
-                                        Text(
-                                            tr("accounts.oauth.finishingSignIn"),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
+                                        if (oauthAuthorizationCode.isNotBlank()) {
+                                            Text(
+                                                tr("accounts.oauth.finishingSignIn"),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
                                     }
                                 }
+                                item { OrDivider() }
                             }
-                            item { OrDivider() }
                             item {
                                 // What signs in first, as on desktop; the name only
                                 // Meron shows waits with the server settings.
@@ -256,8 +252,10 @@ internal fun AddAccountScreen(
                                     SetupField(email, onEmailChange, tr("accounts.fields.emailAddress"), onFocusLost = onEmailBlur)
                                     SetupField(password, onPasswordChange, tr("accounts.fields.password"), isPassword = true)
                                     SetupField(senderName, onSenderNameChange, tr("accounts.fields.senderNameOutgoing"))
-                                    OutlinedButton(onClick = onAutodiscover, modifier = Modifier.fillMaxWidth()) {
-                                        Text(tr("mobile.accounts.findMailSettings"))
+                                    if (!mailServersFixed) {
+                                        OutlinedButton(onClick = onAutodiscover, modifier = Modifier.fillMaxWidth()) {
+                                            Text(tr("mobile.accounts.findMailSettings"))
+                                        }
                                     }
                                     TextButton(
                                         onClick = { onServerSettingsOpenChange(!serverSettingsOpen) },
@@ -267,21 +265,24 @@ internal fun AddAccountScreen(
                                     }
                                     if (serverSettingsOpen) {
                                         SetupField(displayName, onDisplayNameChange, tr("accounts.fields.displayNameMeronOnly"))
-                                        SetupField(username, onUsernameChange, tr("accounts.fields.username"))
-                                        SetupField(host, onHostChange, tr("accounts.fields.imapHost"))
-                                        SetupField(imapPort, onImapPortChange, tr("accounts.fields.imapPort"))
-                                        MailSecuritySelector(
-                                            label = tr("accounts.fields.imapSecurity"),
-                                            security = imapSecurity,
-                                            onSecurityChange = onImapSecurityChange,
-                                        )
-                                        SetupField(smtpHost, onSmtpHostChange, tr("accounts.fields.smtpHost"))
-                                        SetupField(smtpPort, onSmtpPortChange, tr("accounts.fields.smtpPort"))
-                                        MailSecuritySelector(
-                                            label = tr("accounts.fields.smtpSecurity"),
-                                            security = smtpSecurity,
-                                            onSecurityChange = onSmtpSecurityChange,
-                                        )
+                                        // The server's own mail servers: it says which.
+                                        if (!mailServersFixed) {
+                                            SetupField(username, onUsernameChange, tr("accounts.fields.username"))
+                                            SetupField(host, onHostChange, tr("accounts.fields.imapHost"))
+                                            SetupField(imapPort, onImapPortChange, tr("accounts.fields.imapPort"))
+                                            MailSecuritySelector(
+                                                label = tr("accounts.fields.imapSecurity"),
+                                                security = imapSecurity,
+                                                onSecurityChange = onImapSecurityChange,
+                                            )
+                                            SetupField(smtpHost, onSmtpHostChange, tr("accounts.fields.smtpHost"))
+                                            SetupField(smtpPort, onSmtpPortChange, tr("accounts.fields.smtpPort"))
+                                            MailSecuritySelector(
+                                                label = tr("accounts.fields.smtpSecurity"),
+                                                security = smtpSecurity,
+                                                onSecurityChange = onSmtpSecurityChange,
+                                            )
+                                        }
                                     }
                                     Button(onClick = onAddPassword, modifier = Modifier.fillMaxWidth()) {
                                         Text(tr(if (reconnecting) "accounts.actions.reconnectAccount" else "accounts.actions.addAccount"))
@@ -290,11 +291,11 @@ internal fun AddAccountScreen(
                             }
                         }
 
-                        CHAT_SECTION -> {
+                        AddAccountSection.Chat -> {
                             item { chatPanel?.invoke() }
                         }
 
-                        else -> {
+                        AddAccountSection.Rss -> {
                             item {
                                 SetupCard(title = "") {
                                     SetupField(rssDisplayName, onRssDisplayNameChange, tr("accounts.fields.accountName"))
@@ -328,6 +329,46 @@ internal fun AddAccountScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddAccountTabs(
+    sections: List<AddAccountSection>,
+    pagerState: PagerState,
+) {
+    val coroutineScope = rememberCoroutineScope()
+    SecondaryTabRow(
+        selectedTabIndex = pagerState.currentPage,
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.background,
+    ) {
+        sections.forEachIndexed { index, section ->
+            val (label, icon) =
+                when (section) {
+                    AddAccountSection.Mail -> tr("accounts.setup.mailTab") to Icons.Default.Email
+                    AddAccountSection.Chat -> chatText("tab") to Icons.AutoMirrored.Filled.Chat
+                    AddAccountSection.Rss -> tr("accounts.setup.rssTab") to Icons.Default.RssFeed
+                }
+            LeadingIconTab(
+                selected = pagerState.currentPage == index,
+                onClick = {
+                    coroutineScope.launch {
+                        // Not over the chat page, which would start signing in.
+                        if (abs(index - pagerState.currentPage) > 1) {
+                            pagerState.scrollToPage(index)
+                        } else {
+                            pagerState.animateScrollToPage(index)
+                        }
+                    }
+                },
+                text = { Text(label, maxLines = 1) },
+                icon = { Icon(icon, contentDescription = label) },
+                selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

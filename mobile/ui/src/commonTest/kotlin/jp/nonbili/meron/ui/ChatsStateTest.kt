@@ -6,6 +6,7 @@ import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.protocol.Chat
+import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatHit
 import jp.nonbili.meron.shared.protocol.ChatMedia
 import kotlinx.coroutines.CompletableDeferred
@@ -453,5 +454,13 @@ class ChatsStateTest {
         assertEquals(0, Chat(unread = 4, muted = true).news)
         assertEquals(1, Chat(unread = 4, unreadMentions = 1, mentionsOnly = true).news)
         assertEquals(4, Chat(unread = 4).news)
+    }
+
+    @Test
+    fun offersAllChatsWhereAnAccountHasNoRow() {
+        val one = ChatAccount(id = "a")
+        assertEquals(false, offersAllChats(listOf(one), emptySet()))
+        assertEquals(true, offersAllChats(listOf(one), setOf("a")))
+        assertEquals(true, offersAllChats(listOf(one, ChatAccount(id = "b")), emptySet()))
     }
 }

@@ -26,6 +26,8 @@ internal fun AddAccountRouteContent(
             // Reconnect pre-fills the address of an account core can no
             // longer sign in to; any other address is a new account.
             reconnecting = coreAccounts.any { it.needsReconnect && it.email.equals(email.trim(), ignoreCase = true) },
+            signingInAgain = chatSigningInAgain,
+            mailServersFixed = mailServersFixed,
             displayName = displayName,
             onDisplayNameChange = { displayName = it },
             senderName = senderName,

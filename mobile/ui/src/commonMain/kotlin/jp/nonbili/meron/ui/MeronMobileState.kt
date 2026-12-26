@@ -95,6 +95,9 @@ internal class MeronMobileState(
 
     /** The service picked to sign in to for chats, or empty. */
     var chatSignInService by mutableStateOf("")
+
+    /** Whether that is for an account already here, so not to be picked anew. */
+    var chatSigningInAgain by mutableStateOf(false)
     var syncedSettingsRevision by mutableStateOf(0)
 
     /** A server's settings reload waits for its turn: news of more writes
@@ -665,7 +668,7 @@ internal class MeronMobileState(
     // that one rather than whatever the composer holds by then.
     var pendingComposeSend: PendingComposeSend? = null
     var pendingQuickReplySend: PendingQuickReplySend? = null
-    var addSection by mutableStateOf(0)
+    var addSection by mutableStateOf(AddAccountSection.Mail)
     var notificationPermissionGranted by mutableStateOf(mobileHost.notificationsEnabled())
     var notificationBannerDismissed by mutableStateOf(loadAppBoolean(prefs, NOTIFICATION_BANNER_DISMISSED_PREF, false))
     var accountsLoading by mutableStateOf(false)
@@ -691,6 +694,9 @@ internal class MeronMobileState(
 
     // Whether the open profile's server keeps chats.
     var serverChatsOffered by mutableStateOf(false)
+
+    // Whether mailboxes are on that server's own mail servers only.
+    var mailServersFixed by mutableStateOf(false)
 
     // The queue, read again on each scheduled.changed: the drawer shows its row
     // only while this holds something, and the Scheduled screen lists it.

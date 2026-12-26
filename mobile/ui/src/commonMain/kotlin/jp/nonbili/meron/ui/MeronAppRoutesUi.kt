@@ -280,9 +280,8 @@ internal fun KanbanRouteContent(
                     },
                     onAddAccount = {
                         resetPasswordAccountForm()
-                        addSection = 0
                         previousTopScreen = Screen.Kanban
-                        screen = Screen.AddAccount
+                        showAddAccount(AddAccountSection.Mail)
                         scope.launch { drawerState.close() }
                     },
                     onOpenSettings = {
@@ -904,9 +903,8 @@ private fun MeronMobileState.MailRouteDrawer(
         },
         onAddAccount = {
             resetPasswordAccountForm()
-            addSection = 0
             previousTopScreen = screen
-            screen = Screen.AddAccount
+            showAddAccount(AddAccountSection.Mail)
             scope.launch { drawerState.close() }
         },
         onOpenSettings = {
@@ -1817,8 +1815,7 @@ private fun MeronMobileState.MailRouteList(
                     actionLabel = tr("accounts.actions.addAccount"),
                     onAction = {
                         resetPasswordAccountForm()
-                        addSection = 0
-                        screen = Screen.AddAccount
+                        showAddAccount(AddAccountSection.Mail)
                     },
                 )
             }
