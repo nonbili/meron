@@ -295,6 +295,7 @@ private fun MeronMobileScreenContent(
         val contactsState = rememberContactsScreenState(core)
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
+            LocalChats provides chats,
             LocalShowMessageSource provides ::showMessageSource,
             LocalReactToMessage provides { message, emoji -> reactToMessage(message, emoji) },
             LocalShowEmojiPicker provides { message -> emojiPickerMessage = message },
@@ -336,7 +337,10 @@ private fun MeronMobileScreenContent(
                     pendingRoute = targetRoute
                 } else if (currentRoute != targetRoute) {
                     if (!currentEntry.awaitSettled()) return@LaunchedEffect
-                    if (!navController.popBackStack(targetRoute, inclusive = false)) {
+                    // Over what a chat was opened from, even where the list of chats
+                    // is further back: going there would lose that place.
+                    val opensOver = targetRoute == AppRoutes.Chats && chatOpenedFrom != null
+                    if (opensOver || !navController.popBackStack(targetRoute, inclusive = false)) {
                         navController.navigate(targetRoute) {
                             // Signed in to: back mustn't ask for the account again.
                             if (currentRoute == AppRoutes.AddAccount && targetRoute == AppRoutes.Chats) {

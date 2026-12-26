@@ -1111,7 +1111,8 @@ internal fun MeronMobileState.markKanbanColumnAllRead(column: KanbanColumnSpec) 
 
 internal fun MeronMobileState.markKanbanBoardAllRead() {
     val board = kanbanBoards.firstOrNull { it.id == activeKanbanBoardId } ?: return
-    markKanbanColumnsAllRead(board.columns.distinctBy(::kanbanColumnKey))
+    // Chats are read by opening them.
+    markKanbanColumnsAllRead(board.columns.filterNot { isChatSource(it.accountId) }.distinctBy(::kanbanColumnKey))
 }
 
 private fun MeronMobileState.markKanbanColumnsAllRead(columns: List<KanbanColumnSpec>) {

@@ -790,6 +790,7 @@ internal fun MeronMobileState.openNotificationThread(target: NotificationThreadT
     }
     if (target.chatId != 0L) {
         selectedCoreThread = null
+        chatOpenedFrom = null
         chats.open(ChatRef(target.accountId, target.chatId))
         screen = Screen.Chats
         return

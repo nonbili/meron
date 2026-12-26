@@ -236,6 +236,7 @@ import jp.nonbili.meron.shared.parseStorageUsageResponse
 import jp.nonbili.meron.shared.parseThreadListPage
 import jp.nonbili.meron.shared.parseThreadListResponse
 import jp.nonbili.meron.shared.parseThreadReadPage
+import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.recipientTail
 import jp.nonbili.meron.shared.replaceRecipientTail
 import jp.nonbili.meron.shared.threadIdIsRss
@@ -318,6 +319,9 @@ internal fun threadListShouldFollowNewThreads(
 @Composable
 internal fun MailList(
     threads: List<ThreadSummary>,
+    /** The chats a smart folder lists among its mail. */
+    chats: List<Chat>,
+    chatRow: @Composable (Chat) -> Unit,
     accounts: List<AccountSummary>,
     position: MailListPosition,
     scrollToTopRequest: Long,
@@ -344,13 +348,14 @@ internal fun MailList(
     foldersByAccount: Map<String, List<FolderSummary>> = emptyMap(),
 ) {
     val listState = position.listState
+    val rows = remember(threads, chats, canLoadMore) { mixChats(threads, chats, canLoadMore) }
     LaunchedEffect(scrollToTopRequest) {
         if (scrollToTopRequest > 0) listState.scrollToItem(0)
     }
     // Ride mail arriving at the top of a list the user is already sitting at the
     // top of. Every refresh other than pull-to-refresh leaves the scroll
     // position alone, so without this the new rows land above the viewport.
-    val firstThreadId = threads.firstOrNull()?.id
+    val firstThreadId = rows.firstOrNull()?.key
     LaunchedEffect(position, firstThreadId) {
         val previousId = position.lastFirstThreadId
         position.lastFirstThreadId = firstThreadId
@@ -359,7 +364,7 @@ internal fun MailList(
         if (
             threadListShouldFollowNewThreads(
                 previousFirstId = previousId,
-                previousFirstIndex = threads.indexOfFirst { it.id == previousId },
+                previousFirstIndex = rows.indexOfFirst { it.key == previousId },
                 firstVisibleKey = firstVisible?.key,
                 firstVisibleOffset = firstVisible?.offset ?: 0,
                 savedFirstVisibleIndex = listState.firstVisibleItemIndex,
@@ -375,7 +380,7 @@ internal fun MailList(
     // Read the list through rememberUpdatedState so the derivation tracks the
     // current page count; a keyless remember would freeze the first list's size
     // into the closure and near-bottom detection would drift after reloads.
-    val currentThreads by rememberUpdatedState(threads)
+    val currentRows by rememberUpdatedState(rows)
     val nearBottom by remember(listState) {
         derivedStateOf {
             threadListNearBottom(
@@ -383,7 +388,7 @@ internal fun MailList(
                     listState.layoutInfo.visibleItemsInfo
                         .lastOrNull()
                         ?.index,
-                threadCount = currentThreads.size,
+                threadCount = currentRows.size,
             )
         }
     }
@@ -419,7 +424,11 @@ internal fun MailList(
             PaddingValues(start = ViewCardMargin, end = ViewCardMargin, top = 4.dp, bottom = 88.dp + navigationBarInset()),
         verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
     ) {
-        itemsIndexed(threads, key = { _, thread -> thread.id }) { index, thread ->
+        itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+            if (row is MixedRow.OfChat) {
+                Box(Modifier.clip(groupedRowShape(index, rows.size)).background(MaterialTheme.colorScheme.surface)) { chatRow(row.chat) }
+            }
+            val thread = (row as? MixedRow.Mail)?.thread ?: return@itemsIndexed
             val folderLabel =
                 foreignFolderLabel(
                     thread = thread,
@@ -430,7 +439,7 @@ internal fun MailList(
                     accounts = accounts,
                     inboxLabel = inboxLabel,
                 )
-            Box(Modifier.clip(groupedRowShape(index, threads.size))) {
+            Box(Modifier.clip(groupedRowShape(index, rows.size))) {
                 if (selectionActive) {
                     MailRow(
                         thread = thread,

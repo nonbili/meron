@@ -189,7 +189,7 @@ internal fun KanbanRouteContent(
                 // The sheet narrows these to the column picked under "Search in", or
                 // offers them all for a board-wide search. A saved search narrowed by
                 // it isn't saved again (see saveKanbanSearchColumn).
-                saveColumns = activeKanbanBoard?.columns.orEmpty().filter { it.query.isBlank() },
+                saveColumns = activeKanbanBoard?.columns.orEmpty().filter { it.query.isBlank() && !isChatSource(it.accountId) },
                 columnLabel = { column ->
                     val account = coreAccounts.firstOrNull { it.id == column.accountId }
                     searchScopeTitle(column, coreAccounts, foldersByAccount) to account?.let { it.displayName.ifBlank { it.email } }.orEmpty()
@@ -202,6 +202,9 @@ internal fun KanbanRouteContent(
                 onFolderScopeChange = ::persistKanbanSearchFolderScope,
             )
         }
+        var chatDialog by remember { mutableStateOf<ChatDialog?>(null) }
+        ListedChatDialogs(state, chatDialog) { chatDialog = it }
+        if (activeKanbanBoard?.columns.orEmpty().any { isChatSource(it.accountId) }) ListUnarchivedChats(chats)
         // A saved search column's query, edited in the same form.
         var editingSearchColumn by remember { mutableStateOf<KanbanColumnSpec?>(null) }
         editingSearchColumn?.let { column ->
@@ -518,7 +521,7 @@ internal fun KanbanRouteContent(
                                         DropdownMenuItem(
                                             text = { Text(tr("kanban.actions.markAllColumnsRead")) },
                                             leadingIcon = { Icon(Icons.Filled.MarkEmailRead, contentDescription = null) },
-                                            enabled = !kanbanMarkingRead && activeKanbanBoard?.columns?.isNotEmpty() == true,
+                                            enabled = !kanbanMarkingRead && activeKanbanBoard?.columns.orEmpty().any { !isChatSource(it.accountId) },
                                             onClick = {
                                                 kanbanMenuOpen = false
                                                 markKanbanBoardAllRead()
@@ -677,6 +680,8 @@ internal fun KanbanRouteContent(
                     onAddColumn = { openKanbanColumnDialog() },
                     showSenderImages = showSenderImages,
                     kanbanColumnWidth = kanbanColumnWidth.dp,
+                    onOpenChat = ::openChatFromHere,
+                    onChatDialog = { chatDialog = it },
                 )
             }
         }
@@ -1795,6 +1800,15 @@ private fun MeronMobileState.MailRouteList(
     mailListPosition: MailListPosition,
     showingBlockingInboxLoad: Boolean,
 ) {
+    val view = customViewFor(selectedCoreAccountId)
+    var chatDialog by remember { mutableStateOf<ChatDialog?>(null) }
+    ListedChatDialogs(this, chatDialog) { chatDialog = it }
+    if (view != null && view.folders.any { isChatSource(it.accountId) }) ListUnarchivedChats(chats)
+    val words = mailSearch.trim()
+    val listedChats =
+        chats
+            .listedIn(view)
+            .filter { chatPassesFilter(it, mailFilter, mailAttachmentsOnly) && chats.titleOf(it).contains(words, ignoreCase = true) }
     PullToRefreshBox(
         isRefreshing = syncing && !showingBlockingInboxLoad,
         onRefresh = { syncCoreThreads(scrollToTopOnSuccess = true) },
@@ -1820,7 +1834,7 @@ private fun MeronMobileState.MailRouteList(
                 )
             }
 
-            coreThreads.isEmpty() && (syncing || !initialThreadsLoaded) -> {
+            coreThreads.isEmpty() && listedChats.isEmpty() && (syncing || !initialThreadsLoaded) -> {
                 LoadingState(
                     if (selectedAccountIsRss) {
                         if (blockingMailboxLoadSlow) {
@@ -1838,13 +1852,20 @@ private fun MeronMobileState.MailRouteList(
                 )
             }
 
-            coreThreads.isEmpty() -> {
+            coreThreads.isEmpty() && listedChats.isEmpty() -> {
                 EmptyMailbox(selectedAccountIsRss)
             }
 
             else -> {
                 MailList(
                     threads = coreThreads,
+                    chats = listedChats,
+                    chatRow = { chat ->
+                        ChatRow(chats, chat, chats.titleOf(chat), showsAccount = true, onDialog = { chatDialog = it }) {
+                            // A tap while mail is being selected is meant for the selection.
+                            if (!mailSelectionActive) openChatFromHere(chat.ref)
+                        }
+                    },
                     accounts = coreAccounts,
                     position = mailListPosition,
                     scrollToTopRequest = mailListScrollToTopRequest,

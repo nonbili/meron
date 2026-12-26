@@ -344,6 +344,7 @@ internal fun columnTitle(
     // mailbox is the whole screen, but a board mixes unified and per-account
     // columns whose folders share those names.
     if (column.accountId == UNIFIED_ACCOUNT_ID) return unifiedColumnLabel(column.folderId)
+    if (isChatSource(column.accountId)) return chatSourceTitle(column.accountId, column.folderId)
     return folderTitle(column.accountId, column.folderId, accounts, foldersByAccount)
 }
 

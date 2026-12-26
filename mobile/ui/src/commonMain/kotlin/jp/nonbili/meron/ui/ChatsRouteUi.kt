@@ -138,7 +138,18 @@ internal fun ChatsRouteContent(
     var typed by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by remember { mutableStateOf<ChatDialog?>(null) }
     val open = chats.timeline
-    if (open != null) {
+    val openedFrom = state.chatOpenedFrom
+    // However the chat was left, it goes back to where it was opened.
+    LaunchedEffect(open == null, openedFrom) {
+        if (open == null && openedFrom != null && state.screen == Screen.Chats) state.screen = openedFrom
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (chats.timeline == null) state.chatOpenedFrom = null }
+    }
+    if (open == null && openedFrom != null) {
+        // On the way back: the list of chats isn't what was left.
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+    } else if (open != null) {
         BackHandler { chats.back() }
         ChatScreen(state, open, onDialog = { dialog = it })
     } else {
@@ -501,13 +512,14 @@ private fun RequestsRow(
 }
 
 @Composable
-private fun ChatRow(
+internal fun ChatRow(
     chats: ChatsState,
     chat: Chat,
     title: String,
     /** Whether chats of several accounts are listed together. */
     showsAccount: Boolean,
     onDialog: (ChatDialog) -> Unit,
+    onOpen: () -> Unit = { chats.open(chat.ref) },
 ) {
     var menu by remember { mutableStateOf(false) }
     val typing = chats.typing[chat.ref]
@@ -518,7 +530,7 @@ private fun ChatRow(
         Row(
             Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = { chats.open(chat.ref) }, onLongClick = { menu = actions.isNotEmpty() })
+                .combinedClickable(onClick = onOpen, onLongClick = { menu = actions.isNotEmpty() })
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -695,6 +707,7 @@ internal fun MeronMobileState.drawerChats(drawerState: DrawerState): DrawerChats
         listed = chats.listedAccount?.id.orEmpty(),
     ) { accountId ->
         chats.showAccount(accountId)
+        chatOpenedFrom = null
         screen = Screen.Chats
         scope.launch { drawerState.close() }
     }

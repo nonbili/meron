@@ -114,7 +114,7 @@ internal fun SearchOptionsSheet(
     val offeredSaveColumns =
         if (scopeColumns.isEmpty() || scopedColumn == null) saveColumns else saveColumns.filter { it == scopedColumn }
     val contactsAccount =
-        if (scopeColumns.isEmpty()) contactsAccountId else scopedColumn?.accountId?.takeUnless { it == UNIFIED_ACCOUNT_ID }.orEmpty()
+        if (scopeColumns.isEmpty()) contactsAccountId else scopedColumn?.accountId?.takeUnless { it == UNIFIED_ACCOUNT_ID || isChatSource(it) }.orEmpty()
     var pickingDate by remember { mutableStateOf<DateField?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(query) {
@@ -241,7 +241,7 @@ internal fun SearchOptionsSheet(
                     ListItem(
                         // Whose folder it is, since a board can hold the same folder of several accounts.
                         leadingContent = {
-                            AccountBadgeAvatar(columnAvatarLabel(column, state.coreAccounts), columnAvatarUrl(column, state.coreAccounts), 32.dp, columnAvatarFallbackIcon(column, state.coreAccounts))
+                            ColumnAvatar(column, state.coreAccounts, 32.dp)
                         },
                         headlineContent = { Text(folder) },
                         supportingContent = if (account.isBlank()) null else ({ Text(account) }),
@@ -330,7 +330,7 @@ private fun SearchOptionsScopeField(
                 if (selected == null) {
                     Icon(Icons.Filled.ViewKanban, contentDescription = null)
                 } else {
-                    AccountBadgeAvatar(columnAvatarLabel(selected, accounts), columnAvatarUrl(selected, accounts), 24.dp, columnAvatarFallbackIcon(selected, accounts))
+                    ColumnAvatar(selected, accounts, 24.dp)
                 }
             },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
@@ -364,7 +364,7 @@ private fun SearchOptionsScopeField(
                                 }
                             }
                         },
-                        leadingIcon = { AccountBadgeAvatar(columnAvatarLabel(column, accounts), columnAvatarUrl(column, accounts), 24.dp, columnAvatarFallbackIcon(column, accounts)) },
+                        leadingIcon = { ColumnAvatar(column, accounts, 24.dp) },
                         onClick = {
                             expanded = false
                             onPick(column)

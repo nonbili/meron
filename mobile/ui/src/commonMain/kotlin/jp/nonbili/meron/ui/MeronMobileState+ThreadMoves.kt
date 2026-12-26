@@ -466,6 +466,7 @@ internal fun resolveKanbanColumnMove(
     target: KanbanColumnSpec,
     accounts: List<AccountSummary>,
 ): KanbanColumnMoveResolution {
+    if (isChatSource(target.accountId)) return KanbanColumnMoveResolution.Blocked("kanban.drop.chatTarget")
     val sourceTag = source?.let(::kanbanColumnTag)
     val targetTag = kanbanColumnTag(target)
     if (targetTag != null) {

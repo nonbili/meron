@@ -250,7 +250,12 @@ private fun LazyListScope.customViewRows(
     if (views.isEmpty()) return
     item { DrawerLabel(tr("drawer.views"), chat) }
     items(views, key = { viewAccountId(it.id) }) { view ->
-        val unread = viewUnread(view, folders)
+        val unread =
+            viewUnread(view, folders) +
+                LocalChats.current
+                    ?.listedIn(view)
+                    .orEmpty()
+                    .sumOf { it.news }
         SidebarRow(
             selected = selectedAccountId == viewAccountId(view.id),
             chat = chat,

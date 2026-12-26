@@ -12,9 +12,6 @@ import kotlinx.serialization.json.put
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** What the account of a column of chats starts with; it is a chat account's id after that. */
-private const val CHAT_SOURCE_PREFIX = "chat:"
-
 private val kanbanJson = Json { ignoreUnknownKeys = true }
 
 private fun String.orFallback(fallback: String) = ifBlank { fallback }
@@ -49,9 +46,7 @@ internal fun parseKanbanBoards(raw: String): List<KanbanBoardSpec> {
                         val query = normalizeKanbanColumnQuery(colObj["query"]?.asStringOrEmpty().orEmpty())
                         if (accountId.isNotBlank() && folderId.isNotBlank()) KanbanColumnSpec(accountId, folderId, query) else null
                     }.distinctBy(::kanbanColumnKey)
-            // Desktop's columns of chats: not shown here, but not lost either.
-            val (chats, mail) = columns.withIndex().partition { (_, column) -> column.accountId.startsWith(CHAT_SOURCE_PREFIX) }
-            KanbanBoardSpec(id, name, mail.map { it.value }, avatarUrl, wallpaperPresetId, wallpaperUrl, chats)
+            KanbanBoardSpec(id, name, columns, avatarUrl, wallpaperPresetId, wallpaperUrl)
         }
     }.getOrDefault(emptyList())
 }
@@ -67,9 +62,7 @@ internal fun serializeKanbanBoards(boards: List<KanbanBoardSpec>): String =
                 put(
                     "columns",
                     buildJsonArray {
-                        val columns = board.columns.toMutableList()
-                        board.chatColumns.forEach { (at, column) -> columns.add(minOf(at, columns.size), column) }
-                        columns.forEach { column ->
+                        board.columns.forEach { column ->
                             addJsonObject {
                                 put("accountId", column.accountId)
                                 put("folderId", column.folderId)

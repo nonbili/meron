@@ -64,7 +64,7 @@ gains something.
 | Mute an account, on this computer only | ✅ | ✅ | ✅ |
 | Pause an account: disconnected, and only read | ✅ | ✅ | ✅ |
 | Desktop | ✅ | ✅ | ✅ |
-| On Kanban boards and in smart folders | ✅ desktop only | ✅ same | ✅ same |
+| On Kanban boards and in smart folders | ✅ | ✅ same | ✅ same |
 | Through the proxy set in Settings | ✅ | ❌ always connects directly | ✅ |
 | Android | ✅ tried only on Matrix | ✅ same | ✅ same |
 | iOS | 🟡 tried only on Matrix; no notifications | 🟡 same | 🟡 same |
@@ -96,8 +96,7 @@ where the words stay.
 - Signal goes past the proxy set in Settings: libsignal-service makes its own
   HTTP client and gRPC channels, and has no way to give them one. It needs a
   change there.
-- A smart folder that keeps a search lists only mail. Phones keep the chats that
-  a board or smart folder has on desktop, but don't show them there.
+- A smart folder that keeps a search lists only mail.
 - On Android, chats stay connected only while the app is open or live push is
   on, which the Chats page offers once. Otherwise a background sync, some 15
   minutes apart at best, finds what is new, and messages up to a day old are

@@ -277,6 +277,10 @@ internal class MeronMobileState(
     // the session; other conversations follow their account's setting.
     var conversationHtmlOverrides by mutableStateOf(emptyMap<String, Boolean>())
     var previousTopScreen by mutableStateOf(Screen.Mail)
+
+    /** The board or smart folder the open chat was opened from, which leaving it
+     *  goes back to; null for the list of chats. */
+    var chatOpenedFrom by mutableStateOf<Screen?>(null)
     var composeReturnScreen by mutableStateOf(Screen.Mail)
 
     // Custom views, in the core `settings` row desktop shares. Read with the
