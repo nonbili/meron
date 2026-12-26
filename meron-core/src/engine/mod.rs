@@ -14,6 +14,7 @@ mod append;
 mod background_sync;
 mod flag_writes;
 mod folders;
+mod older;
 mod outgoing;
 mod prefetch;
 #[cfg(test)]
@@ -28,6 +29,7 @@ mod transfers;
 pub use append::*;
 pub use background_sync::{BackgroundSyncCancelled, BackgroundSyncTimedOut, retry_background_sync};
 pub use folders::*;
+pub use older::{OlderMail, fetch_older};
 pub use outgoing::{
     CredsCheck, DRAFT_FORWARDS_HEADER, DraftForwards, SendTransport, SentMessage, discard_draft,
     draft_forwards, draft_message, save_draft, save_draft_keeping_attachments, send_message,
@@ -236,6 +238,9 @@ pub struct Engine {
     /// Flag changes made here, so a sync that read the server before one of
     /// them landed keeps it (see [`flag_writes`]).
     pub local_flag_writes: flag_writes::LocalFlagWrites,
+    /// The mail each folder has on the server and not here, by account and
+    /// folder.
+    pub older_mail: std::sync::Mutex<HashMap<(String, String), OlderMail>>,
     pub(crate) carddav_operation: std::sync::Mutex<()>,
     pub(crate) carddav_secrets: std::sync::Mutex<HashMap<String, secrets::Secrets>>,
     pub(crate) google_tasks_operation: std::sync::Mutex<()>,
@@ -601,6 +606,7 @@ impl Engine {
             dav_credentials: std::sync::Mutex::new(HashMap::new()),
             dav_syncing: std::sync::Mutex::new(HashSet::new()),
             local_flag_writes: Default::default(),
+            older_mail: Default::default(),
             carddav_operation: std::sync::Mutex::new(()),
             carddav_secrets: std::sync::Mutex::new(HashMap::new()),
             google_grants: std::sync::Mutex::new(HashMap::new()),

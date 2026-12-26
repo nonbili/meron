@@ -550,7 +550,7 @@ pub struct SyncMessagesResult {
 /// `messages` as fetched, except that each one in `changed_here` keeps the
 /// flags already stored for it: they were changed on this device after the
 /// fetch read the server (see `LocalFlagWrites`).
-fn with_stored_flags<'a>(
+pub(super) fn with_stored_flags<'a>(
     db: &rusqlite::Connection,
     account: &str,
     folder: &str,
@@ -748,17 +748,17 @@ pub(super) async fn fetch_headers_isolating_unparseable(
 }
 
 /// What [`fetch_headers_isolating_until`] made of the UIDs it was given.
-struct IsolatedHeaders {
-    headers: Vec<imap::MessageHeader>,
+pub(super) struct IsolatedHeaders {
+    pub(super) headers: Vec<imap::MessageHeader>,
     /// Given up on: no FETCH of them can be parsed.
     skipped: Vec<u32>,
     /// Not reached before the deadline or the isolation limit.
-    unread: Vec<u32>,
+    pub(super) unread: Vec<u32>,
 }
 
 /// A catch-up deadline returns completed headers and isolated poison UIDs;
 /// cancelled or unread chunks remain eligible for the next sync.
-async fn fetch_headers_isolating_until(
+pub(super) async fn fetch_headers_isolating_until(
     engine: &Arc<Engine>,
     account: &str,
     folder: &str,
@@ -1401,6 +1401,7 @@ async fn sync_messages_with_policy(
         if validity_ok {
             let until = if reports_uid_next { batch.uid_next } else { u32::MAX };
             pruned = store::prune_missing_messages(&db, account, folder, uids, until)?;
+            engine.note_server_uids(&db, account, folder, batch.uidvalidity, until, uids)?;
         }
     }
     let prune_time = phase_started.elapsed();

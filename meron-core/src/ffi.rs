@@ -1070,7 +1070,7 @@ fn invoke_mobile_request_json(request: &str) -> serde_json::Value {
         };
     }
     if let Some(data_dir) = data_dir.as_deref()
-        && let Some(req) = req
+        && let Some(req) = req.as_ref()
         && matches!(
             req.method.as_str(),
             "watch.start" | "watch.stop" | "engine.foreground" | "engine.background"
@@ -1079,14 +1079,44 @@ fn invoke_mobile_request_json(request: &str) -> serde_json::Value {
         let result = match req.method.as_str() {
             "engine.foreground" => engine_foreground(),
             "engine.background" => engine_background(),
-            _ => dispatch_mobile_watch_request(data_dir, &req),
+            _ => dispatch_mobile_watch_request(data_dir, req),
         };
         return match result {
             Ok(result) => json!({ "id": req.id, "result": result }),
             Err(message) => json!({ "id": req.id, "error": { "message": message } }),
         };
     }
-    invoke_mobile_protocol_json(request, data_dir.as_deref())
+    let response = invoke_mobile_protocol_json(request, data_dir.as_deref());
+    // The session's watches start as the app comes to the front. An account
+    // added, signed in to again or resumed while it is there needs its own now,
+    // or new mail would show only after the app was left and opened again.
+    // Its connections start afresh: a new password or server is used at once,
+    // and those of a paused account close.
+    if let Some(req) = req.as_ref()
+        && changes_watches(&req.method)
+        && response.get("error").is_none()
+        && let Some(data_dir) = data_dir
+    {
+        let account = response["result"]["account"]["id"]
+            .as_str()
+            .map(str::to_string)
+            .or_else(|| req_account_id(&req.params).ok());
+        std::thread::spawn(move || {
+            refresh_sync_watches(&data_dir, &account.into_iter().collect());
+        });
+    }
+    response
+}
+
+/// Commands after which an account is watched otherwise, or not any more.
+fn changes_watches(method: &str) -> bool {
+    matches!(
+        method,
+        "account.addPassword"
+            | "account.addOAuth"
+            | "account.exchangeOAuthCode"
+            | "account.setPaused"
+    )
 }
 
 fn dispatch_mobile_sync(engine: Option<&Engine>, req: &Request) -> Result<Value, String> {
@@ -1302,9 +1332,12 @@ fn mobile_idle_thread(data_dir: String, account: String, folder: String, stop: A
         }
     };
     runtime.block_on(async {
+        let mut failures = 0;
         while !stop.load(Ordering::SeqCst) {
+            let began = std::time::Instant::now();
             match mobile_idle_once(&data_dir, &account, &folder, &stop).await {
-                Ok(()) => {}
+                Ok(WatchEnd::Stopped) => {}
+                Ok(WatchEnd::Paused) => wait_unless_stopped(&stop, PAUSED_WATCH_RECHECK).await,
                 Err(err) => {
                     if let Some((name, detail)) =
                         crate::engine::needs_reconnect_event(&account, &err)
@@ -1315,7 +1348,13 @@ fn mobile_idle_thread(data_dir: String, account: String, folder: String, stop: A
                         "error",
                         json!({ "message": format!("idle {account}/{folder}: {err:#}") }),
                     );
-                    tokio::time::sleep(Duration::from_secs(15)).await;
+                    // One that held for a while is a dropped connection, not a
+                    // server that can't be reached.
+                    if began.elapsed() >= Duration::from_secs(60) {
+                        failures = 0;
+                    }
+                    wait_unless_stopped(&stop, idle_retry_delay(failures)).await;
+                    failures += 1;
                 }
             }
         }
@@ -1333,17 +1372,42 @@ fn mobile_idle_thread(data_dir: String, account: String, folder: String, stop: A
     });
 }
 
+/// Why a watch ended without an error.
+#[derive(Debug, PartialEq)]
+enum WatchEnd {
+    Stopped,
+    /// The account is paused: it is watched again once it no longer is.
+    Paused,
+}
+
+/// How often a watch looks whether its account is still paused. The app stops
+/// the watches of an account paused in its settings; this is for one paused
+/// elsewhere, by device sync.
+const PAUSED_WATCH_RECHECK: Duration = Duration::from_secs(60);
+
+/// The wait after `failures` failed connections in a row: a phone may be
+/// offline for hours.
+fn idle_retry_delay(failures: u32) -> Duration {
+    Duration::from_secs((15u64 << failures.min(5)).min(300))
+}
+
+async fn wait_unless_stopped(stop: &AtomicBool, wait: Duration) {
+    let _ = tokio::time::timeout(wait, wait_for_mobile_watch_stop(stop)).await;
+}
+
+fn mobile_account_paused(data_dir: &str, account: &str) -> anyhow::Result<bool> {
+    let conn = mobile_db(data_dir).map_err(|err| anyhow::anyhow!(err))?;
+    Ok(crate::store::account_paused(&conn, account).unwrap_or(false))
+}
+
 async fn mobile_idle_once(
     data_dir: &str,
     account: &str,
     folder: &str,
     stop: &AtomicBool,
-) -> anyhow::Result<()> {
-    {
-        let conn = mobile_db(data_dir).map_err(|err| anyhow::anyhow!(err))?;
-        if crate::store::account_paused(&conn, account).unwrap_or(false) {
-            return Ok(());
-        }
+) -> anyhow::Result<WatchEnd> {
+    if mobile_account_paused(data_dir, account)? {
+        return Ok(WatchEnd::Paused);
     }
     // IDLE used to load the stored credentials directly and authenticate before
     // entering the normal Engine sync path. An expired browser-flow OAuth token
@@ -1380,13 +1444,17 @@ async fn mobile_idle_once(
                 // Stopped: give the connection back now, without waiting for
                 // DONE. A quiet mailbox would otherwise hold it until the IDLE
                 // timeout, alongside whatever watch replaced this one.
-                _ = wait_for_mobile_watch_stop(stop) => return Ok(()),
+                _ = wait_for_mobile_watch_stop(stop) => return Ok(WatchEnd::Stopped),
                 pushed = crate::imap::idle::wait_for_push(&mut handle, crate::imap::idle::IDLE_CYCLE) => pushed?,
             };
         session = handle.done().await?;
         // Drain even after a push, so a change queued with it is not taken
         // for a fresh one next cycle.
         let announced = crate::imap::idle::drain_mailbox_changes(&unsolicited);
+        // Paused since: neither synced nor notified of.
+        if mobile_account_paused(data_dir, account)? {
+            return Ok(WatchEnd::Paused);
+        }
         if pushed || announced {
             let how = if pushed {
                 "push"
@@ -1425,7 +1493,7 @@ async fn mobile_idle_once(
             }
         }
     }
-    Ok(())
+    Ok(WatchEnd::Stopped)
 }
 
 /// Resolves once a watch's stop flag is set. The flag is a plain atomic set
@@ -1546,6 +1614,45 @@ mod tests {
     /// Held by tests that set or depend on the process-wide mobile config.
     static MOBILE_CONFIG_TEST_LOCK: Mutex<()> = Mutex::new(());
 
+    #[test]
+    fn idle_retries_back_off_to_a_limit() {
+        let waits: Vec<u64> = [0, 1, 2, 4, 5, 60]
+            .into_iter()
+            .map(|failures| idle_retry_delay(failures).as_secs())
+            .collect();
+        assert_eq!(waits, [15, 30, 60, 240, 300, 300]);
+    }
+
+    /// A paused account's watch says so, for its loop to wait: it used to come
+    /// back at once, again and again.
+    #[test]
+    fn a_paused_account_is_not_watched() {
+        let _config = MOBILE_CONFIG_TEST_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("meron-paused-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let data_dir = dir.to_str().unwrap();
+        {
+            let conn = mobile_db(data_dir).unwrap();
+            conn.execute(
+                "INSERT INTO accounts(id, engine, provider, email, config)
+                 VALUES('me', 'mail', 'custom', 'me@example.com', '{}')",
+                [],
+            )
+            .unwrap();
+            crate::store::set_account_pref(&conn, "me", "paused", true).unwrap();
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let stop = AtomicBool::new(false);
+        let end = runtime
+            .block_on(mobile_idle_once(data_dir, "me", "INBOX", &stop))
+            .unwrap();
+        assert_eq!(end, WatchEnd::Paused);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     unsafe extern "C" fn capture_event(event_json: *const c_char, _user_data: *mut c_void) {
         assert!(!event_json.is_null());
         let value = unsafe { CStr::from_ptr(event_json) }
@@ -1601,6 +1708,30 @@ mod tests {
         let raw = unsafe { take_owned_string(meron_core_invoke_json(ptr::null())) };
         let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
         assert!(value["error"]["message"].as_str().unwrap().contains("null"));
+    }
+
+    #[test]
+    fn an_account_added_while_the_app_is_open_is_watched() {
+        let _guard = MOBILE_CONFIG_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let dir = std::env::temp_dir().join(format!("meron-added-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        configure_mobile_core(dir.to_str().unwrap(), None);
+        FOREGROUND_SESSION.store(true, Ordering::SeqCst);
+        let added = invoke_mobile_request_json(
+            r#"{"id":1,"method":"account.addPassword","params":{"validate":false,"email":"new@example.com","imap_host":"127.0.0.1","imap_port":1,"smtp_host":"127.0.0.1","smtp_port":1,"username":"new@example.com","password":"secret","tls":true}}"#,
+        );
+        assert!(added.get("error").is_none(), "{added}");
+        let account = added["result"]["account"]["id"].as_str().unwrap();
+        let watched = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            watch_interest(&ENGINE_OWNED_WATCHES, account, "INBOX")
+        });
+        FOREGROUND_SESSION.store(false, Ordering::SeqCst);
+        forget_deleted_folder_watch(account, "INBOX");
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(watched);
     }
 
     #[test]

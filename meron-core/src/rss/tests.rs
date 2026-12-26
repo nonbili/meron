@@ -1806,6 +1806,8 @@ fn a_feed_list_page_lists_every_feed_whatever_its_limit() {
         filter: String::new(),
         attachments: false,
         before_cursor: None,
+        at_stored_end: false,
+        above_shown: 0,
         search_before_cursor: None,
         limit: 2,
     };

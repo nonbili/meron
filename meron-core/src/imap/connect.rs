@@ -332,6 +332,20 @@ impl Creds {
         }
     }
 
+    /// The certificate accepted for the submission server. One accepted for the
+    /// IMAP server counts too while both are the same host: a mail server
+    /// usually presents one certificate on both ports, and asking about it a
+    /// second time tells the user nothing new.
+    pub fn smtp_pin(&self) -> Option<&str> {
+        let same_host = self.smtp_host.trim().eq_ignore_ascii_case(self.host.trim());
+        let accepted = |pin: &&str| !pin.is_empty();
+        self.smtp_cert_pin
+            .as_deref()
+            .filter(accepted)
+            .or_else(|| self.cert_pin.as_deref().filter(|_| same_host))
+            .filter(accepted)
+    }
+
     /// Copy the omitted settings across from the account as it is stored today.
     pub fn carry_over(&mut self, stored: &Creds, omitted: OmittedSettings) {
         if omitted.proxy {

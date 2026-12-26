@@ -292,7 +292,10 @@ async fn run() {
     if let Err(err) = scheduled::recover_interrupted(&engine) {
         meron_core::elog!("scheduled mail recovery: {err:#}");
     }
-    emit(&out, "ready", ready_event()).await;
+    let mut ready = ready_event();
+    // Known by now: the store's key was read from the keyring in use.
+    ready["localKeyring"] = json!(meron_core::secrets::fell_back_to_file());
+    emit(&out, "ready", ready).await;
     sidecar::dispatch::sync::start(&engine, &out);
     tokio::spawn(sidecar::dispatch::scheduled::run(
         engine.clone(),

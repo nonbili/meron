@@ -1087,6 +1087,18 @@ fn prune_removed_message_markers(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Every UID of `folder` stored here, or removed here and maybe still on the
+/// server.
+pub fn known_uids(conn: &Connection, account: &str, folder: &str) -> Result<HashSet<u32>> {
+    let mut known = removed_uids_in(conn, account, folder)?;
+    let mut stmt =
+        conn.prepare_cached("SELECT uid FROM messages WHERE account = ?1 AND folder = ?2")?;
+    for uid in stmt.query_map(params![account, folder], |row| row.get(0))? {
+        known.insert(uid?);
+    }
+    Ok(known)
+}
+
 fn removed_uids_in(conn: &Connection, account: &str, folder: &str) -> Result<HashSet<u32>> {
     let mut stmt =
         conn.prepare("SELECT uid FROM removed_message_uids WHERE account = ?1 AND folder = ?2")?;

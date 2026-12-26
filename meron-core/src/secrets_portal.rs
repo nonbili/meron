@@ -167,8 +167,9 @@ fn local_keyring_exists_in(dir: &Path) -> bool {
     dir.join("local.key").is_file() && dir.join("meron.keyring").is_file()
 }
 
+/// Whether the passwords go to the local file keyring as things stand.
 #[cfg(target_os = "linux")]
-fn local_only() -> bool {
+pub fn local_only() -> bool {
     local_forced()
         || std::env::var_os("MERON_KEYRING").is_some_and(|value| value == "file")
         || (!std::env::var_os("MERON_KEYRING").is_some_and(|value| value == "service")

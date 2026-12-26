@@ -59,6 +59,11 @@ pub struct ThreadListQuery {
     /// combines with unread and starred.
     pub attachments: bool,
     pub before_cursor: Option<(i64, u32)>,
+    /// The cursor is an [`older_cursor`].
+    pub at_stored_end: bool,
+    /// How many of the messages read from the server for the cursor, but
+    /// belonging above it, earlier pages showed.
+    pub above_shown: usize,
     pub search_before_cursor: Option<SearchCursor>,
     pub limit: u32,
 }
@@ -113,6 +118,16 @@ impl ThreadListQuery {
                 .get("before_cursor")
                 .and_then(Value::as_str)
                 .and_then(parse_mail_cursor),
+            at_stored_end: params
+                .get("before_cursor")
+                .and_then(Value::as_str)
+                .is_some_and(|cursor| cursor.starts_with(OLDER_PREFIX)),
+            above_shown: params
+                .get("before_cursor")
+                .and_then(Value::as_str)
+                .and_then(|cursor| cursor.strip_prefix(OLDER_PREFIX)?.splitn(3, ':').nth(2))
+                .and_then(|shown| shown.parse().ok())
+                .unwrap_or_default(),
             search_before_cursor: params
                 .get("before_cursor")
                 .and_then(Value::as_str)
@@ -179,6 +194,14 @@ impl ThreadListQuery {
         }
     }
 
+    /// Whether the end of what is stored is not the end of the list. Only for
+    /// the whole folder: narrowed to unread mail or mail with files, a page
+    /// from the server could hold nothing to show, and so could the next.
+    pub fn reads_older(&self) -> bool {
+        !self.attachments
+            && matches!(self.source(), MailSource::Recent { filter } if !filter.unread_only)
+    }
+
     /// Whether this request should also kick off a server sync: only the first
     /// page of an unfiltered, unsearched view — the other sources are answered
     /// by their own live call or are cheap local reads.
@@ -200,11 +223,28 @@ pub enum MailSource {
     Search,
 }
 
-/// `date:<date>:<uid>` keyset cursor, as minted by [`store::get_recent_page`].
+/// Marks the cursor at the end of what is stored of a folder: the page after
+/// it has to come from the server.
+const OLDER_PREFIX: &str = "older:";
+
+/// The cursor after the last stored message, `date` and `uid` its position,
+/// and after `above_shown` of those read from the server since that belong
+/// above it.
+pub fn older_cursor((date, uid): (i64, u32), above_shown: usize) -> String {
+    match above_shown {
+        0 => format!("{OLDER_PREFIX}{date}:{uid}"),
+        shown => format!("{OLDER_PREFIX}{date}:{uid}:{shown}"),
+    }
+}
+
+/// `date:<date>:<uid>` keyset cursor, as minted by [`store::get_recent_page`],
+/// or an [`older_cursor`].
 pub fn parse_mail_cursor(cursor: &str) -> Option<(i64, u32)> {
-    let rest = cursor.strip_prefix("date:")?;
-    let (date, uid) = rest.split_once(':')?;
-    Some((date.parse().ok()?, uid.parse().ok()?))
+    let rest = cursor
+        .strip_prefix("date:")
+        .or_else(|| cursor.strip_prefix(OLDER_PREFIX))?;
+    let mut parts = rest.splitn(3, ':');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
 /// `search:<date>:<uid>:<scanned>:<base64-folder>` cursor for a merged page.
@@ -519,6 +559,17 @@ mod tests {
             page["threads"],
             json!([{"id": "files", "has_attachments": true}])
         );
+    }
+
+    #[test]
+    fn an_older_cursor_counts_what_was_shown_from_above_it() {
+        for shown in [0, 100] {
+            let params = json!({"before_cursor": older_cursor((200, 7), shown)});
+            let query = ThreadListQuery::from_params(&params, "folder");
+            assert!(query.at_stored_end);
+            assert_eq!(query.before_cursor, Some((200, 7)));
+            assert_eq!(query.above_shown, shown);
+        }
     }
 
     #[test]

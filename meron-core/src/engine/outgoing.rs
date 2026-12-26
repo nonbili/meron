@@ -155,6 +155,9 @@ pub(crate) fn alias_smtp_creds(
     creds.smtp_tls = smtp.security == "tls";
     creds.smtp_starttls = smtp.security == "starttls";
     creds.smtp_cert_pin = None;
+    // Nor the one accepted for the account's IMAP server, which would count for
+    // a submission server of the same name (`Creds::smtp_pin`).
+    creds.cert_pin = None;
     creds.user = smtp.user.clone();
     creds.password = password;
     creds.auth_type = "password".to_string();
@@ -906,7 +909,44 @@ mod alias_smtp_tests {
         assert!(out.smtp_tls && !out.smtp_starttls);
         assert_eq!((out.user.as_str(), out.password.as_str()), ("news", "pw"));
         assert_eq!(out.auth_type, "password");
-        assert!(out.access_token.is_none() && out.smtp_cert_pin.is_none());
+        assert!(out.access_token.is_none() && out.smtp_pin().is_none());
+    }
+
+    #[test]
+    fn a_certificate_accepted_for_imap_counts_for_smtp_on_the_same_host() {
+        let mut creds = imap::Creds {
+            host: "mail.example".into(),
+            port: 993,
+            user: "a".into(),
+            password: String::new(),
+            tls: true,
+            starttls: false,
+            smtp_host: "Mail.example".into(),
+            smtp_port: 465,
+            smtp_tls: true,
+            smtp_starttls: false,
+            auth_type: "password".into(),
+            access_token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            oauth_client_id: String::new(),
+            oauth_client_secret: String::new(),
+            oauth_token_url: String::new(),
+            oauth_scope: String::new(),
+            proxy: crate::proxy::ProxyChoice::Direct,
+            cert_pin: None,
+            smtp_cert_pin: None,
+            rejected_grant: None,
+        };
+        assert_eq!(creds.smtp_pin(), None);
+        creds.cert_pin = Some("imap".into());
+        assert_eq!(creds.smtp_pin(), Some("imap"));
+        // Its own comes first, and another host's certificate says nothing.
+        creds.smtp_cert_pin = Some("smtp".into());
+        assert_eq!(creds.smtp_pin(), Some("smtp"));
+        creds.smtp_cert_pin = None;
+        creds.smtp_host = "smtp.example".into();
+        assert_eq!(creds.smtp_pin(), None);
     }
 }
 

@@ -77,7 +77,7 @@ pub async fn check_certificate(creds: &Creds) -> Result<()> {
         return Ok(());
     }
     let proxy = creds.proxy.resolve();
-    let pin = creds.smtp_cert_pin.as_deref();
+    let pin = creds.smtp_pin();
     let outcome = async {
         let tcp = crate::imap::open_socket(host, port, proxy.as_ref()).await?;
         let tcp = if creds.smtp_starttls {
@@ -787,7 +787,7 @@ async fn open_submission_with(creds: &Creds, require_auth: bool) -> Result<Submi
         port,
         implicit_tls,
         creds.proxy.resolve().as_ref(),
-        creds.smtp_cert_pin.as_deref(),
+        creds.smtp_pin(),
     )
     .await
     .map_err(as_smtp_cert_error)?;
@@ -814,7 +814,7 @@ async fn open_submission_with(creds: &Creds, require_auth: bool) -> Result<Submi
                 ));
             }
         };
-        let tls = crate::imap::upgrade_to_tls(host, tcp, creds.smtp_cert_pin.as_deref())
+        let tls = crate::imap::upgrade_to_tls(host, tcp, creds.smtp_pin())
             .await
             .map_err(as_smtp_cert_error)?;
         let upgraded = crate::imap::Stream::tls(Box::new(tls));
