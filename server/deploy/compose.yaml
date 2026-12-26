@@ -38,8 +38,8 @@
 
 services:
   meron-server:
-    # 0.6 follows the fixes to 0.6; 0.6.<patch> stays at one release.
-    image: ${MERON_SERVER_IMAGE:-ghcr.io/nonbili/meron-server:0.6}
+    # 0.7 follows the fixes to 0.7; 0.7.<patch> stays at one release.
+    image: ${MERON_SERVER_IMAGE:-ghcr.io/nonbili/meron-server:0.7}
     restart: unless-stopped
     env_file: env
     # Reachable from this machine only: put a reverse proxy that serves

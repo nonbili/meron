@@ -1,0 +1,12 @@
+- **Send later.** Scheduled mail goes out on time, even when you are signed out everywhere.
+- **Reminders** of tasks and events, in your time zone, on your Android devices, in browsers and in open apps.
+- **RSS feeds** kept on the server, which fetches them on schedule and pushes new items.
+- **AI assistants** can be given access to your mail over MCP, each with its own accounts and permissions. Sending and permanent deletion wait for your approval unless you turn that off.
+- **Matrix chats**, connected whether or not you are signed in, with new messages pushed to Android. Off by default: set `MERON_SERVER_CHAT=on`. Whoever has the data folder and the master key can then read users' chats, encrypted ones too.
+- Remind yourself of mail at a chosen time, mute conversations, and load older mail from the server at a list's end.
+
+To upgrade, back up first: an earlier release can't open the data once this one has upgraded it. `compose.yaml` names the image `0.7` now; change it in your own copy, as `0.6` won't move to this release.
+
+MCP access is on by default, though no assistant has any until a user gives it. `MERON_SERVER_MCP=off` offers none.
+
+Not yet: Telegram and Signal chats, and chat notifications in browsers.

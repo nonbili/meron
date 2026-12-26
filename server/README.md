@@ -59,13 +59,13 @@ docker build -f server/deploy/Dockerfile -t meron-server .
 ```
 
 Releases publish it as `ghcr.io/nonbili/meron-server`, for amd64 and arm64:
-`0.6.0` is one release, `0.6` the newest of the 0.6 ones. The first two numbers
+`0.7.0` is one release, `0.7` the newest of the 0.7 ones. The first two numbers
 are those of the Meron app whose core and web app it carries. There is no
 `latest`: move to a new minor when you are ready to. To check that an image was
 built by this repository:
 
 ```sh
-gh attestation verify oci://ghcr.io/nonbili/meron-server:0.6 --repo nonbili/meron
+gh attestation verify oci://ghcr.io/nonbili/meron-server:0.7 --repo nonbili/meron
 ```
 
 `scripts/check-server-image.sh meron-server` runs an image as `compose.yaml`
