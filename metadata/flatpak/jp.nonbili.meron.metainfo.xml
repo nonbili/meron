@@ -464,6 +464,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.7.0" date="2026-12-26">
+      <description>
+        <ul>
+          <li>Telegram, Signal and Matrix chats next to your mail, with attachments, voice messages, mentions and search, also on boards, in smart folders, tabs and windows.</li>
+          <li>Remind yourself of mail at a chosen time, mute conversations, schedule quick replies, and reply to a chosen message quoting only that one.</li>
+          <li>AI clients can write formatted drafts with attachments, choose the sender and signature, and create folders over MCP.</li>
+          <li>On a Meron server: send later, reminders, RSS feeds, Matrix chats and MCP access.</li>
+          <li>Older mail loads from the server at a list's end, errors are in plain words, and Meron recovers when its mail engine stops and finishes sending before quitting.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.6.9" date="2026-12-23">
       <description>
         <ul>

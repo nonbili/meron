@@ -94,11 +94,14 @@ jobs:
             libfuse2 \
             imagemagick \
             perl \
-            protobuf-compiler
+            protobuf-compiler \
+            libprotobuf-dev
           # `perl` (full, not perl-base) is required by openssl-src, which builds
           # the vendored OpenSSL pulled in via rusqlite's
           # bundled-sqlcipher-vendored-openssl feature. Its Configure script needs
           # core modules like FindBin, IPC::Cmd and Time::Piece.
+          # `libprotobuf-dev` has the google/protobuf/*.proto files Signal's
+          # import, which protobuf-compiler only recommends.
 
       # Signal's protocol is compiled from its .proto files.
       - name: install protoc on macOS
@@ -572,13 +575,13 @@ jobs:
 
     steps:
       - name: install build dependencies
-        # libdbus for meron-core, perl for its vendored OpenSSL, protoc for
-        # Signal; git, curl and unzip for the actions below.
+        # libdbus for meron-core, perl for its vendored OpenSSL, protoc and the
+        # messages it comes with for Signal; git, curl and unzip for the actions below.
         run: |
           apt-get update
           apt-get install -y --no-install-recommends \
             build-essential ca-certificates curl git libdbus-1-dev perl pkg-config \
-            protobuf-compiler unzip
+            protobuf-compiler libprotobuf-dev unzip
 
       - uses: actions/checkout@v7
 

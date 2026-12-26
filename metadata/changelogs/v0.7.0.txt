@@ -1,0 +1,5 @@
+- Telegram, Signal and Matrix chats next to your mail, with attachments, voice messages, mentions and search, also on boards, in smart folders, tabs and windows.
+- Remind yourself of mail at a chosen time, mute conversations, schedule quick replies, and reply to a chosen message quoting only that one.
+- AI clients can write formatted drafts with attachments, choose the sender and signature, and create folders over MCP.
+- On a Meron server: send later, reminders, RSS feeds, Matrix chats and MCP access.
+- Older mail loads from the server at a list's end, errors are in plain words, and Meron recovers when its mail engine stops and finishes sending before quitting.

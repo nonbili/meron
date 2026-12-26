@@ -3,7 +3,7 @@
   "outputfilename": "meron",
   "info": {
     "productName": "Meron",
-    "productVersion": "0.6.9",
+    "productVersion": "0.7.0",
     "comments": "Messages that spark joy",
     "protocols": [
       {
