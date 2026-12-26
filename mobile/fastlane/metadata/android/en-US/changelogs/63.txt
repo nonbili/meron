@@ -1,0 +1,5 @@
+- Telegram, Signal and Matrix chats next to your mail, with attachments and voice messages, also on boards and in smart folders
+- Remind yourself of mail later, mute conversations, and schedule quick replies
+- Reply to a chosen message by menu or swipe, quoting only that one
+- Record voice notes into mail, and suggest device contacts as recipients
+- Unsent mail is kept, older mail loads at the end of a list, and background sync retries after failing
