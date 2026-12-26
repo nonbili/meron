@@ -124,7 +124,7 @@ func (s *mcpService) mcpDraftPayload(a mcpDraftArgs, draftID string) (map[string
 	payload := map[string]any{"account_id": a.AccountID, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "in_reply_to": a.InReplyTo, "references": a.References, "draft_id": draftID}
 	switch {
 	case a.HTML != "" && a.Body != nil && *a.Body != "":
-		return nil, errors.New("Give either body or html, not both; the plain text version is made from html")
+		return nil, errors.New("give either body or html, not both; the plain text version is made from html")
 	case a.HTML == "" && a.Body == nil:
 		return nil, errors.New("body or html is required")
 	}
@@ -159,7 +159,7 @@ func (s *mcpService) mcpCompose(message map[string]any, account, body, html, sig
 	text, ok := composed["text"].(string)
 	rich, _ := composed["html"].(string)
 	if !ok || (html != "" && rich == "") {
-		return errors.New("The message could not be composed")
+		return errors.New("the message could not be composed")
 	}
 	message["body"] = text
 	if rich != "" {
@@ -533,7 +533,7 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 	if mcpPermitted(c, mcpReadSignatures) {
 		mcpRegister(s, server, c, "list_signatures", "List the signatures messages from one approved account can end with: each has an id to pass as signature to create_draft, update_draft or send_message, its name, how it starts, and whether new messages start with it (default). The id app is the app-wide signature.", mcpReadSignatures, func(a mcpAccountArgs) string { return a.AccountID }, func(a mcpAccountArgs, _ mcpClient) (any, error) {
 			if a.AccountID == "" || isRSSAccountID(a.AccountID) || isLocalAccountID(a.AccountID) {
-				return nil, errors.New("A mail account is required")
+				return nil, errors.New("a mail account is required")
 			}
 			return s.coreCall("mcp.signatures", map[string]any{"account": a.AccountID})
 		})

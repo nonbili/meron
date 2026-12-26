@@ -799,14 +799,7 @@ internal fun MailRow(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                if (thread.muted) {
-                    Icon(
-                        Icons.Filled.NotificationsOff,
-                        contentDescription = tr("chats.muted"),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
+                if (thread.muted) MutedIcon()
                 Text(
                     buildAnnotatedString {
                         if (hasDraft) {
@@ -871,6 +864,16 @@ internal fun MailRow(
             }
         }
     }
+}
+
+@Composable
+private fun MutedIcon() {
+    Icon(
+        Icons.Filled.NotificationsOff,
+        contentDescription = tr("chats.muted"),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(13.dp),
+    )
 }
 
 /** How many chips a row names before collapsing the rest into "+N". */

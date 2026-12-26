@@ -148,11 +148,11 @@ func (s *mcpService) registerMutationTools(server *mcp.Server, c mcpClient) {
 	if c.Organize {
 		mcpRegister(s, server, c, "create_folder", "Create a folder in a mail account, to move messages into with organize_messages. On Gmail this creates a label. Returns the new folder, whose id is the target_folder_id for a move. Fails if the folder exists. Check list_folders first; renaming and deleting folders is done in Meron.", mcpOrganize, func(a mcpCreateFolderArgs) string { return a.AccountID }, func(a mcpCreateFolderArgs, _ mcpClient) (any, error) {
 			if a.AccountID == "" || a.AccountID == "unified" || isRSSAccountID(a.AccountID) || isLocalAccountID(a.AccountID) {
-				return nil, errors.New("A mail account is required")
+				return nil, errors.New("a mail account is required")
 			}
 			name := strings.TrimSpace(a.Name)
 			if name == "" || len(name) > 1024 || strings.ContainsFunc(name, unicode.IsControl) {
-				return nil, errors.New("A valid folder name is required")
+				return nil, errors.New("a valid folder name is required")
 			}
 			if s.app.sidecar == nil || !s.app.sidecar.Started() {
 				return nil, s.app.engineUnavailable()

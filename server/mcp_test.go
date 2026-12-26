@@ -29,7 +29,8 @@ while IFS= read -r line; do
     *'"mcp.compose"'*) result='{"html":"<p>Clean</p>","text":"Clean","attachments":[{"filename":"logo.png","mime":"image/png","inline_id":"logo@meron","data":"iVBORw=="}]}' ;;
     *'"mcp.prepareDelete"'*) result='{"account":"mail","folder":"INBOX","uidvalidity":7,"uids":[3],"messages":[{"uid":3,"subject":"Old tides"}]}' ;;
   esac
-  echo "{\"id\":$id,\"result\":$result}"
+  # Not echo: where sh is dash, it makes line breaks of the \n in a result.
+  printf '%s\n' "{\"id\":$id,\"result\":$result}"
 done
 `
 
