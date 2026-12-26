@@ -25,9 +25,9 @@ class AndroidBackgroundSyncTest {
 
     @Test
     fun testShouldNotifyRefreshComplete() {
-        assertTrue(shouldNotifyRefreshComplete(manualRun = true, failed = 0))
-        assertTrue(shouldNotifyRefreshComplete(manualRun = true, failed = 1))
-        assertTrue(shouldNotifyRefreshComplete(manualRun = false, failed = 1))
-        assertFalse(shouldNotifyRefreshComplete(manualRun = false, failed = 0))
+        assertTrue(shouldNotifyRefreshComplete(manualRun = true, newlyFailed = 0))
+        assertTrue(shouldNotifyRefreshComplete(manualRun = true, newlyFailed = 1))
+        assertTrue(shouldNotifyRefreshComplete(manualRun = false, newlyFailed = 1))
+        assertFalse(shouldNotifyRefreshComplete(manualRun = false, newlyFailed = 0))
     }
 }

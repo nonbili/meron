@@ -15,6 +15,7 @@ import android.util.Base64
 import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -161,6 +162,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import jp.nonbili.meron.shared.AccountAliasParams
 import jp.nonbili.meron.shared.AccountAliasesParams
 import jp.nonbili.meron.shared.AccountAvatarParams
@@ -292,7 +294,7 @@ class ComposeMainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        incomingMailtoDraft = intent.toSharedComposeDraft(this)
+        takeSharedDraft(intent)
         incomingOAuthCallbackUrl = intent.toOAuthCallbackUrl()
         AndroidNotificationService.ensureChannels(this)
         AndroidReminders.refresh(this)
@@ -304,11 +306,33 @@ class ComposeMainActivity : ComponentActivity() {
         }
         AndroidBackgroundSyncScheduler.sync(this, loadAppBoolean(this, BACKGROUND_SYNC_ENABLED_PREF, true))
         jp.nonbili.meron.ui.androidImageContext = this
-        val coreInitJson =
+        val dbKey =
             if (MeronCoreNative.isLoaded()) {
-                MeronCoreNative.configureJson(filesDir.absolutePath, MeronDbKey.get(this))
+                runCatching { MeronDbKey.get(this) }
+                    .onFailure { AndroidSyncDiagnosticLog.append(this, "store key not stored: ${it.javaClass.simpleName}") }
+                    .getOrNull()
             } else {
-                ""
+                null
+            }
+        val coreInitJson = dbKey?.let { MeronCoreNative.configureJson(filesDir.absolutePath, it) }.orEmpty()
+        val storeTrouble =
+            when {
+                !MeronCoreNative.isLoaded() -> {
+                    jp.nonbili.meron.ui.StoreTrouble
+                        .EngineMissing(describeCoreLoadFailure(this))
+                }
+
+                dbKey == null -> {
+                    jp.nonbili.meron.ui.StoreTrouble.KeyNotStored
+                }
+
+                MeronDbKey.unreadable -> {
+                    jp.nonbili.meron.ui.StoreTrouble.KeyUnreadable
+                }
+
+                else -> {
+                    null
+                }
             }
         // The open profile: the local one, or a server the device signed in
         // to, whose commands go there. Each keeps its own app state.
@@ -359,32 +383,41 @@ class ComposeMainActivity : ComponentActivity() {
                 }
             val coreLoaded = server != null || MeronCoreNative.isLoaded()
             androidx.compose.runtime.CompositionLocalProvider(jp.nonbili.meron.ui.LocalProfileHost provides profileHost) {
-                jp.nonbili.meron.ui.NewerStoreGate(
-                    core = appCore,
+                jp.nonbili.meron.ui.StoreTroubleGate(
                     // A server keeps its own store.
-                    coreLoaded = server == null && MeronCoreNative.isLoaded(),
+                    trouble = storeTrouble.takeIf { server == null },
                     prefs = appPrefs,
                     locale = localeController,
-                    onQuit = { finishAndRemoveTask() },
+                    onRetry = { recreate() },
+                    onErase = { MeronDbKey.eraseAndStartOver(applicationContext) },
                 ) {
-                    jp.nonbili.meron.ui.MeronApp(
+                    jp.nonbili.meron.ui.NewerStoreGate(
                         core = appCore,
-                        coreLoaded = coreLoaded,
+                        // A server keeps its own store.
+                        coreLoaded = server == null && MeronCoreNative.isLoaded(),
                         prefs = appPrefs,
-                        kanbanPrefs = kanbanPrefs,
-                        services = platformServices,
                         locale = localeController,
-                        mobileHost = mobileHost,
-                        coreInitJson = if (server == null) coreInitJson else "",
-                        incomingMailtoDraft = incomingMailtoDraft,
-                        onMailtoDraftConsumed = ::consumeMailtoIntent,
-                        incomingOAuthCallbackUrl = incomingOAuthCallbackUrl,
-                        onOAuthCallbackConsumed = ::consumeOAuthIntent,
-                        incomingNotificationThreadTarget = incomingNotificationThreadTarget,
-                        // Storing and pushing to the OS both happen in MeronApp; the
-                        // Activity only has to reload its resources for the new language.
-                        onLanguageApplied = { recreate() },
-                    )
+                        onQuit = { finishAndRemoveTask() },
+                    ) {
+                        jp.nonbili.meron.ui.MeronApp(
+                            core = appCore,
+                            coreLoaded = coreLoaded,
+                            prefs = appPrefs,
+                            kanbanPrefs = kanbanPrefs,
+                            services = platformServices,
+                            locale = localeController,
+                            mobileHost = mobileHost,
+                            coreInitJson = if (server == null) coreInitJson else "",
+                            incomingMailtoDraft = incomingMailtoDraft,
+                            onMailtoDraftConsumed = ::consumeMailtoIntent,
+                            incomingOAuthCallbackUrl = incomingOAuthCallbackUrl,
+                            onOAuthCallbackConsumed = ::consumeOAuthIntent,
+                            incomingNotificationThreadTarget = incomingNotificationThreadTarget,
+                            // Storing and pushing to the OS both happen in MeronApp; the
+                            // Activity only has to reload its resources for the new language.
+                            onLanguageApplied = { recreate() },
+                        )
+                    }
                 }
             }
         }
@@ -393,7 +426,7 @@ class ComposeMainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingMailtoDraft = intent.toSharedComposeDraft(this)
+        takeSharedDraft(intent)
         incomingOAuthCallbackUrl = intent.toOAuthCallbackUrl()
         incomingNotificationThreadTarget = intent.notificationTargetIn(this, openProfileId)
         intent.notificationProfileId(this)?.let { id ->
@@ -411,6 +444,29 @@ class ComposeMainActivity : ComponentActivity() {
     }
 
     private var openProfileId = jp.nonbili.meron.ui.LOCAL_PROFILE_ID
+
+    private var sharedDraftJob: Job? = null
+
+    /** Opens a mailto link's draft, or once its files are read, what was shared. */
+    private fun takeSharedDraft(intent: Intent) {
+        sharedDraftJob?.cancel()
+        incomingMailtoDraft = intent.toMailtoDraft()
+        if (incomingMailtoDraft != null || !intent.sharesContent) return
+        sharedDraftJob =
+            lifecycleScope.launch {
+                val shared = withContext(Dispatchers.IO) { intent.toSharedComposeDraft(applicationContext) }
+                incomingMailtoDraft = shared.draft
+                if (shared.tooLarge.isNotEmpty()) {
+                    val message =
+                        generatedIcuString(
+                            resourceLanguageTag(),
+                            "mobile.share.tooLarge",
+                            mapOf("name" to shared.tooLarge.joinToString(", "), "size" to MAX_SHARED_BYTES / 1024 / 1024),
+                        )
+                    Toast.makeText(this@ComposeMainActivity, message, Toast.LENGTH_LONG).show()
+                }
+            }
+    }
 
     private fun consumeMailtoIntent() {
         incomingMailtoDraft = null

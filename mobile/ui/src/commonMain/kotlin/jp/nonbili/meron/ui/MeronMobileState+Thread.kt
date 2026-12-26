@@ -170,6 +170,7 @@ internal fun MeronMobileState.openDraftCompose(
             rememberComposeSeed()
             screen = Screen.Compose
             status = trs("mobile.status.draftReady")
+            restoreUnsentDraftEdits()
         }.onFailure {
             if (generation != composeSessionGeneration) return@onFailure
             status = trsError("compose.toast.couldNotOpenDraft", it)
@@ -330,6 +331,7 @@ internal fun MeronMobileState.readCoreThread(
         quickReplyReferences = ""
         quickReplyFrom = ""
         quickReplyThreadId = backendThreadId
+        quickReplyUnsentKept = false
         clearQuickReplyText()
     }
     if (!readsDraftThread) {
@@ -360,7 +362,10 @@ internal fun MeronMobileState.readCoreThread(
         scope.launch {
             runCatching { reloadCurrentThreadMessages() }
                 .onSuccess {
-                    if (activeThreadReadToken == readToken) hydrateQuickReplyFromTailDraft(backendThreadId, messages)
+                    if (activeThreadReadToken == readToken) {
+                        hydrateQuickReplyFromTailDraft(backendThreadId, messages)
+                        restoreUnsentReply(backendThreadId)
+                    }
                 }.onFailure {
                     if (activeThreadReadToken != readToken) return@onFailure
                     status = trsError("mobile.status.openMessageFailed", it)
@@ -381,7 +386,7 @@ internal fun MeronMobileState.readCoreThread(
             messageCursor = page.nextCursor
             noteThreadMuted(thread, page)
             hydrateQuickReplyFromTailDraft(backendThreadId, messages)
-            routeDraftThread(page.messages)
+            if (!routeDraftThread(page.messages)) restoreUnsentReply(backendThreadId)
         }.onFailure {
             if (activeThreadReadToken != readToken) return@onFailure
             status = trsError("mobile.status.openMessageFailed", it)
@@ -440,6 +445,7 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     if (voiceNotes?.recording == true) return
     ++quickReplyGeneration
     quickReplyDraftId = tailDraftId
+    quickReplyLoadedAttachments = emptyList()
     val chosen = savedReplyTarget(tail, mergedMessages)
     quickReplyTarget = chosen?.message
     if (chosen == null) {
@@ -481,6 +487,7 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
             return@launch
         }
         // Any picked while these loaded stay.
+        quickReplyLoadedAttachments = copied
         quickReplyAttachments = copied + quickReplyAttachments
         ++quickReplyGeneration
     }

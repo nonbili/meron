@@ -127,7 +127,7 @@ fun NewerStoreGate(
 
 /** The app's theme, language and text size, read from the stored preferences. */
 @Composable
-private fun GateSurface(
+internal fun GateSurface(
     prefs: AppPreferences,
     locale: LocaleController,
     content: @Composable () -> Unit,

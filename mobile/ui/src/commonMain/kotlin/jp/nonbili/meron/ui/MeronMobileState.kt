@@ -135,6 +135,7 @@ internal class MeronMobileState(
     var imapSecurity by mutableStateOf(MailSecurity.TLS)
     var imapSecurityTouched by mutableStateOf(false)
     var smtpHost by mutableStateOf("")
+    var usernameTouched = false
     var smtpHostTouched by mutableStateOf(false)
     var smtpPort by mutableStateOf("465")
     var smtpPortTouched by mutableStateOf(false)
@@ -358,11 +359,16 @@ internal class MeronMobileState(
     /** The composer answers an encrypted message: switching encryption off asks
      *  first and leaves its quote out. */
     var composeReplyEncrypted by mutableStateOf(false)
+    var incompleteRecipientQuestion by mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null)
     var cryptoKeyChangeQuestion by mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null)
     var composeReferences by mutableStateOf("")
 
     /** The message the composer forwards, marked as forwarded once this is sent. */
     var composeForwards by mutableStateOf<DraftForwards?>(null)
+
+    /** The account a recovered mail was written from, gone since: it is saved
+     *  on no server until the user chooses another. */
+    var composeLostAccountId = ""
 
     // The quoted original of a forward or a quoted reply, as HTML, plus the
     // inline images it references. The composer itself edits plain text; these
@@ -787,6 +793,25 @@ internal class MeronMobileState(
     // message attached, so "did the user write anything" is measured against this
     // rather than against empty fields.
     var composeSeed by mutableStateOf(ComposeSeed())
+
+    val unsentMail = UnsentMailStore()
+
+    // The key the open composer is kept under, once it has been.
+    var composeUnsentKey = ""
+
+    // What the server was last given of the composer and of the reply bar.
+    var composeSavedMail: UnsentMail? = null
+
+    // A mail put back without its files: not saved as a draft until the user
+    // edits it or leaves.
+    var composeIncompleteMail: UnsentMail? = null
+    var quickReplySavedMail: UnsentMail? = null
+
+    /** The files the draft in the bar came with. */
+    var quickReplyLoadedAttachments: List<DraftAttachment> = emptyList()
+
+    /** The bar's reply is kept on the device, or was: emptying the bar drops it. */
+    var quickReplyUnsentKept = false
 
     // Whether the app-wide signature row has been read back from the core.
     // A compose opened before it lands (a cold-start `mailto:` link) would

@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -172,6 +173,11 @@ fun MeronApp(
         }
         state.coreMigrating = false
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { state.keepUnsentOnStop() }
+    LaunchedEffect(state.initialAccountsLoaded) {
+        // Back on the composer after Android closed the app under it.
+        if (state.initialAccountsLoaded && state.screen == Screen.Compose) state.restoreUnsentCompose()
+    }
     LaunchedEffect(coreLoaded, state.syncedSettingsRevision) {
         if (!coreLoaded) return@LaunchedEffect
         val changed = hydrateSettingsFromCore(prefs, kanbanPrefs, mirror)
@@ -304,6 +310,7 @@ private fun MeronMobileScreenContent(
             MailTaskListPicker(state)
             MailEmojiPicker(state)
             CryptoKeyChangeQuestion(state)
+            IncompleteRecipientQuestion(state)
             val navController = rememberNavController()
             val currentBackStackEntry by navController.currentBackStackEntryAsState()
             val startRoute = remember { screen.route() }

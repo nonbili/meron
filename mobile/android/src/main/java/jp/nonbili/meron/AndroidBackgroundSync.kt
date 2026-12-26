@@ -21,6 +21,7 @@ import java.util.concurrent.TimeUnit
 private const val KEY_MANUAL_RUN = "jp.nonbili.meron.background_sync.MANUAL_RUN"
 private const val TAG = "MeronBgSync"
 private const val CHAT_CATCH_UP_SECONDS = 30
+private const val MAX_RETRIES = 3
 
 /** Redacted label for an account — a masked email, or the bare account id
  *  when there's no email. Never a secret (token/password). */
@@ -58,12 +59,19 @@ class AndroidBackgroundSyncWorker(
             listResponse.optJSONObject("result")?.optJSONArray("accounts")
                 ?: return Result.success()
 
+        val runs = applicationContext.getSharedPreferences("meron_background_sync", Context.MODE_PRIVATE)
+        // Tried again after a network error: only the accounts it was for.
+        val onlyAccounts = if (runAttemptCount > 0) runs.getStringSet(retryKey(), null)?.toSet() else null
+        val retryAccounts = mutableSetOf<String>()
+        val failedAccounts = mutableSetOf<String>()
+        val refreshedAccounts = mutableSetOf<String>()
         var refreshed = 0
         var skipped = 0
         var failed = 0
-        var hasTransientNetworkError = false
         for (index in 0 until accounts.length()) {
             val account = accounts.optJSONObject(index) ?: continue
+            val accountId = account.optString("id")
+            if (onlyAccounts != null && accountId !in onlyAccounts) continue
             val syncRequest = androidRefreshSyncRequest(account, id = index + 2L)
             if (syncRequest == null) {
                 skipped += 1
@@ -85,18 +93,19 @@ class AndroidBackgroundSyncWorker(
                         warning = true,
                     )
                     failed += 1
+                    failedAccounts += accountId
                     continue
                 }
 
                 GoogleAccountManagerAuth.TokenRefresh.TransientError -> {
                     // Network hiccup while minting; the sync would hit the same
-                    // network, so retry the whole run instead.
+                    // network, so try the account again later instead.
                     logEvent(
                         applicationContext,
                         "${syncRequest.method} token refresh hit a network error for account ${accountLabel(account)}",
                         warning = true,
                     )
-                    hasTransientNetworkError = true
+                    retryAccounts += accountId
                     continue
                 }
 
@@ -119,18 +128,19 @@ class AndroidBackgroundSyncWorker(
                     warning = true,
                 )
                 if (isTransientNetworkError(errorMessage)) {
-                    hasTransientNetworkError = true
+                    retryAccounts += accountId
                 } else {
                     failed += 1
+                    failedAccounts += accountId
                 }
             } else {
                 refreshed += 1
+                refreshedAccounts += accountId
                 syncResponse.optJSONObject("result")?.optJSONObject("new_messages")?.let { detail ->
                     AndroidNotificationService.notifyNewMail(applicationContext, detail)
                 }
                 if (syncRequest.method == "mail.sync") {
-                    hasTransientNetworkError =
-                        syncNotifyFolders(account, id = index + 2L) || hasTransientNetworkError
+                    if (syncNotifyFolders(account, id = index + 2L)) retryAccounts += accountId
                 }
             }
         }
@@ -144,27 +154,39 @@ class AndroidBackgroundSyncWorker(
 
         logEvent(
             applicationContext,
-            "background refresh done: refreshed=$refreshed skipped=$skipped failed=$failed hasTransient=$hasTransientNetworkError",
+            "background refresh done: refreshed=$refreshed skipped=$skipped failed=$failed retry=${retryAccounts.size}",
         )
         AndroidUnreadWidget.refreshAsync(applicationContext)
         // These syncs ran as direct core calls, which no listener sees; mail
         // read or removed elsewhere comes off the shade here.
         AndroidNotificationService.reconcileNewMail(applicationContext)
+        // Those already told about, less any that work again.
+        val toldFailing = runs.getStringSet(TOLD_FAILING, null).orEmpty() - refreshedAccounts
+        runs
+            .edit()
+            .putStringSet(TOLD_FAILING, toldFailing + failedAccounts)
+            .apply { if (retryAccounts.isEmpty()) remove(retryKey()) else putStringSet(retryKey(), retryAccounts) }
+            .commit()
         if (
             shouldNotifyRefreshComplete(
                 manualRun = inputData.getBoolean(KEY_MANUAL_RUN, false),
-                failed = failed,
+                newlyFailed = (failedAccounts - toldFailing).size,
             )
         ) {
             AndroidNotificationService.notifyRefreshComplete(applicationContext, refreshed = refreshed, skipped = skipped, failed = failed)
         }
-        return if (hasTransientNetworkError) {
+        // Not without end: until it is done, no scheduled refresh of the others
+        // starts either.
+        return if (retryAccounts.isNotEmpty() && runAttemptCount < MAX_RETRIES) {
             Log.i(TAG, "retrying background refresh due to transient network error")
             Result.retry()
         } else {
             Result.success()
         }
     }
+
+    // The scheduled and the asked-for refresh are works of their own.
+    private fun retryKey(): String = if (inputData.getBoolean(KEY_MANUAL_RUN, false)) "retry_manual" else "retry_periodic"
 
     /**
      * Synced calendars and task lists, as the app's foreground poll keeps
@@ -254,10 +276,13 @@ internal fun isTransientNetworkError(message: String): Boolean {
         lower.contains("no address associated with hostname")
 }
 
+/** Accounts the user was told keep failing, so that it is said once. */
+private const val TOLD_FAILING = "told_failing"
+
 internal fun shouldNotifyRefreshComplete(
     manualRun: Boolean,
-    failed: Int,
-): Boolean = manualRun || failed > 0
+    newlyFailed: Int,
+): Boolean = manualRun || newlyFailed > 0
 
 internal data class AndroidRefreshSyncRequest(
     val method: String,

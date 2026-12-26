@@ -33,7 +33,10 @@ internal fun AddAccountRouteContent(
             email = email,
             onEmailChange = { email = it },
             username = username,
-            onUsernameChange = { username = it },
+            onUsernameChange = {
+                username = it
+                usernameTouched = it.isNotBlank()
+            },
             password = password,
             onPasswordChange = { password = it },
             host = host,

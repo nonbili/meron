@@ -13,6 +13,7 @@ import jp.nonbili.meron.shared.SendStatus
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.protocol.DraftForwards
+import jp.nonbili.meron.shared.toReplyMailParams
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -1422,9 +1423,319 @@ class ComposeSaveLifecycleTest {
         }
     }
 
+    /** What [core] keeps of unsent mail, by setting. */
+    private fun kept(
+        core: SaveCore,
+        key: String = "mobile_unsent_mail",
+    ): List<UnsentMail> = (core.prefs[key] as? kotlinx.serialization.json.JsonArray).orEmpty().map { UnsentMail.fromJson(it as kotlinx.serialization.json.JsonObject) }
+
+    private fun unreachableCore() =
+        SaveCore().apply {
+            releaseFirstSave.complete(Unit)
+            saveFailuresLeft = Int.MAX_VALUE
+            saveFailure = "Connection refused (os error 111)"
+        }
+
+    @Test
+    fun aReplyKeptOffTheServerGoesToWhomItAnsweredWhateverCameInSince() =
+        runBlocking {
+            val core = unreachableCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("For Sender only")
+            state.autoSaveQuickReplyDraft()
+            awaitState { state.status == state.trs("mobile.status.draftKeptOnDevice") }
+            assertEquals("message", kept(core).single().target?.id)
+
+            // The app was closed, and somebody else has written meanwhile.
+            val reopened = state(core, this)
+            prepareQuickReply(reopened)
+            reopened.messages =
+                reopened.messages +
+                reopened.messages.single().copy(id = "newer", from = "Other", fromAddr = "other@example.com", messageId = "newer@example.com")
+            reopened.restoreUnsentReply("thread")
+            awaitState { reopened.quickReplyBody.isNotBlank() }
+            assertTrue(reopened.quickReplyBody.startsWith("For Sender only"))
+            assertEquals("message", reopened.quickReplyAnswered()?.id)
+
+            // Erased, it doesn't come back.
+            reopened.onQuickReplyBodyChange("")
+            reopened.discardQuickReplyDraftIfEmpty()
+            awaitState { kept(core).isEmpty() }
+        }
+
+    @Test
+    fun aKeptReplyIsAddressedEvenWhenItsMessageIsNotLoaded() {
+        val answered = MessageBody(id = "gone", from = "Ann", fromAddr = "ann@example.com", to = "a@example.com", subject = "Plans", body = "text", messageId = "gone@example.com")
+        val target = UnsentReplyTarget.fromJson(UnsentReplyTarget.of(answered).toJson())
+        val params = target.message(emptyList()).toReplyMailParams(accountId = "a", body = "Hi")
+        assertEquals("ann@example.com", params.to)
+        assertEquals("<gone@example.com>", params.inReplyTo)
+        assertEquals("Re: Plans", params.subject)
+    }
+
+    @Test
+    fun editsMadeOffTheServerReplaceTheSavedDraftTheyBelongTo() =
+        runBlocking {
+            val core = unreachableCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+            state.onQuickReplyBodyChange("Later edits")
+            state.autoSaveQuickReplyDraft()
+            awaitState { kept(core).isNotEmpty() }
+
+            val reopened = state(core, this)
+            prepareQuickReply(reopened)
+            reopened.quickReplyDraftId = "reply-draft@example.com"
+            reopened.quickReplyDraftSaved = true
+            reopened.quickReplyBody = "As saved"
+            reopened.quickReplyLoadedText = "As saved"
+            reopened.restoreUnsentReply("thread")
+            awaitState { reopened.quickReplyBody.startsWith("Later edits") }
+            assertEquals("reply-draft@example.com", reopened.quickReplyDraftId)
+        }
+
+    @Test
+    fun aReplyThatFailedWaitsForTheOneBeingWritten() =
+        runBlocking {
+            val core = unreachableCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.keepUnsent(UnsentMail(key = "sent:1", threadId = "thread", body = "Failed"))
+            state.keepUnsent(UnsentMail(key = unsentReplyKey("thread"), threadId = "thread", body = "Newer"))
+            state.restoreUnsentReply("thread")
+            awaitState { state.quickReplyBody.isNotBlank() }
+            assertEquals("Newer", state.quickReplyBody)
+            assertTrue(kept(core).any { it.body == "Failed" })
+        }
+
+    @Test
+    fun aServersProfileKeepsUnsentMailOnThisDevice() =
+        runBlocking {
+            val server = unreachableCore()
+            val device = SaveCore()
+            val host =
+                object : MobileHost by DefaultMobileHost() {
+                    override val deviceCore: MeronCore = device
+                    override val profileId = "server-1"
+                }
+            val state = state(server, this, host)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Reply")
+            state.autoSaveQuickReplyDraft()
+            awaitState { kept(device, "mobile_unsent_mail:server-1").isNotEmpty() }
+            assertTrue(server.prefs.isEmpty())
+        }
+
+    @Test
+    fun aMailIsOnlySaidToBeKeptWhenItIs() =
+        runBlocking {
+            val core = unreachableCore().apply { prefsFail = true }
+            val state = state(core, this)
+            state.openCompose()
+            state.to = "you@example.com"
+            state.body = "Text"
+            state.saveComposeDraft()
+            awaitState { core.saveCalls == 1 && !state.status.startsWith(state.trs("composer.status.savingDraft")) }
+            assertTrue(state.status != state.trs("mobile.status.draftKeptOnDevice"))
+            // Written once there is room again, unchanged as it is.
+            core.prefsFail = false
+            state.saveComposeDraft()
+            awaitState { state.status == state.trs("mobile.status.draftKeptOnDevice") }
+            assertEquals("Text", kept(core).single().body)
+        }
+
+    @Test
+    fun aMailIsKeptWhileItIsSentAndGoesOnceItIs() =
+        runBlocking {
+            val core = SaveCore().apply { holdSend = CompletableDeferred() }
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            state.openCompose()
+            state.to = "you@example.com"
+            state.subject = "Plans"
+            state.body = "Secret"
+            state.composeCryptoLocked = true
+            state.composeReplyEncrypted = true
+            state.sendMail()
+            withTimeout(5_000) { core.sendFinished.await() }
+            val mail = kept(core).single()
+            assertEquals("Secret", mail.body)
+            assertTrue(mail.cryptoLocked && mail.replyEncrypted)
+            core.holdSend!!.complete(Unit)
+            awaitState { kept(core).isEmpty() }
+        }
+
+    @Test
+    fun recoveredMailIsNotSavedToAnotherAccountUnasked() =
+        runBlocking {
+            val core = SaveCore()
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            state.keepUnsent(UnsentMail(key = "compose:1", accountId = "removed", to = "you@example.com", body = "Text"))
+            state.openCompose()
+            awaitState { state.body == "Text" }
+            assertEquals(state.trs("mobile.status.unsentAccountGone"), state.status)
+            delay(1_600)
+            // Nor when it is closed; once another sender is chosen, it is.
+            state.closeCompose()
+            delay(100)
+            assertEquals(0, core.saveCalls)
+            assertEquals("removed", kept(core).single().accountId)
+            state.openCompose()
+            awaitState { state.body == "Text" }
+            state.changeComposeIdentity("a", "a@example.com")
+            state.autoSaveComposeDraft()
+            awaitState { core.saveCalls == 1 }
+        }
+
+    @Test
+    fun aScheduledReplyIsNotKeptAnyLonger() =
+        runBlocking {
+            val core = SaveCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Later")
+            state.quickReplyAttachments = emptyList()
+            state.keepUnsentOnStop()
+            awaitState { kept(core).isNotEmpty() }
+            state.sendQuickReply(sendAt = 4_000_000_000)
+            awaitState { core.schedulePayloads.isNotEmpty() && !state.quickReplySendInFlight && kept(core).isEmpty() }
+        }
+
+    @Test
+    fun aReplyIsKeptBeforeTheServerIsAsked() =
+        runBlocking {
+            val core = SaveCore().apply { allocationFails = true }
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("First")
+            state.sendQuickReply()
+            // Another begun before the server answers.
+            state.onQuickReplyBodyChange("Second")
+            awaitState { !state.quickReplySendInFlight }
+            assertTrue(kept(core).any { it.body.startsWith("First") })
+        }
+
+    @Test
+    fun anotherReplyTakenToTheEditorLeavesTheMailKeptBefore() =
+        runBlocking {
+            val core = unreachableCore()
+            val state = state(core, this)
+            state.openCompose()
+            state.to = "you@example.com"
+            state.body = "First"
+            state.closeCompose()
+            awaitState { kept(core).size == 1 && core.saveCalls == 1 }
+            prepareQuickReply(state)
+            state.onQuickReplyBodyChange("Second")
+            state.openQuickReplyInFullEditor()
+            awaitState { state.screen == Screen.Compose }
+            state.saveComposeDraft()
+            awaitState { kept(core).size == 2 }
+        }
+
+    @Test
+    fun aFailedReplyDoesNotReplaceTheOneSavedInItsDraftSince() =
+        runBlocking {
+            val core = SaveCore()
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.keepUnsent(UnsentMail(key = "sent:1", threadId = "thread", body = "Failed", draftId = "reply-draft@example.com"))
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+            state.onQuickReplyBodyChange("Newer")
+            state.autoSaveQuickReplyDraft()
+            awaitState { core.saveCalls == 1 && kept(core).singleOrNull()?.draftId == "" }
+        }
+
+    @Test
+    fun aMailTakenBackDoesNotReturn() =
+        runBlocking {
+            val core = unreachableCore()
+            val state = state(core, this)
+            state.openCompose()
+            state.to = "you@example.com"
+            state.body = "Never mind"
+            state.autoSaveComposeDraft()
+            awaitState { kept(core).size == 1 && core.saveCalls == 1 }
+            state.to = ""
+            state.body = ""
+            state.keepUnsentOnStop()
+            awaitState { kept(core).isEmpty() }
+        }
+
+    @Test
+    fun aMailPutBackWithoutItsFilesIsNotSavedUntilEdited() =
+        runBlocking {
+            val core = SaveCore()
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            state.keepUnsent(UnsentMail(key = "compose:1", to = "you@example.com", body = "See attached", filesLeftOut = true))
+            state.openCompose()
+            awaitState { state.body == "See attached" }
+            state.autoSaveComposeDraft()
+            state.keepUnsentOnStop()
+            assertEquals(0, core.saveCalls)
+            assertEquals(true, kept(core).single().filesLeftOut)
+            state.body = "See attached."
+            state.autoSaveComposeDraft()
+            awaitState { core.saveCalls == 1 }
+        }
+
+    @Test
+    fun aReplyTurnedBackToWhatItWasOpenedWithIsKeptWhenTheServerHasAnother() =
+        runBlocking {
+            val core = SaveCore()
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.quickReplyBody = "First"
+            state.quickReplyLoadedText = "First"
+            state.quickReplyDraftId = "reply-draft@example.com"
+            state.quickReplyDraftSaved = true
+            state.onQuickReplyBodyChange("Second")
+            state.autoSaveQuickReplyDraft()
+            awaitState { core.saveCalls == 1 && kept(core).isEmpty() && state.quickReplySavedMail != null }
+            state.quickReplyBody = "First"
+            state.keepUnsentOnStop()
+            awaitState { kept(core).singleOrNull()?.body?.startsWith("First") == true }
+        }
+
+    @Test
+    fun switchingToTheReplyBarBringsBackWhatWasKept() =
+        runBlocking {
+            val core = unreachableCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.conversationFooter = ConversationFooter.entries.first { it != ConversationFooter.Reply }
+            state.keepUnsent(UnsentMail(key = "reply:thread", threadId = "thread", body = "Kept"))
+            state.setConversationFooter(ConversationFooter.Reply)
+            awaitState { state.quickReplyBody == "Kept" }
+        }
+
+    @Test
+    fun aReplyOfOnlyFilesIsKeptWhenTheAppStops() =
+        runBlocking {
+            val core = SaveCore()
+            val state = state(core, this)
+            prepareQuickReply(state)
+            state.quickReplyAttachments =
+                listOf(
+                    jp.nonbili.meron.shared
+                        .DraftAttachment("1", "a.txt", "text/plain", 5, "aGVsbG8="),
+                )
+            state.keepUnsentOnStop()
+            awaitState { kept(core).singleOrNull()?.attachments?.size == 1 }
+        }
+
     private fun state(
         core: MeronCore,
         scope: CoroutineScope,
+        host: MobileHost = DefaultMobileHost(),
     ): MeronMobileState =
         MeronMobileState(
             scope = scope,
@@ -1434,7 +1745,7 @@ class ComposeSaveLifecycleTest {
             kanbanPrefs = TestPreferences(),
             services = TestPlatformServices(),
             locale = TestLocaleController(),
-            mobileHost = DefaultMobileHost(),
+            mobileHost = host,
             settingsMirror = SettingsMirror(core, TestPreferences()) { true },
         ).apply {
             coreAccounts =
@@ -1510,6 +1821,9 @@ class ComposeSaveLifecycleTest {
         val sendPayloads = mutableListOf<String>()
         val discardPayloads = mutableListOf<String>()
         var saveFailuresLeft = 0
+        var saveFailure = "save failed"
+        val prefs = mutableMapOf<String, kotlinx.serialization.json.JsonElement>()
+        var prefsFail = false
         var saveCalls = 0
         var sendCalls = 0
         var discardFails = false
@@ -1554,7 +1868,7 @@ class ComposeSaveLifecycleTest {
                     } else {
                         secondSaveFinished.complete(Unit)
                     }
-                    if (saveFailuresLeft-- > 0) throw RuntimeException("save failed")
+                    if (saveFailuresLeft-- > 0) throw RuntimeException(saveFailure)
                     "{}"
                 }
 
@@ -1587,6 +1901,20 @@ class ComposeSaveLifecycleTest {
                 MobileCommand.ThreadRead -> {
                     threadReadCalls++
                     threadReadResponse
+                }
+
+                "app.prefsSet" -> {
+                    if (prefsFail) throw RuntimeException("disk full")
+                    val params =
+                        kotlinx.serialization.json.Json
+                            .parseToJsonElement(payloadJson) as kotlinx.serialization.json.JsonObject
+                    val key = (params.getValue("key") as kotlinx.serialization.json.JsonPrimitive).content
+                    if (key.startsWith("mobile_unsent_mail")) prefs[key] = params.getValue("value")
+                    "{}"
+                }
+
+                "app.prefsGet" -> {
+                    """{"prefs":${kotlinx.serialization.json.JsonObject(prefs)}}"""
                 }
 
                 else -> {

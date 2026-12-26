@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.random.Random
 
 internal fun MeronMobileState.importOpmlFile(picked: PickedFile?) {
     if (picked != null) {
@@ -267,7 +268,8 @@ internal fun MeronMobileState.installFileSaveLaunchers() {
 @OptIn(ExperimentalEncodingApi::class)
 private fun PickedFile.toDraftAttachment(): DraftAttachment =
     DraftAttachment(
-        id = name,
+        // Two files may share a name, and lists key on the id.
+        id = "$name-${currentTimeMillis()}-${bytes.size}-${Random.nextInt()}",
         displayName = name.ifBlank { "attachment" },
         mimeType = mimeType.ifBlank { "application/octet-stream" },
         sizeBytes = bytes.size.toLong(),

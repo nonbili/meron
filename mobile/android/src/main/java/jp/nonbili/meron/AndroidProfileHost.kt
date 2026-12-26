@@ -13,10 +13,12 @@ import jp.nonbili.meron.ui.AppProfile
 import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import jp.nonbili.meron.ui.ProfileHost
 import jp.nonbili.meron.ui.ServerPushStatus
+import jp.nonbili.meron.ui.unsentMailPref
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The activity's profiles: switching one opens the activity again on it. */
@@ -109,6 +111,7 @@ class AndroidProfileHost(
         ServerPush.forget(activity, id)
         AndroidNotificationService.cancelProfile(activity, id)
         forgetAppState(id)
+        forgetUnsentMail(id)
         signOutLater(profile.url, token)
         if (wasActive) activity.recreate()
     }
@@ -120,6 +123,14 @@ class AndroidProfileHost(
                 .edit()
                 .clear()
                 .apply()
+        }
+    }
+
+    /** The mail that never reached that server is of no use without it. */
+    private fun forgetUnsentMail(id: String) {
+        signOutScope.launch {
+            val params = JSONObject().put("key", unsentMailPref(id)).put("value", JSONObject.NULL)
+            runCatching { JniMeronCore().invoke("app.prefsSet", params.toString()) }
         }
     }
 

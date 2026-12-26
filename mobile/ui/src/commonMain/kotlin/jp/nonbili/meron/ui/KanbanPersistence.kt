@@ -108,6 +108,7 @@ internal fun ensureKanbanDefaults(
     prefs: AppPreferences,
     boards: List<KanbanBoardSpec>,
     accounts: List<jp.nonbili.meron.shared.AccountSummary>,
+    language: String = "en",
 ): List<KanbanBoardSpec> {
     // Only seed default columns for a brand-new board. Existing boards are left
     // exactly as the user arranged them — re-adding the unified inbox (or a
@@ -118,7 +119,7 @@ internal fun ensureKanbanDefaults(
     // starter board, otherwise deleting the last board would undo itself.
     if (prefs.getString(KANBAN_BOARDS_PREF, "").isNotBlank()) return boards
     // The starter board is stored, so it is named in the app's language once.
-    val name = localizedString(loadAppLanguageTag(prefs).ifBlank { "en" }, "kanban.board.defaultName")
+    val name = localizedString(language, "kanban.board.defaultName")
     val next = listOf(defaultKanbanBoard(accounts, name))
     saveKanbanBoards(prefs, next)
     return next

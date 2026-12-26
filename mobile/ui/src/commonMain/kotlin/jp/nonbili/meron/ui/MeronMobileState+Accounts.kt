@@ -135,7 +135,7 @@ internal fun MeronMobileState.applyAccounts(
         selectedCoreFolder = loadMailFolderForAccount(prefs, selectedCoreAccountId)
     }
     saveLastMailLocation(prefs, selectedCoreAccountId, selectedCoreFolder)
-    kanbanBoards = ensureKanbanDefaults(kanbanPrefs, kanbanBoards, parsed)
+    kanbanBoards = ensureKanbanDefaults(kanbanPrefs, kanbanBoards, parsed, textLanguageTag)
     if (activeKanbanBoardId.isBlank() || kanbanBoards.none { it.id == activeKanbanBoardId }) {
         activeKanbanBoardId = kanbanBoards.firstOrNull()?.id.orEmpty()
         saveActiveKanbanBoardId(kanbanPrefs, activeKanbanBoardId)
@@ -1031,6 +1031,7 @@ private fun shouldPromptForNewCertificate(
 internal fun MeronMobileState.resetPasswordAccountForm() {
     email = ""
     username = ""
+    usernameTouched = false
     password = ""
     displayName = ""
     senderName = ""
@@ -1126,7 +1127,8 @@ internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false)
                 smtpPortTouched = false
                 smtpSecurityTouched = false
             }
-            if (discovered.username.isNotBlank()) username = discovered.username
+            // Not over a name typed by hand, unless the lookup was asked for.
+            if (discovered.username.isNotBlank() && (!auto || !usernameTouched)) username = discovered.username
             status =
                 when {
                     // Google and Microsoft mostly refuse passwords: point to
@@ -1382,6 +1384,8 @@ internal fun MeronMobileState.saveAccountSettings(
             }
         }.onSuccess {
             applyAccounts(it)
+            // Watch what is no longer paused, and nothing that now is.
+            if (paused != account.paused) mobileHost.syncLiveMailPush(liveMailPushEnabled)
             accountSettingsTargetId = null
             status = trs("mobile.status.accountSettingsSaved")
         }.onFailure {

@@ -131,6 +131,18 @@ fun normalizeServerUrl(url: String): String {
     return value.trimEnd('/')
 }
 
+/** Whether [url] is plain `http://` to another machine: a password sent there
+ *  crosses the network unencrypted. This device itself is no network hop. */
+fun sendsPlainText(url: String): Boolean {
+    val value = url.trim().lowercase()
+    if (!value.startsWith("http://")) return false
+    val authority = value.removePrefix("http://").substringBefore('/').substringAfterLast('@')
+    val host = if (authority.startsWith("[")) authority.substringBefore(']') + "]" else authority.substringBefore(':')
+    return !(host == "localhost" || host.endsWith(".localhost") || host == "[::1]" || LOOPBACK_ADDRESS.matches(host))
+}
+
+private val LOOPBACK_ADDRESS = Regex("""127\.\d+\.\d+\.\d+""")
+
 /** The calls a server answers outside a profile's commands. */
 class ServerApi(
     baseUrl: String,

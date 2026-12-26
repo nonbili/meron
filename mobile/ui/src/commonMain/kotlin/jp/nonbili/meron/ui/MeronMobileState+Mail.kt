@@ -1321,7 +1321,7 @@ private fun MeronMobileState.markKanbanColumnsAllRead(columns: List<KanbanColumn
             if (revertIds.isNotEmpty()) {
                 coreThreads = coreThreads.map { thread -> coreUnreadBefore[thread.id]?.takeIf { thread.id in revertIds }?.let { thread.copy(unread = it) } ?: thread }
             }
-            val language = loadAppLanguageTag(prefs).ifBlank { "en" }
+            val language = textLanguageTag
             status =
                 if (failures > 0) {
                     localizedString(language, "notification.markReadFailed")

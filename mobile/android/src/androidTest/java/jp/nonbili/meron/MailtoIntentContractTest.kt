@@ -76,6 +76,13 @@ class MailtoIntentContractTest {
                 .setClass(context, ComposeMainActivity::class.java)
 
         ActivityScenario.launch<ComposeMainActivity>(intent).use {
+            // The files are read off the main thread.
+            val deadline = System.currentTimeMillis() + 5_000
+            var loaded = false
+            while (!loaded && System.currentTimeMillis() < deadline) {
+                it.onActivity { activity -> loaded = activity.currentMailtoDraftForTesting() != null }
+                if (!loaded) Thread.sleep(50)
+            }
             it.onActivity { activity ->
                 val attachment = activity.currentMailtoDraftForTesting()?.attachments?.single()
                 assertEquals("shared.txt", attachment?.displayName)

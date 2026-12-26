@@ -176,6 +176,7 @@ internal fun KanbanRouteContent(
             if (showingOtherView) loadKanbanBoard(refresh = true)
         }
         BackHandler(enabled = showKanbanSearch && !mailSelectionActive && drawerState.isClosed, onBack = closeKanbanSearch)
+        BackHandler(enabled = mailSelectionActive && drawerState.isClosed) { selectedMailThreadIds = emptySet() }
         if (searchOptionsOpen) {
             SearchOptionsSheet(
                 state = state,
@@ -724,6 +725,7 @@ internal fun MailRouteContent(
             }
         }
         BackHandler(enabled = showMailSearch && !mailSelectionActive && drawerState.isClosed, onBack = closeMailSearch)
+        BackHandler(enabled = mailSelectionActive && drawerState.isClosed) { selectedMailThreadIds = emptySet() }
         if (searchOptionsOpen) {
             val starredView = selectedCoreAccountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(selectedCoreFolder)
             val savedSearchView = customViewFor(selectedCoreAccountId)?.isSavedSearch == true
@@ -1689,7 +1691,8 @@ private fun MeronMobileState.ErrorBanner(
     val untrustedCert =
         certificateAccount != null && untrustedCertificateProtocol(message) != null
     StatusBanner(
-        message = if (untrustedCert) tr("accounts.certificate.title") else message,
+        message = if (untrustedCert) tr("accounts.certificate.title") else plainReasonKey(message)?.let { tr(it) } ?: message,
+        details = message.takeIf { !untrustedCert && plainReasonKey(message) != null },
         isError = true,
         actionLabel =
             when {

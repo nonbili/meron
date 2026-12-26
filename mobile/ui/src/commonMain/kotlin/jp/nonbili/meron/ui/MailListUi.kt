@@ -138,7 +138,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -447,15 +449,25 @@ internal fun MailList(
                     val isRssItem = isRss && ((thread.threadId.isNotBlank() && thread.threadId != thread.id) || thread.allFeeds)
                     val dismissState = rememberSwipeToDismissBoxState()
                     val rowScope = rememberCoroutineScope()
+                    val swipeable: (SwipeAction) -> Boolean = {
+                        if (isRss) !isRssItem && it == SwipeAction.Delete else it != SwipeAction.None
+                    }
+                    val offered = setOf(swipeStartToEndAction, swipeEndToStartAction).filter(swipeable)
+                    val runSwipe: (SwipeAction) -> Unit = { action ->
+                        when {
+                            action == SwipeAction.None -> Unit
+                            isRss -> pendingFeedRemoval = thread
+                            action == SwipeAction.Archive -> onArchive(thread)
+                            action == SwipeAction.Delete -> onDelete(thread)
+                        }
+                    }
                     SwipeToDismissBox(
                         state = dismissState,
                         // A feed is only ever removed, by a Delete swipe, and
                         // after asking; a feed's item (or the "All" card) is not
                         // swiped at all.
-                        enableDismissFromStartToEnd =
-                            if (isRss) !isRssItem && swipeStartToEndAction == SwipeAction.Delete else swipeStartToEndAction != SwipeAction.None,
-                        enableDismissFromEndToStart =
-                            if (isRss) !isRssItem && swipeEndToStartAction == SwipeAction.Delete else swipeEndToStartAction != SwipeAction.None,
+                        enableDismissFromStartToEnd = swipeable(swipeStartToEndAction),
+                        enableDismissFromEndToStart = swipeable(swipeEndToStartAction),
                         // Called once a swipe is released past the threshold, not
                         // while dragging. An effect keyed on the settled value had
                         // the snap back cancel it before the action ran, so the
@@ -469,12 +481,7 @@ internal fun MailList(
                                     SwipeToDismissBoxValue.EndToStart -> swipeEndToStartAction
                                     SwipeToDismissBoxValue.Settled -> SwipeAction.None
                                 }
-                            when {
-                                action == SwipeAction.None -> Unit
-                                isRss -> pendingFeedRemoval = thread
-                                action == SwipeAction.Archive -> onArchive(thread)
-                                action == SwipeAction.Delete -> onDelete(thread)
-                            }
+                            runSwipe(action)
                             rowScope.launch { dismissState.snapTo(SwipeToDismissBoxValue.Settled) }
                         },
                         backgroundContent = {
@@ -522,6 +529,7 @@ internal fun MailList(
                             onOpen = { onOpen(thread) },
                             onLongPress = { onLongPress(thread) },
                             onToggleStar = { onToggleStar(thread) },
+                            modifier = Modifier.swipeAccessibilityActions(offered, isRss, runSwipe),
                         )
                     }
                 }
@@ -639,6 +647,29 @@ internal fun HeaderSearchField(
     }
 }
 
+/** What swiping a row does, as actions for a screen reader to offer. */
+@Composable
+private fun Modifier.swipeAccessibilityActions(
+    actions: List<SwipeAction>,
+    isRss: Boolean,
+    onAction: (SwipeAction) -> Unit,
+): Modifier {
+    val offered =
+        actions.map { action ->
+            val label =
+                when {
+                    isRss -> tr("mobile.actions.removeFeed")
+                    action == SwipeAction.Delete -> tr("buttons.delete")
+                    else -> tr("notification.actionArchive")
+                }
+            CustomAccessibilityAction(label) {
+                onAction(action)
+                true
+            }
+        }
+    return semantics { customActions = offered }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MailRow(
@@ -663,6 +694,7 @@ internal fun MailRow(
     val badgeAccount = account.takeIf { accountColor == null }
     val hasDraft = thread.hasDraft || thread.folderRole == "drafts"
     val draftBadge = tr("chat.draft")
+    val noSubject = tr("threads.noSubject")
     val primaryText = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     // A read subject sits a step darker than its sender, so the line worth
     // scanning still leads once the row has gone quiet.
@@ -819,7 +851,7 @@ internal fun MailRow(
                                 fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                             ),
                         ) {
-                            append(thread.subject.ifBlank { "(no subject)" })
+                            append(thread.subject.ifBlank { noSubject })
                         }
                         if (!previewLine && thread.preview.isNotBlank()) {
                             withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {

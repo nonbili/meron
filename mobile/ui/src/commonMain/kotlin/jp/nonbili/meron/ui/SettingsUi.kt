@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -99,6 +100,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
@@ -539,6 +541,9 @@ internal fun SettingsScreen(
             }
 
             composable(SettingsRoutes.Rules) {
+                // The navigation's own Back goes before the page's, and would
+                // leave the rules along with the one being edited.
+                BackHandler(enabled = ruleEditor != null) { ruleEditor?.close?.invoke() }
                 rulesPage(Modifier.fillMaxSize().navigationBarsPadding()) { ruleEditor = it }
             }
 
@@ -2116,11 +2121,15 @@ internal fun SettingsToggleRow(
         trailingContent = {
             Switch(
                 checked = checked,
-                onCheckedChange = { onToggle() },
+                // The row is the switch, name included, to a screen reader.
+                onCheckedChange = null,
                 colors = settingsSwitchColors(),
             )
         },
-        modifier = Modifier.heightIn(min = 56.dp).clickable(onClick = onToggle),
+        modifier =
+            Modifier
+                .heightIn(min = 56.dp)
+                .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() }),
     )
 }
 

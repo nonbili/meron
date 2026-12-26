@@ -708,7 +708,7 @@ internal fun MeronMobileState.syncCoreThreads(
                         // this device has cached, so older matches may be missing.
                         trs("threads.searchServerUnavailable")
                     } else if (newCount > 0) {
-                        "$newCount new message(s)"
+                        trs("notify.newMessageCount", mapOf("count" to newCount))
                     } else {
                         ""
                     }

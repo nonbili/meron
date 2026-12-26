@@ -235,4 +235,19 @@ class ServerClientTest {
         RemoteMeronCore("https://example.org", "t0k", transport, showsReminders = { true }).events().subscribe {}
         assertEquals("https://example.org/api/events?reminders=1", transport.streamedUrl)
     }
+
+    @Test
+    fun plainHttpToAnotherMachineIsFlagged() {
+        listOf("http://mail.example.org", " HTTP://192.168.1.5:8080/meron", "http://localhost.example.org").forEach {
+            assertTrue(sendsPlainText(it), it)
+        }
+        listOf(
+            "",
+            "mail.example.org",
+            "https://mail.example.org",
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "http://[::1]:8080/",
+        ).forEach { assertFalse(sendsPlainText(it), it) }
+    }
 }

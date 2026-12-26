@@ -199,6 +199,11 @@ class AndroidReminderReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) ServerPush.timeZoneChanged(context)
+        // Nothing else starts live push before the app is next opened. Both
+        // broadcasts may start a foreground service of its type (specialUse).
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            AndroidMailPushService.start(context)
+        }
         val pending = goAsync()
         AndroidReminders.receive(context) { pending.finish() }
     }

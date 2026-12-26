@@ -14,6 +14,8 @@ import jp.nonbili.meron.shared.DraftAttachment
 import jp.nonbili.meron.shared.isOAuthCallbackUrl
 import jp.nonbili.meron.shared.isPotentialOAuthCallbackUrl
 import jp.nonbili.meron.shared.parseMailtoUrl
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.Locale
 import java.util.UUID
 
@@ -150,20 +152,54 @@ internal fun Intent.toMailtoDraft(): ComposeDraft? {
     return parseMailtoUrl(uri)
 }
 
-internal fun Intent.toSharedComposeDraft(context: Context): ComposeDraft? {
-    val mailtoDraft = toMailtoDraft()
-    if (mailtoDraft != null) return mailtoDraft
-    if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return null
+/** The files of one share in all. Mail servers rarely take more, and a draft
+ *  holds its files in memory. */
+internal const val MAX_SHARED_BYTES = 25L * 1024 * 1024
 
+/** What was shared to the app, and the names of files left out as too large. */
+internal class SharedDraft(
+    val draft: ComposeDraft?,
+    val tooLarge: List<String> = emptyList(),
+)
+
+internal val Intent.sharesContent: Boolean
+    get() = action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
+
+/** Reads the shared files: not for the main thread. */
+internal fun Intent.toSharedComposeDraft(context: Context): SharedDraft {
     val subject = getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
     val text =
         getCharSequenceExtra(Intent.EXTRA_TEXT)
             ?.toString()
             ?: getStringExtra(Intent.EXTRA_HTML_TEXT).orEmpty()
-    val attachments = streamUris().mapNotNull { it.toDraftAttachment(context, type) }
-    if (subject.isBlank() && text.isBlank() && attachments.isEmpty()) return null
+    var room = MAX_SHARED_BYTES
+    val tooLarge = mutableListOf<String>()
+    val attachments =
+        streamUris().mapNotNull { uri ->
+            try {
+                uri.toDraftAttachment(context, type, room)?.also { room -= it.sizeBytes }
+            } catch (_: SharedFileTooLarge) {
+                tooLarge += runCatching { context.displayNameFor(uri) }.getOrDefault("attachment")
+                null
+            }
+        }
+    if (subject.isBlank() && text.isBlank() && attachments.isEmpty()) return SharedDraft(null, tooLarge)
 
-    return ComposeDraft(subject = subject, body = text, attachments = attachments)
+    return SharedDraft(ComposeDraft(subject = subject, body = text, attachments = attachments), tooLarge)
+}
+
+private class SharedFileTooLarge : Exception()
+
+/** All of the stream, or [SharedFileTooLarge] without reading much past [limit]. */
+private fun InputStream.readAtMost(limit: Long): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return out.toByteArray()
+        if (out.size() + count > limit) throw SharedFileTooLarge()
+        out.write(buffer, 0, count)
+    }
 }
 
 @Suppress("DEPRECATION")
@@ -183,9 +219,10 @@ private fun Intent.streamUris(): List<Uri> {
 private fun Uri.toDraftAttachment(
     context: Context,
     intentMimeType: String?,
+    limit: Long,
 ): DraftAttachment? =
-    runCatching {
-        val bytes = context.contentResolver.openInputStream(this)?.use { it.readBytes() } ?: return null
+    try {
+        val bytes = context.contentResolver.openInputStream(this)?.use { it.readAtMost(limit) } ?: return null
         val mimeType =
             context.contentResolver.getType(this)
                 ?: intentMimeType?.takeUnless { it == "*/*" }
@@ -198,7 +235,14 @@ private fun Uri.toDraftAttachment(
             sizeBytes = bytes.size.toLong(),
             dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
         )
-    }.getOrNull()
+    } catch (e: SharedFileTooLarge) {
+        throw e
+    } catch (_: OutOfMemoryError) {
+        throw SharedFileTooLarge()
+    } catch (_: Exception) {
+        // The app that shared it is gone, or took its permission back.
+        null
+    }
 
 internal fun Intent.toOAuthCallbackUrl(): String? {
     val uri = data?.toString() ?: return null

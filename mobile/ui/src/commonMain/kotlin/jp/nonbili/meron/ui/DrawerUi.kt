@@ -138,6 +138,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -719,7 +720,10 @@ internal fun StatusBanner(
     onAction: (() -> Unit)?,
     onDismiss: (() -> Unit)?,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Filled.ErrorOutline,
+    /** The technical text behind [message], shown on a tap. */
+    details: String? = null,
 ) {
+    var showDetails by remember(message, details) { mutableStateOf(false) }
     val container = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
     val content = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
     Surface(color = container, contentColor = content) {
@@ -729,7 +733,17 @@ internal fun StatusBanner(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(message, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.weight(1f)) {
+                Text(message, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (details != null) {
+                    Text(
+                        if (showDetails) details else tr("updates.details"),
+                        fontSize = 12.sp,
+                        textDecoration = if (showDetails) null else TextDecoration.Underline,
+                        modifier = Modifier.clickable { showDetails = !showDetails }.padding(vertical = 4.dp),
+                    )
+                }
+            }
             if (actionLabel != null && onAction != null) {
                 TextButton(onClick = onAction) {
                     Text(actionLabel, color = content, fontWeight = FontWeight.SemiBold)
