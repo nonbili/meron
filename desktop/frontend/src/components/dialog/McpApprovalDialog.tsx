@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Lock } from 'lucide-react'
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { accounts$ } from '../../states/accounts'
 import { invoke } from '../../lib/bridge'
 import { useTranslation } from '../../lib/i18n'
@@ -17,6 +18,8 @@ type Approval = {
   expires_at: string
   preview: {
     kind: 'send' | 'delete' | 'run_rule'
+    /** The address it goes from, when the client chose one. */
+    from?: string
     to?: string
     cc?: string
     bcc?: string
@@ -173,7 +176,8 @@ export function McpApprovalDialog() {
         </p>
       )}
       <p className="text-xs text-secondary">
-        {t('accounts.certificate.expires')}: {new Date(current.expires_at).toLocaleTimeString()}
+        {t('accounts.certificate.expires')}:{' '}
+        {new Date(current.expires_at).toLocaleTimeString(dateLocale(), clockOptions())}
       </p>
       <div tabIndex={0} className="min-h-0 overflow-y-auto rounded-lg border border-border p-3 text-sm select-text">
         {running ? (
@@ -204,7 +208,7 @@ export function McpApprovalDialog() {
                 <li key={`${message.account}\n${message.folder}\n${message.uid}`}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
                   <p className="break-all text-secondary">
-                    {message.from} · {new Date(message.date * 1000).toLocaleString()}
+                    {message.from} · {new Date(message.date * 1000).toLocaleString(dateLocale())}
                   </p>
                 </li>
               ))}
@@ -224,7 +228,7 @@ export function McpApprovalDialog() {
                 <li key={message.uid}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
                   <p className="break-all text-secondary">
-                    {message.from} · {new Date(message.date * 1000).toLocaleString()} · UID {message.uid}
+                    {message.from} · {new Date(message.date * 1000).toLocaleString(dateLocale())} · UID {message.uid}
                   </p>
                 </li>
               ))}
@@ -232,6 +236,7 @@ export function McpApprovalDialog() {
           </>
         ) : (
           <>
+            {current.preview.from && <p className="break-all">From: {current.preview.from}</p>}
             <p className="break-all">To: {current.preview.to}</p>
             {current.preview.cc && <p className="break-all">Cc: {current.preview.cc}</p>}
             {current.preview.bcc && <p className="break-all">Bcc: {current.preview.bcc}</p>}

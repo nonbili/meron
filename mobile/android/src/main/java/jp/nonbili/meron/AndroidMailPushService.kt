@@ -64,11 +64,12 @@ class AndroidMailPushService :
             return
         }
         foregroundActive = true
-        if (!MeronCoreNative.isLoaded()) {
+        val dbKey = if (MeronCoreNative.isLoaded()) runCatching { MeronDbKey.get(this) }.getOrNull() else null
+        if (dbKey == null) {
             stopSelf()
             return
         }
-        MeronCoreNative.configureJson(filesDir.absolutePath, MeronDbKey.get(this))
+        MeronCoreNative.configureJson(filesDir.absolutePath, dbKey)
         MeronCoreNative.addCoreEventListener(this)
     }
 

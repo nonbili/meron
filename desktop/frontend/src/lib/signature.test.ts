@@ -402,6 +402,17 @@ describe('signatures among several', () => {
   const es = signatureForms('<p>Yo</p><p>Teléfono 123</p>')
   const plain = (text: string) => ({ rich: false, html: '', text })
 
+  // As the core writes it for an assistant's draft: the same bodies are in its
+  // mcp_mail tests.
+  it('knows the signature of a draft written over MCP', () => {
+    const signature = signatureForms('<p>Ada</p><p>Room 4</p>')
+    const rich = { rich: true, html: '<p>Hello</p><p></p><p>Ada</p><p>Room 4</p>', text: '' }
+    const text = { rich: false, html: '', text: 'Hello\n\nAda\nRoom 4' }
+    for (const body of [rich, text]) {
+      expect(reopenedSignatureTrackingAmong(body, [signature])).toEqual({ ...signature, placement: 'belowText' })
+    }
+  })
+
   it("tracks a reopened draft ending in any of the account's signatures", () => {
     expect(reopenedSignatureTrackingAmong(plain('Hola\n\nYo\nTeléfono 123'), [en, es])).toEqual({
       ...es,

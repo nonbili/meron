@@ -99,6 +99,35 @@ describe('scheduling the quick reply', () => {
     expect(mail$.messages.peek()).toHaveLength(1)
   })
 
+  it('tells a waiting quit that it could not be scheduled', async () => {
+    prepare()
+    failing()
+    await sendReply(SEND_AT)
+    await settle()
+    const holds = calls.filter((call) => call.command === 'app.holdQuit').map((call) => call.payload)
+    expect(holds.at(-1)).toMatchObject({ held: false, failed: true })
+  })
+
+  it('holds a quit until the draft it falls back to is saved', async () => {
+    prepare()
+    failing(() => compose$.composer.set('Another reply'))
+    const invoke = (window as any).go.main.App.Invoke
+    let save!: () => void
+    const saving = new Promise<void>((resolve) => (save = resolve))
+    ;(window as any).go.main.App.Invoke = async (command: string, payload: unknown) => {
+      const answer = await invoke(command, payload)
+      if (command === 'mail.saveDraft') await saving
+      return answer
+    }
+    await sendReply(SEND_AT)
+    await settle()
+    const holds = () => calls.filter((call) => call.command === 'app.holdQuit').map((call) => call.payload)
+    expect(holds().at(-1)).toMatchObject({ held: true })
+    save()
+    await settle()
+    expect(holds().at(-1)).toMatchObject({ held: false })
+  })
+
   it('writes its last edits over the draft it had when the box has moved on', async () => {
     prepare()
     // Saved before the last edits.

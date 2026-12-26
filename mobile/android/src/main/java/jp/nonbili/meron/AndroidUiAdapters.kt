@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.util.UUID
 
 private const val PENDING_SAVE_STATE_KEY = "meron.pending-document-save"
 private const val PENDING_SAVE_PATH_KEY = "path"
@@ -56,6 +58,7 @@ class AndroidPlatformServices(
     private var pendingSaveStarting = false
 
     init {
+        pruneAttachmentCache(File(activity.cacheDir, ATTACHMENT_CACHE_DIR), System.currentTimeMillis())
         pendingSaveDir.listFiles()?.forEach { file ->
             if (file.canonicalFile != pendingSaveFile) file.delete()
         }
@@ -188,7 +191,13 @@ class AndroidPlatformServices(
         mimeType: String,
         label: String,
     ) {
-        shareFile(bytes, "$label.${mimeType.substringAfter('/', "png")}", mimeType)
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(mimeType) ?: "png"
+        val name = if (label.endsWith(".$extension", ignoreCase = true)) label else "$label.$extension"
+        // A path of its own: another file of that name must not take its place
+        // while it is on the clipboard.
+        val uri = writeBytesToAttachmentCache(activity, bytes, "${UUID.randomUUID()}-$name")
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newUri(activity.contentResolver, label, uri))
     }
 
     override fun shareFile(
@@ -306,10 +315,33 @@ private fun writeBytesToAttachmentCache(
     bytes: ByteArray,
     fileName: String,
 ): Uri {
-    val dir = File(activity.cacheDir, "attachments").apply { mkdirs() }
-    val file = File(dir, fileName.ifBlank { "meron-file" })
+    val dir = File(activity.cacheDir, ATTACHMENT_CACHE_DIR).apply { mkdirs() }
+    val file = File(dir, attachmentCacheName(fileName))
     file.writeBytes(bytes)
     return FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", file)
+}
+
+private const val ATTACHMENT_CACHE_DIR = "attachments"
+private const val ATTACHMENT_CACHE_MS = 24 * 60 * 60 * 1000L
+
+/** A name from a mail as one of a file in the cache: never a path out of it. */
+internal fun attachmentCacheName(fileName: String): String =
+    fileName
+        .replace('/', '_')
+        .replace('\\', '_')
+        .trim()
+        .takeUnless { it.isEmpty() || it == "." || it == ".." }
+        ?: "meron-file"
+
+/** Drops what was opened, shared or copied over a day ago. Not sooner: the app
+ *  it was given to may still read it, and a copied image is read when pasted. */
+internal fun pruneAttachmentCache(
+    dir: File,
+    now: Long,
+) {
+    dir.listFiles().orEmpty().forEach { file ->
+        if (now - file.lastModified() > ATTACHMENT_CACHE_MS) file.delete()
+    }
 }
 
 internal fun openFileIntent(
@@ -373,8 +405,10 @@ internal fun describeCoreLoadFailure(context: Context): String {
 class AndroidMobileHost(
     private val activity: ComponentActivity,
     /** The open profile, whose mail the app's own events are. */
-    private val profileId: String = jp.nonbili.meron.ui.LOCAL_PROFILE_ID,
+    override val profileId: String = jp.nonbili.meron.ui.LOCAL_PROFILE_ID,
 ) : MobileHost {
+    override val deviceCore = if (profileId == jp.nonbili.meron.ui.LOCAL_PROFILE_ID) null else JniMeronCore()
+
     private companion object {
         const val GOOGLE_AUTH_LOG_TAG = "Meron.GoogleAuth"
 

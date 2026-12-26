@@ -89,6 +89,7 @@ import type {
   MailRuleSourceParams,
   MailSaveDraftParams,
   MailSendParams,
+  MailSetMutedParams,
   MailSetRulesParams,
   MailSetTagsParams,
   MailStarredItemsParams,
@@ -189,6 +190,7 @@ export const coreCommands = [
   'mail.ruleStatus',
   'mail.stopRule',
   'mail.setTags',
+  'mail.setMuted',
   'mail.tagList',
   'mail.replaceTag',
   'mail.delete',
@@ -283,6 +285,8 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'account.setSignature',
   'account.setSaveSentCopy',
   'account.setInviteCalendar',
+  'account.setRSSSyncInterval',
+  'account.setRSSRetention',
   'account.setAliases',
   'mail.folderList',
   'mail.folderCreate',
@@ -311,6 +315,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'mail.ruleStatus',
   'mail.stopRule',
   'mail.setTags',
+  'mail.setMuted',
   'mail.tagList',
   'mail.replaceTag',
   'mail.delete',
@@ -353,6 +358,12 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'invite.addToCalendar',
   'invite.removeFromCalendar',
   'invite.respond',
+  'rss.addFeed',
+  'rss.removeFeed',
+  'rss.moveFeed',
+  'rss.renameFeed',
+  'rss.setFeedFolder',
+  'rss.feedSettings',
   'search.parse',
   'search.build',
   'mail.allocateIdentity',
@@ -410,6 +421,7 @@ export type CoreCommandParams = {
   'mail.ruleStatus': NoParams
   'mail.stopRule': MailRuleIdParams
   'mail.setTags': MailSetTagsParams
+  'mail.setMuted': MailSetMutedParams
   'mail.tagList': NoParams
   'mail.replaceTag': MailReplaceTagParams
   'mail.delete': MailDeleteParams

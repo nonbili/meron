@@ -30,6 +30,10 @@ pub const NEW_MESSAGES_DETAIL_MAX: usize = 8;
 /// holding up the event. `code` is the one-time code of a verification mail
 /// (see [`crate::verification_code`]), which clients offer for copying; null
 /// unless the user switched detection on.
+///
+/// Mail in a muted conversation is left out, so that it neither notifies nor
+/// counts towards what does. A batch of nothing else is described whole, as
+/// `muted`: clients refresh on the event all the same.
 pub fn new_messages_detail(
     conn: &Connection,
     account_id: &str,
@@ -38,7 +42,18 @@ pub fn new_messages_detail(
     muted: bool,
     headers: &[MessageHeader],
 ) -> Option<Value> {
-    let latest = headers.first()?;
+    let muted_threads = store::muted_threads(conn).unwrap_or_default();
+    let audible: Vec<&MessageHeader> = headers
+        .iter()
+        .filter(|header| !muted_threads.contains(&store::card_thread_key(header)))
+        .collect();
+    let muted = muted || audible.is_empty();
+    let headers = if audible.is_empty() {
+        headers.iter().collect()
+    } else {
+        audible
+    };
+    let latest = *headers.first()?;
     let is_inbox = folder.eq_ignore_ascii_case("INBOX");
     let detect_codes = crate::verification_code::enabled(conn);
     let messages: Vec<Value> = headers
@@ -294,6 +309,9 @@ pub struct ThreadCard {
     pub message_count: u32,
     pub starred: bool,
     pub tags: Vec<String>,
+    /// New mail in it raises no notification.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
     pub has_draft: bool,
     pub has_attachments: bool,
     /// The thread's attachments in thread order, for the chips under the row;
@@ -472,6 +490,7 @@ fn thread_cards_keyed(
         );
     }
 
+    let muted = store::muted_threads(conn)?;
     cards
         .into_iter()
         .map(|card| {
@@ -566,6 +585,7 @@ fn thread_cards_keyed(
                     message_count,
                     starred: card.header.starred,
                     tags: tags.to_vec(),
+                    muted: muted.contains(&card.thread_key),
                     has_draft: card.has_draft,
                     has_attachments: !files.is_empty(),
                     files: files.to_vec(),

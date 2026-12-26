@@ -19,7 +19,9 @@ use rusqlite::{
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use crate::mail_model::ThreadCard;
 use crate::search_query::{SearchQuery, local_midnight};
@@ -44,7 +46,7 @@ use parse::{image_filename, image_mime, parse_items, text_content, video_mime};
 mod media;
 #[cfg(test)]
 use media::sniff_image_ext;
-use media::{cache_feed_icon, cache_feed_images, key_is_image, prune_feed_media};
+use media::{cache_feed_icon, cache_feed_images, keeps_images, key_is_image, prune_feed_media};
 
 const RSS_FOLDER_ID: &str = "inbox";
 const DEFAULT_RSS_ACCOUNT_TITLE: &str = "RSS";
@@ -197,15 +199,18 @@ pub fn add_feed(
 pub fn remove_feed(conn: &Connection, thread_id: &str) -> Result<Value> {
     let (account, sub_id) = parse_feed_thread_id(thread_id)?;
     let tx = conn.unchecked_transaction()?;
-    // RSS items are stored with the subscription id as their `folder`.
-    tx.execute(
-        "DELETE FROM messages WHERE account = ?1 AND folder = ?2",
-        params![account, sub_id],
-    )?;
-    tx.execute(
+    let removed = tx.execute(
         "DELETE FROM subscriptions WHERE id = ?1 AND account = ?2",
         params![sub_id, account],
     )?;
+    // RSS items are stored with the subscription id as their `folder`: with no
+    // such feed, it may be a mailbox's.
+    if removed > 0 {
+        tx.execute(
+            "DELETE FROM messages WHERE account = ?1 AND folder = ?2",
+            params![account, sub_id],
+        )?;
+    }
     tx.commit()?;
     Ok(json!({ "ok": true }))
 }
@@ -407,8 +412,8 @@ fn store_parsed_feed(
     let sub_id = rss_subscription_id(&parsed.resolved_url);
     let now = now_unix();
     tx.execute(
-        "INSERT INTO subscriptions(id, account, url, title, site_url, feed_title, json, enabled, created_at, updated_at)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8)
+        "INSERT INTO subscriptions(id, account, url, title, site_url, feed_title, json, enabled, created_at, updated_at, last_sync_at)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?8, ?8)
          ON CONFLICT(id) DO UPDATE SET
            account = excluded.account,
            url = excluded.url,
@@ -420,7 +425,8 @@ fn store_parsed_feed(
            feed_title = excluded.feed_title,
            json = json_set(subscriptions.json, '$.icon_url', ?9),
            enabled = 1,
-           updated_at = excluded.updated_at",
+           updated_at = excluded.updated_at,
+           last_sync_at = excluded.last_sync_at",
         params![
             sub_id,
             account,
@@ -472,26 +478,111 @@ fn store_parsed_feed(
 /// newest first, so the caller can raise a "new items" notification that names
 /// the entries that actually arrived.
 pub fn sync_account(db: &Mutex<Connection>, account: &str) -> Result<Vec<NewItem>> {
+    let mut new_items = Vec::new();
+    sync_account_with(db, account, &mut |items| new_items.extend(items))?;
+    new_items.sort_by_key(|item| std::cmp::Reverse(item.date));
+    Ok(new_items)
+}
+
+/// [`sync_account`], giving `on_new` each feed's new items once they are stored:
+/// a sync cut short has then told of all it stored.
+pub fn sync_account_with(
+    db: &Mutex<Connection>,
+    account: &str,
+    on_new: &mut dyn FnMut(Vec<NewItem>),
+) -> Result<()> {
     let subs = {
         let conn = crate::log::timed_db_lock(db, "rss.sync.load_subscriptions");
         load_subscriptions(&conn, account)?
     };
-    let mut new_items: Vec<NewItem> = Vec::new();
+    sync_subscriptions(db, subs, None, on_new);
+    Ok(())
+}
+
+/// Fetch the feeds of `subs` in turn, the rest left for another time once
+/// `until` has passed.
+fn sync_subscriptions(
+    db: &Mutex<Connection>,
+    subs: Vec<Subscription>,
+    until: Option<Instant>,
+    on_new: &mut dyn FnMut(Vec<NewItem>),
+) {
     for sub in subs {
+        if until.is_some_and(|until| Instant::now() >= until) {
+            break;
+        }
         match sync_subscription(db, &sub) {
-            Ok(items) => new_items.extend(items),
+            Ok(items) if items.is_empty() => {}
+            Ok(items) => on_new(items),
             Err(e) => {
                 let conn = crate::log::timed_db_lock(db, "rss.sync.save_error");
                 let _ = conn.execute(
-                    "UPDATE subscriptions SET last_error = ?2, updated_at = ?3 WHERE id = ?1 AND account = ?4",
+                    "UPDATE subscriptions SET last_error = ?2, last_sync_at = ?3, updated_at = ?3 WHERE id = ?1 AND account = ?4",
                     params![sub.id, format!("{e:#}"), now_unix(), sub.account],
                 );
             }
         }
     }
     prune_feed_media(&crate::parse::media_root());
-    new_items.sort_by_key(|item| std::cmp::Reverse(item.date));
-    Ok(new_items)
+}
+
+/// When a feed was last tried, whether or not that went well, for the queries
+/// below: 0 for one never tried (just imported), or tried at a time to come
+/// (`?1` is now), the clock having been set back. Not `updated_at`, which a
+/// new name or folder moves too.
+const LAST_TRIED: &str = "CASE WHEN last_sync_at > ?1 THEN 0 ELSE last_sync_at END";
+
+/// Each feed account that is checked by itself, with when its feeds are due
+/// next, by its sync interval; the soonest first. None for a paused account,
+/// or one without feeds. For a server, which has no timers of an app's.
+pub fn accounts_due(conn: &Connection, now: i64) -> Result<Vec<(String, i64)>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT account, MIN({LAST_TRIED}) FROM subscriptions
+         WHERE enabled = 1 AND account IN (SELECT id FROM accounts WHERE engine = 'rss')
+         GROUP BY account"
+    ))?;
+    let tried = stmt
+        .query_map(params![now], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<Vec<(String, i64)>>>()?;
+    let mut due = Vec::new();
+    for (account, tried) in tried {
+        if !store::account_paused(conn, &account)? {
+            let interval = store::rss_sync_interval_secs(conn, &account)?;
+            due.push((account, tried + interval));
+        }
+    }
+    due.sort_by_key(|(_, at)| *at);
+    Ok(due)
+}
+
+/// Like [`sync_account_with`], for the account's feeds that are due, or will be
+/// before long, so that those fetched at different times come together;
+/// `until` ends it, the feeds left staying due.
+pub fn sync_due_feeds(
+    db: &Mutex<Connection>,
+    account: &str,
+    now: i64,
+    until: Instant,
+    on_new: &mut dyn FnMut(Vec<NewItem>),
+) -> Result<()> {
+    let subs = {
+        let conn = crate::log::timed_db_lock(db, "rss.sync.load_due");
+        let interval = store::rss_sync_interval_secs(&conn, account)?;
+        let due: HashSet<String> = conn
+            .prepare(&format!(
+                "SELECT id FROM subscriptions
+                 WHERE account = ?2 AND enabled = 1 AND {LAST_TRIED} <= ?1 - ?3"
+            ))?
+            .query_map(params![now, account, interval - interval / 4], |row| {
+                row.get(0)
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut subs = load_subscriptions(&conn, account)?;
+        subs.retain(|sub| due.contains(&sub.id));
+        subs
+    };
+    sync_subscriptions(db, subs, Some(until), on_new);
+    Ok(())
 }
 
 /// The `mail.newMessages` payload for a batch of feed arrivals, shaped exactly
@@ -557,11 +648,34 @@ fn db_load_remote_images(db: &Mutex<Connection>, account: &str) -> bool {
     store::load_remote_images(&conn, account).unwrap_or(false)
 }
 
+/// Fetch a feed's icon again if the media dir lost it (pruned, or a server's
+/// cache emptied), which an unchanged feed would otherwise never bring back.
+fn restore_feed_icon(db: &Mutex<Connection>, sub: &Subscription) {
+    let Ok(Some(metadata)) = read_metadata(&db.lock().unwrap(), &sub.account, &sub.id) else {
+        return;
+    };
+    let metadata: Value = serde_json::from_str(&metadata).unwrap_or_default();
+    // One that never could be fetched isn't asked for each time.
+    let had = metadata["icon_key"].as_str().unwrap_or_default();
+    if had.is_empty() || crate::parse::media_root().join(had).exists() {
+        return;
+    }
+    let icon_url = metadata["icon_url"].as_str().unwrap_or_default();
+    let Some(key) = cache_feed_icon(&sub.account, &sub.id, icon_url) else {
+        return;
+    };
+    let _ = db.lock().unwrap().execute(
+        "UPDATE subscriptions SET json = json_set(json, '$.icon_key', ?3) WHERE id = ?1 AND account = ?2",
+        params![sub.id, sub.account, key],
+    );
+}
+
 fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<NewItem>> {
     let now = now_unix();
     let fetched = fetch_feed(&sub.url, &sub.etag, &sub.last_modified)?;
     if fetched.not_modified {
         article::cache_articles(db, &sub.account, &sub.id, &sub.url);
+        restore_feed_icon(db, sub);
         let conn = crate::log::timed_db_lock(db, "rss.sync.not_modified");
         conn.execute(
             "UPDATE subscriptions SET last_sync_at = ?2, last_error = '', updated_at = ?2 WHERE id = ?1 AND account = ?3",
@@ -585,7 +699,7 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
     settings.filter(&mut items);
     // Download inline images (off the DB lock) for image-enabled accounts so they
     // render from disk and never re-fetch from the origin on each open.
-    if db_load_remote_images(db, &sub.account) {
+    if keeps_images() && db_load_remote_images(db, &sub.account) {
         cache_feed_images(&sub.account, &sub.id, &mut items);
     }
     // The host label stands in for a missing feed title, as when the feed was
@@ -1545,10 +1659,12 @@ pub fn account_json(id: &str, title: &str) -> Value {
 
 // ---- Persistence helpers ----------------------------------------------------
 
+/// The feeds to fetch, those left longest first: a sync cut short (a closing
+/// worker, a timeout) goes on with the rest the next time.
 fn load_subscriptions(conn: &Connection, account: &str) -> Result<Vec<Subscription>> {
     let mut stmt = conn.prepare(
         "SELECT id, account, url, etag, last_modified FROM subscriptions
-         WHERE account = ?1 AND enabled = 1 ORDER BY title COLLATE NOCASE, url",
+         WHERE account = ?1 AND enabled = 1 ORDER BY last_sync_at, title COLLATE NOCASE, url",
     )?;
     let rows = stmt.query_map(params![account], |row| {
         Ok(Subscription {

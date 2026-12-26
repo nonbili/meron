@@ -12,8 +12,7 @@ import (
 
 func useTempMediaDirs(t *testing.T) {
 	t.Helper()
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	useTempHome(t)
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 }
 

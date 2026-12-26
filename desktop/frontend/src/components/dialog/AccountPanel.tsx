@@ -12,6 +12,7 @@ import {
   isLocalAccountId,
   LOCAL_ACCOUNT_ID,
   mailboxesAddable,
+  offersFeeds,
 } from '../../states/accounts'
 import { loadFolders } from '../../states/mailFolders'
 import type { Account } from '../../types'
@@ -105,7 +106,8 @@ export function AccountPanel({ account }: { account: Account }) {
   // and so does the mailbox its users sign in with (server/workers.go).
   const serverSignIn = onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
   const mailboxEditable = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
-  const removable = mailboxEditable || !locked
+  const feeds = useValue(offersFeeds)
+  const removable = mailboxEditable || !locked || (isRSS && feeds)
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const { avatarBusy, persistAvatarFile, persistAvatarUrl } = useAccountAvatar(account.id)
 
@@ -200,6 +202,7 @@ export function AccountPanel({ account }: { account: Account }) {
       )}
 
       {isLocal && <LocalStorageGroup />}
+      {!isLocal && !isRSS && !onMeronServer() && <KeyFileNotice />}
 
       {account.needs_reconnect &&
         mailboxEditable &&
@@ -390,4 +393,22 @@ function LocalStorageGroup() {
       )}
     </SettingsGroup>
   )
+}
+
+/** Said where a password is kept with its key beside it, for want of a system keyring. */
+function KeyFileNotice() {
+  const { t } = useTranslation()
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void invoke<{ keyFile?: boolean }>('core.status')
+      .then((status) => {
+        if (alive) setShown(!!status?.keyFile)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  return shown ? <p className="px-1 text-xs text-secondary">{t('settings.sections.keyFileNotice')}</p> : null
 }

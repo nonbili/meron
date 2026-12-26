@@ -1,7 +1,8 @@
 import { invoke } from './bridge'
-import type { Account, Message } from '../types'
+import type { Account, Folder, Message } from '../types'
 import type { FilterMode } from '../states/ui'
 import { t } from './i18n'
+import { UNIFIED_ACCOUNT } from './unifiedFolders'
 
 export function isRssAccount(account: Account | undefined, accountId: string): boolean {
   return account?.provider === 'rss' || account?.auth_type === 'rss' || accountId.startsWith('rss-')
@@ -11,6 +12,14 @@ export function isRssAccount(account: Account | undefined, accountId: string): b
 // whatever folder it is in, and cannot be renamed.
 export function feedInboxName(): string {
   return t('feeds.allFeeds')
+}
+
+/** What a folder menu calls `folder`: an account's Inbox as the header and the
+ * side navigation do, not by the server's "INBOX". `name` is the folder's own;
+ * the unified view's say whose mail they list. */
+export function folderMenuName(folder: Folder | undefined, name: string, feeds = false): string {
+  if (folder?.role !== 'inbox' || folder.account_id === UNIFIED_ACCOUNT) return name
+  return feeds ? feedInboxName() : t('folders.roles.inbox')
 }
 
 // An RSS account's "All articles" card (`<account>#rss#all`), or one of its

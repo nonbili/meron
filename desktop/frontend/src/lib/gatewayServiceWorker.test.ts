@@ -5,15 +5,21 @@ import { join } from 'node:path'
 const source = readFileSync(join(import.meta.dir, '../../public/meron-sw.js'), 'utf8')
 
 /** Runs the service worker's script, with the labels a page stored if any;
- *  returns how to send it an event, and the notifications it showed. */
+ *  returns how to send it an event, and the notifications it showed, with the threads their clicks open. */
 function startWorker(labels: Record<string, string> | null) {
   const listeners = new Map<string, (event: unknown) => void>()
   const shown: { title: string; body: string; tag: string }[] = []
+  const targets: string[] = []
   const self = {
     addEventListener: (name: string, listener: (event: unknown) => void) => listeners.set(name, listener),
     registration: {
-      showNotification: async (title: string, { body, tag }: { body: string; tag: string }) =>
-        void shown.push({ title, body, tag }),
+      showNotification: async (
+        title: string,
+        { body, tag, data }: { body: string; tag: string; data: { threadId: string } },
+      ) => {
+        shown.push({ title, body, tag })
+        targets.push(data.threadId)
+      },
     },
   }
   const stored = new Map<string, string>()
@@ -34,7 +40,7 @@ function startWorker(labels: Record<string, string> | null) {
     await done
   }
   const push = (message: unknown) => send('push', { data: { json: () => message } })
-  return { shown, push, hear: (data: unknown) => send('message', { data }) }
+  return { shown, targets, push, hear: (data: unknown) => send('message', { data }) }
 }
 
 const event = {
@@ -96,4 +102,11 @@ it('still shows new mail, and nothing for what it does not know', async () => {
   await worker.push({ v: 1, event: 'toString', user: 'ada', detail: task })
   await worker.hear({ type: 'unknown', user: 'ada', detail: task })
   expect(worker.shown.map(({ title }) => title)).toEqual(['Bob - mail'])
+})
+
+it('opens the mail a reminded task was made from', async () => {
+  const worker = startWorker(labels)
+  const detail = { ...task, thread_id: 'ada#INBOX#t.cm9vdA' }
+  await worker.push({ v: 1, event: 'reminder.due', user: 'ada', detail })
+  expect(worker.targets).toEqual(['ada#INBOX#t.cm9vdA'])
 })

@@ -881,6 +881,13 @@ fn seed_contact_notes(engine: &meron_core::engine::Engine) {
     meron_core::store::setting_set(&db, "contact_note:ada@example.com", &note).unwrap();
 }
 
+/// The muted conversations.
+#[allow(dead_code)] // Used by the mute fixture only.
+fn mute_state(engine: &meron_core::engine::Engine) -> serde_json::Value {
+    let muted = meron_core::store::muted_threads(&engine.db.lock().unwrap()).unwrap();
+    serde_json::json!(muted.into_iter().collect::<std::collections::BTreeSet<_>>())
+}
+
 /// The contact notes and the theme: what a note command changed.
 #[allow(dead_code)] // Used by the contact fixtures only.
 fn contact_note_state(engine: &meron_core::engine::Engine) -> serde_json::Value {

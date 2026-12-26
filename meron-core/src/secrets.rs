@@ -656,6 +656,15 @@ fn with_service_fallback<T>(
     }
 }
 
+/// Whether the passwords are in a file of our own for want of a system
+/// keyring, which only Linux falls back to.
+pub fn fell_back_to_file() -> bool {
+    #[cfg(target_os = "linux")]
+    return !keyring_disabled() && crate::secrets_portal::local_only();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 /// The SQLCipher key for the local store (64 hex chars = a raw 32-byte key),
 /// created and persisted in the OS keychain on first use.
 ///

@@ -147,6 +147,7 @@ impl<'a> Converter<'a> {
                 send_media: !user.deleted,
                 reply: !user.deleted,
                 edit_own: !user.deleted,
+                edit_always: false,
                 delete_own: true,
                 delete_others: true,
                 delete_for_me: true,
@@ -540,11 +541,26 @@ impl Allowed<'_> {
         } else {
             allowed(|rights| rights.send_messages || rights.send_plain)
         };
+        // As Telegram's own apps have it.
+        let edit_always = match (self.broadcast, self.shared) {
+            (true, _) => self.creator || admin.is_some_and(|rights| rights.edit_messages),
+            (_, true) => {
+                let [everyone, me] = self.banned.map(|rights| {
+                    rights.is_some_and(|rights| {
+                        let tl::enums::ChatBannedRights::Rights(rights) = rights;
+                        rights.pin_messages
+                    })
+                });
+                self.creator || admin.is_some_and(|rights| rights.pin_messages) || !(everyone || me)
+            }
+            _ => false,
+        };
         Capabilities {
             send,
             send_media: send && allowed(|rights| rights.send_media),
             reply: send,
             edit_own: send,
+            edit_always,
             delete_own: self.joined,
             delete_others: self.joined
                 && (self.creator || admin.is_some_and(|rights| rights.delete_messages)),

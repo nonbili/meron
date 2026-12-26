@@ -113,12 +113,12 @@ class KanbanBoardPersistenceTest {
     }
 
     @Test
-    fun aDesktopsColumnOfChatsIsKeptInItsPlaceButNotShown() {
+    fun aColumnOfChatsKeepsItsPlaceAmongThoseOfMail() {
         val raw =
             """[{"id":"kb-1","name":"Board","columns":[{"accountId":"a","folderId":"INBOX"},""" +
                 """{"accountId":"chat:b","folderId":"all"},{"accountId":"a","folderId":"Sent"}]}]"""
         val board = parseKanbanBoards(raw).single()
-        assertEquals(listOf("INBOX", "Sent"), board.columns.map { it.folderId })
+        assertEquals(listOf("INBOX", "all", "Sent"), board.columns.map { it.folderId })
         assertEquals(raw, serializeKanbanBoards(listOf(board)))
     }
 

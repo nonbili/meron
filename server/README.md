@@ -229,6 +229,16 @@ machine itself, its LAN), for testing or a mail server of one's own beside the
 gateway. The configured servers are reached wherever they are. Proxies and
 aliases' own SMTP servers stay refused.
 
+RSS and Atom feeds are fetched under the same rule, whichever servers
+mailboxes may be on. Any user can add feed accounts; they are kept in the
+user's own store. The gateway has a worker of theirs fetch the feeds due, by
+each account's sync interval, whether or not the user has Meron open, and
+[pushes](#push) new items as it does new mail. That takes no mailbox password,
+so none is kept for it: the worker is started without. With
+`MERON_SERVER_BACKGROUND=off`, feeds are fetched only while an app is open.
+Images in feed items are loaded by the app from the feed's site, not cached
+here.
+
 ### Gmail and Outlook.com
 
 With `MERON_SERVER_MAILBOX_HOSTS=any`, a mailbox at Gmail or Outlook.com is
@@ -265,7 +275,7 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_SIGNIN` | `imap` (default) or `local`: see [Users](#users). |
 | `MERON_SERVER_MAILBOX_HOSTS` | `configured` (default) or `any`: see [Mailboxes](#mailboxes). |
 | `MERON_SERVER_MAX_MAILBOXES` | Mailboxes a user may have, the one they sign in with among them. Default 20. Lowered, it takes none away. |
-| `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. |
+| `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server or a feed a user names be on a private network: loopback, LAN, link-local addresses. |
 | `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | **Network** | |
 | `MERON_SERVER_LISTEN` | Default `127.0.0.1:8090`. |
@@ -279,7 +289,7 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_WORKER_MEMORY` | Bytes a worker may allocate (Linux): one that needs more ends, and its user's next request starts another. Default 1073741824 (1 GiB), at least 256 MiB; sending the most attachments a message takes (64 MiB) needs about 700 MiB. |
 | `MERON_SERVER_WORKER_SANDBOX` | `on` (default), `required` or `off`: see [The worker sandbox](#the-worker-sandbox). |
 | `MERON_SERVER_MAX_WATCHERS` | IMAP connections kept idling on INBOX, one per account of each user with a page open or a device registered for push. Default 1000; `0` leaves new mail to the page's polling. |
-| `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices and send mail they scheduled; `off` offers neither, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew, and mail still waiting goes once its user signs in. Push needs `MERON_SERVER_MAX_WATCHERS` above 0. |
+| `MERON_SERVER_BACKGROUND` | `on` (default) lets the gateway work for users while none of their sessions is around, to push new mail to their devices, send mail they scheduled and fetch their feeds; `off` does none of these, and as the gateway starts destroys every copy kept for it and every push registration: turned on again, devices register anew, and mail still waiting goes once its user signs in. Push needs `MERON_SERVER_MAX_WATCHERS` above 0. |
 | `MERON_SERVER_CHAT` | `off` (default); `on` lets users add [chat accounts](#chat), Matrix ones for now. Whoever has the data folder and the master key can then read their chats, encrypted ones too. Turned off again, nothing connects to them, but they stay in the data folder. |
 | `MERON_SERVER_MCP` | `on` (default) lets users give [AI assistants](#ai-assistants) access to their mail; `off` offers none, and answers nobody at `/mcp`. Access given before works again once it is back on. |
 | `MERON_SERVER_PUSH_CONTACT` | A `mailto:` or `https:` URL push services may reach the administrator at, sent with each push. |
@@ -369,6 +379,7 @@ secret only the user holds:
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with |
 | `users/<id>/background.json` | A copy of the mailboxes' secrets, for push and [mail to send later](#send-later) while no session is around: written as a device registers or a message is scheduled, and as the user signs in or changes mailboxes; destroyed once their last device is gone and no mail waits | The master key alone |
 | `users/<id>/outbox.json` | When the user's next message to send later is due; the messages are in their store | The master key |
+| `users/<id>/feeds.json` | When the user's feeds are to be fetched next, for a user with any; the feeds are in their store | The master key |
 
 Beside them, `format` holds the version of all this, in the clear. The gateway
 and the administrator's commands refuse a folder of a newer version than they
@@ -425,6 +436,10 @@ drafts, sending and permanent deletion.
   with the credential as `Authorization: Bearer <credential>`. There is no
   OAuth sign-in, so a client must let its user set that header. Requests from
   web pages (with an `Origin`) are refused.
+- Files to attach to a draft are sent to `/mcp/uploads/<id>`, a one-time URL
+  the assistant gets from `create_upload`, without the credential. A proxy must
+  pass it on like `/mcp`, and take bodies of up to 50 MB there. The files count
+  among the user's composer uploads.
 - The tools and their behavior are the desktop app's, as [docs/mcp.md](../docs/mcp.md)
   describes them, but `open_message` and those that manage accounts, settings
   and mail rules: these aren't offered.

@@ -3,9 +3,9 @@ import { Check, Copy, Download, LoaderCircle } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { invoke } from './lib/bridge'
 import { copyText } from './lib/native'
-import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i18n'
+import i18n, { useTranslation } from './lib/i18n'
 import { isMac } from './lib/shortcuts'
-import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
 import { formatFileSize } from './components/chat/messageHelpers'
 
 type MessageSource = {
@@ -43,10 +43,10 @@ export function SourceWindow({ session }: { session: string }) {
   // a write over the one still under way.
   const [saving, setSaving] = useState(false)
   const copiedTimer = useRef(0)
-  const language = useValue(settings$.language)
+  const language = useValue(appLanguage)
 
   useEffect(() => {
-    void i18n.changeLanguage(language || resolveI18nLanguageFromWebLocale(navigator.language) || 'en')
+    void i18n.changeLanguage(language)
   }, [language])
 
   const load = useCallback(() => {

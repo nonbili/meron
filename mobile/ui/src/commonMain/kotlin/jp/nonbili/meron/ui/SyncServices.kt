@@ -2,6 +2,7 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.ui.graphics.Color
 import jp.nonbili.meron.shared.CalendarItem
+import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.TaskListSummary
 import jp.nonbili.meron.shared.requireCoreOk
 import kotlinx.coroutines.CancellationException
@@ -301,9 +302,10 @@ internal fun taskListGroups(lists: List<TaskListSummary>): List<TaskListGroup> {
 internal suspend fun MeronMobileState.coreCall(
     method: String,
     params: JsonObject = JsonObject(emptyMap()),
+    on: MeronCore = core,
 ): JsonObject =
     withContext(ioDispatcher) {
-        val response = Json.parseToJsonElement(requireCoreOk(core.invoke(method, params.toString()))).jsonObject
+        val response = Json.parseToJsonElement(requireCoreOk(on.invoke(method, params.toString()))).jsonObject
         (response["result"] as? JsonObject) ?: response
     }
 

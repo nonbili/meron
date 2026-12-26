@@ -19,7 +19,7 @@ pub(crate) async fn dispatch(
     match req.method.as_str() {
         // Add an RSS feed: fetch + parse + persist on the blocking pool (network
         // I/O), returning the bridge Account JSON.
-        "account.addRss" => {
+        "account.addRss" | "account.addRSS" => {
             let feed_url = req_str(p, "feed_url")?;
             let display_name = req_str(p, "display_name").unwrap_or_default();
             let settings = rss::FeedSettings::from_params(p)?;

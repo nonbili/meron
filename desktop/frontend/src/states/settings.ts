@@ -81,6 +81,7 @@ export const CONVERSATION_TOOLBAR_ACTIONS = [
   'print',
   'saveEml',
   'openInNewWindow',
+  'mute',
 ] as const
 export type ConversationToolbarAction = (typeof CONVERSATION_TOOLBAR_ACTIONS)[number]
 export const DEFAULT_CONVERSATION_TOOLBAR: ConversationToolbarAction[] = ['archive', 'delete', 'tasks', 'star']
@@ -537,14 +538,26 @@ export function applyDocumentLanguage(lang: SupportedI18nLanguage) {
   }
 }
 
-;(function bootstrapDocumentLanguage() {
+const systemLanguage = () => resolveI18nLanguageFromWebLocale(navigator.language) ?? 'en'
+
+/** The language shown until the DB row arrives: the last one, or the system's. */
+export const startupLanguage: SupportedI18nLanguage = (() => {
+  let cached: SupportedI18nLanguage | null = null
   try {
-    const cached = normalizeI18nLanguage(localStorage.getItem(LANG_CACHE_KEY))
-    applyDocumentLanguage(cached ?? resolveI18nLanguageFromWebLocale(navigator.language) ?? 'en')
+    cached = normalizeI18nLanguage(localStorage.getItem(LANG_CACHE_KEY))
   } catch {
-    // Best effort; useAppEffects re-applies once the DB-backed language resolves.
+    // Storage unavailable: the system's language it is.
   }
+  const language = cached ?? systemLanguage()
+  applyDocumentLanguage(language)
+  return language
 })()
+
+const settingsRead$ = observable(false)
+
+/** The language to show: the one chosen, or the system's. */
+export const appLanguage = (): SupportedI18nLanguage =>
+  settings$.language.get() ?? (settingsRead$.get() ? systemLanguage() : startupLanguage)
 
 export const settings$ = observable<Settings>({
   themeId: themeBootstrap.themeId,
@@ -1327,6 +1340,7 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
       const language = normalizeI18nLanguage(prefs[DB_KEY.language] as string | null | undefined)
       settings$.language.set(language)
     }
+    settingsRead$.set(true)
 
     const shortcutOverrides = sanitizeShortcutOverrides(prefs[DB_KEY.shortcutOverrides])
     if (shortcutOverrides) settings$.shortcutOverrides.set(shortcutOverrides)

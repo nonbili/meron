@@ -10,13 +10,13 @@ import { invoke } from '../../lib/bridge'
 import { boot } from '../../boot'
 import { ui$, type SetupMode } from '../../states/ui'
 import { chats$ } from '../../states/chats'
-import { accounts$, mailServersFixed } from '../../states/accounts'
+import { accounts$, mailServersFixed, offersFeeds } from '../../states/accounts'
 import { discoverCalendarServer } from '../../states/caldav'
 import { settings$ } from '../../states/settings'
 import { clearSyncErrorFor } from '../../states/connectivity'
 import { openMailAccount } from '../../states/kanban'
 import { nextRssAccountDisplayName } from '../../states/feeds'
-import { errorMessage } from '../../lib/errors'
+import { errorMessage, plainError } from '../../lib/errors'
 import { onMeronServer } from '../../lib/gateway'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { defaultFeedSettings } from './FeedSettingsFields'
@@ -55,10 +55,11 @@ export function useAccountDialog() {
   // A server whose mailboxes are on its own mail servers adds them there:
   // the dialog neither guesses nor asks which.
   const fixedHosts = useValue(mailServersFixed)
-  // A Meron server's mail has no feeds added here, and no provider to sign in
-  // to where its mailboxes are its own.
-  const offered: SetupMode = chosenMode === 'rss' && onMeronServer() ? 'gmail' : chosenMode
-  const mode: SetupMode = fixedHosts ? 'custom' : offered
+  // A Meron server from before it kept feeds has none added, and there is no
+  // provider to sign in to where its mailboxes are its own.
+  const feeds = useValue(offersFeeds)
+  const offered: SetupMode = chosenMode === 'rss' && !feeds ? 'gmail' : chosenMode
+  const mode: SetupMode = fixedHosts && offered !== 'rss' ? 'custom' : offered
   const system = useValue(ui$.system)
   const reconnectAccountId = useValue(ui$.reconnectAccountId)
   const accounts = useValue(accounts$)
@@ -625,7 +626,7 @@ export function useAccountDialog() {
           return
         }
       }
-      setError(message)
+      setError(plainError(message))
       if (mode === 'custom') setAdvancedOpen(true)
     } finally {
       setLoading(false)

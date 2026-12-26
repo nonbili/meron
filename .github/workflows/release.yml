@@ -310,6 +310,7 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          LDAI_RUNTIME_FILE: appimage-runtime
           LDAI_OUTPUT: dist/${{ matrix.artifact }}.AppImage
           # Embedding update information makes the AppImage self-describing for
           # AppImageUpdate, AppImageLauncher, AM and friends, and makes
@@ -321,10 +322,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          base="https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous"
-          aibase="https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous"
-          curl -fsSL -o linuxdeploy "$base/linuxdeploy-x86_64.AppImage"
-          curl -fsSL -o linuxdeploy-plugin-appimage "$aibase/linuxdeploy-plugin-appimage-x86_64.AppImage"
+          # Fixed versions, checked by their sums. The runtime is what starts the
+          # app on the user's machine; appimagetool downloads the newest when it
+          # is given none.
+          github="https://github.com"
+          curl -fsSL -o linuxdeploy "$github/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage"
+          curl -fsSL -o linuxdeploy-plugin-appimage "$github/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-appimage-x86_64.AppImage"
+          curl -fsSL -o appimage-runtime "$github/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
+          sha256sum -c - <<'SUMS'
+          c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  linuxdeploy
+          992d502a248e14ab185448ddf6f6e7d25558cb84d4623c354c3af350c25fccb3  linuxdeploy-plugin-appimage
+          2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  appimage-runtime
+          SUMS
           chmod +x linuxdeploy linuxdeploy-plugin-appimage
 
           rm -rf AppDir && mkdir -p AppDir/usr/bin

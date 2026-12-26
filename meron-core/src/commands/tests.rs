@@ -203,6 +203,8 @@ async fn commands_answer_as_the_contracts_record() {
                 placement_state(&engine)
             } else if tagging {
                 tag_state(&engine)
+            } else if MUTES.contains(&command) {
+                mute_state(&engine)
             } else if ruling {
                 rule_state(&engine)
             } else if TASKS.contains(&command) {
@@ -297,6 +299,9 @@ const RULES: &[&str] = &[
 /// The tag commands, run with tags on mail in the store and the local
 /// folders, whose tags after each are recorded (`state`).
 const TAGS: &[&str] = &["mail.setTags", "mail.tagList", "mail.replaceTag"];
+
+/// Muting a conversation, with the ones muted after it recorded (`state`).
+const MUTES: &[&str] = &["mail.setMuted"];
 
 /// The commands that place mail, run with mail in the local folders too, and
 /// where all of it is after each recorded (`state`).

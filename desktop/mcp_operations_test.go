@@ -86,6 +86,89 @@ func TestMCPSendNeedsMeronApprovalAndExecutesOnce(t *testing.T) {
 	}
 }
 
+func TestMCPSendShowsAndUsesChosenSender(t *testing.T) {
+	app, writer := newMailHandlerTestApp(t, sendAsAccounts(), sendAsAccounts(), sidecarResponsePlan{Result: map[string]any{"ok": true}})
+	s := testMCPService(t, app, false)
+	s.config.Clients[0].Send = true
+	session := connectTestMCP(t, s)
+	args := sendArgs()
+	args["from"] = "someone@example.com"
+	if !callMCP(t, session, "send_message", args).IsError {
+		t.Fatal("accepted an address that isn't the account's")
+	}
+	args["from"] = "studio@example.com"
+	queued := operationResult(t, callMCP(t, session, "send_message", args))
+	pending, err := app.mcpSettings("mcp.pending", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview := pending.([]any)[0].(map[string]any)["preview"].(map[string]any); preview["from"] != "Studio@example.com" {
+		t.Fatal(preview)
+	}
+	resolveMCP(t, app, queued["operation_id"].(string), true)
+	if sent := writer.calls[len(writer.calls)-1]; sent.Method != "mail.send" || sent.Params["from"] != "Studio@example.com" {
+		t.Fatal(sent)
+	}
+}
+
+func TestMCPCreateFolder(t *testing.T) {
+	app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Result: map[string]any{"folders": []any{map[string]any{"id": "Work/Invoices"}}}})
+	s := testMCPService(t, app, false)
+	args := map[string]any{"account_id": "allowed", "name": " Work/Invoices "}
+	if result, err := connectTestMCP(t, s).CallTool(context.Background(), &mcp.CallToolParams{Name: "create_folder", Arguments: args}); err == nil && !result.IsError {
+		t.Fatal("created without the organizing permission")
+	}
+	s.config.Clients[0].Organize = true
+	s.config.Clients[0].Accounts = append(s.config.Clients[0].Accounts, localAccountID)
+	session := connectTestMCP(t, s)
+	for _, bad := range []map[string]any{
+		{"account_id": localAccountID, "name": "Work"},
+		{"account_id": "allowed", "name": " "},
+		{"account_id": "allowed", "name": "Work\r\nA1 DELETE INBOX"},
+		{"account_id": "excluded", "name": "Work"},
+	} {
+		if !callMCP(t, session, "create_folder", bad).IsError {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	if len(writer.calls) != 0 {
+		t.Fatal(writer.calls)
+	}
+	created := operationResult(t, callMCP(t, session, "create_folder", args))
+	if folders, _ := created["folders"].([]any); len(folders) != 1 {
+		t.Fatal(created)
+	}
+	if call := writer.calls[0]; call.Method != "mail.folderCreate" || call.Params["account_id"] != "allowed" || call.Params["name"] != "Work/Invoices" {
+		t.Fatal(call)
+	}
+}
+
+func TestMCPSendIsApprovedWithItsSignature(t *testing.T) {
+	composed := sidecarResponsePlan{Result: map[string]any{"html": "", "text": "Exact body to review\n\nAda", "attachments": []any{}}}
+	app, writer := newMailHandlerTestApp(t, composed, sidecarResponsePlan{Result: map[string]any{"ok": true}})
+	s := testMCPService(t, app, false)
+	s.config.Clients[0].Send = true
+	session := connectTestMCP(t, s)
+	args := sendArgs()
+	args["signature"] = "own:work"
+	queued := operationResult(t, callMCP(t, session, "send_message", args))
+	if call := writer.calls[0]; call.Method != "mcp.compose" || call.Params["account"] != "allowed" || call.Params["signature"] != "own:work" {
+		t.Fatal(call)
+	}
+	pending, err := app.mcpSettings("mcp.pending", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if preview := pending.([]any)[0].(map[string]any)["preview"].(map[string]any); preview["body"] != "Exact body to review\n\nAda" {
+		t.Fatal(preview)
+	}
+	operationResult(t, callMCP(t, session, "send_message", args))
+	resolveMCP(t, app, queued["operation_id"].(string), true)
+	if len(writer.calls) != 2 || writer.calls[1].Method != "mail.send" || writer.calls[1].Params["body"] != "Exact body to review\n\nAda" {
+		t.Fatal(writer.calls)
+	}
+}
+
 func TestMCPPendingOperationsFailClosed(t *testing.T) {
 	for _, action := range []string{"deny", "expire", "revoke", "disable", "remove_account", "permission_removed"} {
 		t.Run(action, func(t *testing.T) {

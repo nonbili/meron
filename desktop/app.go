@@ -56,11 +56,14 @@ type App struct {
 	quitting atomic.Bool
 	closing  atomic.Bool
 	// mustQuit is set once the app has to go, whatever is left unsent.
-	mustQuit          atomic.Bool
-	quitHold          quitHold
-	windowHidden      atomic.Bool
-	windowReadyOnce   sync.Once
-	startInBackground bool
+	mustQuit    atomic.Bool
+	quitHold    quitHold
+	coreRestart coreRestart
+	// The core keeps the passwords in a file (key_file.go).
+	passwordsInKeyFile atomic.Bool
+	windowHidden       atomic.Bool
+	windowReadyOnce    sync.Once
+	startInBackground  bool
 
 	windowMu        sync.Mutex
 	window          windowState
@@ -197,6 +200,7 @@ func (a *App) Startup(ctx context.Context) {
 	a.logf("startup: core path=%s", coreBinaryPath())
 	a.sidecar = NewSidecar(coreBinaryPath(), a.coreLogWriter())
 	a.sidecar.onEvent = a.handleSidecarEvent
+	a.sidecar.onExit = a.coreRestart.exited(a)
 	if err := a.sidecar.Start(ctx); err != nil {
 		a.setCoreError(fmt.Sprintf("core failed to start: %v (path: %s)", err, coreBinaryPath()))
 		a.logf("core failed to start: %v", err)
@@ -292,6 +296,7 @@ func (a *App) Shutdown(ctx context.Context) {
 	// The core first: calls still waiting for it then fail at once instead
 	// of holding up whatever below waits on them (the core may never have
 	// started, waiting for another Meron app or for a choice).
+	a.coreRestart.stop()
 	if a.sidecar != nil {
 		a.sidecar.Close()
 	}
@@ -468,6 +473,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 		}
 		return waitsForCore(a, payload)
 	},
+	"mail.setMuted":   waitsForCore,
 	"mail.replaceTag": waitsForCore,
 	// Mail that names nothing to move stays put; any other waits.
 	"mail.delete":  movesNothingWithout("thread_id"),
@@ -668,7 +674,11 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 	case "profile.list", "profile.serverInfo", "profile.addServer", "profile.rename", "profile.switch", "profile.remove":
 		return a.profileCommand(ctx, command, payload)
 	case "core.status":
-		status := map[string]any{"migrating": a.sidecar != nil && a.sidecar.Migrating()}
+		status := map[string]any{
+			"migrating": a.sidecar != nil && a.sidecar.Migrating(),
+			"down":      a.coreRestart.down.Load(),
+			"keyFile":   a.passwordsInKeyFile.Load(),
+		}
 		if a.sidecar != nil {
 			if newer := a.sidecar.NewerSchema(); newer != nil {
 				status["newerSchema"] = newer
@@ -769,9 +779,9 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 	case "account.localRestore":
 		return a.accountLocalRestore(ctx, payload)
 	case "rss.exportOpml":
-		return a.exportOpml(ctx, payload)
+		return a.exportOpml(ctx, payload, a.callCore)
 	case "rss.importOpml":
-		return a.importOpml(ctx, payload)
+		return a.importOpml(ctx, payload, a.callCore)
 	case "calendar.previewImport", "calendar.importIcs":
 		return a.importCalendarFile(ctx, command, payload)
 	case "calendar.exportIcs":

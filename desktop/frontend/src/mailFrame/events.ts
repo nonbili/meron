@@ -4,6 +4,7 @@
 import { trackDrags } from '../lib/internalDrags'
 import {
   chordFromEvent,
+  eventChord,
   isArrowKey,
   isTyping,
   setIdleShortcuts,
@@ -163,7 +164,7 @@ export function reportEvents(doc: Document, send: SendToHost, options: FrameOpti
     // after a click into the message.
     const isBareEscape = event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
     // Esc can't be bound, so chordFromEvent has no chord for it.
-    const chord = isBareEscape ? { key: 'Escape' } : chordFromEvent(event)
+    const chord = isBareEscape ? { key: 'Escape' } : chordFromEvent(event) && eventChord(event)
     if (!chord) return
     const isBare = !chord.mod && !chord.alt
     const isBareArrow = isBare && !chord.shift && (chord.key === 'ArrowDown' || chord.key === 'ArrowUp')

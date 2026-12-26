@@ -97,6 +97,26 @@ internal fun avatarInitials(value: String): String {
     return parts.take(2).mapNotNull { it.firstOrNull()?.uppercaseChar() }.joinToString("")
 }
 
+// The usual ways a connection to a mail server fails, as the core and the
+// servers word them. The first match counts.
+private val PLAIN_REASONS =
+    listOf(
+        Regex("network (?:is )?(?:unreachable|down)|no route to host|host is (?:down|unreachable)", RegexOption.IGNORE_CASE) to "errors.offline",
+        Regex("dns lookup|failed to lookup address|name or service not known|no such host|no address associated", RegexOption.IGNORE_CASE) to "errors.serverNotFound",
+        Regex("connection refused", RegexOption.IGNORE_CASE) to "errors.refused",
+        Regex(
+            "\\bauthenticationfailed\\b|authentication (?:failed|failure|unsuccessful)|login failed|invalid (?:login|credentials)|username and password not accepted",
+            RegexOption.IGNORE_CASE,
+        ) to "errors.signIn",
+        Regex("timed? ?out|\\btimeout\\b", RegexOption.IGNORE_CASE) to "errors.timeout",
+    )
+
+/** The catalog key that says in plain words what a technical [message] means, for the failures people meet. */
+internal fun plainReasonKey(message: String?): String? = PLAIN_REASONS.firstOrNull { (pattern, _) -> pattern.containsMatchIn(message.orEmpty()) }?.second
+
+/** Whether [message] is a server out of reach, rather than one that refused. */
+internal fun isUnreachable(message: String?): Boolean = plainReasonKey(message).let { it != null && it != "errors.signIn" }
+
 internal fun isAuthError(message: String): Boolean {
     val m = message.lowercase()
     return listOf("auth", "login", "credential", "password", "unauthor", "permission", "token", "401", "535")
@@ -324,6 +344,7 @@ internal fun columnTitle(
     // mailbox is the whole screen, but a board mixes unified and per-account
     // columns whose folders share those names.
     if (column.accountId == UNIFIED_ACCOUNT_ID) return unifiedColumnLabel(column.folderId)
+    if (isChatSource(column.accountId)) return chatSourceTitle(column.accountId, column.folderId)
     return folderTitle(column.accountId, column.folderId, accounts, foldersByAccount)
 }
 

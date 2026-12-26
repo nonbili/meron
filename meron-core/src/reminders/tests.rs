@@ -633,3 +633,23 @@ fn a_task_due_on_a_day_is_reminded_of_once_whatever_the_time_zone() {
     assert_eq!(take_due(&conn, at + DAY).unwrap().0.len(), 1);
     assert!(still_due(&conn, &keys, at + DAY).unwrap().is_empty());
 }
+
+#[test]
+fn a_task_made_from_mail_names_it_for_the_notification_to_open() {
+    let (_dir, conn) = db();
+    let now = 1_800_000_000;
+    let thread = "ada@example.com#INBOX#t.cm9vdA";
+    for (title, account, thread) in [("Reply", "ada@example.com", thread), ("Shop", "", "")] {
+        crate::tasks::mutate_with_due_time(&conn, Some(true), |conn| {
+            crate::tasks::create_task(conn, "", title, "", now, account, thread, "")
+        })
+        .unwrap();
+    }
+    let reminders = json!(list(&conn, now, now + 1).unwrap());
+    let of = |title: &str| {
+        let all = reminders.as_array().unwrap();
+        all.iter().find(|r| r["title"] == title).unwrap().clone()
+    };
+    assert_eq!(of("Reply")["thread_id"], thread);
+    assert!(of("Shop").get("thread_id").is_none());
+}

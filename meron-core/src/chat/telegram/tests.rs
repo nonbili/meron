@@ -328,6 +328,39 @@ async fn history_before_the_first_live_message_is_known_to_be_missing() {
 }
 
 #[tokio::test]
+async fn the_chat_list_is_read_once_more_after_an_update_of_meron() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "c100").await;
+    let sink = sink(&store);
+    let adapter = server.connect(&store, QUEUE);
+    adapter.recover(dialogs_job(), sink.clone()).await.unwrap();
+    sync(&adapter, &sink).await;
+    assert_eq!(store.next_job(i64::MAX).unwrap(), None);
+
+    // As older versions left it.
+    let saved = store.checkpoint().unwrap().unwrap();
+    let mut saved: serde_json::Value = serde_json::from_slice(&saved).unwrap();
+    saved.as_object_mut().unwrap().remove("chats_version");
+    let old = ChangeBatch::default().checkpoint(serde_json::to_vec(&saved).unwrap());
+    sink.commit(old).await.unwrap();
+    sync(&adapter, &sink).await;
+    assert_eq!(store.next_job(i64::MAX).unwrap(), Some(dialogs_job()));
+    let forgotten = Change::ConversationUpdated(ConversationPatch {
+        capabilities: Some(Capabilities::default()),
+        ..ConversationPatch::new("c100")
+    });
+    sink.commit(ChangeBatch::new(vec![forgotten]))
+        .await
+        .unwrap();
+    let edits_always = || row(&store, "c100").unwrap().capabilities.edit_always;
+    assert!(!edits_always());
+    adapter.recover(dialogs_job(), sink.clone()).await.unwrap();
+    assert!(edits_always());
+    sync(&adapter, &sink).await;
+    assert_eq!(store.next_job(i64::MAX).unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_job_recorded_again_while_it_runs_is_not_finished() {
     let server = Server::new("u");
     let (_account, store) = synced(&server, "u5").await;
@@ -588,8 +621,12 @@ async fn being_told_to_wait_is_not_a_failure() {
         content: Content::text("hi"),
     };
     server.answer::<f::messages::EditMessage>(Err(rpc_error(400, "MESSAGE_NOT_MODIFIED")));
-    let outcome = adapter.execute(&prepare(edit)).await.unwrap();
+    let outcome = adapter.execute(&prepare(edit.clone())).await.unwrap();
     assert_eq!(outcome, Outcome::Confirmed(Receipt::default()));
+    server.answer::<f::messages::EditMessage>(Err(rpc_error(400, "MESSAGE_EDIT_TIME_EXPIRED")));
+    let outcome = adapter.execute(&prepare(edit)).await.unwrap();
+    let reason = "Telegram messages can only be edited for 48 hours";
+    assert_eq!(outcome, Outcome::Rejected(reason.into()));
 
     // Signed out from another device: it must not wait forever.
     let read = Command::MarkRead {
@@ -614,6 +651,48 @@ async fn being_told_to_wait_is_not_a_failure() {
     };
     let outcome = adapter.execute(&prepare(unknown)).await.unwrap();
     assert_eq!(outcome, Outcome::Rejected("PEER_ID_INVALID".into()));
+}
+
+#[tokio::test]
+async fn those_who_may_pin_or_edit_have_no_time_limit() {
+    let server = Server::new("u");
+    let (_account, store) = synced(&server, "u5").await;
+    let adapter = server.connect(&store, QUEUE);
+    let always = |change: &dyn Fn(&mut tl::types::Channel)| {
+        let mut room = channel(100, "Room");
+        change(&mut room);
+        let mut converter = Converter::new(ME, &adapter.peers);
+        converter.chats(vec![room.into()]);
+        let found = converter.batch.changes.into_iter().find_map(|change| {
+            let Change::Conversation(patch) = change else {
+                return None;
+            };
+            patch.capabilities
+        });
+        found.unwrap().edit_always
+    };
+    let no_pins = |room: &mut tl::types::Channel| {
+        let mut rights: tl::types::ChatBannedRights = bare(&[no_flags(), 0i32.to_bytes()]);
+        rights.pin_messages = true;
+        room.default_banned_rights = Some(rights.into());
+    };
+    assert!(always(&|_| {}));
+    assert!(!always(&no_pins));
+    assert!(always(&|room| {
+        no_pins(room);
+        room.creator = true;
+    }));
+    let broadcast = |room: &mut tl::types::Channel| {
+        room.megagroup = false;
+        room.broadcast = true;
+    };
+    assert!(!always(&broadcast));
+    assert!(always(&|room| {
+        broadcast(room);
+        let mut rights: tl::types::ChatAdminRights = bare(&[no_flags()]);
+        rights.edit_messages = true;
+        room.admin_rights = Some(rights.into());
+    }));
 }
 
 fn authorization() -> tl::enums::auth::Authorization {
@@ -696,7 +775,10 @@ async fn signing_in_with_a_code_and_a_password() {
     server.answer::<f::auth::SendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
     let phone = AuthInput::Phone("+1 555 0100".into());
     let step = adapter.authenticate(phone).await.unwrap();
-    let asks = AuthStep::Code { hint: "app".into() };
+    let asks = AuthStep::Code {
+        hint: "app".into(),
+        resend_after: None,
+    };
     assert_eq!(step, asks);
     assert_eq!(server.state().moved_to, Some(4));
 
@@ -763,7 +845,8 @@ async fn a_code_sent_by_email_is_checked_as_one() {
     assert_eq!(
         asks,
         AuthStep::Code {
-            hint: "email".into()
+            hint: "email".into(),
+            resend_after: None,
         }
     );
     server.answer::<f::auth::SignIn>(Ok(authorization().to_bytes()));
@@ -775,6 +858,60 @@ async fn a_code_sent_by_email_is_checked_as_one() {
         code: "222222".into(),
     };
     assert_eq!(request.email_verification, Some(sent.into()));
+}
+
+#[tokio::test]
+async fn another_code_can_be_asked_for() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let adapter = server.connect(&account.open(), QUEUE);
+    assert!(adapter.authenticate(AuthInput::Resend).await.is_err());
+    let code = tl::types::auth::SentCode {
+        r#type: tl::types::auth::SentCodeTypeApp { length: 5 }.into(),
+        phone_code_hash: "first".into(),
+        next_type: Some(tl::enums::auth::CodeType::Sms),
+        timeout: Some(60),
+    };
+    server.answer::<f::auth::SendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
+    let phone = AuthInput::Phone("+1 555 0100".into());
+    let asks = |hint: &str, resend_after| AuthStep::Code {
+        hint: hint.into(),
+        resend_after,
+    };
+    let step = adapter.authenticate(phone).await.unwrap();
+    assert_eq!(step, asks("app", Some(60)));
+
+    // A wrong code doesn't start the wait anew.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    server.answer::<f::auth::SignIn>(Err(rpc_error(400, "PHONE_CODE_INVALID")));
+    let wrong = AuthInput::Code("11111".into());
+    let step = adapter.authenticate(wrong).await.unwrap();
+    let AuthStep::Code {
+        resend_after: Some(left),
+        ..
+    } = step
+    else {
+        panic!("{step:?}");
+    };
+    assert!(left < 60, "{left}");
+
+    let code = tl::types::auth::SentCode {
+        r#type: tl::types::auth::SentCodeTypeSms { length: 5 }.into(),
+        phone_code_hash: "second".into(),
+        next_type: None,
+        timeout: None,
+    };
+    server.answer::<f::auth::ResendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
+    let step = adapter.authenticate(AuthInput::Resend).await.unwrap();
+    assert_eq!(step, asks("sms", None));
+    let request = server.requests::<f::auth::ResendCode>().remove(0);
+    assert_eq!(request.phone_code_hash, "first");
+
+    server.answer::<f::auth::SignIn>(Ok(authorization().to_bytes()));
+    let right = AuthInput::Code("22222".into());
+    assert_eq!(adapter.authenticate(right).await.unwrap(), done());
+    let request = server.requests::<f::auth::SignIn>().pop().unwrap();
+    assert_eq!(request.phone_code_hash, "second");
 }
 
 /// Taking it for "not signed in" would get the account removed.

@@ -21,6 +21,9 @@ use crate::chat::store::ChatStore;
 /// How many pages back to look for a message that was sent.
 const FIND_PAGES: usize = 50;
 
+/// Telegram's `edit_time_limit`.
+pub(super) const EDIT_FOR: i64 = 48 * 60 * 60 * 1000;
+
 fn random_id(txn: &str) -> Option<i64> {
     let digits = txn.get(..16)?;
     Some(u64::from_str_radix(digits, 16).ok()? as i64)
@@ -216,6 +219,9 @@ impl TelegramAdapter {
             Err(err) if err.is("MESSAGE_NOT_MODIFIED") => {
                 Ok(Outcome::Confirmed(Receipt::default()))
             }
+            Err(err) if err.is("MESSAGE_EDIT_TIME_EXPIRED") => Ok(Outcome::Rejected(
+                "Telegram messages can only be edited for 48 hours".into(),
+            )),
             Err(err) => failed(err),
         }
     }

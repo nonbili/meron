@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -23,11 +24,14 @@ while IFS= read -r line; do
   account=$(printf '%s' "$line" | sed -n 's/.*"account_id":"\([^"]*\)".*/\1/p')
   result='{"ok":true}'
   case "$line" in
-    *'"account.list"'*) result='{"accounts":[{"id":"mail","email":"ada@example.com","display_name":"Ada","provider":"imap"},{"id":"other","email":"studio@example.com"}]}' ;;
+    *'"account.list"'*) result='{"accounts":[{"id":"mail","email":"ada@example.com","display_name":"Ada","provider":"imap","aliases":[{"email":"Studio@example.com","name":"Studio"}]},{"id":"other","email":"studio@example.com"}]}' ;;
     *'"mail.threadList"'*) result="{\"threads\":[{\"id\":\"$account#INBOX#1\",\"date\":5}],\"next_cursor\":\"more\"}" ;;
+    *'"mcp.compose"'*'"html":""'*) result='{"html":"","text":"Hi\n\nAda","attachments":[]}' ;;
+    *'"mcp.compose"'*) result='{"html":"<p>Clean</p>","text":"Clean","attachments":[{"filename":"logo.png","mime":"image/png","inline_id":"logo@meron","data":"iVBORw=="}]}' ;;
     *'"mcp.prepareDelete"'*) result='{"account":"mail","folder":"INBOX","uidvalidity":7,"uids":[3],"messages":[{"uid":3,"subject":"Old tides"}]}' ;;
   esac
-  echo "{\"id\":$id,\"result\":$result}"
+  # Not echo: where sh is dash, it makes line breaks of the \n in a result.
+  printf '%s\n' "{\"id\":$id,\"result\":$result}"
 done
 `
 
@@ -439,6 +443,21 @@ func TestMCPActsWithoutAskingWhereAllowed(t *testing.T) {
 			t.Errorf("taken: %v", bad)
 		}
 	}
+	if answer, failed := f.use(token, "create_folder", map[string]any{"account_id": mailAccount, "name": " Work/Invoices "}); failed {
+		t.Error(answer)
+	}
+	for _, bad := range []map[string]any{
+		{"account_id": mailAccount, "name": " "},
+		{"account_id": mailAccount, "name": "Work\r\nA1 DELETE INBOX"},
+		{"account_id": "elsewhere", "name": "Work"},
+	} {
+		if _, failed := f.use(token, "create_folder", bad); !failed {
+			t.Errorf("taken: %v", bad)
+		}
+	}
+	if created := f.asked("mail.folderCreate"); len(created) != 1 || !strings.Contains(created[0], `"name":"Work/Invoices"`) {
+		t.Errorf("created: %v", created)
+	}
 	if answer, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "subject": "Hi\r\nBcc: eve@example.com", "body": "x"}); !failed {
 		t.Errorf("a header with a line break: %s", answer)
 	}
@@ -447,6 +466,76 @@ func TestMCPActsWithoutAskingWhereAllowed(t *testing.T) {
 	}
 	if _, failed := f.use(token, "send_message", map[string]any{"account_id": mailAccount, "to": "bob@example.com", "body": "x", "request_id": "r2"}); !failed {
 		t.Error("sends without the permission")
+	}
+}
+
+func TestMCPSenderAndHTML(t *testing.T) {
+	f := newMCPFixture(t)
+	token, _ := f.give(map[string]any{"drafts": true, "send": true})
+	if answer, _ := f.use(token, "list_accounts", nil); !strings.Contains(answer, `"send_as"`) || !strings.Contains(answer, "Studio@example.com") {
+		t.Errorf("accounts: %s", answer)
+	}
+	if answer, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "from": "studio@example.com", "html": "<p id=x>Clean</p>"}); failed {
+		t.Fatal(answer)
+	}
+	// The gateway's JSON escapes < and >.
+	saved := f.asked("mail.saveDraft")
+	if len(saved) != 1 || !strings.Contains(saved[0], `"from":"Studio@example.com"`) || !strings.Contains(saved[0], `"body":"Clean"`) || strings.Contains(saved[0], "id=x") {
+		t.Fatalf("saved: %v", saved)
+	}
+	for _, bad := range []map[string]any{
+		{"from": "bob@example.com", "body": "x"},
+		{"body": "x", "html": "<p>x</p>"},
+		{"subject": "x"},
+	} {
+		bad["account_id"] = mailAccount
+		if _, failed := f.use(token, "create_draft", bad); !failed {
+			t.Errorf("taken: %v", bad)
+		}
+	}
+	message := map[string]any{"account_id": mailAccount, "from": "studio@example.com", "to": "bob@example.com", "body": "x", "request_id": "r1"}
+	op, _ := f.operation(token, "send_message", message)
+	if _, body := f.invoke(f.page, "mcp.pending", nil); !strings.Contains(body, `"from":"Studio@example.com"`) {
+		t.Errorf("preview: %s", body)
+	}
+	f.ask("mcp.resolve", map[string]any{"id": op, "approve": true}, &struct{}{})
+	if sent := f.asked("mail.send"); len(sent) != 1 || !strings.Contains(sent[0], `"from":"Studio@example.com"`) {
+		t.Errorf("sent: %v", sent)
+	}
+	if saved := f.asked("mail.saveDraft"); len(saved) != 1 {
+		t.Errorf("saved: %v", saved)
+	}
+}
+
+func TestMCPSignature(t *testing.T) {
+	f := newMCPFixture(t)
+	token, _ := f.give(map[string]any{"organize": true})
+	if _, failed := f.use(token, "list_signatures", map[string]any{"account_id": mailAccount}); !failed {
+		t.Error("lists signatures to a client that may not write")
+	}
+	token, _ = f.give(map[string]any{"drafts": true, "send": true})
+	if answer, failed := f.use(token, "list_signatures", map[string]any{"account_id": mailAccount}); failed || len(f.asked("mcp.signatures")) != 1 {
+		t.Error(answer)
+	}
+	if answer, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "html": "<p>Hi</p>", "signature": "default"}); failed {
+		t.Error(answer)
+	}
+	if saved := f.asked("mail.saveDraft"); len(saved) != 1 || !strings.Contains(saved[0], `"inline_id":"logo@meron"`) {
+		t.Errorf("saved: %v", saved)
+	}
+	// The user approves the message as it is sent, and a retry composes nothing.
+	args := map[string]any{"account_id": mailAccount, "to": "bob@example.com", "body": "Hi", "signature": "own:work", "request_id": "r1"}
+	op, _ := f.operation(token, "send_message", args)
+	if _, body := f.invoke(f.page, "mcp.pending", nil); !strings.Contains(body, `"body":"Hi\n\nAda"`) {
+		t.Errorf("pending: %s", body)
+	}
+	composed := len(f.asked("mcp.compose"))
+	if again, _ := f.operation(token, "send_message", args); again != op || len(f.asked("mcp.compose")) != composed {
+		t.Error("a retry was composed anew")
+	}
+	f.ask("mcp.resolve", map[string]any{"id": op, "approve": true}, &struct{}{})
+	if sent := f.asked("mail.send"); len(sent) != 1 || !strings.Contains(sent[0], `"body":"Hi\n\nAda"`) {
+		t.Errorf("sent: %v", sent)
 	}
 }
 
@@ -486,8 +575,9 @@ func TestMCPTurnedOff(t *testing.T) {
 func TestMCPToolSchemas(t *testing.T) {
 	encoded, _ := json.Marshal(mcpArgs{
 		AccountID: "x", FolderID: "x", Query: "x", Filter: "x", BeforeCursor: "x", ServerSearch: true, ThreadID: "x", Key: "x",
-		To: "x", Cc: "x", Bcc: "x", Subject: "x", Body: "x", InReplyTo: "x", References: "x", DraftID: "x", UIDs: []uint32{1},
-		Action: "x", TargetFolderID: "x", Add: []string{"x"}, Remove: []string{"x"}, RequestID: "x", OperationID: "x",
+		To: "x", Cc: "x", Bcc: "x", Subject: "x", Signature: "x", From: "x", Body: "x", HTML: "x", InReplyTo: "x", References: "x", DraftID: "x", UIDs: []uint32{1},
+		Name: "x", Action: "x", TargetFolderID: "x", Add: []string{"x"}, Remove: []string{"x"}, RequestID: "x", OperationID: "x",
+		Filename: "x", Attachments: []string{"x"}, KeepAttachments: new(bool),
 	})
 	var known map[string]any
 	_ = json.Unmarshal(encoded, &known)
@@ -522,6 +612,9 @@ func TestTheCoreAnswersMCP(t *testing.T) {
 			t.Errorf("%s: %s", tool, answer)
 		}
 	}
+	if answer, failed := f.use(token, "list_signatures", map[string]any{"account_id": mailAccount}); failed || !strings.Contains(answer, `"signatures":[]`) {
+		t.Errorf("list_signatures: %s", answer)
+	}
 	// No mail server to do these on, but the worker takes them up.
 	for tool, more := range map[string]any{"organize_messages": "archive", "delete_permanently": nil} {
 		args := map[string]any{"account_id": mailAccount, "folder_id": "INBOX", "uids": []int{3}}
@@ -534,6 +627,9 @@ func TestTheCoreAnswersMCP(t *testing.T) {
 			t.Errorf("%s: %s", tool, answer)
 		}
 	}
+	if answer, failed := f.use(token, "create_folder", map[string]any{"account_id": mailAccount, "name": "Invoices"}); !failed || strings.Contains(answer, "not available") || strings.Contains(answer, "unknown") {
+		t.Errorf("create_folder: %s", answer)
+	}
 	message := map[string]any{"account_id": mailAccount, "to": "bob@example.com", "subject": "Lighthouse", "body": "At the pier", "request_id": "r1"}
 	if answer, failed := f.use(token, "send_message", message); failed {
 		t.Fatal(answer)
@@ -545,5 +641,130 @@ func TestTheCoreAnswersMCP(t *testing.T) {
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("never sent")
+	}
+}
+
+func TestMCPDraftAttachments(t *testing.T) {
+	f := newMCPFixture(t)
+	reader, _ := f.give(nil)
+	if _, failed := f.use(reader, "create_upload", map[string]any{"account_id": mailAccount, "filename": "a.pdf"}); !failed {
+		t.Error("an upload for a client that may not write drafts")
+	}
+	token, id := f.give(map[string]any{"drafts": true})
+	other, _ := f.give(map[string]any{"drafts": true})
+	upload := func(name string) (id, url string) {
+		t.Helper()
+		answer, failed := f.use(token, "create_upload", map[string]any{"account_id": mailAccount, "filename": name})
+		var made struct {
+			ID  string `json:"upload_id"`
+			URL string `json:"upload_url"`
+		}
+		if failed || json.Unmarshal([]byte(answer), &made) != nil || !strings.HasPrefix(made.URL, f.server.URL+"/mcp/uploads/") {
+			t.Fatal(answer)
+		}
+		return made.ID, made.URL
+	}
+	send := func(url, content string, header ...string) int {
+		t.Helper()
+		request, _ := http.NewRequest(http.MethodPut, url, strings.NewReader(content))
+		if len(header) == 2 {
+			request.Header.Set(header[0], header[1])
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = response.Body.Close()
+		return response.StatusCode
+	}
+	stored := func() int {
+		files, _ := os.ReadDir(filepath.Join(cacheDir(f.cfg.Cache, f.user), outgoingFolder))
+		return len(files)
+	}
+
+	file, url := upload("../Report.pdf")
+	draft := map[string]any{"account_id": mailAccount, "body": "Hi", "attachments": []string{file}}
+	if _, failed := f.use(token, "create_draft", draft); !failed {
+		t.Error("attached a file that was never sent")
+	}
+	for want, status := range map[int]int{
+		http.StatusForbidden:            send(url, "x", "Origin", "https://example.com"),
+		http.StatusUnsupportedMediaType: send(url, "x", "Content-Type", "multipart/form-data; boundary=x"),
+		http.StatusNotFound:             send(f.server.URL+"/mcp/uploads/unknown", "x"),
+		http.StatusOK:                   send(url, "%PDF-1.7"),
+	} {
+		if status != want {
+			t.Errorf("upload: %d, want %d", status, want)
+		}
+	}
+	if status := send(url, "other"); status != http.StatusConflict || stored() != 1 {
+		t.Errorf("second file: %d, %d stored", status, stored())
+	}
+	if _, failed := f.use(other, "create_draft", draft); !failed {
+		t.Error("another client took the upload")
+	}
+	if _, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "body": "Hi", "attachments": []string{file, file}}); !failed {
+		t.Error("took one upload twice")
+	}
+	if answer, failed := f.use(token, "create_draft", draft); failed {
+		t.Fatal(answer)
+	}
+	data := base64.StdEncoding.EncodeToString([]byte("%PDF-1.7"))
+	saved := f.asked("mail.saveDraft")
+	if len(saved) != 1 || strings.Contains(saved[0], "keep_attachments") || strings.Contains(saved[0], `"key"`) {
+		t.Fatalf("saved: %v", saved)
+	}
+	for _, want := range []string{`"filename":"Report.pdf"`, `"mime":"application/pdf"`, `"data":"` + data + `"`} {
+		if !strings.Contains(saved[0], want) {
+			t.Errorf("no %s in %s", want, saved[0])
+		}
+	}
+	if _, failed := f.use(token, "create_draft", draft); !failed || stored() != 0 {
+		t.Errorf("used upload is still there: %d stored", stored())
+	}
+
+	update := map[string]any{"account_id": mailAccount, "draft_id": "<a@example.com>", "body": "Hi"}
+	for i, keep := range []bool{true, false} {
+		if !keep {
+			update["keep_attachments"] = false
+		}
+		if answer, failed := f.use(token, "update_draft", update); failed {
+			t.Fatal(answer)
+		}
+		if saved := f.asked("mail.saveDraft"); strings.Contains(saved[i+1], `"keep_attachments":true`) != keep {
+			t.Errorf("keep %v: %s", keep, saved[i+1])
+		}
+	}
+
+	// One no draft used goes on its own.
+	file, url = upload("a.txt")
+	if status := send(url, "x"); status != http.StatusOK || stored() != 1 {
+		t.Fatalf("upload: %d, %d stored", status, stored())
+	}
+	f.srv.sweepUploads()
+	if stored() != 1 {
+		t.Error("swept too early")
+	}
+	f.srv.mcp.mu.Lock()
+	f.srv.mcp.uploads[file].expires = time.Now().Add(-time.Second)
+	f.srv.mcp.mu.Unlock()
+	f.srv.sweepUploads()
+	if stored() != 0 {
+		t.Error("expired upload stays")
+	}
+
+	// Once the credential is replaced, or access revoked, a URL handed out
+	// before is worth nothing.
+	_, url = upload("b.txt")
+	var given mcpGiven
+	f.ask("mcp.clientRegenerate", map[string]any{"id": id}, &given)
+	if status := send(url, "x"); status != http.StatusNotFound {
+		t.Errorf("after replacing the credential: %d", status)
+	}
+	token = given.Token
+	_, url = upload("b.txt")
+	f.ask("mcp.clientRevoke", map[string]any{"id": id}, &struct{}{})
+	if status := send(url, "x"); status != http.StatusNotFound {
+		t.Errorf("after revoking: %d", status)
 	}
 }

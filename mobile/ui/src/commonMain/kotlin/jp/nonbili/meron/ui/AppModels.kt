@@ -454,8 +454,6 @@ internal data class KanbanBoardSpec(
     val avatarUrl: String = "",
     val wallpaperPresetId: String = "",
     val wallpaperUrl: String = "",
-    /** The columns of chats, with their places among all. */
-    val chatColumns: List<IndexedValue<KanbanColumnSpec>> = emptyList(),
 )
 
 internal data class KanbanColumnState(

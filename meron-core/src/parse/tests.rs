@@ -1210,3 +1210,92 @@ fn a_quoted_name_with_a_comma_stays_one_recipient() {
     );
     assert_eq!(crate::reply::split_address_list(&cc).len(), 3);
 }
+
+/// A draft as Meron saves it: a file, and an image its HTML shows.
+fn draft_with_files() -> Vec<u8> {
+    let file = |filename: &str, mime: &str, inline_id: &str| crate::smtp::AttachmentInput {
+        filename: filename.into(),
+        mime: mime.into(),
+        data: STANDARD.encode(format!("content of {filename}\nlast line\n")),
+        inline_id: inline_id.into(),
+        ..Default::default()
+    };
+    let files = [
+        file("Reçu, mars.pdf", "application/pdf", ""),
+        file("shown.png", "image/png", "shown@meron"),
+        file("notes.txt", "text/plain", ""),
+    ];
+    crate::smtp::build_message(
+        "Ada",
+        "ada@example.com",
+        "",
+        "",
+        "",
+        true,
+        "Greenhouse",
+        "Hello",
+        "<p>Hello <img src=\"cid:shown@meron\"></p>",
+        &files,
+        "",
+        "",
+        "",
+        "<draft@example.com>",
+    )
+    .unwrap()
+}
+
+fn assert_draft_files(files: &[crate::smtp::AttachmentInput]) {
+    let found: Vec<_> = files
+        .iter()
+        .map(|file| {
+            let content = STANDARD.decode(&file.data).unwrap();
+            assert!(file.inline_id.is_empty());
+            (
+                file.filename.as_str(),
+                file.mime.as_str(),
+                String::from_utf8(content).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (
+                "Reçu, mars.pdf",
+                "application/pdf",
+                "content of Reçu, mars.pdf\nlast line\n".to_string()
+            ),
+            (
+                "notes.txt",
+                "text/plain",
+                "content of notes.txt\nlast line\n".to_string()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_drafts_files_are_read_without_the_images_of_its_text() {
+    let ring = crate::openpgp::keyring::Keyring::default();
+    let read = draft_files(&draft_with_files(), &ring).unwrap();
+    assert!(!read.encrypted);
+    assert_draft_files(&read.files);
+}
+
+#[test]
+fn an_encrypted_drafts_files_need_its_key() {
+    use crate::openpgp::{keyring, keys, outgoing};
+    let key = keys::generate(&["ada@example.com".into()]).unwrap();
+    let own = keyring::own_key("ada", key, true);
+    let raw = outgoing::wrap(&draft_with_files(), &[&own.public], &own.secret, "").unwrap();
+    // Unread, they must not pass for none.
+    assert!(draft_files(&raw, &keyring::Keyring::default()).is_err());
+    let ring = keyring::Keyring {
+        own: vec![own],
+        enabled_accounts: vec!["ada".into()],
+        ..Default::default()
+    };
+    let read = draft_files(&raw, &ring).unwrap();
+    assert!(read.encrypted);
+    assert_draft_files(&read.files);
+}

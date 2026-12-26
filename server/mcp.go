@@ -47,6 +47,8 @@ type MCP struct {
 	mu         sync.Mutex
 	operations map[string]*mcpOperation
 	activity   map[string][]mcpActivity
+	// uploads are the files clients sent to attach to drafts, by id.
+	uploads map[string]*mcpUpload
 }
 
 // mcpClient is a client and what its user lets it do. Its name and grants are
@@ -102,6 +104,7 @@ func (s *Server) enableMCP(keys *Keys) {
 		inflight:   newPerUser(8),
 		operations: map[string]*mcpOperation{},
 		activity:   map[string][]mcpActivity{},
+		uploads:    map[string]*mcpUpload{},
 	}
 }
 
@@ -573,7 +576,7 @@ func (s *Server) answerMCP(r *http.Request, session *Session, client mcpClient, 
 		if args := bytes.TrimSpace(request.Arguments); len(args) == 0 || string(args) == "null" {
 			request.Arguments = json.RawMessage("{}")
 		}
-		result, err := s.runMCPTool(r.Context(), session, client, mcpTools[i], request.Arguments)
+		result, err := s.runMCPTool(r.Context(), s.publicURL(r), session, client, mcpTools[i], request.Arguments)
 		text := ""
 		if err != nil {
 			text = err.Error()

@@ -31,6 +31,8 @@ type Sidecar struct {
 	cancel  context.CancelFunc
 	stderr  io.Writer
 	onEvent func(name string, detail any)
+	// onExit is told when the core exits though nobody closed it.
+	onExit func()
 
 	// gen identifies the running process so a process that Restart replaced
 	// cannot touch the state of its successor. exited closes once the
@@ -122,6 +124,8 @@ func (s *Sidecar) Start(ctx context.Context) error {
 			s.mu.Unlock()
 			return
 		}
+		// Close clears started before it kills the core.
+		died := s.started
 		s.started = false
 		for id, ch := range s.pending {
 			delete(s.pending, id)
@@ -129,6 +133,9 @@ func (s *Sidecar) Start(ctx context.Context) error {
 		}
 		s.mu.Unlock()
 		s.finishStarting(ctx, gen)
+		if died && s.onExit != nil {
+			s.onExit()
+		}
 	}()
 	return nil
 }
@@ -340,77 +347,90 @@ func (s *Sidecar) Call(method string, params any) (any, error) {
 }
 
 func (s *Sidecar) readLoop(ctx context.Context, stdout io.Reader, gen uint64) {
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		var object map[string]any
-		if err := json.Unmarshal(scanner.Bytes(), &object); err != nil {
-			continue
+	// Not a Scanner: one line over its limit would end the loop, and with it
+	// every later answer.
+	reader := bufio.NewReaderSize(stdout, 64*1024)
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if len(line) > 0 {
+			s.handleLine(ctx, line, gen)
 		}
-		if eventName, ok := object["event"].(string); ok {
-			switch eventName {
-			case "core.migrating":
-				s.mu.Lock()
-				s.migrating = true
-				s.mu.Unlock()
-			case "core.keychainWait":
-				s.mu.Lock()
-				s.awaitingKeychain = true
-				s.mu.Unlock()
-			case "core.newerSchema":
-				detail, _ := object["detail"].(map[string]any)
-				if detail == nil {
-					detail = map[string]any{}
-				}
-				s.mu.Lock()
-				s.awaitingKeychain = false
-				s.newerSchema = detail
-				s.mu.Unlock()
-			case "core.inUse":
-				detail, _ := object["detail"].(map[string]any)
-				if detail == nil {
-					detail = map[string]any{}
-				}
-				s.mu.Lock()
-				s.inUse = detail
-				s.holdsStore = false
-				s.mu.Unlock()
-			case "ready":
-				s.mu.Lock()
-				s.holdsStore = true
-				s.mu.Unlock()
-				s.finishStarting(ctx, gen)
-			case "core.fatal":
-				s.finishStarting(ctx, gen)
+		if readErr != nil {
+			return
+		}
+	}
+}
+
+// handleLine takes in one line of the core's output: an event, or the answer
+// to a call.
+func (s *Sidecar) handleLine(ctx context.Context, line []byte, gen uint64) {
+	var object map[string]any
+	if err := json.Unmarshal(line, &object); err != nil {
+		return
+	}
+	if eventName, ok := object["event"].(string); ok {
+		switch eventName {
+		case "core.migrating":
+			s.mu.Lock()
+			s.migrating = true
+			s.mu.Unlock()
+		case "core.keychainWait":
+			s.mu.Lock()
+			s.awaitingKeychain = true
+			s.mu.Unlock()
+		case "core.newerSchema":
+			detail, _ := object["detail"].(map[string]any)
+			if detail == nil {
+				detail = map[string]any{}
 			}
-			// On a server profile the page is the server's: this computer's
-			// mail isn't shown (server_session.go), but its core's own
-			// state is, which keeps the profile's token.
-			if ctx != nil && (currentServerSession() == nil || isCoreLifecycleEvent(eventName)) {
-				wailsRuntime.EventsEmit(ctx, eventName, object["detail"])
+			s.mu.Lock()
+			s.awaitingKeychain = false
+			s.newerSchema = detail
+			s.mu.Unlock()
+		case "core.inUse":
+			detail, _ := object["detail"].(map[string]any)
+			if detail == nil {
+				detail = map[string]any{}
 			}
-			if s.onEvent != nil {
-				s.onEvent(eventName, object["detail"])
-			}
-			continue
+			s.mu.Lock()
+			s.inUse = detail
+			s.holdsStore = false
+			s.mu.Unlock()
+		case "ready":
+			s.mu.Lock()
+			s.holdsStore = true
+			s.mu.Unlock()
+			s.finishStarting(ctx, gen)
+		case "core.fatal":
+			s.finishStarting(ctx, gen)
 		}
-		idFloat, ok := object["id"].(float64)
-		if !ok {
-			continue
+		// On a server profile the page is the server's: this computer's
+		// mail isn't shown (server_session.go), but its core's own
+		// state is, which keeps the profile's token.
+		if ctx != nil && (currentServerSession() == nil || isCoreLifecycleEvent(eventName)) {
+			wailsRuntime.EventsEmit(ctx, eventName, object["detail"])
 		}
-		id := uint64(idFloat)
-		s.mu.Lock()
-		ch := s.pending[id]
-		delete(s.pending, id)
-		s.mu.Unlock()
-		if ch == nil {
-			continue
+		if s.onEvent != nil {
+			s.onEvent(eventName, object["detail"])
 		}
-		if errValue, ok := object["error"]; ok {
-			ch <- sidecarResponse{Error: errValue}
-		} else {
-			ch <- sidecarResponse{Result: object["result"]}
-		}
+		return
+	}
+	idFloat, ok := object["id"].(float64)
+	if !ok {
+		return
+	}
+	id := uint64(idFloat)
+	s.mu.Lock()
+	ch := s.pending[id]
+	delete(s.pending, id)
+	s.mu.Unlock()
+	if ch == nil {
+		return
+	}
+	if errValue, ok := object["error"]; ok {
+		ch <- sidecarResponse{Error: errValue}
+	} else {
+		ch <- sidecarResponse{Result: object["result"]}
 	}
 }
 
@@ -609,7 +629,9 @@ func sidecarCallTimeout(method string) time.Duration {
 	// in full; so does a move between accounts. Archive looks up the
 	// Archive folder, then moves.
 	// The frontend's own commands for them (mail.*) do the same in the core.
-	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive", "mail.copy", "mail.move", "mail.archive":
+	// A draft is uploaded with its files, which may first be downloaded from
+	// the copy it replaces.
+	case "eml.read", "messages.saveRaw", "messages.saveRawBatch", "messages.copy", "messages.move", "messages.archive", "mail.copy", "mail.move", "mail.archive", "mail.saveDraft":
 		return 2 * time.Minute
 	// Device sync can exchange and compact snapshots and segments, then apply records.
 	case "sync.enable", "sync.disable", "sync.join", "sync.now", "sync.remove_device", "sync.update_webdav_password", "sync.set_webdav_proxy":

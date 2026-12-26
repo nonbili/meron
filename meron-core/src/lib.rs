@@ -43,6 +43,7 @@ pub mod search_query;
 pub mod secrets;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod secrets_portal;
+pub mod signature;
 pub mod smtp;
 pub mod store;
 pub mod sync;

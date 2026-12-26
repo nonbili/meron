@@ -1274,6 +1274,19 @@ data class ChatMessage(
     /** Whether `chat.forward` takes it. */
     @SerialName("can_forward")
     val canForward: Boolean = false,
+    /**
+     * When the service stops taking edits of it, in milliseconds, or null when
+     * it never does. Whether it can be edited at all is up to
+     * `Chat::can_edit`.
+     */
+    @SerialName("edit_until")
+    val editUntil: Long? = null,
+    /**
+     * The same for deleting it for everyone, if it is this account's own: see
+     * `Chat::can_delete`.
+     */
+    @SerialName("delete_until")
+    val deleteUntil: Long? = null,
     @SerialName("reply_to")
     val replyTo: ChatQuote? = null,
     val reactions: List<ChatReaction> = emptyList(),
@@ -1504,7 +1517,10 @@ data class ChatSetParams(
  */
 @Serializable
 data class ChatSignInParams(
-    /** `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers. */
+    /**
+     * `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+     * answers.
+     */
     val input: String,
     /** What to sign in to, to start. */
     val service: String = "",
@@ -1533,6 +1549,12 @@ data class ChatSignInStep(
      * `password`.
      */
     val browser: Boolean = false,
+    /**
+     * For a `code`: in how many seconds `resend` may ask for another. Null
+     * where it can't.
+     */
+    @SerialName("resend_after")
+    val resendAfter: Long? = null,
 )
 
 /** `chat.signOut`: end a chat account's session and forget its messages. */
@@ -2349,6 +2371,13 @@ data class MailSaveDraftParams(
      */
     val sign: Boolean? = null,
     val attachments: List<MailAttachmentParams>? = null,
+    /**
+     * Keep the files of the saved draft this replaces, before any in
+     * `attachments`: for a caller that doesn't hold them itself. Images
+     * shown in the replaced text go with it.
+     */
+    @SerialName("keep_attachments")
+    val keepAttachments: Boolean = false,
 )
 
 /** `mail.send`: a message to send. */
@@ -2400,6 +2429,14 @@ data class MailSendParams(
      */
     val sign: Boolean? = null,
     val attachments: List<MailAttachmentParams>? = null,
+)
+
+/** `mail.setMuted`: whether a conversation's new mail raises no notification. */
+@Serializable
+data class MailSetMutedParams(
+    @SerialName("thread_id")
+    val threadId: String = "",
+    val muted: Boolean,
 )
 
 /** `mail.setRules`: every rule, replacing them. */
@@ -3152,6 +3189,8 @@ data class StarredItem(
     val messageCount: Long? = null,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** New mail in it raises no notification. */
+    val muted: Boolean? = null,
     @SerialName("has_draft")
     val hasDraft: Boolean? = null,
     @SerialName("has_attachments")
@@ -3588,6 +3627,8 @@ data class ThreadCard(
     val messageCount: Long? = null,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** New mail in it raises no notification. */
+    val muted: Boolean? = null,
     @SerialName("has_draft")
     val hasDraft: Boolean = false,
     @SerialName("has_attachments")
@@ -3760,6 +3801,8 @@ data class ThreadMessage(
     val unread: Boolean = false,
     val starred: Boolean = false,
     val tags: List<String> = emptyList(),
+    /** New mail in its conversation raises no notification. */
+    val muted: Boolean? = null,
     /** The user forwarded it, here or in another mail client. */
     val forwarded: Boolean? = null,
     @SerialName("has_attachments")

@@ -136,6 +136,19 @@ internal class RuleEditorBar(
     val close: () -> Unit,
 )
 
+@Composable
+private fun DiscardRuleQuestion(
+    onDismiss: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    MeronAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("contacts.notesDiscard")) },
+        confirmButton = { TextButton(onClick = onDiscard) { Text(tr("buttons.discard")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("mobile.compose.keepEditing")) } },
+    )
+}
+
 internal enum class ConnectedPosition {
     Single,
     First,
@@ -770,6 +783,11 @@ internal fun MeronMobileState.RulesPage(
     val mailAccounts = coreAccounts.filterNot { accountSummaryIsRss(it) || it.needsReconnect }
     LaunchedEffect(mailAccounts.size) { mailAccounts.forEach { ensureAccountFolders(it.id) } }
 
+    fun form(): List<Any> = listOf(draft, conditionRows, tags, shownActions, timing, amount, unit, scoped)
+    // The form as it was opened, to tell whether closing it loses anything.
+    var opened by remember { mutableStateOf(form()) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+
     fun reset() {
         draft = NEW_RULE
         conditionRows = listOf(conditionRow())
@@ -781,6 +799,7 @@ internal fun MeronMobileState.RulesPage(
         scoped = false
         adding = false
         invalid = false
+        opened = form()
     }
 
     fun save(
@@ -926,8 +945,14 @@ internal fun MeronMobileState.RulesPage(
     val formOpen = adding || editing
     // Adding or editing takes over the page, with the settings bar's back closing it.
     val editorTitle = if (formOpen) tr(if (editing) "rules.edit" else "rules.add") else null
-    LaunchedEffect(editorTitle) { onEditor(editorTitle?.let { RuleEditorBar(it) { reset() } }) }
+    LaunchedEffect(editorTitle) { onEditor(editorTitle?.let { RuleEditorBar(it) { if (form() == opened) reset() else confirmDiscard = true } }) }
     DisposableEffect(Unit) { onDispose { onEditor(null) } }
+    if (confirmDiscard) {
+        DiscardRuleQuestion(onDismiss = { confirmDiscard = false }) {
+            confirmDiscard = false
+            reset()
+        }
+    }
     val delay = delaySeconds(timing, amount, unit)
     val scroll = rememberScrollState()
     // The editor and the list are different pages: neither opens partway down.
@@ -944,6 +969,7 @@ internal fun MeronMobileState.RulesPage(
         scoped = rule.accounts.isNotEmpty()
         adding = false
         invalid = false
+        opened = form()
     }
 
     if (importOpen) {

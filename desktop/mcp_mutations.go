@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,8 +25,13 @@ type mcpTagArgs struct {
 	Add       []string `json:"add,omitempty" jsonschema:"Tags to add: short text of letters, numbers, dots, dashes and underscores. Case is ignored."`
 	Remove    []string `json:"remove,omitempty" jsonschema:"Tags to remove"`
 }
+type mcpCreateFolderArgs struct {
+	AccountID string `json:"account_id"`
+	Name      string `json:"name" jsonschema:"Full name of the folder. To nest it, give the whole path with the account's delimiter from list_folders, such as Work/Invoices."`
+}
 type mcpSendArgs struct {
-	mcpDraftArgs
+	mcpMessageArgs
+	Body      string `json:"body" jsonschema:"Plain text body"`
 	RequestID string `json:"request_id" jsonschema:"Unique ID for this operation. Reuse it unchanged for retries; retained for one hour while Meron stays running."`
 }
 type mcpDeleteArgs struct {
@@ -139,8 +145,25 @@ func (s *mcpService) registerMutationTools(server *mcp.Server, c mcpClient) {
 			return result, err
 		})
 	}
+	if c.Organize {
+		mcpRegister(s, server, c, "create_folder", "Create a folder in a mail account, to move messages into with organize_messages. On Gmail this creates a label. Returns the new folder, whose id is the target_folder_id for a move. Fails if the folder exists. Check list_folders first; renaming and deleting folders is done in Meron.", mcpOrganize, func(a mcpCreateFolderArgs) string { return a.AccountID }, func(a mcpCreateFolderArgs, _ mcpClient) (any, error) {
+			if a.AccountID == "" || a.AccountID == "unified" || isRSSAccountID(a.AccountID) || isLocalAccountID(a.AccountID) {
+				return nil, errors.New("a mail account is required")
+			}
+			name := strings.TrimSpace(a.Name)
+			if name == "" || len(name) > 1024 || strings.ContainsFunc(name, unicode.IsControl) {
+				return nil, errors.New("a valid folder name is required")
+			}
+			if s.app.sidecar == nil || !s.app.sidecar.Started() {
+				return nil, s.app.engineUnavailable()
+			}
+			result, err := s.app.coreCommand("mail.folderCreate", map[string]any{"account_id": a.AccountID, "name": name})
+			s.notifyMailChanged(a.AccountID)
+			return result, err
+		})
+	}
 	if c.Send {
-		mcpRegister(s, server, c, "send_message", "Send a plain text email, reply or forward. Usually returns pending_approval for review inside Meron; poll operation_status until completed. Sending is separate from draft permission. Reuse request_id unchanged for retries. No attachments or sender override.", mcpSend, func(a mcpSendArgs) string { return a.AccountID }, func(a mcpSendArgs, grant mcpClient) (any, error) {
+		mcpRegister(s, server, c, "send_message", "Send a plain text email, reply or forward. Usually returns pending_approval for review inside Meron; poll operation_status until completed. Sending is separate from draft permission. Reuse request_id unchanged for retries. No attachments.", mcpSend, func(a mcpSendArgs) string { return a.AccountID }, func(a mcpSendArgs, grant mcpClient) (any, error) {
 			if a.AccountID == "" || isRSSAccountID(a.AccountID) {
 				return nil, errors.New("A mail account is required")
 			}
@@ -172,10 +195,25 @@ func (s *mcpService) registerMutationTools(server *mcp.Server, c mcpClient) {
 			if previous != nil {
 				return previous.response(), nil
 			}
+			from, err := s.mcpSender(a.AccountID, a.From)
+			if err != nil {
+				return nil, err
+			}
+			// What is approved is what is sent, the signature included, whatever
+			// becomes of the signature meanwhile.
+			composed := map[string]any{}
+			if err := s.mcpCompose(composed, a.AccountID, a.Body, "", a.Signature); err != nil {
+				return nil, err
+			}
+			body := composed["body"]
 			messageID := fmt.Sprintf("<%s@meron.local>", uuid.NewString())
-			preview := map[string]any{"kind": "send", "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "body": a.Body, "in_reply_to": a.InReplyTo, "references": a.References, "encrypted": s.replyEncrypted(a.AccountID, a.InReplyTo)}
+			preview := map[string]any{"kind": "send", "from": from, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "body": body, "in_reply_to": a.InReplyTo, "references": a.References, "encrypted": s.replyEncrypted(a.AccountID, a.InReplyTo)}
 			return s.newOperation(grant, "send_message", a.AccountID, a.RequestID, fingerprint, mcpSend, !grant.SendWithoutConfirmation, preview, func() (any, error) {
-				return s.app.mailSend(map[string]any{"account_id": a.AccountID, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "body": a.Body, "in_reply_to": a.InReplyTo, "references": a.References, "message_id": messageID})
+				message := map[string]any{"account_id": a.AccountID, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "body": body, "in_reply_to": a.InReplyTo, "references": a.References, "message_id": messageID}
+				if from != "" {
+					message["from"] = from
+				}
+				return s.app.mailSend(message)
 			}), nil
 		})
 	}

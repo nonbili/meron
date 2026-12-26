@@ -308,6 +308,60 @@ async fn local_page(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value> {
     .await
 }
 
+/// How many pages one request reads from the server when what they hold belongs
+/// above the end of the list (imported mail is old by date and new by number).
+const OLDER_PAGE_HOPS: usize = 3;
+
+/// Store the mail after `request`'s cursor, from the server, unless some is
+/// stored already. Answers with what this stored that belongs above the
+/// cursor, which no later page would show, or None if the folder has to be
+/// synced first: the server has replaced it.
+async fn read_older(
+    engine: &Arc<Engine>,
+    account: &str,
+    request: &thread_list::ThreadListQuery,
+) -> anyhow::Result<Option<Vec<(i64, u32)>>> {
+    let Some(cursor) = request.before_cursor else {
+        return Ok(Some(Vec::new()));
+    };
+    let (folder, shown) = (request.folder.as_str(), request.above_shown);
+    let above = || engine.read_above(account, folder, cursor, shown);
+    // This page again: a merged list couldn't show all of it, or a later read
+    // failed.
+    if !above().is_empty() {
+        return Ok(Some(above()));
+    }
+    for _ in 0..OLDER_PAGE_HOPS {
+        let (read_account, read_folder) = (account.to_string(), folder.to_string());
+        let stored = run_db(&engine.db, "messages.recent.older", move |db| {
+            let filter = store::RecentFilter::default();
+            Ok(
+                !store::get_recent_page(db, &read_account, &read_folder, 1, Some(cursor), filter)?
+                    .0
+                    .is_empty(),
+            )
+        })
+        .await?;
+        if stored {
+            break;
+        }
+        let Some(read) = crate::engine::fetch_older(engine, account, folder, request.limit).await?
+        else {
+            return Ok(None);
+        };
+        // None of those could be stored: there may be some past them.
+        if read.is_empty() && !engine.has_more_older(account, folder) {
+            break;
+        }
+        let read = read.into_iter().filter(|at| *at > cursor).collect();
+        engine.note_above(account, folder, cursor, shown, read);
+        if above().len() >= request.limit as usize {
+            break;
+        }
+    }
+    Ok(Some(above()))
+}
+
 /// One read of a mail or feed account's page; `refresh` (default true) also
 /// syncs it in the background.
 async fn account_page(
@@ -320,8 +374,22 @@ async fn account_page(
     let refresh = p.get("refresh").and_then(Value::as_bool).unwrap_or(true);
     let read_account = account.to_string();
     let params = p.clone();
+    // The end of what is stored was shown before: unless a sync or another
+    // list has stored more since, the next page is on the server.
+    let mut replaced = false;
+    let mut above = Vec::new();
+    if request.at_stored_end && request.reads_older() && account != LOCAL_ACCOUNT_ID {
+        match read_older(engine, account, &request).await? {
+            Some(read) => above = read,
+            None => {
+                replaced = true;
+                host.refresh_messages(account, &request.folder, request.limit);
+            }
+        }
+    }
     // Read cached pages and their metadata together, then release the DB before
     // scheduling refreshes or writing the response.
+    let page_engine = engine.clone();
     let (cached_page, rss_account, folder_synced_before) =
         run_db(&engine.db, "messages.recent.cache", move |db| {
             let request = thread_list::ThreadListQuery::from_params(&params, "folder");
@@ -334,7 +402,7 @@ async fn account_page(
             }
             let synced = store::get_folder_state(db, &read_account, &request.folder)?.is_some();
             let page = if let thread_list::MailSource::Recent { filter } = request.source() {
-                let (messages, next_cursor) = store::get_recent_page(
+                let (mut messages, mut next_cursor) = store::get_recent_page(
                     db,
                     &read_account,
                     &request.folder,
@@ -342,6 +410,33 @@ async fn account_page(
                     request.before_cursor,
                     filter,
                 )?;
+                let end = messages
+                    .last()
+                    .map(|header| (header.date, header.uid))
+                    .or(request.before_cursor);
+                if let (None, Some(end)) = (&next_cursor, end)
+                    && synced
+                    && !replaced
+                    && request.reads_older()
+                    && page_engine.may_have_older(db, &read_account, &request.folder)?
+                {
+                    // Nothing below the cursor yet: the next page goes on after
+                    // what this one shows of above it.
+                    let shown = if request.before_cursor == Some(end) {
+                        request.above_shown.saturating_add(above.len())
+                    } else {
+                        page_engine.above_total(&read_account, &request.folder, end)
+                    };
+                    next_cursor = Some(thread_list::older_cursor(end, shown));
+                }
+                for (date, uid) in above {
+                    // The first row from there on is that message.
+                    let at = Some((date, uid.saturating_add(1)));
+                    let (row, _) =
+                        store::get_recent_page(db, &read_account, &request.folder, 1, at, filter)?;
+                    messages.extend(row.into_iter().filter(|header| header.uid == uid));
+                }
+                messages.sort_by_key(|header| std::cmp::Reverse((header.date, header.uid)));
                 let mut page = thread_list::mail_page(
                     db,
                     &read_account,

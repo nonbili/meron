@@ -30,6 +30,9 @@ pub struct Reminder {
     pub title: String,
     pub body: String,
     pub at: i64,
+    /// The mail a task was made from, for its notification to open.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub thread_id: String,
     #[serde(skip)]
     eligible_after: i64,
     #[serde(skip)]
@@ -234,6 +237,7 @@ fn candidates(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
                 title: event["title"].as_str().unwrap_or_default().into(),
                 body: event["location"].as_str().unwrap_or_default().into(),
                 at,
+                thread_id: String::new(),
                 eligible_after: created.max(changed),
                 expires_at: if all_day {
                     local_day_end(event["end"].as_i64().unwrap_or(start + DAY))
@@ -262,6 +266,7 @@ fn candidates(conn: &Connection, from: i64, to: i64) -> Result<Vec<Reminder>> {
             title: task.title,
             body: String::new(),
             at,
+            thread_id: task.thread_id,
             eligible_after: task.created_at.max(task.reminder_after),
             expires_at: 0,
         });

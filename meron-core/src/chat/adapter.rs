@@ -278,6 +278,14 @@ pub struct Offers {
     pub blocks: bool,
     /// It forwards messages itself: those sent with [`Content::original`].
     pub forward: bool,
+    /// How long after sending a message it can be edited, in milliseconds, where
+    /// there is a limit. It isn't for notes to oneself, or where
+    /// [`Capabilities::edit_always`] is set.
+    ///
+    /// [`Capabilities::edit_always`]: super::model::Capabilities::edit_always
+    pub edit_for: Option<i64>,
+    /// The same for deleting one's own for everyone, except in notes to oneself.
+    pub delete_for: Option<i64>,
 }
 
 /// Somebody in a conversation.
@@ -310,6 +318,9 @@ pub enum AuthStep {
     /// A code was sent; `hint` says where.
     Code {
         hint: String,
+        /// In how many seconds [`AuthInput::Resend`] may ask for another, if it
+        /// may at all.
+        resend_after: Option<u32>,
     },
     Password {
         hint: String,
@@ -339,6 +350,8 @@ pub enum AuthInput {
     Phone(String),
     Username(String),
     Code(String),
+    /// Send another code, perhaps in another way.
+    Resend,
     Password(String),
     Callback(String),
 }
@@ -355,6 +368,7 @@ impl std::fmt::Debug for AuthInput {
             Self::Phone(_) => "Phone(..)",
             Self::Username(_) => "Username(..)",
             Self::Code(_) => "Code(..)",
+            Self::Resend => "Resend",
             Self::Password(_) => "Password(..)",
             Self::Callback(_) => "Callback(..)",
         })

@@ -50,6 +50,7 @@ import { SettingsDialog } from './components/dialog/SettingsDialog'
 import { AddFeedDialog } from './components/dialog/AddFeedDialog'
 import { FeedEditDialog } from './components/dialog/FeedEditDialog'
 import { TagDialog } from './components/dialog/TagDialog'
+import { ReminderTimeDialog } from './components/tasks/TaskOrReminderItems'
 import { ChatDialogs } from './components/chats/ChatDialogs'
 import { ContactsView } from './components/contacts/ContactsView'
 import { ScheduledList, ScheduledReader } from './components/scheduled/ScheduledView'
@@ -228,6 +229,7 @@ export default function App() {
         <VerifyKeyDialog />
         <KeyLookupDialog />
         {tagThreadId && <TagDialog threadId={tagThreadId} />}
+        <ReminderTimeDialog />
         <ChatDialogs />
 
         <AppToast />

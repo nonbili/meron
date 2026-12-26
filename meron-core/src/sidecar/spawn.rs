@@ -195,65 +195,180 @@ async fn sync_messages_and_emit(
 /// then emit `mail.synced` so the UI re-reads the refreshed store.
 pub(crate) fn spawn_rss_sync(engine: Arc<Engine>, out: Writer, account: String) {
     let key = format!("rss:{account}");
-    if !engine.syncing.lock().unwrap().insert(key.clone()) {
-        return;
+    {
+        let mut syncing = engine.syncing.lock().unwrap();
+        if !syncing.insert(key.clone()) {
+            // One under way does for this one, unless it fetches only the
+            // feeds that are due (run_due_feeds): then all are, after it.
+            if syncing.contains(&due_key(&account)) {
+                syncing.insert(queued_key(&account));
+            }
+            return;
+        }
     }
     tokio::spawn(async move {
         if crate::sidecar::db::account_paused(&engine.db, &account).await {
             engine.syncing.lock().unwrap().remove(&key);
             return;
         }
-        let blocking = {
+        let synced = fetch_announcing(&engine, &out, &account, {
             let engine = engine.clone();
             let account = account.clone();
-            tokio::task::spawn_blocking(move || rss::sync_account(&engine.db, &account))
-        };
-        let result = tokio::time::timeout(Duration::from_secs(120), blocking).await;
+            move |on_new| rss::sync_account_with(&engine.db, &account, on_new)
+        })
+        .await;
         engine.syncing.lock().unwrap().remove(&key);
-        match result {
-            Ok(Ok(Ok(new_items))) => {
-                let quiet = meron_core::quiet_hours::active(&engine.db.lock().unwrap());
-                // New feed entries: notify like fresh mail (toast + reload + OS
-                // notification) instead of a silent refresh. The detail names the
-                // entries that actually arrived — not the account's newest-dated
-                // stored row, which is a different item whenever a feed publishes
-                // with a timestamp older than something already stored.
-                if let Some(detail) = rss::new_items_detail(
-                    &account,
-                    &account_label(&engine, &account),
-                    engine.is_muted(&account),
-                    quiet,
-                    &new_items,
-                ) {
-                    emit(&out, "mail.newMessages", detail).await
-                } else {
-                    emit(
-                        &out,
-                        "mail.synced",
-                        json!({ "account": account, "folder": "inbox" }),
-                    )
-                    .await
-                }
-            }
-            Ok(Ok(Err(e))) => {
-                emit(
-                    &out,
-                    "error",
-                    json!({ "message": format!("rss sync: {e:#}") }),
-                )
-                .await
-            }
-            Ok(Err(e)) => {
-                emit(
-                    &out,
-                    "error",
-                    json!({ "message": format!("rss sync task: {e}") }),
-                )
-                .await
-            }
-            Err(_) => emit(&out, "error", json!({ "message": "rss sync timed out" })).await,
+        if let Err(e) = synced {
+            emit(
+                &out,
+                "error",
+                json!({ "message": format!("rss sync: {e:#}") }),
+            )
+            .await
         }
     });
+}
+
+/// How long new feed items wait for more to be announced with.
+const FEED_ITEMS_WAIT: Duration = Duration::from_secs(5);
+
+/// Run `fetch` on the blocking pool to its end, however long it takes, and
+/// announce what it gives soon after: were the process to end in the middle,
+/// what is stored by then isn't new to the next sync. The apps are told as it ends
+/// too, unless that is what the last items said: feeds after them may have
+/// changed with nothing new.
+async fn fetch_announcing(
+    engine: &Arc<Engine>,
+    out: &Writer,
+    account: &str,
+    fetch: impl FnOnce(&mut dyn FnMut(Vec<rss::NewItem>)) -> anyhow::Result<()> + Send + 'static,
+) -> anyhow::Result<()> {
+    let (send, mut receive) = tokio::sync::mpsc::unbounded_channel();
+    let fetching = tokio::task::spawn_blocking(move || {
+        fetch(&mut |items| {
+            let _ = send.send(items);
+        })
+    });
+    let mut ended = false;
+    while let Some(mut items) = receive.recv().await {
+        let deadline = tokio::time::Instant::now() + FEED_ITEMS_WAIT;
+        loop {
+            match tokio::time::timeout_at(deadline, receive.recv()).await {
+                Ok(Some(more)) => items.extend(more),
+                Ok(None) => {
+                    ended = true;
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        // The newest first, as the notification names it.
+        items.sort_by_key(|item| std::cmp::Reverse(item.date));
+        announce_rss_sync(engine, out, account, &items).await;
+    }
+    fetching.await??;
+    if !ended {
+        announce_rss_sync(engine, out, account, &[]).await;
+    }
+    Ok(())
+}
+
+/// Tell the apps that `account`'s feeds were fetched, and what came. New feed
+/// entries notify like fresh mail (toast + reload + OS notification) instead of
+/// a silent refresh. The detail names the entries that actually arrived — not
+/// the account's newest-dated stored row, which is a different item whenever a
+/// feed publishes with a timestamp older than something already stored.
+async fn announce_rss_sync(
+    engine: &Arc<Engine>,
+    out: &Writer,
+    account: &str,
+    new_items: &[rss::NewItem],
+) {
+    let quiet = meron_core::quiet_hours::active(&engine.db.lock().unwrap());
+    match rss::new_items_detail(
+        account,
+        &account_label(engine, account),
+        engine.is_muted(account),
+        quiet,
+        new_items,
+    ) {
+        Some(detail) => emit(out, "mail.newMessages", detail).await,
+        None => {
+            emit(
+                out,
+                "mail.synced",
+                json!({ "account": account, "folder": "inbox" }),
+            )
+            .await
+        }
+    }
+}
+
+/// Marks, among `Engine::syncing`, an account whose feeds `run_due_feeds` is
+/// fetching, and one all of whose feeds are to be fetched after that.
+fn due_key(account: &str) -> String {
+    format!("rss-due:{account}")
+}
+
+fn queued_key(account: &str) -> String {
+    format!("rss-queued:{account}")
+}
+
+/// How long a `worker.feedsRun` goes on starting to fetch feeds: short, for it
+/// to end before its worker is closed for another user's, slow feeds aside.
+const FEEDS_RUN: Duration = Duration::from_secs(10);
+
+/// `worker.feedsRun`: fetch the feeds that are due by their accounts' sync
+/// intervals, announcing them as any sync does, and say when the next are, in
+/// Unix seconds (null: the user has none to check), and in which accounts. With more due than it has
+/// time for, or an account being synced already, that has passed: the server
+/// asks again. A worker has no timer of its own: it comes and goes.
+pub(crate) async fn run_due_feeds(
+    engine: &Arc<Engine>,
+    out: &Writer,
+) -> anyhow::Result<serde_json::Value> {
+    let until = std::time::Instant::now() + FEEDS_RUN;
+    let now = meron_core::store::now_unix();
+    let accounts = crate::sidecar::db::run(&engine.db, "worker.feedsRun", move |db| {
+        rss::accounts_due(db, now)
+    })
+    .await?;
+    for (account, _) in accounts.into_iter().filter(|(_, at)| *at <= now) {
+        if std::time::Instant::now() >= until {
+            break;
+        }
+        let key = format!("rss:{account}");
+        {
+            let mut syncing = engine.syncing.lock().unwrap();
+            if !syncing.insert(key.clone()) {
+                continue;
+            }
+            syncing.insert(due_key(&account));
+        }
+        let synced = fetch_announcing(engine, out, &account, {
+            let engine = engine.clone();
+            let account = account.clone();
+            move |on_new| rss::sync_due_feeds(&engine.db, &account, now, until, on_new)
+        })
+        .await;
+        let queued = {
+            let mut syncing = engine.syncing.lock().unwrap();
+            syncing.remove(&key);
+            syncing.remove(&due_key(&account));
+            syncing.remove(&queued_key(&account))
+        };
+        if queued {
+            spawn_rss_sync(engine.clone(), out.clone(), account.clone());
+        }
+        synced?;
+    }
+    let accounts = crate::sidecar::db::run(&engine.db, "worker.feedsRun", |db| {
+        rss::accounts_due(db, meron_core::store::now_unix())
+    })
+    .await?;
+    let next = accounts.first().map(|(_, at)| *at);
+    let accounts: Vec<String> = accounts.into_iter().map(|(account, _)| account).collect();
+    Ok(json!({ "next": next, "accounts": accounts }))
 }
 
 pub(crate) fn spawn_folder_sync(engine: Arc<Engine>, out: Writer, account: String) {

@@ -206,7 +206,7 @@ func TestSendLaterIsOfferedPerUser(t *testing.T) {
 		if status != http.StatusOK {
 			t.Fatalf("system.check: %d %s", status, body)
 		}
-		return strings.Contains(body, `"send_later":true`)
+		return strings.Contains(body, `"send_later":true`) && strings.Contains(body, `"feeds_scheduled":true`)
 	}
 	if !offered() {
 		t.Fatal("not offered")

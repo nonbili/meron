@@ -1,7 +1,7 @@
 import { standaloneCompose, STANDALONE_COMPOSE_KEY } from '../lib/composeWindow'
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
-import { t } from '../lib/i18n'
+import { t as translate } from '../lib/i18n'
 import type { ComposeDraft, ComposerAttachment, Message, MessageTab } from '../types'
 import { invoke } from '../lib/bridge'
 import { persistableAttachments } from '../lib/composerMedia'
@@ -89,7 +89,7 @@ export function loadPersistedTabs(key = COMPOSE_TABS_KEY): MessageTab[] {
           kind: 'compose',
           messageId: '',
           threadId: '',
-          subject: t.subject || t.compose.subject || 'New message',
+          subject: t.subject || t.compose.subject || translate('notify.newMessage'),
           from: '',
           body: '',
           viewMode: 'plain',

@@ -110,9 +110,8 @@ manifest! {
     "account.setInviteCalendar" => Allowed, AccountSetInviteCalendarParams -> _;
     // A wallpaper is a file on the host.
     "account.setChatWallpaper" => Refused, AccountSetChatWallpaperParams -> _;
-    // A worker syncs no feeds.
-    "account.setRSSSyncInterval" => Refused, AccountSetRssSyncIntervalParams -> _;
-    "account.setRSSRetention" => Refused, AccountSetRssRetentionParams -> _;
+    "account.setRSSSyncInterval" => Allowed, AccountSetRssSyncIntervalParams -> _;
+    "account.setRSSRetention" => Allowed, AccountSetRssRetentionParams -> _;
     // The worker refuses an alias SMTP server of the user's choosing.
     "account.setAliases" => Allowed, AccountSetAliasesParams -> _;
     // The server keeps the user's accounts: their order and which are paused
@@ -160,6 +159,7 @@ manifest! {
     "mail.ruleStatus" => Allowed, NoParams -> RuleStatus;
     "mail.stopRule" => Allowed, MailRuleIdParams -> _;
     "mail.setTags" => Allowed, MailSetTagsParams -> TagsSet;
+    "mail.setMuted" => Allowed, MailSetMutedParams -> _;
     "mail.tagList" => Allowed, NoParams -> TagCounts;
     "mail.replaceTag" => Allowed, MailReplaceTagParams -> TagReplacement;
     "mail.delete" => Allowed, MailDeleteParams -> _;
@@ -238,13 +238,13 @@ manifest! {
     "invite.addToCalendar" => Allowed, InviteParams -> _;
     "invite.removeFromCalendar" => Allowed, InviteParams -> _;
     "invite.respond" => Allowed, InviteRespondParams -> _;
-    // A worker syncs no feeds.
-    "rss.addFeed" => Refused, RssAddFeedParams -> _;
-    "rss.removeFeed" => Refused, RssFeedParams -> _;
-    "rss.moveFeed" => Refused, RssMoveFeedParams -> _;
-    "rss.renameFeed" => Refused, RssRenameFeedParams -> _;
-    "rss.setFeedFolder" => Refused, RssSetFeedFolderParams -> _;
-    "rss.feedSettings" => Refused, RssFeedSettingsParams -> _;
+    // A feed account's feeds, which a worker fetches as the server's guard allows.
+    "rss.addFeed" => Allowed, RssAddFeedParams -> _;
+    "rss.removeFeed" => Allowed, RssFeedParams -> _;
+    "rss.moveFeed" => Allowed, RssMoveFeedParams -> _;
+    "rss.renameFeed" => Allowed, RssRenameFeedParams -> _;
+    "rss.setFeedFolder" => Allowed, RssSetFeedFolderParams -> _;
+    "rss.feedSettings" => Allowed, RssFeedSettingsParams -> _;
     // Between a search's text and the search form's fields.
     "search.parse" => Allowed, SearchParseParams -> SearchFields;
     "search.build" => Allowed, SearchBuildParams -> BuiltSearch;

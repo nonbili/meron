@@ -6,6 +6,7 @@ import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.protocol.Chat
+import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatHit
 import jp.nonbili.meron.shared.protocol.ChatMedia
 import kotlinx.coroutines.CompletableDeferred
@@ -31,7 +32,7 @@ private const val TOTAL = 400L
 class ChatsStateTest {
     /** A chat 1 with messages up to [newest], one a second. */
     private class FakeCore : MeronCore {
-        val calls = mutableListOf<Pair<String, JsonObject>>()
+        val calls = Recorded<Pair<String, JsonObject>>()
         var newest = TOTAL
         var unread = 0
         var fails = ""
@@ -48,7 +49,7 @@ class ChatsStateTest {
             payloadJson: String,
         ): String {
             val params = Json.parseToJsonElement(payloadJson).jsonObject
-            synchronizedAdd(command to params)
+            calls += command to params
             if (command == fails) return """{"error":{"message":"it broke"}}"""
             if (command == "chat.download" || command == "chat.list") gate?.await()
             val result =
@@ -86,10 +87,6 @@ class ChatsStateTest {
                     }
                 }
             return """{"ok":true,"result":$result}"""
-        }
-
-        private fun synchronizedAdd(call: Pair<String, JsonObject>) {
-            calls += call
         }
 
         private val chat get() = """{"account_id":"a","id":1,"kind":"group","title":"Friends","can_send":true,"joined":true,"unread":$unread}"""
@@ -453,5 +450,21 @@ class ChatsStateTest {
         assertEquals(0, Chat(unread = 4, muted = true).news)
         assertEquals(1, Chat(unread = 4, unreadMentions = 1, mentionsOnly = true).news)
         assertEquals(4, Chat(unread = 4).news)
+    }
+
+    @Test
+    fun saysWhySigningInFailed() {
+        assertEquals("chats.codeExpired", signInFailureKey("request error: rpc error 400: PHONE_CODE_EXPIRED caused by auth.signIn"))
+        assertEquals("chats.tooManyTries", signInFailureKey("rpc error 420: FLOOD_WAIT (value: 300)"))
+        assertEquals("errors.timeout", signInFailureKey("request error: timed out"))
+        assertEquals(null, signInFailureKey("the account has no password"))
+    }
+
+    @Test
+    fun offersAllChatsWhereAnAccountHasNoRow() {
+        val one = ChatAccount(id = "a")
+        assertEquals(false, offersAllChats(listOf(one), emptySet()))
+        assertEquals(true, offersAllChats(listOf(one), setOf("a")))
+        assertEquals(true, offersAllChats(listOf(one, ChatAccount(id = "b")), emptySet()))
     }
 }

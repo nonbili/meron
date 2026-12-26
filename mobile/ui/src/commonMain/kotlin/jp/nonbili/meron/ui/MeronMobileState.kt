@@ -95,6 +95,9 @@ internal class MeronMobileState(
 
     /** The service picked to sign in to for chats, or empty. */
     var chatSignInService by mutableStateOf("")
+
+    /** Whether that is for an account already here, so not to be picked anew. */
+    var chatSigningInAgain by mutableStateOf(false)
     var syncedSettingsRevision by mutableStateOf(0)
 
     /** A server's settings reload waits for its turn: news of more writes
@@ -135,6 +138,7 @@ internal class MeronMobileState(
     var imapSecurity by mutableStateOf(MailSecurity.TLS)
     var imapSecurityTouched by mutableStateOf(false)
     var smtpHost by mutableStateOf("")
+    var usernameTouched = false
     var smtpHostTouched by mutableStateOf(false)
     var smtpPort by mutableStateOf("465")
     var smtpPortTouched by mutableStateOf(false)
@@ -273,6 +277,10 @@ internal class MeronMobileState(
     // the session; other conversations follow their account's setting.
     var conversationHtmlOverrides by mutableStateOf(emptyMap<String, Boolean>())
     var previousTopScreen by mutableStateOf(Screen.Mail)
+
+    /** The board or smart folder the open chat was opened from, which leaving it
+     *  goes back to; null for the list of chats. */
+    var chatOpenedFrom by mutableStateOf<Screen?>(null)
     var composeReturnScreen by mutableStateOf(Screen.Mail)
 
     // Custom views, in the core `settings` row desktop shares. Read with the
@@ -358,11 +366,16 @@ internal class MeronMobileState(
     /** The composer answers an encrypted message: switching encryption off asks
      *  first and leaves its quote out. */
     var composeReplyEncrypted by mutableStateOf(false)
+    var incompleteRecipientQuestion by mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null)
     var cryptoKeyChangeQuestion by mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null)
     var composeReferences by mutableStateOf("")
 
     /** The message the composer forwards, marked as forwarded once this is sent. */
     var composeForwards by mutableStateOf<DraftForwards?>(null)
+
+    /** The account a recovered mail was written from, gone since: it is saved
+     *  on no server until the user chooses another. */
+    var composeLostAccountId = ""
 
     // The quoted original of a forward or a quoted reply, as HTML, plus the
     // inline images it references. The composer itself edits plain text; these
@@ -659,7 +672,7 @@ internal class MeronMobileState(
     // that one rather than whatever the composer holds by then.
     var pendingComposeSend: PendingComposeSend? = null
     var pendingQuickReplySend: PendingQuickReplySend? = null
-    var addSection by mutableStateOf(0)
+    var addSection by mutableStateOf(AddAccountSection.Mail)
     var notificationPermissionGranted by mutableStateOf(mobileHost.notificationsEnabled())
     var notificationBannerDismissed by mutableStateOf(loadAppBoolean(prefs, NOTIFICATION_BANNER_DISMISSED_PREF, false))
     var accountsLoading by mutableStateOf(false)
@@ -668,6 +681,9 @@ internal class MeronMobileState(
     var accountSettingsTargetId by mutableStateOf<String?>(null)
     var accountSettingsProxyTargetId by mutableStateOf<String?>(null)
     var settingsGeneralTarget by mutableStateOf(false)
+
+    /** Whether the settings are to open at the chat accounts. */
+    var chatAccountsSettingsTarget by mutableStateOf(false)
     var showAddFeedDialog by mutableStateOf(false)
     var addFeedUrl by mutableStateOf("")
     var addFeedError by mutableStateOf("")
@@ -682,6 +698,9 @@ internal class MeronMobileState(
 
     // Whether the open profile's server keeps chats.
     var serverChatsOffered by mutableStateOf(false)
+
+    // Whether mailboxes are on that server's own mail servers only.
+    var mailServersFixed by mutableStateOf(false)
 
     // The queue, read again on each scheduled.changed: the drawer shows its row
     // only while this holds something, and the Scheduled screen lists it.
@@ -784,6 +803,25 @@ internal class MeronMobileState(
     // message attached, so "did the user write anything" is measured against this
     // rather than against empty fields.
     var composeSeed by mutableStateOf(ComposeSeed())
+
+    val unsentMail = UnsentMailStore()
+
+    // The key the open composer is kept under, once it has been.
+    var composeUnsentKey = ""
+
+    // What the server was last given of the composer and of the reply bar.
+    var composeSavedMail: UnsentMail? = null
+
+    // A mail put back without its files: not saved as a draft until the user
+    // edits it or leaves.
+    var composeIncompleteMail: UnsentMail? = null
+    var quickReplySavedMail: UnsentMail? = null
+
+    /** The files the draft in the bar came with. */
+    var quickReplyLoadedAttachments: List<DraftAttachment> = emptyList()
+
+    /** The bar's reply is kept on the device, or was: emptying the bar drops it. */
+    var quickReplyUnsentKept = false
 
     // Whether the app-wide signature row has been read back from the core.
     // A compose opened before it lands (a cold-start `mailto:` link) would

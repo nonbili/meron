@@ -211,6 +211,8 @@ internal fun MeronMobileState.loadKanbanColumn(
     column: KanbanColumnSpec,
     refresh: Boolean = false,
 ) {
+    // Those of chats show what ChatsState holds.
+    if (isChatSource(column.accountId)) return
     if (!coreLoaded) {
         status = coreUnavailableMessage
         return

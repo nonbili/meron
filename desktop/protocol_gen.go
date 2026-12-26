@@ -905,9 +905,16 @@ type ChatMessage struct {
 	// Who said it there first, or empty when that isn't known.
 	ForwardedFrom string `json:"forwarded_from"`
 	// Whether `chat.forward` takes it.
-	CanForward bool           `json:"can_forward"`
-	ReplyTo    *ChatQuote     `json:"reply_to"`
-	Reactions  []ChatReaction `json:"reactions"`
+	CanForward bool `json:"can_forward"`
+	// When the service stops taking edits of it, in milliseconds, or null when
+	// it never does. Whether it can be edited at all is up to
+	// `Chat::can_edit`.
+	EditUntil *int64 `json:"edit_until"`
+	// The same for deleting it for everyone, if it is this account's own: see
+	// `Chat::can_delete`.
+	DeleteUntil *int64         `json:"delete_until"`
+	ReplyTo     *ChatQuote     `json:"reply_to"`
+	Reactions   []ChatReaction `json:"reactions"`
 	// The thread it is in, or else the one it began or would begin: what to
 	// ask `chat.messages` for. Empty where there are none.
 	Thread string `json:"thread"`
@@ -1077,7 +1084,8 @@ type ChatSetParams struct {
 // `chat.signIn`: the next step in adding a chat account. Not printable: `value`
 // may be a password.
 type ChatSignInParams struct {
-	// `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers.
+	// `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+	// answers.
 	Input string `json:"input"`
 	// What to sign in to, to start.
 	Service *string `json:"service,omitempty"`
@@ -1099,6 +1107,9 @@ type ChatSignInStep struct {
 	// Whether signing in on a web page is another way, for a `username` or
 	// `password`.
 	Browser bool `json:"browser"`
+	// For a `code`: in how many seconds `resend` may ask for another. Null
+	// where it can't.
+	ResendAfter *uint32 `json:"resend_after"`
 }
 
 // `chat.signOut`: end a chat account's session and forget its messages.
@@ -1670,6 +1681,10 @@ type MailSaveDraftParams struct {
 	// mail".
 	Sign        *bool                   `json:"sign,omitempty"`
 	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
+	// Keep the files of the saved draft this replaces, before any in
+	// `attachments`: for a caller that doesn't hold them itself. Images
+	// shown in the replaced text go with it.
+	KeepAttachments *bool `json:"keep_attachments,omitempty"`
 }
 
 // `mail.send`: a message to send.
@@ -1705,6 +1720,12 @@ type MailSendParams struct {
 	// mail".
 	Sign        *bool                   `json:"sign,omitempty"`
 	Attachments *[]MailAttachmentParams `json:"attachments,omitempty"`
+}
+
+// `mail.setMuted`: whether a conversation's new mail raises no notification.
+type MailSetMutedParams struct {
+	ThreadID *string `json:"thread_id,omitempty"`
+	Muted    bool    `json:"muted"`
 }
 
 // `mail.setRules`: every rule, replacing them.
@@ -2445,11 +2466,13 @@ type ThreadCard struct {
 	Unread      bool   `json:"unread"`
 	UnreadCount uint32 `json:"unread_count"`
 	// Every message in the thread, read or not.
-	MessageCount   *uint32  `json:"message_count,omitempty"`
-	Starred        bool     `json:"starred"`
-	Tags           []string `json:"tags"`
-	HasDraft       bool     `json:"has_draft"`
-	HasAttachments bool     `json:"has_attachments"`
+	MessageCount *uint32  `json:"message_count,omitempty"`
+	Starred      bool     `json:"starred"`
+	Tags         []string `json:"tags"`
+	// New mail in it raises no notification.
+	Muted          *bool `json:"muted,omitempty"`
+	HasDraft       bool  `json:"has_draft"`
+	HasAttachments bool  `json:"has_attachments"`
 	// The thread's attachments in thread order, for the chips under the row;
 	// only messages whose body is cached are known.
 	Files []CardFile `json:"files"`
@@ -2555,6 +2578,8 @@ type ThreadMessage struct {
 	Unread  bool     `json:"unread"`
 	Starred bool     `json:"starred"`
 	Tags    []string `json:"tags"`
+	// New mail in its conversation raises no notification.
+	Muted *bool `json:"muted,omitempty"`
 	// The user forwarded it, here or in another mail client.
 	Forwarded      *bool        `json:"forwarded,omitempty"`
 	HasAttachments bool         `json:"has_attachments"`

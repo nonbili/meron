@@ -1,12 +1,171 @@
 //! Constrained mail mutations used by the desktop MCP adapter. Approval lives
 //! in the desktop host; this layer preserves the exact approved IMAP UID set.
-use crate::{engine::Engine, imap, mail_model, store};
+use crate::{engine::Engine, imap, mail_model, signature, store};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 const MAX_MESSAGES: usize = 1000;
+
+/// What a draft written over MCP may be made of: what the composer keeps when
+/// the user opens it. No images: opening the draft would load them, telling
+/// whoever a client was talked into naming that it was opened, and whatever
+/// the address carries.
+const DRAFT_TAGS: [&str; 26] = [
+    "a",
+    "b",
+    "blockquote",
+    "br",
+    "code",
+    "del",
+    "div",
+    "em",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "hr",
+    "i",
+    "li",
+    "ol",
+    "p",
+    "pre",
+    "s",
+    "span",
+    "strike",
+    "strong",
+    "u",
+    "ul",
+];
+
+const MAX_DRAFT_HTML: usize = 128 * 1024;
+
+/// A client's HTML for a draft, as it is saved, and its plain text version.
+/// An element the composer would lose is refused by name rather than
+/// flattened; attributes other than links' addresses are dropped.
+fn draft_html(source: &str) -> Result<(String, String)> {
+    ensure!(source.len() <= MAX_DRAFT_HTML, "html exceeds 128 KiB");
+    let parsed = scraper::Html::parse_fragment(source);
+    let unsupported: std::collections::BTreeSet<&str> = parsed
+        .root_element()
+        .descendants()
+        .filter_map(|node| node.value().as_element())
+        .map(|element| element.name())
+        .filter(|name| *name != "html" && !DRAFT_TAGS.contains(name))
+        .collect();
+    ensure!(
+        unsupported.is_empty(),
+        "Drafts can't contain these HTML elements: {}. Use only: {}",
+        unsupported.into_iter().collect::<Vec<_>>().join(", "),
+        DRAFT_TAGS.join(", ")
+    );
+    let html = ammonia::Builder::empty()
+        .tags(DRAFT_TAGS.into_iter().collect())
+        .add_tag_attributes("a", ["href"])
+        .add_tag_attributes("ol", ["start"])
+        // Marks a reply's quote, which is folded.
+        .add_tag_attribute_values("blockquote", "type", ["cite"])
+        .url_schemes(["http", "https", "mailto", "tel"].into_iter().collect())
+        .url_relative(ammonia::UrlRelative::Deny)
+        .link_rel(None)
+        .clean(source)
+        .to_string();
+    let text = crate::parse::html_to_text(&html);
+    ensure!(!text.trim().is_empty(), "html has no text");
+    Ok((html, text))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Compose {
+    account: String,
+    /// Plain text; unless `html`, which then is what the message says.
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    html: String,
+    /// The signature to end with: see [`signature::chosen`]. Empty for none.
+    #[serde(default)]
+    signature: String,
+}
+
+/// What a client wrote as the message to save or send: `{ html, text,
+/// attachments }`, `html` empty for a plain text one. The signature is put
+/// where the composer puts it, so that opening the draft finds it there.
+pub fn compose(engine: &Engine, value: &Value) -> Result<Value> {
+    let input: Compose = serde_json::from_value(value.clone())?;
+    let signature = match input.signature.as_str() {
+        "" => None,
+        chosen => signature::chosen(&engine.db.lock().unwrap(), &input.account, chosen)?,
+    };
+    composed(
+        &input.body,
+        &input.html,
+        signature.as_ref().map(|s| &*s.html),
+    )
+}
+
+fn composed(body: &str, html: &str, signature: Option<&str>) -> Result<Value> {
+    let (mut html, mut text) = match html {
+        "" => (String::new(), body.to_string()),
+        html => draft_html(html)?,
+    };
+    let mut attachments = Vec::new();
+    if let Some(signature) = signature {
+        let signed = signature::to_text(signature);
+        if !html.is_empty() {
+            let (shown, images) = signature::with_inline_images(signature, || {
+                format!("meron-image-{}@meron", uuid::Uuid::new_v4().simple())
+            });
+            html = format!("{html}<p></p>{shown}");
+            attachments.extend(images.into_iter().map(|image| {
+                let extension = image.mime.trim_start_matches("image/").replace("svg+xml", "svg");
+                json!({
+                    "filename": format!("{}.{extension}", image.inline_id.trim_end_matches("@meron")),
+                    "mime": image.mime,
+                    "inline_id": image.inline_id,
+                    "data": image.data,
+                })
+            }));
+        } else {
+            ensure!(
+                !signed.is_empty(),
+                "This signature is only an image, which a plain text message can't show"
+            );
+        }
+        if !signed.is_empty() {
+            text = format!("{}\n\n{signed}", text.trim_end_matches('\n'));
+        }
+    }
+    Ok(json!({"html": html, "text": text, "attachments": attachments}))
+}
+
+/// The start of a signature, enough for a client to tell which it is.
+const SIGNATURE_PREVIEW: usize = 200;
+
+/// The signatures `account` offers: `{ signatures: [{ id, name, default,
+/// text }] }`.
+pub fn signatures(engine: &Engine, value: &Value) -> Result<Value> {
+    let account = value
+        .get("account")
+        .and_then(Value::as_str)
+        .context("account is required")?;
+    let offered = signature::offered(&engine.db.lock().unwrap(), account)?;
+    let signatures: Vec<Value> = offered
+        .iter()
+        .map(|offered| {
+            let text: String = signature::to_text(&offered.html)
+                .chars()
+                .take(SIGNATURE_PREVIEW)
+                .collect();
+            json!({"id": offered.id, "name": offered.name, "default": offered.default, "text": text})
+        })
+        .collect();
+    Ok(json!({ "signatures": signatures }))
+}
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -316,6 +475,78 @@ pub async fn organize(engine: &Arc<Engine>, value: Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn drafted(html: &str) -> Result<Value> {
+        composed("", html, None)
+    }
+
+    #[test]
+    fn a_signature_ends_the_message_as_the_composer_puts_it() {
+        let signature = "<p>Ada</p><p>Room 4</p>";
+        let plain = composed("Hello\n\n", "", Some(signature)).unwrap();
+        assert_eq!(
+            plain,
+            json!({"html": "", "text": "Hello\n\nAda\nRoom 4", "attachments": []})
+        );
+        let rich = composed("", "<p>Hello</p>", Some(signature)).unwrap();
+        assert_eq!(rich["html"], "<p>Hello</p><p></p><p>Ada</p><p>Room 4</p>");
+        assert_eq!(rich["text"], "Hello\n\nAda\nRoom 4");
+    }
+
+    /// The user's own logo stays, though a client's images are refused.
+    #[test]
+    fn a_signature_brings_its_images() {
+        let logo = r#"<img src="data:image/png;base64,iVBORw==">"#;
+        let rich = composed("", "<p>Hello</p>", Some(logo)).unwrap();
+        let image = &rich["attachments"][0];
+        assert_eq!(image["data"], "iVBORw==");
+        let id = image["inline_id"].as_str().unwrap();
+        assert_eq!(
+            rich["html"],
+            format!(r#"<p>Hello</p><p></p><img src="cid:{id}">"#)
+        );
+        assert_eq!(rich["text"], "Hello");
+        assert!(composed("Hello", "", Some(logo)).is_err());
+    }
+
+    #[test]
+    fn draft_html_keeps_what_the_composer_does() {
+        let html = r#"<h2>Plan</h2><p>See <a href="https://example.com/a?b=1&amp;c=2">the <strong>plan</strong></a></p><ol start="3"><li>One</li></ol><blockquote type="cite"><p>Earlier</p></blockquote>"#;
+        let out = drafted(html).unwrap();
+        assert_eq!(out["html"], html);
+        let text = out["text"].as_str().unwrap();
+        assert!(text.contains("Plan") && text.contains("Earlier"), "{text}");
+        assert!(!text.contains('<'), "{text}");
+    }
+
+    #[test]
+    fn draft_html_drops_attributes_and_unsafe_links() {
+        let out = drafted(
+            r#"<p onclick="x()" style="background:url(https://example.com/t)" class="a">Hi <a href="javascript:x()">one</a> <a href="/media/x">two</a></p><!-- note -->"#,
+        )
+        .unwrap();
+        assert_eq!(out["html"], "<p>Hi <a>one</a> <a>two</a></p>");
+    }
+
+    #[test]
+    fn draft_html_refuses_what_would_be_lost_or_loaded() {
+        for (html, name) in [
+            ("<p>a</p><script>x()</script>", "script"),
+            (r#"<p>a<img src="https://example.com/t.png"></p>"#, "img"),
+            ("<table><tr><td>a</td></tr></table>", "table"),
+            ("<p>a</p><style>p{color:red}</style>", "style"),
+            ("<p>a</p><svg><a>b</a></svg>", "svg"),
+        ] {
+            let err = drafted(html).unwrap_err().to_string();
+            assert!(
+                err.split(". Use only").next().unwrap().contains(name),
+                "{err}"
+            );
+        }
+        assert!(drafted("<p> </p>").is_err());
+        assert!(drafted(&"a".repeat(MAX_DRAFT_HTML + 1)).is_err());
+    }
+
     #[test]
     fn exact_selections_are_bounded_and_unique() {
         assert!(validate_uids(&[]).is_err());

@@ -122,3 +122,60 @@ test('closes the notification once its mail is read', async ({ page }) => {
   await expect(opened).not.toHaveAttribute('data-unread', 'true', { timeout: 15_000 })
   await expect.poll(async () => (await shownMentioning(page, subject))[0]?.closed, { timeout: 30_000 }).toBe(true)
 })
+
+test('reminds of mail at a time chosen in its menu, and opens it', async ({ page }) => {
+  test.setTimeout(120_000)
+  await openSignedUp(page, { markAsReadAfter: 0 })
+  const row = page.getByText(SUBJECTS.reminded, { exact: true }).first()
+  await row.click({ button: 'right' })
+  await page.getByRole('button', { name: 'Add task or reminder' }).hover()
+  await page.getByRole('button', { name: /^Tomorrow morning/ }).click()
+  await expect(page.getByText(/^Reminder set for/)).toBeVisible()
+
+  // Tomorrow comes early, but after the first look for reminders, every 30
+  // seconds: a new profile isn't reminded of what was due before it.
+  type Tasks = { tasks: { id: string; list_id: string; title: string; due_has_time: boolean }[] }
+  const { default_list_id: list } = await invoke<{ default_list_id: string }>(page, 'tasks.lists')
+  const { tasks } = await invoke<Tasks>(page, 'tasks.items', { list_id: list })
+  const task = tasks.find(({ title }) => title === SUBJECTS.reminded)
+  expect(task?.due_has_time).toBe(true)
+  await invoke(page, 'tasks.update', { task_id: task!.id, due_at: Math.floor(Date.now() / 1000) + 31 })
+
+  const reminder = () =>
+    page.evaluate(
+      (title) => ((window as any).__shownNotifications as Shown[]).find((n) => n.title === title),
+      SUBJECTS.reminded,
+    )
+  await expect.poll(reminder, { timeout: 80_000 }).toBeTruthy()
+  await page.evaluate((tag) => (window as any).__clickNotification(tag), (await reminder())!.tag)
+  await expect(page.locator('.message-scroll').getByText('Please send the form back next week.')).toBeVisible()
+})
+
+test('keeps new mail in a muted conversation quiet', async ({ page }) => {
+  await openSignedUp(page, { markAsReadAfter: -1 })
+  const subject = `Allotment rota ${Date.now()}`
+  const root = `<rota-${Date.now()}@example.test>`
+  await withImap(imapPort(), ALICE, (imap) =>
+    imap.append('INBOX', message({ subject, text: 'Who can water on Friday?', messageId: root })),
+  )
+  await waitForNotification(page, subject)
+
+  const row = page.getByText(subject, { exact: true }).first()
+  await row.click({ button: 'right' })
+  await page.getByRole('button', { name: 'Mute', exact: true }).click()
+  await expect(page.getByLabel('Muted')).toBeVisible()
+  await row.click()
+  await page.getByRole('button', { name: 'More actions' }).first().click()
+  await expect(page.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'More actions' }).first().click()
+
+  await withImap(imapPort(), ALICE, (imap) =>
+    imap.append('INBOX', message({ subject: `Re: ${subject}`, text: 'I can do Friday.', replyTo: [root] })),
+  )
+  // The reply arrives, and what comes after it notifies, but it never did.
+  await expect(page.locator('.message-scroll').getByText('I can do Friday.')).toBeVisible({ timeout: 45_000 })
+  const later = `Seed swap ${Date.now()}`
+  await deliver(later, 'Bring your spare tomatoes.')
+  await waitForNotification(page, later)
+  expect(await shownMentioning(page, subject)).toHaveLength(1)
+})

@@ -188,10 +188,12 @@ internal fun MeronAppDialogs(
         }
 
         if (showKanbanColumnDialog && screen == Screen.Kanban) {
+            ListUnarchivedChats(chats)
             KanbanColumnDialog(
                 accounts = coreAccounts,
                 board = activeKanbanBoard,
                 foldersByAccount = foldersByAccount,
+                chats = chats,
                 onApply = {
                     applyKanbanColumns(it)
                     showKanbanColumnDialog = false

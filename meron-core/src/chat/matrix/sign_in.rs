@@ -335,6 +335,7 @@ impl Progress {
 fn ask_recovery() -> AuthStep {
     AuthStep::Code {
         hint: RECOVERY.into(),
+        resend_after: None,
     }
 }
 

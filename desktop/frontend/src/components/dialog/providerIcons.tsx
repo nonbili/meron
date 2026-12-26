@@ -2,7 +2,7 @@ import { KeyRound, Mail, Rss } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { SetupMode } from '../../states/ui'
 import { onMeronServer } from '../../lib/gateway'
-import { mailServersFixed } from '../../states/accounts'
+import { mailServersFixed, offersFeeds } from '../../states/accounts'
 
 // Brand glyphs, sized by the caller. Shared by the OAuth sign-in rows.
 export function GoogleIcon({ size = 20 }: { size?: number }) {
@@ -81,9 +81,10 @@ export const PROVIDERS: ProviderDef[] = [
 
 export type AccountTab = 'mail' | 'chat' | 'rss'
 
-/** The setup tabs this window offers: on a Meron server, only mailboxes are
- * added, and with a password only where they are on its own mail servers. */
+/** The setup tabs this window offers: a Meron server says whether it keeps
+ * feeds, and adds mailboxes with a password only where they are on its own
+ * mail servers. */
 export function setupProviders(): ProviderDef[] {
   if (!onMeronServer()) return PROVIDERS
-  return PROVIDERS.filter((p) => p.id !== 'rss' && !(p.id === 'oauth' && mailServersFixed()))
+  return PROVIDERS.filter((p) => !(p.id === 'rss' && !offersFeeds()) && !(p.id === 'oauth' && mailServersFixed()))
 }

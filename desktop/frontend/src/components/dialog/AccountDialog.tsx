@@ -1,3 +1,4 @@
+import { ErrorDetails } from '../toast/ErrorDetails'
 import { X, RefreshCw } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { chats$ } from '../../states/chats'
@@ -260,6 +261,7 @@ function AccountDialogError({ error }: { error: string }) {
   return (
     <p className="rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 p-3 text-[0.6875rem] leading-relaxed text-red-600 dark:text-red-400 font-medium">
       {error}
+      <ErrorDetails message={error} />
     </p>
   )
 }

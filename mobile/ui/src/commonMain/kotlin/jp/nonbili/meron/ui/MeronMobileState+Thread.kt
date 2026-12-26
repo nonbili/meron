@@ -170,6 +170,7 @@ internal fun MeronMobileState.openDraftCompose(
             rememberComposeSeed()
             screen = Screen.Compose
             status = trs("mobile.status.draftReady")
+            restoreUnsentDraftEdits()
         }.onFailure {
             if (generation != composeSessionGeneration) return@onFailure
             status = trsError("compose.toast.couldNotOpenDraft", it)
@@ -265,6 +266,16 @@ private suspend fun MeronMobileState.readFirstThreadPage(thread: ThreadSummary):
     return parseThreadReadPage(response)
 }
 
+/** Whether [thread] is muted, as reading it says: one opened from a
+ *  notification or a task has no list row to say so. */
+private fun MeronMobileState.noteThreadMuted(
+    thread: ThreadSummary,
+    page: ThreadReadPage,
+) {
+    val open = selectedCoreThread ?: return
+    if (open.id == thread.id && page.messages.isNotEmpty() && open.muted != page.muted) selectedCoreThread = open.copy(muted = page.muted)
+}
+
 internal fun draftThreadShouldOpenConversation(messages: List<MessageBody>): Boolean =
     messages.any { it.folderId.isNotBlank() && !folderIsDrafts(it.folderId) } ||
         messages.any { folderIsDrafts(it.folderId) && (it.references.isNotBlank() || it.inReplyTo.isNotBlank()) }
@@ -320,6 +331,7 @@ internal fun MeronMobileState.readCoreThread(
         quickReplyReferences = ""
         quickReplyFrom = ""
         quickReplyThreadId = backendThreadId
+        quickReplyUnsentKept = false
         clearQuickReplyText()
     }
     if (!readsDraftThread) {
@@ -350,7 +362,10 @@ internal fun MeronMobileState.readCoreThread(
         scope.launch {
             runCatching { reloadCurrentThreadMessages() }
                 .onSuccess {
-                    if (activeThreadReadToken == readToken) hydrateQuickReplyFromTailDraft(backendThreadId, messages)
+                    if (activeThreadReadToken == readToken) {
+                        hydrateQuickReplyFromTailDraft(backendThreadId, messages)
+                        restoreUnsentReply(backendThreadId)
+                    }
                 }.onFailure {
                     if (activeThreadReadToken != readToken) return@onFailure
                     status = trsError("mobile.status.openMessageFailed", it)
@@ -369,8 +384,9 @@ internal fun MeronMobileState.readCoreThread(
             }
             messages = mergeLocalSendMessages(messages, page.messages)
             messageCursor = page.nextCursor
+            noteThreadMuted(thread, page)
             hydrateQuickReplyFromTailDraft(backendThreadId, messages)
-            routeDraftThread(page.messages)
+            if (!routeDraftThread(page.messages)) restoreUnsentReply(backendThreadId)
         }.onFailure {
             if (activeThreadReadToken != readToken) return@onFailure
             status = trsError("mobile.status.openMessageFailed", it)
@@ -429,6 +445,7 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     if (voiceNotes?.recording == true) return
     ++quickReplyGeneration
     quickReplyDraftId = tailDraftId
+    quickReplyLoadedAttachments = emptyList()
     val chosen = savedReplyTarget(tail, mergedMessages)
     quickReplyTarget = chosen?.message
     if (chosen == null) {
@@ -470,6 +487,7 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
             return@launch
         }
         // Any picked while these loaded stay.
+        quickReplyLoadedAttachments = copied
         quickReplyAttachments = copied + quickReplyAttachments
         ++quickReplyGeneration
     }
@@ -536,6 +554,7 @@ internal suspend fun MeronMobileState.reloadCurrentThreadMessages(reportOlderPag
         val older = if (wholeThread) emptyList() else messagesOlderThan(messages, loaded)
         messages = mergeLocalSendMessages(messages, older + loaded)
         if (older.isEmpty()) messageCursor = page.nextCursor
+        noteThreadMuted(thread, page)
         if (wholeThread || page.messages.isEmpty() || refreshReachedBoundary(loaded, boundary)) return
         // An older page that cannot be read keeps what it showed before; the
         // newer pages above are already refreshed. Only a caller with somewhere
@@ -771,6 +790,7 @@ internal fun MeronMobileState.openNotificationThread(target: NotificationThreadT
     }
     if (target.chatId != 0L) {
         selectedCoreThread = null
+        chatOpenedFrom = null
         chats.open(ChatRef(target.accountId, target.chatId))
         screen = Screen.Chats
         return

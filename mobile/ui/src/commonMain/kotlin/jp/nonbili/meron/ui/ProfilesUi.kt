@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.ServerInfo
 import jp.nonbili.meron.shared.normalizeServerUrl
+import jp.nonbili.meron.shared.sendsPlainText
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -365,6 +366,7 @@ private fun EditServerDialog(
                     keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                PlainHttpWarning(url)
                 OutlinedTextField(
                     value = user,
                     onValueChange = {
@@ -473,6 +475,7 @@ private fun AddServerDialog(
                     keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                PlainHttpWarning(url)
                 if (serverInfo != null) {
                     OutlinedTextField(
                         value = user,
@@ -679,4 +682,11 @@ internal fun DrawerProfileTitle(chat: ChatColors) {
             }
         }
     }
+}
+
+/** Under a server's address that would send the password and mail unencrypted. */
+@Composable
+private fun PlainHttpWarning(url: String) {
+    if (!sendsPlainText(url)) return
+    Text(tr("profiles.plainHttp"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
 }

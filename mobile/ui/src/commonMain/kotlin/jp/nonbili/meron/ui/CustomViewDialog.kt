@@ -38,10 +38,12 @@ internal data class CustomViewEditor(
 internal fun CustomViewDialogs(state: MeronMobileState) {
     with(state) {
         customViewEditor?.let { editor ->
+            ListUnarchivedChats(chats)
             CustomViewDialog(
                 editor = editor,
                 accounts = coreAccounts.filterNot(::accountSummaryIsRss),
                 foldersByAccount = foldersByAccount,
+                chats = chats,
                 saving = customViewSaving,
                 error = customViewError,
                 onSave = ::saveCustomView,
@@ -95,6 +97,7 @@ private fun CustomViewDialog(
     editor: CustomViewEditor,
     accounts: List<AccountSummary>,
     foldersByAccount: Map<String, List<FolderSummary>>,
+    chats: ChatsState,
     saving: Boolean,
     error: String,
     onSave: (CustomView) -> Unit,
@@ -176,6 +179,26 @@ private fun CustomViewDialog(
                                 // A parent that is no folder itself is a label only.
                                 enabled = target != null,
                                 leadingIcon = if (folder != null) folderIcon(folder) else folderIcon(row.node.name),
+                            )
+                        }
+                    }
+                    // A saved search is one of mail.
+                    if (query.isBlank()) {
+                        chats.accounts.forEach { account ->
+                            val source = chatSourceAccount(account.id)
+                            chatSourceRows(
+                                chats = chats,
+                                account = account,
+                                single = if (chats.archived) emptyList() else chats.list.orEmpty().filter { it.accountId == account.id },
+                                // Every chat is listed, so only opened where some are picked.
+                                collapsed = collapsed[source] ?: view.folders.none { it.accountId == source },
+                                onCollapse = { collapsed[source] = it },
+                                isSelected = { customViewFolderKey(CustomViewFolder(source, it)) in selected },
+                                onToggle = { folderId ->
+                                    val target = CustomViewFolder(source, folderId)
+                                    val key = customViewFolderKey(target)
+                                    if (selected.remove(key) == null) selected[key] = target
+                                },
                             )
                         }
                     }

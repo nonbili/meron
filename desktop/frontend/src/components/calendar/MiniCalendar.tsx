@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
+import { dateLocale } from '../../lib/dateLocale'
 import { occursOn, rowWeekNumber, sameDay, sameMonth } from '../../lib/calendarGrid'
 import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useTranslation } from '../../lib/i18n'
@@ -13,12 +14,6 @@ import { SelectInput, TextInput } from '../field/Field'
 import { MenuSurface } from '../menu/MenuSurface'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { Form } from '../field/Form'
-
-const MONTH = new Intl.DateTimeFormat([], { month: 'long', year: 'numeric', calendar: 'gregory' })
-const WEEKDAY = new Intl.DateTimeFormat([], { weekday: 'narrow' })
-const DATE = new Intl.DateTimeFormat([], { dateStyle: 'full', calendar: 'gregory' })
-const MONTH_NAME = new Intl.DateTimeFormat([], { month: 'long', calendar: 'gregory' })
-const MONTH_NAMES = Array.from({ length: 12 }, (_, index) => MONTH_NAME.format(new Date(2020, index, 1)))
 
 /** Shared date navigator for the agenda panel and the full calendar. */
 export function MiniCalendar({
@@ -40,6 +35,8 @@ export function MiniCalendar({
   const weekNumbers = useValue(settings$.calendarWeekNumbers)
   const columns = weekNumbers ? 'grid-cols-[1.25rem_repeat(7,minmax(0,1fr))]' : 'grid-cols-7'
   const today = new Date()
+  const weekday = new Intl.DateTimeFormat(dateLocale(), { weekday: 'narrow' })
+  const fullDate = new Intl.DateTimeFormat(dateLocale(), { dateStyle: 'full', calendar: 'gregory' })
   const navigate = (action: () => void) => () => {
     onNavigate?.()
     action()
@@ -80,7 +77,7 @@ export function MiniCalendar({
         {weekNumbers && <div />}
         {days.slice(0, 7).map((day) => (
           <div key={day.getTime()} className="py-1">
-            {WEEKDAY.format(day)}
+            {weekday.format(day)}
           </div>
         ))}
       </div>
@@ -102,7 +99,7 @@ export function MiniCalendar({
           const busy = onDay.some((item) => !isTentative(item.response) && !isUnanswered(item.response))
           const tentative = onDay.some((item) => isTentative(item.response))
           const unanswered = onDay.some((item) => isUnanswered(item.response))
-          const dateLabel = DATE.format(day)
+          const dateLabel = fullDate.format(day)
           const maybe = tentative ? t('invite.youTentative') : undefined
           const isSelected = sameDay(day, selected)
           const isToday = sameDay(day, today)
@@ -152,6 +149,8 @@ function MonthPicker({ month, onJump }: { month: Date; onJump: (day: Date) => vo
   const trigger = useRef<HTMLButtonElement>(null)
   const id = useId()
   const label = t('calendar.jumpToMonth')
+  const monthAndYear = new Intl.DateTimeFormat(dateLocale(), { month: 'long', year: 'numeric', calendar: 'gregory' })
+  const monthName = new Intl.DateTimeFormat(dateLocale(), { month: 'long', calendar: 'gregory' })
   const year = Number(draft?.year)
   const validYear = !!draft && /^\d{1,4}$/.test(draft.year) && year >= 100
   const stepYear = (delta: number) => {
@@ -187,7 +186,7 @@ function MonthPicker({ month, onJump }: { month: Date; onJump: (day: Date) => vo
         className="flex h-8 w-full cursor-pointer items-center gap-1 rounded-lg px-1 text-start text-[0.8125rem] font-semibold text-primary hover:bg-hover"
         onClick={() => setDraft(draft ? null : { month: month.getMonth(), year: String(month.getFullYear()) })}
       >
-        <span className="truncate">{MONTH.format(month)}</span>
+        <span className="truncate">{monthAndYear.format(month)}</span>
         <ChevronDown size={13} className="shrink-0 text-secondary" aria-hidden />
       </button>
       {draft && (
@@ -211,9 +210,9 @@ function MonthPicker({ month, onJump }: { month: Date; onJump: (day: Date) => vo
                 value={draft.month}
                 onChange={(event) => setDraft({ ...draft, month: Number(event.target.value) })}
               >
-                {MONTH_NAMES.map((name, index) => (
+                {Array.from({ length: 12 }, (_, index) => (
                   <option key={index} value={index}>
-                    {name}
+                    {monthName.format(new Date(2020, index, 1))}
                   </option>
                 ))}
               </SelectInput>

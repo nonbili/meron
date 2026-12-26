@@ -123,3 +123,19 @@ it('resolves a pinned conversation for actions before its list row or body has l
   expect(getActiveThread()?.thread_id).toBe('outside-list')
   expect(getActiveThread()?.account_id).toBe('other-account')
 })
+
+it('redraws a message edited in place in the active conversation', () => {
+  ensureThreadData('a')
+  ui$.selectedThread.set('a')
+  mail$.messages.set([{ ...message('a', 'sent-1'), send_status: 'sending' }, message('a', 'other')])
+  const before = threadData$.a.messages.peek()
+  const drawn: unknown[] = []
+  const stop = threadData$.a.messages.onChange(({ value }) => drawn.push(value[0].send_status))
+  mail$.messages[0].send_status.set('failed')
+  stop()
+  expect(drawn).toEqual(['failed'])
+  const after = threadData$.a.messages.peek()
+  // A bubble redraws when its message is another object, and only then.
+  expect(after[0]).not.toBe(before[0])
+  expect(after[1]).toBe(before[1])
+})

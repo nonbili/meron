@@ -174,6 +174,74 @@ fn new_messages_detail_offers_a_code_only_when_detection_is_on() {
 }
 
 #[test]
+fn new_mail_in_a_muted_conversation_is_left_out_of_what_notifies() {
+    let data_dir = unique_data_dir("new-messages-muted");
+    seed_mobile_account(&data_dir, "me@example.com");
+    let conn = store::open_at(data_dir.join("meron.db")).unwrap();
+    store::ensure_folder(&conn, "me@example.com", "INBOX").unwrap();
+    let mail = |uid, subject: &str, thread_key: &str| MessageHeader {
+        uid,
+        subject: subject.to_string(),
+        from_addr: "ada@example.com".to_string(),
+        date: 100 + i64::from(uid),
+        thread_key: thread_key.to_string(),
+        ..Default::default()
+    };
+    let noisy = mail(8, "Re: Trip", "trip@example.com");
+    let other = mail(7, "Lunch", "lunch@example.com");
+    let both = [noisy.clone(), other];
+    store::upsert_messages(&conn, "me@example.com", "INBOX", &both).unwrap();
+    let dir = data_dir.to_str().unwrap();
+    let detail = |headers: &[MessageHeader]| {
+        crate::ffi::mobile_new_messages_detail(dir, "me@example.com", "INBOX", headers).unwrap()
+    };
+    let thread_id = crate::mail_model::format_thread_id(
+        "me@example.com",
+        "INBOX",
+        &store::card_thread_key(&noisy),
+    );
+    let mute = |muted: bool| {
+        crate::protocol::mail::set_mobile_thread_muted(
+            dir,
+            &json!({ "thread_id": thread_id, "muted": muted }),
+        )
+        .unwrap()
+    };
+
+    mute(true);
+    let mixed = detail(&both);
+    assert_eq!(mixed["muted"], false);
+    assert_eq!(mixed["count"], 1);
+    assert_eq!(mixed["subject"], "Lunch");
+    assert_eq!(mixed["messages"].as_array().unwrap().len(), 1);
+    // Nothing to notify of, but still an event: clients refresh on it.
+    let alone = detail(std::slice::from_ref(&noisy));
+    assert_eq!(alone["muted"], true);
+    assert_eq!(alone["count"], 1);
+
+    let card = |conn: &rusqlite::Connection| {
+        crate::mail_model::thread_cards_json(
+            conn,
+            "me@example.com",
+            "INBOX",
+            both.to_vec(),
+            &Default::default(),
+        )
+        .unwrap()
+    };
+    let muted: Vec<bool> = card(&conn)
+        .iter()
+        .map(|card| card["muted"].as_bool().unwrap_or(false))
+        .collect();
+    assert_eq!(muted, [true, false]);
+
+    mute(false);
+    assert_eq!(detail(&both)["count"], 2);
+    drop(conn);
+    let _ = std::fs::remove_dir_all(data_dir);
+}
+
+#[test]
 fn new_messages_detail_is_quiet_inside_quiet_hours() {
     let data_dir = unique_data_dir("new-messages-quiet");
     seed_mobile_account(&data_dir, "me@example.com");

@@ -30,7 +30,7 @@ func TestAGmailMailboxSignsInThroughTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m := check.(map[string]any); m["mailboxes_addable"] != true || m["gmail_oauth_configured"] != true || m["outlook_oauth_configured"] != false || m["accounts_locked"] != true || m["mailbox_hosts"] != "any" {
+	if m := check.(map[string]any); m["mailboxes_addable"] != true || m["feeds"] != true || m["gmail_oauth_configured"] != true || m["outlook_oauth_configured"] != false || m["accounts_locked"] != true || m["mailbox_hosts"] != "any" {
 		t.Fatalf("check: %v", m)
 	}
 	if _, err := app.Invoke("oauth.outlookBegin", nil); err == nil {

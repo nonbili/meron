@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { afterEach, beforeEach, expect, it, spyOn } from 'bun:test'
 import { GatewayError, installGatewayRuntime, servedByGateway } from './gateway'
 
 type Sent = { url: string; init: RequestInit }
@@ -107,4 +107,32 @@ it('answers what only the desktop app could, without asking the gateway', async 
   expect(await invoke('threadWindow.sessions', {})).toEqual([])
   expect(await invoke('composer.getDraft', {})).toBeNull()
   expect(sent).toHaveLength(0)
+})
+
+it('downloads and uploads a feed account’s OPML through the browser', async () => {
+  installGatewayRuntime()
+  const invoke = (window as any).go.main.App.Invoke
+  const downloads: string[] = []
+  const chosen = new File(['<opml version="2.0"/>'], 'feeds.opml')
+  const anchor = spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    downloads.push(this.download)
+  })
+  const input = spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+    Object.defineProperty(this, 'files', { value: [chosen] })
+    this.dispatchEvent(new Event('change'))
+  })
+  try {
+    reply = { status: 200, body: { result: { opml: '<opml/>' } } }
+    expect(await invoke('rss.exportOpml', { account: 'rss-1' })).toEqual({ saved: false })
+    expect(downloads).toEqual(['meron-feeds.opml'])
+    reply = { status: 200, body: { result: { imported: 2 } } }
+    expect(await invoke('rss.importOpml', { account: 'rss-1' })).toEqual({ imported: 2 })
+    expect(JSON.parse(sent[1].init.body as string)).toEqual({
+      method: 'rss.importOpml',
+      params: { account: 'rss-1', opml: '<opml version="2.0"/>' },
+    })
+  } finally {
+    anchor.mockRestore()
+    input.mockRestore()
+  }
 })

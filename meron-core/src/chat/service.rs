@@ -828,6 +828,12 @@ impl Chats {
         Ok(adapter.is_some_and(|adapter| adapter.offers().forward))
     }
 
+    pub fn offers(&self, account: &str) -> Result<Offers> {
+        let account = self.account(account)?;
+        let adapter = account.adapter.as_ref();
+        Ok(adapter.map_or(Offers::default(), |adapter| adapter.offers()))
+    }
+
     /// Whether its service has to be asked what links lead to.
     pub fn looks_up_links(&self, account: &str) -> Result<bool> {
         let account = self.account(account)?;

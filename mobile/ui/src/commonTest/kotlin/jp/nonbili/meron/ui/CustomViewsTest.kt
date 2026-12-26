@@ -386,9 +386,9 @@ class CustomViewsTest {
 
         /** Holds reads of older pages open. */
         var holdPages: CompletableDeferred<Unit>? = null
-        val synced = mutableListOf<String>()
-        val listed = mutableListOf<String>()
-        val markedRead = mutableListOf<String>()
+        val synced = Recorded<String>()
+        val listed = Recorded<String>()
+        val markedRead = Recorded<String>()
 
         override suspend fun invoke(
             command: String,

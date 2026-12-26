@@ -27,11 +27,11 @@ const sessionCookie = "meron_session"
 // allowedMethod reports whether a client may have the user's worker run
 // method: a ping, one of the core's commands its manifest offers
 // (workerCommands, generated from meron-core/src/commands/manifest.rs), or
-// where mailboxes may be on any server, one of anyHostCommands. Everything
-// else is refused, but what the gateway answers itself: account management
+// where mailboxes may be on any server, one of anyHostCommands; feedCommands
+// too. Everything else is refused, but what the gateway answers itself: account management
 // above all (accountCommands).
 func (s *Server) allowedMethod(method string) bool {
-	return method == "ping" || workerCommands[method] ||
+	return method == "ping" || workerCommands[method] || feedCommands[method] ||
 		(s.cfg.MailboxHosts == mailboxHostsAny && anyHostCommands[method])
 }
 
@@ -103,6 +103,10 @@ var gatewayAnswers = map[string]func(cfg Config) any{
 			"accounts_locked":          true,
 			"mailboxes_addable":        true,
 			"mailbox_hosts":            cfg.MailboxHosts,
+			// Feed accounts are the worker's own (feeds.go).
+			"feeds": true,
+			// They are fetched as they fall due, with no app asking.
+			"feeds_scheduled": cfg.Background,
 			// Mail to send later goes while its user is away (outbox.go).
 			"send_later": cfg.Background,
 			// AI assistants are given access here (mcp.go).
@@ -163,6 +167,8 @@ type Server struct {
 	chatPushes queues
 	// reminders has whose tasks and events are reminded of, and when.
 	reminders *Reminders
+	// feeds has when users' feeds are due (feeds.go).
+	feeds *Feeds
 	// neverEnded is the end of the sessions background work runs as.
 	neverEnded chan struct{}
 	// syncEnds hands the end of an INBOX's sync to a background sync waiting
@@ -291,6 +297,8 @@ func (s *Server) routes() http.Handler {
 	for _, method := range []string{http.MethodPost, http.MethodGet, http.MethodDelete} {
 		mux.HandleFunc(method+" /mcp", s.mcpEndpoint)
 	}
+	mux.HandleFunc("PUT /mcp/uploads/{id}", s.mcpUploadEndpoint)
+	mux.HandleFunc("POST /mcp/uploads/{id}", s.mcpUploadEndpoint)
 	mux.HandleFunc("GET /media/", s.media)
 	mux.HandleFunc("POST /composer/upload", s.composerUpload)
 	mux.HandleFunc("GET /", s.app)
@@ -656,7 +664,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	if len(request.Params) == 0 {
 		request.Params = json.RawMessage("{}")
 	}
-	if accountCommands[request.Method] || (s.cfg.MailboxHosts == mailboxHostsAny && oauthCommands[request.Method]) {
+	removesFeeds := request.Method == "account.remove" && namesFeedAccount(request.Params)
+	if (accountCommands[request.Method] && !removesFeeds) || (s.cfg.MailboxHosts == mailboxHostsAny && oauthCommands[request.Method]) {
 		s.accountCommand(w, r, session, request.Method, request.Params)
 		return
 	}
@@ -687,7 +696,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"result": result})
 		return
 	}
-	if !s.allowedMethod(request.Method) {
+	if !removesFeeds && !s.allowedMethod(request.Method) {
 		apiError(w, http.StatusForbidden, "not available")
 		return
 	}
@@ -737,10 +746,13 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		request.Params = params
 	}
 	parent := r.Context()
-	if delivers[request.Method] || changesOutbox(request.Method) {
+	readsFeed := readsFeedSettings(request.Method, request.Params)
+	feeds := removesFeeds || changesFeeds[request.Method] && !readsFeed
+	if delivers[request.Method] || changesOutbox(request.Method) || feeds {
 		// A closed tab must not cut the wait short either: the worker would go
 		// idle and stop in the middle of the delivery, or be asked when the
-		// outbox is due before it has the message.
+		// outbox is due before it has the message; or its feeds, before it has
+		// the one it is adding.
 		parent = context.WithoutCancel(parent)
 	}
 	ctx, cancel := context.WithTimeout(parent, callTimeout(request.Method))
@@ -752,9 +764,25 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	if request.Method == "app.prefsSet" {
 		_ = json.Unmarshal(params, &pref)
 	}
+	// The feed account this adds, removes or sets up, for the user's other pages.
+	feedAccount := ""
+	if removesFeeds || request.Method == "account.setRSSSyncInterval" || request.Method == "account.setRSSRetention" {
+		feedAccount = feedAccountParam(params)
+	}
+	var edited []string
+	if editsFeeds[request.Method] && !readsFeed {
+		edited = editedFeedAccounts(params)
+	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
 	unanswered = ctx.Err() != nil && err != nil
 	var coreErr *CoreError
+	if feeds && !errors.As(err, &coreErr) {
+		// Unanswered, it may have been done all the same.
+		s.feeds.changed(session.User)
+	}
+	if err == nil {
+		s.announceFeeds(session.User, edited)
+	}
 	switch {
 	case err == nil:
 		// Where a page is (session_account, session_folder, ...) is its own,
@@ -766,6 +794,12 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 			if reminderPrefs[pref.Key] {
 				s.remindersChanged(session.User)
 			}
+		}
+		if request.Method == "account.addRSS" {
+			feedAccount = addedFeedAccount(result)
+		}
+		if feedAccount != "" {
+			s.announceAccount(session.User, feedAccount)
 		}
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
@@ -864,6 +898,7 @@ func (s *Server) eventStream(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.MaxWatchers > 0 {
 		defer s.watchers.attach(session)()
 	}
+	defer s.feeds.attach(session)()
 	if reminds {
 		// The app shows reminders: those due while none did come now.
 		defer s.reminders.attach(session)()

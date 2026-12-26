@@ -185,6 +185,7 @@ it('keeps a single quick-reply editor across conversation and reader switches', 
   ;(window as any).go.main.App.Invoke = async (command: string, payload: any) => {
     if (command === 'mail.threadRead') return { messages: [{ ...message(payload.thread_id), account_id: 'acc' }] }
     if (command === 'mail.allocateIdentity') return { message_id: 'draft@example.com' }
+    if (command === 'pgp.keys.forRecipients') return { enabled: false, own_key_unusable: false, missing: [] }
     return { ok: true }
   }
   const view = render(<MessagePane />)

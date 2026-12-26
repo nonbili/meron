@@ -1037,6 +1037,17 @@ export type ChatMessage = {
   forwarded_from: string
   /** Whether `chat.forward` takes it. */
   can_forward: boolean
+  /**
+   * When the service stops taking edits of it, in milliseconds, or null when
+   * it never does. Whether it can be edited at all is up to
+   * `Chat::can_edit`.
+   */
+  edit_until: number | null
+  /**
+   * The same for deleting it for everyone, if it is this account's own: see
+   * `Chat::can_delete`.
+   */
+  delete_until: number | null
   reply_to: ChatQuote | null
   reactions: ChatReaction[]
   /**
@@ -1226,7 +1237,10 @@ export type ChatSetParams = {
  * may be a password.
  */
 export type ChatSignInParams = {
-  /** `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers. */
+  /**
+   * `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+   * answers.
+   */
   input: string
   /** What to sign in to, to start. */
   service?: string
@@ -1254,6 +1268,11 @@ export type ChatSignInStep = {
    * `password`.
    */
   browser: boolean
+  /**
+   * For a `code`: in how many seconds `resend` may ask for another. Null
+   * where it can't.
+   */
+  resend_after: number | null
 }
 
 /** `chat.signOut`: end a chat account's session and forget its messages. */
@@ -1897,6 +1916,12 @@ export type MailSaveDraftParams = {
    */
   sign?: boolean | null
   attachments?: MailAttachmentParams[] | null
+  /**
+   * Keep the files of the saved draft this replaces, before any in
+   * `attachments`: for a caller that doesn't hold them itself. Images
+   * shown in the replaced text go with it.
+   */
+  keep_attachments?: boolean
 }
 
 /** `mail.send`: a message to send. */
@@ -1942,6 +1967,12 @@ export type MailSendParams = {
    */
   sign?: boolean | null
   attachments?: MailAttachmentParams[] | null
+}
+
+/** `mail.setMuted`: whether a conversation's new mail raises no notification. */
+export type MailSetMutedParams = {
+  thread_id?: string
+  muted: boolean
 }
 
 /** `mail.setRules`: every rule, replacing them. */
@@ -2758,6 +2789,8 @@ export type ThreadCard = {
   message_count?: number
   starred: boolean
   tags: string[]
+  /** New mail in it raises no notification. */
+  muted?: boolean
   has_draft: boolean
   has_attachments: boolean
   /**
@@ -2897,6 +2930,8 @@ export type ThreadMessage = {
   unread: boolean
   starred: boolean
   tags: string[]
+  /** New mail in its conversation raises no notification. */
+  muted?: boolean
   /** The user forwarded it, here or in another mail client. */
   forwarded?: boolean
   has_attachments: boolean

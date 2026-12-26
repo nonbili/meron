@@ -370,9 +370,9 @@ class CertificateTrustFlowTest {
         private val failure: String =
             "smtp-untrusted-certificate: invalid peer certificate: Other(OtherError(CaUsedAsEndEntity))",
     ) : MeronCore {
-        val sendPayloads = mutableListOf<String>()
-        val savedDraftPayloads = mutableListOf<String>()
-        val discardDraftPayloads = mutableListOf<String>()
+        val sendPayloads = Recorded<String>()
+        val savedDraftPayloads = Recorded<String>()
+        val discardDraftPayloads = Recorded<String>()
         var probePayload: String? = null
         var pinPayload: String? = null
         var sendFails = true

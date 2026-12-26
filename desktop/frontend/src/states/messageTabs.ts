@@ -669,7 +669,7 @@ export function updateComposeDraft(id: string, partial: Partial<ComposeDraft>) {
     compose$.tabs.get().map((tab) => {
       if (tab.id !== id || !tab.compose) return tab
       const compose = { ...tab.compose, ...withSignatureForAccount(tab.compose, partial) }
-      const subject = partial.subject !== undefined ? partial.subject.trim() || 'New message' : tab.subject
+      const subject = partial.subject !== undefined ? partial.subject.trim() || t('notify.newMessage') : tab.subject
       return { ...tab, compose, subject }
     }),
   )

@@ -697,6 +697,7 @@ fn step_of(kind: &str) -> AuthStep {
         },
         "recovery" => AuthStep::Code {
             hint: "recovery".into(),
+            resend_after: None,
         },
         _ => AuthStep::Server,
     }
@@ -1272,7 +1273,10 @@ async fn threads_are_shown_whole() {
             "",
             100,
             now_ms(),
-            true,
+            Offers {
+                blocks: true,
+                ..Offers::default()
+            },
             false,
         )
         .unwrap()

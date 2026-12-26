@@ -12,15 +12,15 @@ export function useHits(query: string, account: string, chat = 0) {
   const [state, setState] = useState({ asked: '', hits: [] as ChatHit[], more: false, error: '' })
   // How much had changed when the newest search began.
   const searched = useRef(0)
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const asked = JSON.stringify([account, chat, query])
-  const current = useRef(asked)
-  current.current = asked
+  const requestId = useRef(0)
   const busy = useRef(false)
   const search = () => {
+    // The same query can be entered again while an older search is still in flight.
+    const id = ++requestId.current
     busy.current = true
     searched.current = chats$.changes.peek()
-    const wanted = () => current.current === asked
+    const wanted = () => requestId.current === id
     searchChats(query, account, chat)
       .then(
         ({ hits, more }) => wanted() && setState({ asked, hits, more, error: '' }),
@@ -32,9 +32,11 @@ export function useHits(query: string, account: string, chat = 0) {
   }
   useEffect(() => {
     busy.current = false
-    clearTimeout(timer.current)
-    if (query) timer.current = setTimeout(search, SEARCH_DELAY_MS)
-    return () => clearTimeout(timer.current)
+    const timer = query ? setTimeout(search, SEARCH_DELAY_MS) : undefined
+    return () => {
+      requestId.current += 1
+      clearTimeout(timer)
+    }
   }, [asked])
   const done = state.asked === asked
   // What was found may be gone since, and there may be more. Looked up now and

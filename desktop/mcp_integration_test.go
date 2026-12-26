@@ -5,7 +5,9 @@ package meron
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -280,6 +282,101 @@ func TestIntegrationMCP(t *testing.T) {
 		mcpAssertServerCopies(t, server, "alice@mail.test", "Trash", "MCP updated draft", 1)
 	})
 
+	t.Run("draft attachments are added and kept", func(t *testing.T) {
+		session := connectTestMCP(t, s)
+		upload := func(name, content string) string {
+			id, url := newMCPUpload(t, session, name)
+			if code, body := sendMCPUpload(t, s, url, http.MethodPut, content, nil); code != http.StatusOK {
+				t.Fatalf("upload: %d %s", code, body)
+			}
+			return id
+		}
+		requireFiles := func(subject string, names ...string) {
+			t.Helper()
+			uids := mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", subject, 1)
+			client := dialIMAP(t, server.imapPort, "alice@mail.test", testPassword)
+			client.selectFolder("Drafts")
+			raw := strings.Join(client.do("UID FETCH %d (BODY.PEEK[])", uids[0]), "\n")
+			client.close()
+			for _, name := range []string{"first", "second"} {
+				has := strings.Contains(raw, name+".csv") && strings.Contains(raw, name+" file")
+				if has != slices.Contains(names, name) {
+					t.Fatalf("%s: has %s = %v: %s", subject, name, has, raw)
+				}
+			}
+		}
+		args := map[string]any{"account_id": "allowed", "subject": "MCP files one", "body": "One", "attachments": []string{upload("first.csv", "first file")}}
+		created := operationResult(t, callMCP(t, session, "create_draft", args))
+		args["draft_id"] = created["draft_id"]
+		requireFiles("MCP files one", "first")
+		args["subject"], args["attachments"] = "MCP files two", []string{upload("second.csv", "second file")}
+		operationResult(t, callMCP(t, session, "update_draft", args))
+		mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", "MCP files one", 0)
+		requireFiles("MCP files two", "first", "second")
+		delete(args, "attachments")
+		args["subject"] = "MCP files three"
+		operationResult(t, callMCP(t, session, "update_draft", args))
+		requireFiles("MCP files three", "first", "second")
+		args["subject"], args["keep_attachments"] = "MCP files four", false
+		operationResult(t, callMCP(t, session, "update_draft", args))
+		requireFiles("MCP files four")
+	})
+
+	t.Run("formatted draft from an alias", func(t *testing.T) {
+		callMap(t, sidecar, "account.setAliases", map[string]any{"id": "allowed", "aliases": []map[string]any{{"email": "studio@mail.test", "name": "Studio"}}})
+		session := connectTestMCP(t, s)
+		operationResult(t, callMCP(t, session, "create_draft", map[string]any{"account_id": "allowed", "from": "studio@mail.test", "to": "bob@mail.test", "subject": "MCP formatted draft", "html": "<p onclick=\"x()\">Some <strong>bold</strong> text</p>"}))
+		uids := mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", "MCP formatted draft", 1)
+		client := dialIMAP(t, server.imapPort, "alice@mail.test", testPassword)
+		client.selectFolder("Drafts")
+		raw := strings.Join(client.do("UID FETCH %d (BODY.PEEK[])", uids[0]), "\n")
+		client.close()
+		for _, want := range []string{"studio@mail.test", "text/plain", "text/html", "<strong>bold</strong>"} {
+			if !strings.Contains(raw, want) {
+				t.Fatalf("draft lacks %q: %s", want, raw)
+			}
+		}
+		if strings.Contains(raw, "onclick") {
+			t.Fatalf("draft = %s", raw)
+		}
+	})
+
+	t.Run("draft with a chosen signature", func(t *testing.T) {
+		callMap(t, sidecar, "account.setSignature", map[string]any{"id": "allowed", "signature": map[string]any{
+			"mode": "custom", "defaultId": "work", "signatures": []map[string]any{
+				{"id": "work", "name": "Work", "html": "<p>Alice at work</p>"},
+				{"id": "logo", "name": "Logo", "html": `<p>Alice</p><img src="data:image/png;base64,iVBORw0KGgo=">`},
+			},
+		}})
+		session := connectTestMCP(t, s)
+		listed := operationResult(t, callMCP(t, session, "list_signatures", map[string]any{"account_id": "allowed"}))["signatures"].([]any)
+		if len(listed) != 2 || listed[0].(map[string]any)["default"] != true || listed[1].(map[string]any)["id"] != "own:logo" {
+			t.Fatalf("signatures = %v", listed)
+		}
+		for subject, tc := range map[string]struct {
+			args       map[string]any
+			has, lacks string
+		}{
+			"MCP plain signed": {map[string]any{"body": "Hello", "signature": "default"}, "Alice at work", "text/html"},
+			"MCP logo signed":  {map[string]any{"html": "<p>Hello</p>", "signature": "own:logo"}, "Content-ID: <meron-image-", "data:image"},
+		} {
+			tc.args["account_id"], tc.args["subject"] = "allowed", subject
+			operationResult(t, callMCP(t, session, "create_draft", tc.args))
+			uids := mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", subject, 1)
+			client := dialIMAP(t, server.imapPort, "alice@mail.test", testPassword)
+			client.selectFolder("Drafts")
+			raw := strings.Join(client.do("UID FETCH %d (BODY.PEEK[])", uids[0]), "\n")
+			client.close()
+			if !strings.Contains(raw, tc.has) || strings.Contains(raw, tc.lacks) {
+				t.Fatalf("%s = %s", subject, raw)
+			}
+		}
+		if !callMCP(t, session, "create_draft", map[string]any{"account_id": "allowed", "subject": "MCP unknown signature", "body": "a", "signature": "app"}).IsError {
+			t.Fatal("accepted a signature the account doesn't offer")
+		}
+		mcpAssertServerCopies(t, server, "alice@mail.test", "Drafts", "MCP unknown signature", 0)
+	})
+
 	t.Run("approved send and retry", func(t *testing.T) {
 		session := connectTestMCP(t, s)
 		args := map[string]any{"account_id": "allowed", "to": "bob@mail.test", "subject": "MCP approved send", "body": "Approved body", "request_id": "send-integration"}
@@ -308,6 +405,30 @@ func TestIntegrationMCP(t *testing.T) {
 		mcpAssertServerCopies(t, server, "alice@mail.test", "INBOX", "MCP trash target", 0)
 		mcpAssertServerCopies(t, server, "alice@mail.test", "Trash", "MCP trash target", 1)
 		mcpAssertServerCopies(t, server, "alice@mail.test", "INBOX", "MCP trash neighbor", 1)
+	})
+
+	t.Run("create a folder and move into it", func(t *testing.T) {
+		session := connectTestMCP(t, s)
+		uid := appendMessage(t, "alice@mail.test", "INBOX", "MCP filed message")
+		args := map[string]any{"account_id": "allowed", "name": "Reçus"}
+		created := operationResult(t, callMCP(t, session, "create_folder", args))["folders"].([]any)
+		folder := created[0].(map[string]any)
+		if len(created) != 1 || folder["name"] != "Reçus" || str(folder, "delimiter") == "" {
+			t.Fatalf("created = %v", created)
+		}
+		delimiter := str(folder, "delimiter")
+		nested := operationResult(t, callMCP(t, session, "create_folder", map[string]any{"account_id": "allowed", "name": "Reçus" + delimiter + "2026"}))["folders"].([]any)
+		if nested[0].(map[string]any)["name"] != "Reçus"+delimiter+"2026" {
+			t.Fatalf("nested = %v", nested)
+		}
+		if !callMCP(t, session, "create_folder", args).IsError {
+			t.Fatal("created the same folder twice")
+		}
+		operationResult(t, callMCP(t, session, "organize_messages", map[string]any{
+			"account_id": "allowed", "folder_id": "INBOX", "uids": []uint32{uid}, "action": "move", "target_folder_id": folder["id"],
+		}))
+		mcpAssertServerCopies(t, server, "alice@mail.test", "INBOX", "MCP filed message", 0)
+		mcpAssertServerCopies(t, server, "alice@mail.test", str(folder, "id"), "MCP filed message", 1)
 	})
 
 	t.Run("permanent deletion preserves unrelated deleted messages", func(t *testing.T) {

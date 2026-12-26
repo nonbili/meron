@@ -85,6 +85,9 @@ func stubWindowState(t *testing.T, w *fakeWindow) {
 
 func newWindowStateApp(t *testing.T) *App {
 	t.Helper()
+	hasTray := trayAvailable
+	trayAvailable = func() bool { return true }
+	t.Cleanup(func() { trayAvailable = hasTray })
 	path := filepath.Join(t.TempDir(), "window.json")
 	app := &App{ctx: context.Background(), windowStatePath: path}
 	app.window = loadWindowState(path)
@@ -228,30 +231,31 @@ func stubAppQuit(t *testing.T) *int {
 	return &quits
 }
 
-// Ctrl+Q does what the close button does: hide to the tray with close-to-tray
-// on, quit with it off. macOS keeps its native ⌘Q, which always quits.
+// Ctrl+Q quits, whatever the close button does. macOS has its native ⌘Q.
 func TestRequestQuit(t *testing.T) {
 	defer stubWindowCalls(t)()
 	stubWindowState(t, &fakeWindow{width: 1000, height: 600, normal: true})
 
-	app := newWindowStateApp(t)
-	quits := stubAppQuit(t)
-	app.requestQuit()
-	if hideOnCloseNatively {
-		if *quits != 1 || len(windowCalls) != 0 {
-			t.Fatalf("macOS: quits %d, window calls %v", *quits, windowCalls)
+	for _, closeToTray := range []bool{true, false} {
+		windowCalls = nil
+		app := newWindowStateApp(t)
+		app.closeToTray.Store(closeToTray)
+		quits := stubAppQuit(t)
+		app.requestQuit()
+		if *quits != 1 || !app.quitting.Load() || len(windowCalls) != 0 {
+			t.Fatalf("close-to-tray %v: quits %d, quitting %v, window calls %v", closeToTray, *quits, app.quitting.Load(), windowCalls)
 		}
-	} else if *quits != 0 || len(windowCalls) != 1 || windowCalls[0] != "hide" || !app.windowHidden.Load() {
-		t.Fatalf("close-to-tray: quits %d, window calls %v, hidden %v", *quits, windowCalls, app.windowHidden.Load())
 	}
+}
 
-	windowCalls = nil
-	app = newWindowStateApp(t)
-	app.closeToTray.Store(false)
-	quits = stubAppQuit(t)
-	app.requestQuit()
-	if *quits != 1 || !app.quitting.Load() || len(windowCalls) != 0 {
-		t.Fatalf("close-to-tray off: quits %d, quitting %v, window calls %v", *quits, app.quitting.Load(), windowCalls)
+// Without a tray a hidden window can't be brought back.
+func TestCloseQuitsWithoutATray(t *testing.T) {
+	defer stubWindowCalls(t)()
+	stubWindowState(t, &fakeWindow{width: 1000, height: 600, normal: true})
+	app := newWindowStateApp(t)
+	trayAvailable = func() bool { return false }
+	if app.beforeClose(context.Background()) || app.windowHidden.Load() {
+		t.Fatal("hid the window with no tray to show it again")
 	}
 }
 

@@ -8,6 +8,8 @@ use grammers_crypto::two_factor_auth::{calculate_2fa, check_p_and_g};
 use grammers_mtsender::InvocationError;
 use grammers_tl_types as tl;
 use rand::RngCore;
+use std::time::Duration;
+use tokio::time::Instant;
 use zeroize::Zeroize;
 
 use super::TelegramAdapter;
@@ -25,6 +27,21 @@ pub(super) struct Progress {
     phone: String,
     code_hash: String,
     hint: String,
+    /// When another may be asked for, if there is another way to send one.
+    resend_at: Option<Instant>,
+}
+
+impl Progress {
+    fn step(&self) -> AuthStep {
+        let left = |at: Instant| at.saturating_duration_since(Instant::now());
+        AuthStep::Code {
+            hint: self.hint.clone(),
+            // Rounded up: asked a moment early, Telegram refuses.
+            resend_after: self
+                .resend_at
+                .map(|at| left(at).as_millis().div_ceil(1000) as u32),
+        }
+    }
 }
 
 /// Accounts live on one of several servers, and only that one signs them in.
@@ -42,6 +59,7 @@ impl TelegramAdapter {
             AuthInput::Qr | AuthInput::Poll => self.qr_code().await,
             AuthInput::Phone(phone) => self.send_code(phone).await,
             AuthInput::Code(code) => self.check_code(code).await,
+            AuthInput::Resend => self.resend_code().await,
             AuthInput::Password(password) => self.check_password(password).await,
             _ => bail!("Telegram didn't ask for that"),
         }
@@ -70,16 +88,39 @@ impl TelegramAdapter {
             self.rpc.move_to(dc_id).await?;
             answer = call(&*self.rpc, &request).await;
         }
-        let code = match answer {
-            Ok(tl::enums::auth::SentCode::Code(code)) => code,
-            Ok(tl::enums::auth::SentCode::Success(done)) => {
+        match answer {
+            Ok(sent) => self.code_sent(phone, sent).await,
+            Err(err) if err.is("PHONE_NUMBER_INVALID") => Ok(AuthStep::Phone),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Another code, in the next of the ways Telegram has.
+    async fn resend_code(&self) -> Result<AuthStep> {
+        let request = {
+            let progress = self.sign_in.lock().await;
+            if progress.code_hash.is_empty() {
+                bail!("no code was asked for");
+            }
+            tl::functions::auth::ResendCode {
+                phone_number: progress.phone.clone(),
+                phone_code_hash: progress.code_hash.clone(),
+                reason: None,
+            }
+        };
+        let sent = call(&*self.rpc, &request).await?;
+        self.code_sent(request.phone_number, sent).await
+    }
+
+    async fn code_sent(&self, phone: String, sent: tl::enums::auth::SentCode) -> Result<AuthStep> {
+        let code = match sent {
+            tl::enums::auth::SentCode::Code(code) => code,
+            tl::enums::auth::SentCode::Success(done) => {
                 return self.signed_in(done.authorization);
             }
-            Ok(tl::enums::auth::SentCode::PaymentRequired(_)) => {
+            tl::enums::auth::SentCode::PaymentRequired(_) => {
                 bail!("Telegram wants a payment to sign this number in; use its own app first")
             }
-            Err(err) if err.is("PHONE_NUMBER_INVALID") => return Ok(AuthStep::Phone),
-            Err(err) => return Err(err.into()),
         };
         use tl::enums::auth::SentCodeType;
         let hint = match code.r#type {
@@ -93,16 +134,22 @@ impl TelegramAdapter {
             }
             _ => "other",
         };
-        *self.sign_in.lock().await = Progress {
+        let wait = code.timeout.and_then(|seconds| seconds.try_into().ok());
+        let progress = Progress {
             phone,
             code_hash: code.phone_code_hash,
             hint: hint.into(),
+            resend_at: code
+                .next_type
+                .map(|_| Instant::now() + Duration::from_secs(wait.unwrap_or(0))),
         };
-        Ok(AuthStep::Code { hint: hint.into() })
+        let step = progress.step();
+        *self.sign_in.lock().await = progress;
+        Ok(step)
     }
 
     async fn check_code(&self, code: String) -> Result<AuthStep> {
-        let (request, hint) = {
+        let (request, again) = {
             let progress = self.sign_in.lock().await;
             if progress.code_hash.is_empty() {
                 bail!("no code was asked for");
@@ -119,14 +166,12 @@ impl TelegramAdapter {
                 phone_code,
                 email_verification,
             };
-            (request, progress.hint.clone())
+            (request, progress.step())
         };
         match call(&*self.rpc, &request).await {
             Ok(authorization) => self.signed_in(authorization),
             Err(err) if err.is("SESSION_PASSWORD_NEEDED") => self.password_step().await,
-            Err(err) if err.is("*CODE_INVALID") || err.is("*CODE_EMPTY") => {
-                Ok(AuthStep::Code { hint })
-            }
+            Err(err) if err.is("*CODE_INVALID") || err.is("*CODE_EMPTY") => Ok(again),
             Err(err) => Err(err.into()),
         }
     }

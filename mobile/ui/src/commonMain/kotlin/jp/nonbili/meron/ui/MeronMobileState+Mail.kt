@@ -373,6 +373,20 @@ internal suspend fun MeronMobileState.setThreadTags(
     return tags
 }
 
+/** Stop [thread]'s new mail from notifying, or let it again. */
+internal fun MeronMobileState.toggleMute(thread: ThreadSummary) {
+    val muted = !thread.muted
+    scope.launch {
+        runCatching {
+            requireCoreOk(withContext(ioDispatcher) { MobileMailCommandClient(core).setThreadMuted(thread.backendThreadId(), muted) })
+        }.onSuccess {
+            updateThreadEverywhere(selectedCoreThread?.takeIf { it.id == thread.id } ?: thread) { it.copy(muted = muted) }
+        }.onFailure {
+            status = it.message.orEmpty().ifBlank { trs(if (muted) "chats.mute" else "chats.unmute") }
+        }
+    }
+}
+
 /** A tag column may gain or lose threads, which no sync announces. */
 private fun MeronMobileState.reloadTagColumns() {
     kanbanBoards
@@ -1097,7 +1111,8 @@ internal fun MeronMobileState.markKanbanColumnAllRead(column: KanbanColumnSpec) 
 
 internal fun MeronMobileState.markKanbanBoardAllRead() {
     val board = kanbanBoards.firstOrNull { it.id == activeKanbanBoardId } ?: return
-    markKanbanColumnsAllRead(board.columns.distinctBy(::kanbanColumnKey))
+    // Chats are read by opening them.
+    markKanbanColumnsAllRead(board.columns.filterNot { isChatSource(it.accountId) }.distinctBy(::kanbanColumnKey))
 }
 
 private fun MeronMobileState.markKanbanColumnsAllRead(columns: List<KanbanColumnSpec>) {
@@ -1307,7 +1322,7 @@ private fun MeronMobileState.markKanbanColumnsAllRead(columns: List<KanbanColumn
             if (revertIds.isNotEmpty()) {
                 coreThreads = coreThreads.map { thread -> coreUnreadBefore[thread.id]?.takeIf { thread.id in revertIds }?.let { thread.copy(unread = it) } ?: thread }
             }
-            val language = loadAppLanguageTag(prefs).ifBlank { "en" }
+            val language = textLanguageTag
             status =
                 if (failures > 0) {
                     localizedString(language, "notification.markReadFailed")

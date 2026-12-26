@@ -446,7 +446,12 @@ pub async fn read_thread_page(
         }
     }
 
-    let (mine, ours, others, remote_policy, detect_codes) = {
+    // The conversation as its card names it.
+    let card_key = match subject_filter {
+        Some(subject) => store::branch_compound_key(thread_key, subject),
+        None => thread_key.to_string(),
+    };
+    let (mine, ours, others, remote_policy, detect_codes, muted) = {
         let db = engine.db.lock().unwrap();
         (
             store::self_addrs(&db, account),
@@ -454,6 +459,7 @@ pub async fn read_thread_page(
             store::other_self_addrs(&db, account),
             store::remote_image_policy(&db, account).unwrap_or_default(),
             crate::verification_code::enabled(&db),
+            store::muted_threads(&db)?.contains(&card_key),
         )
     };
     let mut seen_message_ids = HashSet::new();
@@ -506,6 +512,7 @@ pub async fn read_thread_page(
                 .is_none()
         });
         message.folder_role = Some(folder_role);
+        message.muted = muted;
         if detect_codes
             && !message.outgoing
             && let Some(cached) = cached.as_ref()
@@ -981,6 +988,9 @@ pub struct ThreadMessage {
     pub unread: bool,
     pub starred: bool,
     pub tags: Vec<String>,
+    /// New mail in its conversation raises no notification.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub muted: bool,
     /// The user forwarded it, here or in another mail client.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub forwarded: bool,

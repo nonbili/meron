@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { isMac } from '../../lib/shortcuts'
+import { useValue } from '@legendapp/state/react'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
-import type { Chat, ChatMessage, ChatPage } from '../../generated/protocol'
+import type { Chat, ChatHits, ChatMessage, ChatPage } from '../../generated/protocol'
 import {
   addChatAccount,
   chatKey,
@@ -25,7 +26,8 @@ import type { Account } from '../../types'
 import { SideNav } from '../sidenav/SideNav'
 import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
-import { ChatAccountsPanel } from './ChatAccountsPanel'
+import { SettingsDialog } from '../dialog/SettingsDialog'
+import { ChatAccountPanel } from './ChatAccountPanel'
 import { ChatDialogs } from './ChatDialogs'
 import { ChatPane } from './ChatPane'
 import { ChatsList } from './ChatsList'
@@ -105,6 +107,8 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   forwarded: false,
   forwarded_from: '',
   can_forward: true,
+  edit_until: null,
+  delete_until: null,
   reply_to: null,
   reactions: [],
   thread: '',
@@ -207,6 +211,12 @@ afterEach(() => {
   settings$.showAllChatsInSideNav.set(true)
   settings$.showUnreadAccountBadge.set(false)
 })
+
+/** The settings of the first account, once it is there. */
+function FirstAccountPanel() {
+  const first = useValue(chats$.accounts)[0]
+  return first ? <ChatAccountPanel account={first} /> : null
+}
 
 async function openBob() {
   stop = watchChats()
@@ -418,6 +428,22 @@ it('replies, and edits only its own messages', async () => {
       { account_id: 'a1', message_id: 11, text: 'See you here', markup: false, mentions: [] },
     ]),
   )
+})
+
+it('offers to edit a message, or delete it for everyone, only while the service allows it', async () => {
+  const own = (id: number, text: string, until: number) =>
+    message(id, text, { outgoing: true, edit_until: until, delete_until: until })
+  answers['chat.messages'] = () =>
+    page([own(11, 'See you there', Date.now() + 60_000), own(10, 'Hello', Date.now() - 1)])
+  const view = await openBob()
+  menuOf(view.getByText('Hello'))
+  expect(view.getByRole('button', { name: 'Reply' })).toBeTruthy()
+  expect(view.queryByRole('button', { name: 'Edit' })).toBeNull()
+  expect(view.queryByRole('button', { name: 'Delete for everyone' })).toBeNull()
+  expect(view.getByRole('button', { name: 'Delete for me' })).toBeTruthy()
+  menuOf(view.getByText('See you there'))
+  expect(view.getByRole('button', { name: 'Edit' })).toBeTruthy()
+  expect(view.getByRole('button', { name: 'Delete for everyone' })).toBeTruthy()
 })
 
 it('offers only the deletions a chat has, and asks first', async () => {
@@ -760,6 +786,39 @@ it('searches anew once the words are cleared, and focuses the search again when 
   view.getByRole('textbox', { name: 'Message' }).focus()
   act(() => void openChatSearch())
   expect(document.activeElement).toBe(input)
+})
+
+it('keeps the newer results when the same chat search finishes out of order', async () => {
+  const first = Promise.withResolvers<ChatHits>()
+  answers['chat.search'] = () => first.promise
+  const view = await openBob()
+  act(() => void openChatSearch())
+  const search = within(view.getByRole('search'))
+  const input = search.getByRole('textbox', { name: 'Search this chat' })
+  const type = (value: string) => fireEvent.change(input, { target: { value } })
+  type('there')
+  await waitFor(() => expect(called('chat.search')).toHaveLength(1))
+
+  answers['chat.search'] = (): ChatHits => ({
+    hits: [
+      {
+        account_id: 'a1',
+        chat_id: 1,
+        message_id: 11,
+        chat_title: 'Bob',
+        to_self: false,
+        sender_name: 'Bob',
+        date: 1_700_000_011_000,
+        text: 'See you there',
+      },
+    ],
+    more: false,
+  })
+  type('')
+  type('there')
+  await search.findByText('1/1')
+  await act(async () => first.resolve({ hits: [], more: false }))
+  expect(search.getByRole('status').textContent).toBe('1/1')
 })
 
 it('has no search in a chat the user is invited to', async () => {
@@ -1228,6 +1287,40 @@ it('signs in to Matrix on a web page, which may have to be pasted', async () => 
   expect(opened).toHaveLength(1)
 })
 
+it('says it is connecting while a QR code is fetched', async () => {
+  let answer = (_: unknown) => {}
+  answers['chat.signIn'] = ({ input }) =>
+    input === 'qr' ? new Promise((resolve) => (answer = resolve)) : signInStep(input === 'poll' ? 'qr' : 'phone', 'x')
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  await pickTelegram(view)
+  fireEvent.click(await view.findByRole('button', { name: 'Use a QR code' }))
+  await view.findByText('Connecting to Telegram…')
+  expect(view.queryByLabelText('Phone number')).toBeNull()
+  await act(async () => answer(signInStep('qr', 'tg://login?token=x')))
+  await view.findByRole('img', { name: 'Use a QR code' })
+  expect(view.queryByText('Connecting to Telegram…')).toBeNull()
+})
+
+it('asks for another code when one may be sent', async () => {
+  answers['chat.signIn'] = ({ input }) => {
+    if (input === 'phone') return { ...signInStep('code', 'app'), resend_after: 3 }
+    return input === 'resend' ? { ...signInStep('code', 'sms'), resend_after: null } : signInStep('phone')
+  }
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  await pickTelegram(view)
+  fireEvent.change(await view.findByLabelText('Phone number'), { target: { value: '+1 555 0100' } })
+  fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  const waiting = await view.findByRole('button', { name: /^Send another code in \d s$/ })
+  expect((waiting as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(await view.findByRole('button', { name: 'Send another code' }, { timeout: 4500 }))
+  await view.findByText('A code was sent to your phone in a text message.')
+  // Asked for again, but nothing was wrong.
+  expect(view.queryByRole('alert')).toBeNull()
+  expect(view.queryByRole('button', { name: /Send another code/ })).toBeNull()
+})
+
 it('lets a sign-in that broke off start over', async () => {
   answers['chat.signIn'] = ({ input }) => {
     if (input === 'code') throw new Error('PHONE_CODE_EXPIRED')
@@ -1266,7 +1359,7 @@ it('asks before removing an account whose service cannot be told', async () => {
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <AppConfirm />
     </>,
   )
@@ -1289,7 +1382,7 @@ it('offers to sign in again to an account that was signed out elsewhere', async 
   const ended = { ...account, problem: 'AUTH_KEY_UNREGISTERED', signed_out: true }
   answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [ended] })
   stop = watchChats()
-  const view = render(<ChatAccountsPanel />)
+  const view = render(<FirstAccountPanel />)
   fireEvent.click(await view.findByRole('button', { name: 'Sign in again' }))
   expect(view.queryByText(/AUTH_KEY/)).toBeNull()
   expect(ui$.setupOpen.peek()).toBe(true)
@@ -1335,7 +1428,7 @@ it('mutes an account from its tile or Settings', async () => {
   const view = render(
     <>
       <SideNav />
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
     </>,
   )
   const tile = await view.findByRole('button', { name: 'Ada (Telegram)' })
@@ -1413,6 +1506,21 @@ it('closes the verification of an account that is paused elsewhere', async () =>
   expect(chats$.verifying.peek()).toBe('')
 })
 
+it('opens the settings of the account they were asked for', async () => {
+  const other = { ...account, id: 'a2', name: 'Grace' }
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [account, other] })
+  stop = watchChats()
+  const view = render(<SideNav />)
+  fireEvent.contextMenu(await view.findByRole('button', { name: 'Grace (Telegram)' }))
+  fireEvent.click(view.getByRole('button', { name: 'Account settings...' }))
+  const settings = render(<SettingsDialog />)
+  expect(settings.getByRole('heading', { name: 'Grace' })).toBeTruthy()
+  fireEvent.click(settings.getByTitle('Ada (Telegram)'))
+  expect(settings.getByRole('heading', { name: 'Ada' })).toBeTruthy()
+  ui$.settingsOpen.set(false)
+  ui$.accountSettingsId.set('')
+})
+
 it('pauses an account from its tile', async () => {
   stop = watchChats()
   const view = render(<SideNav />)
@@ -1424,10 +1532,12 @@ it('pauses an account from its tile', async () => {
 it('adds an account from Settings in the same dialog', async () => {
   answers['chat.signIn'] = () => signInStep('phone')
   stop = watchChats()
-  const view = render(<ChatAccountsPanel />)
-  fireEvent.click(await view.findByRole('button', { name: 'Add Telegram account' }))
+  const view = render(<SettingsDialog />)
+  const group = (await view.findByText('Chat accounts')).parentElement!
+  fireEvent.click(within(group).getByTitle('Add account'))
   expect(ui$.setupOpen.peek()).toBe(true)
   const dialog = render(<AccountDialog />)
+  fireEvent.click(within(dialog.getByRole('dialog', { name: 'Add Account' })).getByRole('button', { name: 'Telegram' }))
   expect(await dialog.findByLabelText('Phone number')).toBeTruthy()
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(ui$.setupOpen.peek()).toBe(false)
@@ -2190,7 +2300,7 @@ it('compares emoji to have the device trusted', async () => {
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <ChatDialogs />
     </>,
   )
@@ -2225,7 +2335,7 @@ it('takes the recovery key of a device that has nothing to compare', async () =>
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <ChatDialogs />
     </>,
   )
@@ -2260,7 +2370,7 @@ it('gives the chats of an account a background of their own', async () => {
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <ChatPane />
     </>,
   )

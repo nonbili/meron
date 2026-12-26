@@ -322,8 +322,8 @@ class MarkAllReadFolderBadgeTest {
         var failRss = false
         var markAllReadFails = false
         var markAllReadResponse: String? = null
-        val markAllReadPayloads = mutableListOf<String>()
-        val markReadPayloads = mutableListOf<String>()
+        val markAllReadPayloads = Recorded<String>()
+        val markReadPayloads = Recorded<String>()
         var holdThreads = false
         val threadsStarted = CompletableDeferred<Unit>()
         val threadsGate = CompletableDeferred<Unit>()

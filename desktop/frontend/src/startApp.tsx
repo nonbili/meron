@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import './lib/i18n'
+import i18n from './lib/i18n'
 import App from './App'
 import { ThreadWindow } from './ThreadWindow'
 import { ChatWindow } from './ChatWindow'
@@ -15,6 +15,7 @@ import { windowChromeReady } from './lib/windowChrome'
 import { invoke } from './lib/bridge'
 import { usesNativeScrollbars } from './lib/nativeScrollbars'
 import './index.css'
+import { startupLanguage } from './states/settings'
 import { installDesktopRuntime } from './lib/wails'
 import { isServedToWebBrowser } from './lib/servedToWebBrowser'
 import { installGatewayRuntime, servedByGateway } from './lib/gateway'
@@ -71,9 +72,11 @@ function StartupWindow({ children }: { children: ReactNode }) {
 // layout first and then move everything when Meron's own title bar arrives.
 const emlSession = new URLSearchParams(window.location.search).get('eml')
 const sourceSession = new URLSearchParams(window.location.search).get('source')
-void (
-  emlSession || sourceSession || standaloneCompose || threadWindowSession ? Promise.resolve() : windowChromeReady()
-).then(() => {
+// The texts come first too, or the window would open in English and then change.
+void Promise.all([
+  i18n.changeLanguage(startupLanguage),
+  emlSession || sourceSession || standaloneCompose || threadWindowSession ? undefined : windowChromeReady(),
+]).then(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary>

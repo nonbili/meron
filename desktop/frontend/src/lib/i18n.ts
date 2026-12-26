@@ -10,7 +10,13 @@ import {
   type ReactNode,
 } from 'react'
 import IntlMessageFormat from 'intl-messageformat'
-import { languageNativeNames, messages, supportedI18nLanguages, type SupportedI18nLanguage } from '../generated/locales'
+import english from '../generated/locales/en.json'
+import {
+  languageNativeNames,
+  messageLoaders,
+  supportedI18nLanguages,
+  type SupportedI18nLanguage,
+} from '../generated/locales'
 
 export { languageNativeNames, supportedI18nLanguages, type SupportedI18nLanguage }
 
@@ -25,7 +31,18 @@ const localeForIntl = (language: SupportedI18nLanguage) => language.replace('_',
 const isSupportedLanguage = (value?: string | null): value is SupportedI18nLanguage =>
   Boolean(value && supportedI18nLanguages.includes(value as any))
 
+const messages: Partial<Record<SupportedI18nLanguage, Record<string, string>>> & { en: Record<string, string> } = {
+  en: english,
+}
+
 let currentLanguage: SupportedI18nLanguage = 'en'
+// The language asked for last, which may still be loading.
+let wantedLanguage: SupportedI18nLanguage = 'en'
+
+async function loadMessages(language: SupportedI18nLanguage) {
+  if (language === 'en' || messages[language]) return
+  messages[language] = (await messageLoaders[language]()).default
+}
 
 function notify() {
   for (const listener of listeners) listener()
@@ -136,13 +153,23 @@ const i18n = {
   get language() {
     return currentLanguage
   },
+  /** Loads the language's texts, then shows them. When they can't be loaded, or
+   * another language was asked for meanwhile, the shown language stays. Resolves
+   * with the language shown. */
   async changeLanguage(language: string) {
     const next = normalizeI18nLanguage(language) ?? 'en'
-    if (next !== currentLanguage) {
+    wantedLanguage = next
+    try {
+      await loadMessages(next)
+    } catch (error) {
+      console.error(`Could not load the texts for ${next}`, error)
+      return currentLanguage
+    }
+    if (next === wantedLanguage && next !== currentLanguage) {
       currentLanguage = next
       notify()
     }
-    return next
+    return currentLanguage
   },
 }
 

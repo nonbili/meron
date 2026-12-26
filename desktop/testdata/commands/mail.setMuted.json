@@ -1,0 +1,58 @@
+{
+  "cases": [
+    {
+      "name": "a conversation",
+      "params": {
+        "muted": true,
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true
+      },
+      "state": [
+        "<m10@example.com>#Greenhouse plans"
+      ]
+    },
+    {
+      "name": "unmuted",
+      "params": {
+        "muted": false,
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": {
+        "ok": true
+      },
+      "state": []
+    },
+    {
+      "error": "this mail has no Message-ID, so it can't be muted",
+      "name": "mail without a Message-ID",
+      "params": {
+        "muted": true,
+        "thread_id": "grace@example.org#INBOX#12"
+      },
+      "result": null,
+      "state": []
+    },
+    {
+      "error": "not a mail thread: rss-news#rss#feed-garden",
+      "name": "a feed",
+      "params": {
+        "muted": true,
+        "thread_id": "rss-news#rss#feed-garden"
+      },
+      "result": null,
+      "state": []
+    },
+    {
+      "error": "bad mail.setMuted params: missing field `muted`",
+      "name": "neither on nor off",
+      "params": {
+        "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw"
+      },
+      "result": null,
+      "state": []
+    }
+  ],
+  "command": "mail.setMuted"
+}

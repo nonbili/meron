@@ -30,6 +30,14 @@ pub(crate) fn set_mobile_thread_tags(data_dir: &str, params: &Value) -> Result<V
     crate::ffi::engine_block_on(crate::commands::set_tags(&engine, &request))
 }
 
+/// Mute a conversation, or let it notify again.
+pub(crate) fn set_mobile_thread_muted(data_dir: &str, params: &Value) -> Result<Value, String> {
+    let params = serde_json::from_value(params.clone()).map_err(|err| err.to_string())?;
+    let engine = crate::ffi::engine_for(data_dir)?;
+    let db = engine.db.lock().unwrap();
+    crate::commands::set_muted(&db, &params).map_err(|err| format!("{err:#}"))
+}
+
 /// Every tag in use, on every account: mobile reads no account filter.
 pub(crate) fn list_mobile_tags(data_dir: &str) -> Result<Value, String> {
     let engine = crate::ffi::engine_for(data_dir)?;

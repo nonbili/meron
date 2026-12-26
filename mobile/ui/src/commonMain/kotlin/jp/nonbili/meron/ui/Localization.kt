@@ -32,6 +32,10 @@ internal fun tr(
     args: Map<String, Any?> = emptyMap(),
 ): String = localizedString(LocalAppLocale.current, key, args)
 
+/** The language of the app's text: the one chosen, else the device's. */
+internal val MeronMobileState.textLanguageTag: String
+    get() = loadAppLanguageTag(prefs).ifBlank { resolveDeviceLanguageTag(locale.deviceLanguageTag()) }
+
 /**
  * Catalog lookup outside a composition. `tr` needs `LocalAppLocale`, which the
  * state functions have no access to, so resolve the tag from prefs the same way
@@ -40,7 +44,7 @@ internal fun tr(
 internal fun MeronMobileState.trs(
     key: String,
     args: Map<String, Any?> = emptyMap(),
-): String = localizedString(loadAppLanguageTag(prefs).ifBlank { "en" }, key, args)
+): String = localizedString(textLanguageTag, key, args)
 
 /**
  * [trs] for a failure, followed by its reason when [error] has one: "Move
@@ -51,7 +55,7 @@ internal fun MeronMobileState.trsError(
     key: String,
     error: Throwable?,
     args: Map<String, Any?> = emptyMap(),
-): String = withReason(trs(key, args), error?.message) { template, fields -> trs(template, fields) }
+): String = withReason(trs(key, args), plainReasonKey(error?.message)?.let { trs(it) } ?: error?.message) { template, fields -> trs(template, fields) }
 
 /** [message], then [reason] if there is one, joined by `common.errorWithReason`. */
 internal fun withReason(

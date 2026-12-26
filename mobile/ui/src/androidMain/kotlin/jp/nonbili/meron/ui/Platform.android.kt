@@ -7,7 +7,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -29,12 +29,21 @@ actual val avatarPlatformTextStyle: PlatformTextStyle? =
 actual fun SyncSystemBarAppearance(dark: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
-        WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = !dark
-            isAppearanceLightNavigationBars = !dark
-        }
+    // Turning the phone puts the device theme's bars back, and doesn't recreate
+    // the activity: set them again, and once more after the system has.
+    val configuration = LocalConfiguration.current
+    DisposableEffect(view, configuration, dark) {
+        val apply =
+            Runnable {
+                val window = (view.context as? Activity)?.window ?: return@Runnable
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        apply.run()
+        view.post(apply)
+        onDispose { view.removeCallbacks(apply) }
     }
 }
 

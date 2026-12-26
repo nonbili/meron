@@ -1,3 +1,4 @@
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { useValue } from '@legendapp/state/react'
 import { CalendarDays, Check, Maximize2, Plus, Repeat, X } from 'lucide-react'
 import { useMemo } from 'react'
@@ -84,7 +85,7 @@ export function CalendarPanel() {
               )}
             >
               {sameDay(day, today) && `${t('calendar.today')} · `}
-              {new Intl.DateTimeFormat([], { weekday: 'long', month: 'short', day: 'numeric' }).format(day)}
+              {new Intl.DateTimeFormat(dateLocale(), { weekday: 'long', month: 'short', day: 'numeric' }).format(day)}
             </h3>
             {dayItems.length === 0 ? (
               <p className="px-4 py-1 text-xs text-secondary">{t('calendar.nothingScheduled')}</p>
@@ -100,14 +101,12 @@ export function CalendarPanel() {
   )
 }
 
-const CLOCK: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hour12: false }
-
 /** An end of a timed item as listed under `day`: its time on that day, with
  * its date too when it falls on another, so an event running over several days
  * reads as one span wherever it is listed. */
 function edge(at: Date, day: Date): string {
-  if (sameDay(at, day)) return at.toLocaleTimeString([], CLOCK)
-  return at.toLocaleString([], { month: 'short', day: 'numeric', ...CLOCK })
+  if (sameDay(at, day)) return at.toLocaleTimeString(dateLocale(), clockOptions())
+  return at.toLocaleString(dateLocale(), { month: 'short', day: 'numeric', ...clockOptions() })
 }
 
 /** When a timed item happens, as listed under `day`. */
@@ -117,7 +116,7 @@ export function timeSpan(item: CalendarItem, day: Date): string {
   // An end at midnight closes the day before: 22:00 – 00:00 is one evening.
   const end = new Date(item.end * 1000)
   const endDay = new Date(item.end * 1000 - 1)
-  return `${edge(start, day)} – ${sameDay(endDay, day) ? end.toLocaleTimeString([], CLOCK) : edge(end, day)}`
+  return `${edge(start, day)} – ${sameDay(endDay, day) ? end.toLocaleTimeString(dateLocale(), clockOptions()) : edge(end, day)}`
 }
 
 function AgendaRow({ item, day }: { item: CalendarItem; day: Date }) {

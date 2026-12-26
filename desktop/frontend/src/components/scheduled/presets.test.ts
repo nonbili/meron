@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test'
-import { sendPresets } from './presets'
+import { reminderPresets, sendPresets } from './presets'
 
 const shown = (now: Date) =>
   sendPresets(now).map(({ key, at }) => [key, at.getDate(), at.getHours()] as [string, number, number])
@@ -23,4 +23,12 @@ it('leaves out Monday when tomorrow is Monday, and looks a week ahead from a Mon
 it('crosses month and year ends', () => {
   // Thursday, December 31.
   expect(sendPresets(new Date(2026, 11, 31, 18))[0].at).toEqual(new Date(2027, 0, 1, 8))
+})
+
+it('reminds later today while today lasts, then tomorrow and on Monday', () => {
+  // Wednesday, December 9.
+  const presets = reminderPresets(new Date(2026, 11, 9, 15, 30))
+  expect(presets.map(({ key }) => key)).toEqual(['laterToday', 'tomorrowMorning', 'mondayMorning'])
+  expect(presets[0].at).toEqual(new Date(2026, 11, 9, 18))
+  expect(reminderPresets(new Date(2026, 11, 9, 21, 5))[0].key).toBe('tomorrowMorning')
 })

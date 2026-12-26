@@ -1,3 +1,4 @@
+import { incompleteRecipients } from './recipientInput'
 import { expect, it } from 'bun:test'
 import {
   isCompleteRecipient,
@@ -65,4 +66,9 @@ it('parses the name and address a chip shows', () => {
   expect(parseRecipient('"Say \\"hi\\"" <s@x.com>')).toEqual({ name: 'Say "hi"', addr: 's@x.com' })
   expect(parseRecipient('Bob <bob@x.com>')).toEqual({ name: 'Bob', addr: 'bob@x.com' })
   expect(parseRecipient(' bob@x.com ')).toEqual({ name: '', addr: 'bob@x.com' })
+})
+
+it('finds recipients with no @', () => {
+  expect(incompleteRecipients('Ann <ann@example.com>, botest', 'lee@example.com', 'bob')).toEqual(['botest', 'bob'])
+  expect(incompleteRecipients('ann@example.com, ', undefined, '')).toEqual([])
 })

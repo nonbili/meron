@@ -191,7 +191,7 @@ func TestMCPAllAccountScopeDoesNotWidenPermissions(t *testing.T) {
 			t.Fatalf("allowed synthetic account %q", id)
 		}
 	}
-	for _, permission := range []mcpPermission{mcpDraft, mcpOrganize, mcpSend, mcpDelete, mcpManageAccounts, mcpManageSettings, mcpReadRules, mcpManageRules} {
+	for _, permission := range []mcpPermission{mcpDraft, mcpReadSignatures, mcpOrganize, mcpSend, mcpDelete, mcpManageAccounts, mcpManageSettings, mcpReadRules, mcpManageRules} {
 		if mcpPermitted(c, permission) {
 			t.Fatalf("enabled %s", permission)
 		}
@@ -707,6 +707,56 @@ func TestMCPUpdateDraftReplacesDraftInPlace(t *testing.T) {
 		if !callMCP(t, session, "update_draft", tc.args).IsError {
 			t.Fatalf("allowed %s", tc.name)
 		}
+	}
+}
+
+// sendAsAccounts is what the core answers account.list with, for the tests of
+// from: an account with an alias, and another this client can't use.
+func sendAsAccounts() sidecarResponsePlan {
+	return sidecarResponsePlan{Result: map[string]any{"accounts": []any{
+		map[string]any{"id": "allowed", "email": "ada@example.com", "sender_name": "Ada", "aliases": []any{map[string]any{"email": "Studio@example.com", "name": "Studio"}}},
+		map[string]any{"id": "excluded", "email": "private@example.com"},
+	}}}
+}
+
+func TestMCPDraftSenderAndHTML(t *testing.T) {
+	ok := sidecarResponsePlan{Result: map[string]any{"ok": true}}
+	app, writer := newMailHandlerTestApp(t,
+		sendAsAccounts(),
+		sendAsAccounts(), sidecarResponsePlan{Result: map[string]any{"html": "<p>Clean</p>", "text": "Clean"}}, ok,
+		sendAsAccounts(),
+		sidecarResponsePlan{Error: "Drafts can't contain these HTML elements: script"},
+	)
+	session := connectTestMCP(t, testMCPService(t, app, true))
+	listed := operationResult(t, callMCP(t, session, "list_accounts", map[string]any{}))["accounts"].([]any)
+	if sendAs, _ := listed[0].(map[string]any)["send_as"].([]any); len(listed) != 1 || len(sendAs) != 2 || sendAs[1].(map[string]any)["email"] != "Studio@example.com" {
+		t.Fatal(listed)
+	}
+	if result := callMCP(t, session, "create_draft", map[string]any{"account_id": "allowed", "from": " studio@example.com ", "html": "<p class=x>Clean</p>"}); result.IsError {
+		t.Fatal(result)
+	}
+	saved := writer.calls[len(writer.calls)-1]
+	if saved.Method != "mail.saveDraft" || saved.Params["from"] != "Studio@example.com" || saved.Params["html"] != "<p>Clean</p>" || saved.Params["body"] != "Clean" {
+		t.Fatal(saved)
+	}
+	for name, args := range map[string]map[string]any{
+		"both bodies": {"body": "a", "html": "<p>a</p>"},
+		"no body":     {"subject": "a"},
+	} {
+		args["account_id"] = "allowed"
+		if !callMCP(t, session, "create_draft", args).IsError {
+			t.Fatalf("accepted %s", name)
+		}
+	}
+	// Another account's address, and HTML the core refuses: nothing is saved.
+	if !callMCP(t, session, "create_draft", map[string]any{"account_id": "allowed", "from": "private@example.com", "body": "a"}).IsError {
+		t.Fatal("accepted another account's address")
+	}
+	if !callMCP(t, session, "create_draft", map[string]any{"account_id": "allowed", "html": "<script>a</script>"}).IsError {
+		t.Fatal("accepted refused html")
+	}
+	if last := writer.calls[len(writer.calls)-1]; last.Method != "mcp.compose" {
+		t.Fatal(last)
 	}
 }
 

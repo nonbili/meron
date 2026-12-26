@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MarkEmailUnread
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Refresh
@@ -137,7 +138,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -233,6 +236,7 @@ import jp.nonbili.meron.shared.parseStorageUsageResponse
 import jp.nonbili.meron.shared.parseThreadListPage
 import jp.nonbili.meron.shared.parseThreadListResponse
 import jp.nonbili.meron.shared.parseThreadReadPage
+import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.recipientTail
 import jp.nonbili.meron.shared.replaceRecipientTail
 import jp.nonbili.meron.shared.threadIdIsRss
@@ -315,6 +319,9 @@ internal fun threadListShouldFollowNewThreads(
 @Composable
 internal fun MailList(
     threads: List<ThreadSummary>,
+    /** The chats a smart folder lists among its mail. */
+    chats: List<Chat>,
+    chatRow: @Composable (Chat) -> Unit,
     accounts: List<AccountSummary>,
     position: MailListPosition,
     scrollToTopRequest: Long,
@@ -341,13 +348,14 @@ internal fun MailList(
     foldersByAccount: Map<String, List<FolderSummary>> = emptyMap(),
 ) {
     val listState = position.listState
+    val rows = remember(threads, chats, canLoadMore) { mixChats(threads, chats, canLoadMore) }
     LaunchedEffect(scrollToTopRequest) {
         if (scrollToTopRequest > 0) listState.scrollToItem(0)
     }
     // Ride mail arriving at the top of a list the user is already sitting at the
     // top of. Every refresh other than pull-to-refresh leaves the scroll
     // position alone, so without this the new rows land above the viewport.
-    val firstThreadId = threads.firstOrNull()?.id
+    val firstThreadId = rows.firstOrNull()?.key
     LaunchedEffect(position, firstThreadId) {
         val previousId = position.lastFirstThreadId
         position.lastFirstThreadId = firstThreadId
@@ -356,7 +364,7 @@ internal fun MailList(
         if (
             threadListShouldFollowNewThreads(
                 previousFirstId = previousId,
-                previousFirstIndex = threads.indexOfFirst { it.id == previousId },
+                previousFirstIndex = rows.indexOfFirst { it.key == previousId },
                 firstVisibleKey = firstVisible?.key,
                 firstVisibleOffset = firstVisible?.offset ?: 0,
                 savedFirstVisibleIndex = listState.firstVisibleItemIndex,
@@ -372,7 +380,7 @@ internal fun MailList(
     // Read the list through rememberUpdatedState so the derivation tracks the
     // current page count; a keyless remember would freeze the first list's size
     // into the closure and near-bottom detection would drift after reloads.
-    val currentThreads by rememberUpdatedState(threads)
+    val currentRows by rememberUpdatedState(rows)
     val nearBottom by remember(listState) {
         derivedStateOf {
             threadListNearBottom(
@@ -380,7 +388,7 @@ internal fun MailList(
                     listState.layoutInfo.visibleItemsInfo
                         .lastOrNull()
                         ?.index,
-                threadCount = currentThreads.size,
+                threadCount = currentRows.size,
             )
         }
     }
@@ -416,7 +424,11 @@ internal fun MailList(
             PaddingValues(start = ViewCardMargin, end = ViewCardMargin, top = 4.dp, bottom = 88.dp + navigationBarInset()),
         verticalArrangement = Arrangement.spacedBy(GroupedRowGap),
     ) {
-        itemsIndexed(threads, key = { _, thread -> thread.id }) { index, thread ->
+        itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+            if (row is MixedRow.OfChat) {
+                Box(Modifier.clip(groupedRowShape(index, rows.size)).background(MaterialTheme.colorScheme.surface)) { chatRow(row.chat) }
+            }
+            val thread = (row as? MixedRow.Mail)?.thread ?: return@itemsIndexed
             val folderLabel =
                 foreignFolderLabel(
                     thread = thread,
@@ -427,7 +439,7 @@ internal fun MailList(
                     accounts = accounts,
                     inboxLabel = inboxLabel,
                 )
-            Box(Modifier.clip(groupedRowShape(index, threads.size))) {
+            Box(Modifier.clip(groupedRowShape(index, rows.size))) {
                 if (selectionActive) {
                     MailRow(
                         thread = thread,
@@ -446,15 +458,25 @@ internal fun MailList(
                     val isRssItem = isRss && ((thread.threadId.isNotBlank() && thread.threadId != thread.id) || thread.allFeeds)
                     val dismissState = rememberSwipeToDismissBoxState()
                     val rowScope = rememberCoroutineScope()
+                    val swipeable: (SwipeAction) -> Boolean = {
+                        if (isRss) !isRssItem && it == SwipeAction.Delete else it != SwipeAction.None
+                    }
+                    val offered = setOf(swipeStartToEndAction, swipeEndToStartAction).filter(swipeable)
+                    val runSwipe: (SwipeAction) -> Unit = { action ->
+                        when {
+                            action == SwipeAction.None -> Unit
+                            isRss -> pendingFeedRemoval = thread
+                            action == SwipeAction.Archive -> onArchive(thread)
+                            action == SwipeAction.Delete -> onDelete(thread)
+                        }
+                    }
                     SwipeToDismissBox(
                         state = dismissState,
                         // A feed is only ever removed, by a Delete swipe, and
                         // after asking; a feed's item (or the "All" card) is not
                         // swiped at all.
-                        enableDismissFromStartToEnd =
-                            if (isRss) !isRssItem && swipeStartToEndAction == SwipeAction.Delete else swipeStartToEndAction != SwipeAction.None,
-                        enableDismissFromEndToStart =
-                            if (isRss) !isRssItem && swipeEndToStartAction == SwipeAction.Delete else swipeEndToStartAction != SwipeAction.None,
+                        enableDismissFromStartToEnd = swipeable(swipeStartToEndAction),
+                        enableDismissFromEndToStart = swipeable(swipeEndToStartAction),
                         // Called once a swipe is released past the threshold, not
                         // while dragging. An effect keyed on the settled value had
                         // the snap back cancel it before the action ran, so the
@@ -468,12 +490,7 @@ internal fun MailList(
                                     SwipeToDismissBoxValue.EndToStart -> swipeEndToStartAction
                                     SwipeToDismissBoxValue.Settled -> SwipeAction.None
                                 }
-                            when {
-                                action == SwipeAction.None -> Unit
-                                isRss -> pendingFeedRemoval = thread
-                                action == SwipeAction.Archive -> onArchive(thread)
-                                action == SwipeAction.Delete -> onDelete(thread)
-                            }
+                            runSwipe(action)
                             rowScope.launch { dismissState.snapTo(SwipeToDismissBoxValue.Settled) }
                         },
                         backgroundContent = {
@@ -521,6 +538,7 @@ internal fun MailList(
                             onOpen = { onOpen(thread) },
                             onLongPress = { onLongPress(thread) },
                             onToggleStar = { onToggleStar(thread) },
+                            modifier = Modifier.swipeAccessibilityActions(offered, isRss, runSwipe),
                         )
                     }
                 }
@@ -638,6 +656,29 @@ internal fun HeaderSearchField(
     }
 }
 
+/** What swiping a row does, as actions for a screen reader to offer. */
+@Composable
+private fun Modifier.swipeAccessibilityActions(
+    actions: List<SwipeAction>,
+    isRss: Boolean,
+    onAction: (SwipeAction) -> Unit,
+): Modifier {
+    val offered =
+        actions.map { action ->
+            val label =
+                when {
+                    isRss -> tr("mobile.actions.removeFeed")
+                    action == SwipeAction.Delete -> tr("buttons.delete")
+                    else -> tr("notification.actionArchive")
+                }
+            CustomAccessibilityAction(label) {
+                onAction(action)
+                true
+            }
+        }
+    return semantics { customActions = offered }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MailRow(
@@ -662,6 +703,7 @@ internal fun MailRow(
     val badgeAccount = account.takeIf { accountColor == null }
     val hasDraft = thread.hasDraft || thread.folderRole == "drafts"
     val draftBadge = tr("chat.draft")
+    val noSubject = tr("threads.noSubject")
     val primaryText = if (unread) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     // A read subject sits a step darker than its sender, so the line worth
     // scanning still leads once the row has gone quiet.
@@ -798,6 +840,7 @@ internal fun MailRow(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (thread.muted) MutedIcon()
                 Text(
                     buildAnnotatedString {
                         if (hasDraft) {
@@ -817,7 +860,7 @@ internal fun MailRow(
                                 fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal,
                             ),
                         ) {
-                            append(thread.subject.ifBlank { "(no subject)" })
+                            append(thread.subject.ifBlank { noSubject })
                         }
                         if (!previewLine && thread.preview.isNotBlank()) {
                             withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
@@ -862,6 +905,16 @@ internal fun MailRow(
             }
         }
     }
+}
+
+@Composable
+private fun MutedIcon() {
+    Icon(
+        Icons.Filled.NotificationsOff,
+        contentDescription = tr("chats.muted"),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.size(13.dp),
+    )
 }
 
 /** How many chips a row names before collapsing the rest into "+N". */

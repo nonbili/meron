@@ -32,21 +32,33 @@ type mcpReadArgs struct {
 	ThreadID     string `json:"thread_id" jsonschema:"Exact thread ID returned by search_messages"`
 	BeforeCursor string `json:"before_cursor,omitempty"`
 }
-type mcpDraftArgs struct {
+
+// mcpMessageArgs are what drafts and sent messages have in common.
+type mcpMessageArgs struct {
 	AccountID string `json:"account_id"`
+	From      string `json:"from,omitempty" jsonschema:"Address to send from: the account's own or one of its aliases, from send_as in list_accounts. Omit for the account's own."`
 	To        string `json:"to,omitempty"`
 	Cc        string `json:"cc,omitempty"`
 	Bcc       string `json:"bcc,omitempty"`
 	Subject   string `json:"subject,omitempty"`
-	Body      string `json:"body" jsonschema:"Plain text draft body"`
+	Signature string `json:"signature,omitempty" jsonschema:"Signature to end the message with: default for the one the account starts new messages with, or an id from list_signatures. Omit for none. Don't also write it in the body."`
 	// Threading a reply is the client's job: the recipient rules live in the
 	// frontends, so this layer carries the headers rather than deriving them.
 	InReplyTo  string `json:"in_reply_to,omitempty" jsonschema:"message_id of the message being replied to, from read_thread; keeps the reply in its thread"`
 	References string `json:"references,omitempty" jsonschema:"The replied-to message's references plus its message_id, space separated"`
 }
+type mcpDraftArgs struct {
+	mcpMessageArgs
+	// A pointer tells an empty draft from a body left out by mistake, which
+	// would clear an existing draft's text.
+	Body        *string  `json:"body,omitempty" jsonschema:"Plain text body. Give either body or html."`
+	HTML        string   `json:"html,omitempty" jsonschema:"Formatted body, instead of body: paragraphs, headings, lists, links, quotes, bold, italic, underline, strikethrough and code. Images, tables and styles aren't supported. The plain text version is made from it."`
+	Attachments []string `json:"attachments,omitempty" jsonschema:"Files to attach: the upload_id of each, from create_upload, once its file was sent"`
+}
 type mcpDraftUpdateArgs struct {
 	mcpDraftArgs
-	DraftID string `json:"draft_id" jsonschema:"The draft_id create_draft returned for this draft"`
+	KeepAttachments *bool  `json:"keep_attachments,omitempty" jsonschema:"Set to false to drop the files the draft has. Omit to keep them."`
+	DraftID         string `json:"draft_id" jsonschema:"The draft_id create_draft returned for this draft"`
 }
 type mcpAttachmentArgs struct {
 	AccountID string `json:"account_id"`
@@ -61,7 +73,45 @@ const mcpAttachmentMaxBytes = 5 << 20
 // One page of conversations, matching the core's own thread-list page size.
 const mcpSearchLimit = 50
 
-func mcpDraftPayload(a mcpDraftArgs, draftID string) (map[string]any, error) {
+// mcpSendAs lists the addresses an account may send from, its own first.
+func mcpSendAs(account Account) []map[string]any {
+	addresses := []map[string]any{{"email": account.Email, "name": account.SenderName}}
+	for _, alias := range account.Aliases {
+		addresses = append(addresses, map[string]any{"email": alias.Email, "name": alias.Name})
+	}
+	return addresses
+}
+
+// mcpSender is the address of the account that from names, as it is saved;
+// empty when from is. The core refuses any other address too, but for a send
+// only once the user has approved it.
+func (s *mcpService) mcpSender(accountID, from string) (string, error) {
+	from = strings.TrimSpace(from)
+	if from == "" {
+		return "", nil
+	}
+	if s.app.sidecar == nil || !s.app.sidecar.Started() {
+		return "", s.app.engineUnavailable()
+	}
+	res, err := s.app.accountList()
+	if err != nil {
+		return "", err
+	}
+	accounts, _ := res.(map[string]any)["accounts"].([]Account)
+	for _, account := range accounts {
+		if account.ID != accountID {
+			continue
+		}
+		for _, address := range mcpSendAs(account) {
+			if email, _ := address["email"].(string); strings.EqualFold(strings.TrimSpace(email), from) {
+				return strings.TrimSpace(email), nil
+			}
+		}
+	}
+	return "", errors.New("from must be one of the account's send_as addresses from list_accounts")
+}
+
+func (s *mcpService) mcpDraftPayload(a mcpDraftArgs, draftID string) (map[string]any, error) {
 	if a.AccountID == "" || isRSSAccountID(a.AccountID) {
 		return nil, errors.New("A mail account is required")
 	}
@@ -73,7 +123,54 @@ func mcpDraftPayload(a mcpDraftArgs, draftID string) (map[string]any, error) {
 	if err := mcpValidateThreading(a.InReplyTo, a.References); err != nil {
 		return nil, err
 	}
-	return map[string]any{"account_id": a.AccountID, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "body": a.Body, "in_reply_to": a.InReplyTo, "references": a.References, "draft_id": draftID}, nil
+	payload := map[string]any{"account_id": a.AccountID, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "in_reply_to": a.InReplyTo, "references": a.References, "draft_id": draftID}
+	switch {
+	case a.HTML != "" && a.Body != nil && *a.Body != "":
+		return nil, errors.New("give either body or html, not both; the plain text version is made from html")
+	case a.HTML == "" && a.Body == nil:
+		return nil, errors.New("body or html is required")
+	}
+	if a.Body == nil {
+		a.Body = new(string)
+	}
+	from, err := s.mcpSender(a.AccountID, a.From)
+	if err != nil {
+		return nil, err
+	}
+	if from != "" {
+		payload["from"] = from
+	}
+	if err := s.mcpCompose(payload, a.AccountID, *a.Body, a.HTML, a.Signature); err != nil {
+		return nil, err
+	}
+	return payload, nil
+}
+
+// mcpCompose puts what the client wrote into message: its plain text body, or
+// its html made safe with the plain text version, and the chosen signature.
+func (s *mcpService) mcpCompose(message map[string]any, account, body, html, signature string) error {
+	if html == "" && signature == "" {
+		message["body"] = body
+		return nil
+	}
+	res, err := s.coreCall("mcp.compose", map[string]any{"account": account, "body": body, "html": html, "signature": signature})
+	if err != nil {
+		return err
+	}
+	composed, _ := res.(map[string]any)
+	text, ok := composed["text"].(string)
+	rich, _ := composed["html"].(string)
+	if !ok || (html != "" && rich == "") {
+		return errors.New("the message could not be composed")
+	}
+	message["body"] = text
+	if rich != "" {
+		message["html"] = rich
+	}
+	if images, _ := composed["attachments"].([]any); len(images) > 0 {
+		message["attachments"] = images
+	}
+	return nil
 }
 
 // A draft is addressed by its Message-ID, and the core replaces the prior copy
@@ -297,7 +394,7 @@ func (s *mcpService) readAttachment(account, key string) (any, error) {
 // under the lock, then releases it before network work so revocation stays usable.
 func mcpRegister[A any](s *mcpService, server *mcp.Server, client mcpClient, name, description string, permission mcpPermission, account func(A) string, run func(A, mcpClient) (any, error)) {
 	destructive := permission == mcpOrganize || permission == mcpDelete || permission == mcpManageAccounts || permission == mcpManageSettings || permission == mcpCreateAccount || permission == mcpManageRules || permission == mcpManageRail
-	readOnly := permission == mcpRead || permission == mcpReadAccounts || permission == mcpReadSettings || permission == mcpReadConfiguration || permission == mcpReadRules
+	readOnly := permission == mcpRead || permission == mcpReadAccounts || permission == mcpReadSettings || permission == mcpReadConfiguration || permission == mcpReadRules || permission == mcpReadSignatures
 	mcp.AddTool(server, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive}}, func(ctx context.Context, req *mcp.CallToolRequest, args A) (*mcp.CallToolResult, any, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -336,9 +433,10 @@ func mcpRegister[A any](s *mcpService, server *mcp.Server, client mcpClient, nam
 				defer func() { s.mu.Lock(); s.creatingAccount = false }()
 				result, err = run(args, *current)
 			}()
-		case permission == mcpManageRail:
+		case permission == mcpManageRail || permission == mcpDraft:
 			// A side rail image may be downloaded from a caller-selected host,
-			// so it too runs outside the control-plane lock.
+			// and a draft's files take a while to reach the mail server, so
+			// these too run outside the control-plane lock.
 			func() {
 				s.mu.Unlock()
 				defer s.mu.Lock()
@@ -365,7 +463,7 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 		instructions += " Manage mail rules is a device-wide grant. Rules can organize mail or move it to Trash without per-action approval. Moving mail between accounts, copying it, or forwarding it can make mail from any account accessible. New rules default to disabled. Changed rules start a fresh window for arrival and read events. Age rules can act on existing Inbox mail and must be enabled in Meron. Use test_rule to check a rule against existing mail before saving or running it; run_rule needs the user's approval in Meron. Use list_rule_targets to find account and folder IDs."
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "Meron", Version: "1.1.0"}, &mcp.ServerOptions{Instructions: instructions})
-	mcpRegister(s, server, c, "list_accounts", "List accounts this client is allowed to read. Does not expose credentials or server settings.", mcpRead, func(struct{}) string { return "" }, func(_ struct{}, grant mcpClient) (any, error) {
+	mcpRegister(s, server, c, "list_accounts", "List accounts this client is allowed to read. For clients that may write mail, send_as lists the addresses each account can send from. Does not expose credentials or server settings.", mcpRead, func(struct{}) string { return "" }, func(_ struct{}, grant mcpClient) (any, error) {
 		res, err := s.app.accountList()
 		if err != nil {
 			return nil, err
@@ -374,7 +472,11 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 		out := []map[string]any{}
 		for _, a := range accounts {
 			if mcpAllows(grant, a.ID) {
-				out = append(out, map[string]any{"id": a.ID, "name": a.DisplayName, "email": a.Email, "provider": a.Provider, "can_create_draft": grant.Drafts && !isRSSAccountID(a.ID), "can_organize": grant.Organize && !isRSSAccountID(a.ID), "can_send": grant.Send && !isRSSAccountID(a.ID), "can_delete_permanently": grant.Delete && !isRSSAccountID(a.ID)})
+				account := map[string]any{"id": a.ID, "name": a.DisplayName, "email": a.Email, "provider": a.Provider, "can_create_draft": grant.Drafts && !isRSSAccountID(a.ID), "can_organize": grant.Organize && !isRSSAccountID(a.ID), "can_send": grant.Send && !isRSSAccountID(a.ID), "can_delete_permanently": grant.Delete && !isRSSAccountID(a.ID)}
+				if (grant.Drafts || grant.Send) && !isRSSAccountID(a.ID) {
+					account["send_as"] = mcpSendAs(a)
+				}
+				out = append(out, account)
 			}
 		}
 		return map[string]any{"accounts": out}, nil
@@ -431,30 +533,24 @@ func (s *mcpService) tools(c mcpClient) *mcp.Server {
 	mcpRegister(s, server, c, "open_message", "Show a conversation to the user in Meron, bringing its window to the front, so they can read it, check a draft or act on it. With message_id it scrolls to that message and expands it. Fails if the thread or message is no longer there. Changes nothing in the mailbox; Meron marks mail read only as the user views it.", mcpRead, func(a mcpOpenArgs) string { return mcpThreadAccount(a.ThreadID) }, func(a mcpOpenArgs, _ mcpClient) (any, error) {
 		return s.openMessage(a)
 	})
-	if c.Drafts {
-		mcpRegister(s, server, c, "create_draft", "Create a NEW plain text draft for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. Attachments and arbitrary sender overrides are not supported.", mcpDraft, func(a mcpDraftArgs) string { return a.AccountID }, func(a mcpDraftArgs, _ mcpClient) (any, error) {
-			id := fmt.Sprintf("<%s@meron.local>", uuid.NewString())
-			payload, err := mcpDraftPayload(a, id)
-			if err != nil {
-				return nil, err
+	if mcpPermitted(c, mcpReadSignatures) {
+		mcpRegister(s, server, c, "list_signatures", "List the signatures messages from one approved account can end with: each has an id to pass as signature to create_draft, update_draft or send_message, its name, how it starts, and whether new messages start with it (default). The id app is the app-wide signature.", mcpReadSignatures, func(a mcpAccountArgs) string { return a.AccountID }, func(a mcpAccountArgs, _ mcpClient) (any, error) {
+			if a.AccountID == "" || isRSSAccountID(a.AccountID) || isLocalAccountID(a.AccountID) {
+				return nil, errors.New("a mail account is required")
 			}
-			if _, err := s.app.mailSaveDraft(payload); err != nil {
-				return nil, err
-			}
-			return map[string]any{"ok": true, "draft_id": id, "account_id": a.AccountID}, nil
+			return s.coreCall("mcp.signatures", map[string]any{"account": a.AccountID})
 		})
-		mcpRegister(s, server, c, "update_draft", "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The whole draft is overwritten, so send every field again, not only the changed ones — anything omitted is cleared. Never sends.", mcpDraft, func(a mcpDraftUpdateArgs) string { return a.AccountID }, func(a mcpDraftUpdateArgs, _ mcpClient) (any, error) {
+	}
+	if c.Drafts {
+		mcpRegister(s, server, c, "create_upload", "Get a one-time URL to send a file to, so it can be attached to a draft. Send the file's bytes as the body of a PUT request, for example with curl --fail-with-body -T report.pdf <upload_url>; no Authorization header is needed. Then pass the upload_id in attachments of create_draft or update_draft. Up to 50 MB a file and 64 MB a draft. An upload is used up by the draft it is saved in, and expires after an hour.", mcpDraft, func(a mcpUploadArgs) string { return a.AccountID }, s.createUpload)
+		mcpRegister(s, server, c, "create_draft", "Create a NEW draft, plain text or formatted, for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. To attach files, send each to a create_upload URL first.", mcpDraft, func(a mcpDraftArgs) string { return a.AccountID }, func(a mcpDraftArgs, c mcpClient) (any, error) {
+			return s.saveDraft(a, c, fmt.Sprintf("<%s@meron.local>", uuid.NewString()), false)
+		})
+		mcpRegister(s, server, c, "update_draft", "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The text and headers are overwritten, so send every field again, not only the changed ones — anything omitted is cleared, the signature too, and without from it goes from the account's own address. The files attached to it are kept, and those in attachments added; images in the old text go with it. Never sends.", mcpDraft, func(a mcpDraftUpdateArgs) string { return a.AccountID }, func(a mcpDraftUpdateArgs, c mcpClient) (any, error) {
 			if !mcpValidMessageID(a.DraftID) {
 				return nil, errors.New("draft_id must be a Message-ID such as <id@example.com>")
 			}
-			payload, err := mcpDraftPayload(a.mcpDraftArgs, a.DraftID)
-			if err != nil {
-				return nil, err
-			}
-			if _, err := s.app.mailSaveDraft(payload); err != nil {
-				return nil, err
-			}
-			return map[string]any{"ok": true, "draft_id": a.DraftID, "account_id": a.AccountID}, nil
+			return s.saveDraft(a.mcpDraftArgs, c, a.DraftID, a.KeepAttachments == nil || *a.KeepAttachments)
 		})
 	}
 	s.registerMutationTools(server, c)

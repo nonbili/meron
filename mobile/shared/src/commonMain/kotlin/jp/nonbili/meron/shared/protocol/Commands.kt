@@ -48,9 +48,9 @@ object CoreCommands {
     val accountSetChatWallpaper =
         CoreCommand("account.setChatWallpaper", remote = false, AccountSetChatWallpaperParams.serializer(), JsonElement.serializer())
     val accountSetRSSSyncInterval =
-        CoreCommand("account.setRSSSyncInterval", remote = false, AccountSetRssSyncIntervalParams.serializer(), JsonElement.serializer())
+        CoreCommand("account.setRSSSyncInterval", remote = true, AccountSetRssSyncIntervalParams.serializer(), JsonElement.serializer())
     val accountSetRSSRetention =
-        CoreCommand("account.setRSSRetention", remote = false, AccountSetRssRetentionParams.serializer(), JsonElement.serializer())
+        CoreCommand("account.setRSSRetention", remote = true, AccountSetRssRetentionParams.serializer(), JsonElement.serializer())
     val accountSetAliases =
         CoreCommand("account.setAliases", remote = true, AccountSetAliasesParams.serializer(), JsonElement.serializer())
     val accountReorder =
@@ -123,6 +123,8 @@ object CoreCommands {
         CoreCommand("mail.stopRule", remote = true, MailRuleIdParams.serializer(), JsonElement.serializer())
     val mailSetTags =
         CoreCommand("mail.setTags", remote = true, MailSetTagsParams.serializer(), TagsSet.serializer())
+    val mailSetMuted =
+        CoreCommand("mail.setMuted", remote = true, MailSetMutedParams.serializer(), JsonElement.serializer())
     val mailTagList =
         CoreCommand("mail.tagList", remote = true, NoParams.serializer(), TagCounts.serializer())
     val mailReplaceTag =
@@ -260,17 +262,17 @@ object CoreCommands {
     val inviteRespond =
         CoreCommand("invite.respond", remote = true, InviteRespondParams.serializer(), JsonElement.serializer())
     val rssAddFeed =
-        CoreCommand("rss.addFeed", remote = false, RssAddFeedParams.serializer(), JsonElement.serializer())
+        CoreCommand("rss.addFeed", remote = true, RssAddFeedParams.serializer(), JsonElement.serializer())
     val rssRemoveFeed =
-        CoreCommand("rss.removeFeed", remote = false, RssFeedParams.serializer(), JsonElement.serializer())
+        CoreCommand("rss.removeFeed", remote = true, RssFeedParams.serializer(), JsonElement.serializer())
     val rssMoveFeed =
-        CoreCommand("rss.moveFeed", remote = false, RssMoveFeedParams.serializer(), JsonElement.serializer())
+        CoreCommand("rss.moveFeed", remote = true, RssMoveFeedParams.serializer(), JsonElement.serializer())
     val rssRenameFeed =
-        CoreCommand("rss.renameFeed", remote = false, RssRenameFeedParams.serializer(), JsonElement.serializer())
+        CoreCommand("rss.renameFeed", remote = true, RssRenameFeedParams.serializer(), JsonElement.serializer())
     val rssSetFeedFolder =
-        CoreCommand("rss.setFeedFolder", remote = false, RssSetFeedFolderParams.serializer(), JsonElement.serializer())
+        CoreCommand("rss.setFeedFolder", remote = true, RssSetFeedFolderParams.serializer(), JsonElement.serializer())
     val rssFeedSettings =
-        CoreCommand("rss.feedSettings", remote = false, RssFeedSettingsParams.serializer(), JsonElement.serializer())
+        CoreCommand("rss.feedSettings", remote = true, RssFeedSettingsParams.serializer(), JsonElement.serializer())
     val searchParse =
         CoreCommand("search.parse", remote = true, SearchParseParams.serializer(), SearchFields.serializer())
     val searchBuild =
@@ -330,6 +332,7 @@ object CoreCommands {
             mailRuleStatus,
             mailStopRule,
             mailSetTags,
+            mailSetMuted,
             mailTagList,
             mailReplaceTag,
             mailDelete,

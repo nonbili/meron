@@ -118,8 +118,8 @@ class ReactToMessageTest {
     private class ReactionCore(
         private val fails: Boolean = false,
     ) : MeronCore {
-        val sent = mutableListOf<String>()
-        val prepared = mutableListOf<String>()
+        val sent = Recorded<String>()
+        val prepared = Recorded<String>()
 
         override suspend fun invoke(
             command: String,

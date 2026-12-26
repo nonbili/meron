@@ -1,3 +1,4 @@
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { useValue } from '@legendapp/state/react'
 import {
   CalendarDays,
@@ -88,14 +89,18 @@ export function CalendarView() {
   const today = new Date()
   // System locale, like every other date in the app (see lib/date.ts).
   const weekDays = weekGrid(selected, weekStart)
-  const title = new Intl.DateTimeFormat([], { month: 'long', year: 'numeric', calendar: 'gregory' }).format(month)
+  const title = new Intl.DateTimeFormat(dateLocale(), { month: 'long', year: 'numeric', calendar: 'gregory' }).format(
+    month,
+  )
   const weekTitle = formatRange(
-    new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', year: 'numeric', calendar: 'gregory' }),
+    new Intl.DateTimeFormat(dateLocale(), { month: 'short', day: 'numeric', year: 'numeric', calendar: 'gregory' }),
     weekDays[0],
     weekDays[6],
   )
-  const fullDate = new Intl.DateTimeFormat([], { dateStyle: 'full', calendar: 'gregory' })
-  const weekdays = days.slice(0, 7).map((day) => new Intl.DateTimeFormat([], { weekday: 'short' }).format(day))
+  const fullDate = new Intl.DateTimeFormat(dateLocale(), { dateStyle: 'full', calendar: 'gregory' })
+  const weekdays = days
+    .slice(0, 7)
+    .map((day) => new Intl.DateTimeFormat(dateLocale(), { weekday: 'short' }).format(day))
 
   useCalendarFeed()
 
@@ -543,8 +548,8 @@ function CalendarWeekGrid({
     column.addEventListener('pointercancel', finish)
     column.addEventListener('lostpointercapture', finish)
   }
-  const dateLabel = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' })
-  const timeLabel = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const dateLabel = new Intl.DateTimeFormat(dateLocale(), { weekday: 'short', day: 'numeric' })
+  const timeLabel = new Intl.DateTimeFormat(dateLocale(), clockOptions())
   const dropRing = (day: Date) => dropTarget === `${day.getTime()}:` && 'ring-2 ring-inset ring-accent'
   // Clicking an empty slot starts a new event there, as a month day does.
   const create = (day: Date, hour?: number) => {
@@ -751,8 +756,7 @@ function CalendarChip({
 }) {
   const { t } = useTranslation()
   const color = useCalendarColor(item)
-  const clock = (at: number) =>
-    new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const clock = (at: number) => new Date(at * 1000).toLocaleTimeString(dateLocale(), clockOptions())
   const time = item.all_day ? '' : clock(item.start)
   const task = item.source === 'task'
   const calendars = useValue(calendar$.calendars)

@@ -386,6 +386,8 @@ type reminder struct {
 	// Body is an event's place.
 	Body string `json:"body"`
 	At   int64  `json:"at"`
+	// ThreadID is the mail a task was made from, which its click opens.
+	ThreadID string `json:"thread_id,omitempty"`
 }
 
 // remind has user's worker claim the reminders due, shows them, and notes

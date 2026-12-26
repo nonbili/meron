@@ -393,6 +393,19 @@ internal suspend fun MeronMobileState.confirmChangedRecipientKeys(
 }
 
 @Composable
+internal fun IncompleteRecipientQuestion(state: MeronMobileState) {
+    state.incompleteRecipientQuestion?.let { (addresses, answer) ->
+        MeronAlertDialog(
+            onDismissRequest = { answer.complete(false) },
+            title = { Text(tr("composer.invalidRecipient.title")) },
+            text = { Text(tr("composer.invalidRecipient.message", mapOf("addresses" to addresses))) },
+            confirmButton = { TextButton(onClick = { answer.complete(true) }) { Text(tr("crypto.keyChange.sendAnyway")) } },
+            dismissButton = { TextButton(onClick = { answer.complete(false) }) { Text(tr("buttons.cancel")) } },
+        )
+    }
+}
+
+@Composable
 internal fun CryptoKeyChangeQuestion(state: MeronMobileState) {
     state.cryptoKeyChangeQuestion?.let { (addresses, answer) ->
         MeronAlertDialog(

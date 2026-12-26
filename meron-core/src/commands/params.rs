@@ -134,6 +134,7 @@ lenient!(
     MailParseRuleParams,
     MailRuleIdParams,
     MailSetTagsParams,
+    MailSetMutedParams,
     CalendarEventsParams,
     CalendarGetParams,
     InviteParams,
@@ -553,6 +554,15 @@ pub struct MailSetTagsParams {
     pub add: Vec<String>,
     #[serde(default, deserialize_with = "strings::or_empty")]
     pub remove: Vec<String>,
+}
+
+/// `mail.setMuted`: whether a conversation's new mail raises no notification.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailSetMutedParams {
+    #[serde(default)]
+    pub thread_id: String,
+    pub muted: bool,
 }
 
 /// `mail.replaceTag`: rename a tag everywhere, or delete it.
@@ -1179,7 +1189,16 @@ message_params!(
     /// yet.
     MailSaveDraftParams,
     /// The draft, so a later save replaces it.
-    draft_id
+    draft_id,
+    {
+        /// Keep the files of the saved draft this replaces, before any in
+        /// `attachments`: for a caller that doesn't hold them itself. Images
+        /// shown in the replaced text go with it.
+        #[serde(default)]
+        pub keep_attachments: bool,
+    },
+    // Read as unset, a mistyped one would drop the files.
+    ["keep_attachments"]
 );
 
 /// `scheduled.read`, `scheduled.cancel` and `scheduled.dismiss`: a message
@@ -1537,7 +1556,8 @@ mod tests {
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatSignInParams {
-    /// `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers.
+    /// `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+    /// answers.
     pub input: String,
     /// What to sign in to, to start.
     #[serde(default)]

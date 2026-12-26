@@ -3,6 +3,7 @@ import type { Message } from '../types'
 import {
   THREAD_LIST_PAGE_SIZE,
   beginThreadListRead,
+  bubblesWithServerCopy,
   completeRemovedThread,
   mergeRefreshedThreadPage,
   nextSelectedAfterRefresh,
@@ -164,5 +165,48 @@ describe('thread list removal guards', () => {
       releaseRemovedThread(archived.thread_id)
       read.dispose()
     }
+  })
+})
+
+describe('bubblesWithServerCopy', () => {
+  const reply = (id: string, message_id: string, body: string): Message => ({
+    ...row(id, 100),
+    thread_id: 't',
+    subject: 'Plans',
+    message_id,
+    body,
+    outgoing: true,
+  })
+  const none = () => new Set<string>()
+
+  it('lets one copy stand for one reply', () => {
+    const first = reply('sent-1', 'one@example.com', 'ok')
+    const second = reply('sent-2', 'two@example.com', 'ok')
+    const copy = reply('copy', 'other@example.com', 'ok')
+    expect([...bubblesWithServerCopy([first, second], [copy], none)]).toEqual(['sent-1'])
+    // One known by its Message-ID leaves it for nobody else.
+    const exact = { ...copy, message_id: 'two@example.com' }
+    expect([...bubblesWithServerCopy([first, second], [exact], none)]).toEqual(['sent-2'])
+  })
+
+  it('leaves a copy to the reply that says the same', () => {
+    const first = reply('sent-1', 'one@example.com', 'First')
+    const second = reply('sent-2', 'two@example.com', 'Second')
+    const copy = reply('copy', 'other@example.com', 'Second')
+    expect([...bubblesWithServerCopy([first, second], [copy], none)]).toEqual(['sent-2'])
+  })
+
+  it('goes only by the Message-ID for one that failed', () => {
+    const failed = { ...reply('sent-1', 'one@example.com', 'ok'), send_status: 'failed' as const }
+    const copy = reply('copy', 'other@example.com', 'ok')
+    expect(bubblesWithServerCopy([failed], [copy], none).size).toBe(0)
+    expect(bubblesWithServerCopy([failed], [{ ...copy, message_id: 'one@example.com' }], none).size).toBe(1)
+  })
+
+  it('takes one the server has reworded, but none there before, for a copy', () => {
+    const sending = reply('sent-1', 'one@example.com', 'Hello')
+    const copy = reply('copy', 'other@example.com', 'Hello, rewrapped')
+    expect(bubblesWithServerCopy([sending], [copy], none).size).toBe(1)
+    expect(bubblesWithServerCopy([sending], [copy], () => new Set(['copy'])).size).toBe(0)
   })
 })

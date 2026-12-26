@@ -7,6 +7,13 @@ use super::{ParsedItem, stable_hash};
 /// oldest-first after a sync once exceeded.
 const FEED_MEDIA_CAP_BYTES: u64 = 1024 * 1024 * 1024;
 
+/// Whether feed images are kept in the media dir. A server's worker, whose
+/// cache is small and shared, is told not to (`MERON_FEED_IMAGES=off`): the app
+/// then loads them from the feed's own site, as it does any it has no copy of.
+pub(super) fn keeps_images() -> bool {
+    std::env::var_os("MERON_FEED_IMAGES").is_none_or(|value| value != "off")
+}
+
 /// Download each item's inline images into the media dir, filling in their local
 /// `key`. Best-effort: a failed fetch leaves `key = None` (the UI falls back to
 /// the remote URL for image-enabled accounts). Skips images already on disk so
@@ -262,6 +269,10 @@ pub(super) fn prune_feed_media(root: &Path) {
         }
         if std::fs::remove_file(&path).is_ok() {
             over = over.saturating_sub(size);
+            // The item's folder too, once empty.
+            if let Some(folder) = path.parent() {
+                let _ = std::fs::remove_dir(folder);
+            }
         }
     }
 }

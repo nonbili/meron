@@ -136,6 +136,7 @@ func (e *CoreError) Error() string { return e.Message }
 
 // worker returns the user's running worker, starting one if there is none.
 func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
+	bare := s.Credentials == noCredentials{}
 	p.mu.Lock()
 	for {
 		if p.closed {
@@ -143,12 +144,20 @@ func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
 			return nil, errBusy
 		}
 		w, ok := p.live[s.User]
-		if !ok || !w.isClosing() {
+		if !ok || !w.isClosing() && (bare || !w.bare) {
 			break
+		}
+		if bare {
+			// Whoever closed it may be about to start one with secrets.
+			p.mu.Unlock()
+			return nil, errBusy
 		}
 		// One worker per profile: a closing one finishes its work on the
 		// store before the next opens it.
 		p.mu.Unlock()
+		if w.bare {
+			w.makeWay()
+		}
 		select {
 		case <-w.exited:
 		case <-ctx.Done():
@@ -167,7 +176,7 @@ func (p *Pool) worker(ctx context.Context, s *Session) (*worker, error) {
 			return nil, errSignedOut
 		default:
 		}
-		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}, grants: map[string]string{}}
+		w = &worker{pool: p, user: s.User, ready: make(chan struct{}), exited: make(chan struct{}), pending: map[uint64]chan reply{}, grants: map[string]string{}, bare: bare}
 		p.live[s.User] = w
 		p.all.Add(1)
 		go w.run(s)
@@ -210,6 +219,41 @@ func (p *Pool) Stop(user string) {
 	// Closing at once: no further request reaches it, and one starting
 	// closes its stdin once ready.
 	w.close(true)
+}
+
+// noCredentials are of a session whose work needs none of its user's
+// mailboxes' secrets. A worker started for one is bare: it can open the user's
+// store, and sign in to no mailbox, so it serves such sessions only.
+type noCredentials struct{}
+
+func (noCredentials) Secrets(context.Context, string) (json.RawMessage, error) {
+	return nil, errNoSecret
+}
+
+// bareGrace is how long a bare worker in the way of its user's own request may
+// take to finish.
+const bareGrace = time.Second
+
+// makeWay closes a bare worker for one with the user's secrets to start. What
+// it was at (feeds) is taken up again later.
+func (w *worker) makeWay() {
+	go w.close(true)
+	go func() {
+		// Its process is there once it is ready.
+		<-w.ready
+		w.killAfter(bareGrace)
+	}()
+}
+
+// closeBare closes the user's worker if it is bare and has nothing left to do,
+// rather than leave it in the way of their next request.
+func (p *Pool) closeBare(user string) {
+	p.mu.Lock()
+	w, ok := p.live[user]
+	p.mu.Unlock()
+	if ok && w.bare {
+		w.close(false)
+	}
 }
 
 const (
@@ -460,6 +504,8 @@ type reply struct {
 type worker struct {
 	pool *Pool
 	user string
+	// bare is set for a worker started without secrets (noCredentials).
+	bare bool
 	// ready closes once the worker answered its bootstrap, or failed to start
 	// (startErr).
 	ready    chan struct{}
@@ -1120,6 +1166,10 @@ func workerEnv(profile, cache string, cfg Config) ([]string, error) {
 		"MERON_MEDIA_DIR=" + filepath.Join(cache, "media"),
 		"MERON_SECURE_MEDIA_DIR=" + filepath.Join(cache, "secure-media"),
 		"MERON_MEDIA_CAP=" + strconv.FormatInt(mediaCap, 10),
+		// Feed images are left on their sites, which the app loads them from:
+		// one refresh of many feeds would fill the cache. Icons are kept.
+		"MERON_FEED_IMAGES=off",
+		"MERON_FEED_MEDIA_CAP=" + strconv.FormatInt(mediaCap/4, 10),
 		"MERON_KEYRING=off",
 		"MERON_WORKER=1",
 		"TMPDIR=" + filepath.Join(cache, "tmp"),

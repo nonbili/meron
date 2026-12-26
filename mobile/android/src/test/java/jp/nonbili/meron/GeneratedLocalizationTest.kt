@@ -31,7 +31,9 @@ class GeneratedLocalizationTest {
     fun generatedIcuHelperContainsPluralMessagesForSupportedLocales() {
         assertEquals("1 file", generatedIcuString("en", "chat.fileItems", mapOf("count" to 1)))
         assertEquals("2 files", generatedIcuString("en", "chat.fileItems", mapOf("count" to 2)))
-        assertTrue(generatedIcuString("ar", "chat.fileItems", mapOf("count" to 2)).contains("2"))
+        // Arabic says "two files" in one word, with no digit.
+        assertEquals("ملفان", generatedIcuString("ar", "chat.fileItems", mapOf("count" to 2)))
+        assertTrue(generatedIcuString("ar", "chat.fileItems", mapOf("count" to 3)).contains("3"))
         assertEquals("1 件の新しいメッセージ", generatedIcuString("ja", "notify.newMessageCount", mapOf("count" to 1)))
         assertEquals("3 件の新しいメッセージ", generatedIcuString("ja", "notify.newMessageCount", mapOf("count" to 3)))
     }

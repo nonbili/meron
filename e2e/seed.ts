@@ -17,6 +17,7 @@ export const SUBJECTS = {
   longNewsletter: 'Tall newsletter folded in its bubble',
   linkBelowFold: 'Reading list with a link at the end',
   richMail: 'Workshop notes with a drawing',
+  reminded: 'Permit for the harbour fair',
   /** In Bob's mailbox, not Alice's. */
   bobs: 'Rowing club timetable',
   /** In the studio's mailbox. */
@@ -55,6 +56,7 @@ export function buildSeed({ imageBase }: { imageBase: string }): SeedMessage[] {
     ),
 
     inbox(richMail(SUBJECTS.richMail)),
+    inbox(message({ subject: SUBJECTS.reminded, text: 'Please send the form back next week.' }), READ),
 
     {
       user: BOB,

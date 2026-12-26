@@ -1,7 +1,14 @@
 import { testAccount } from '../test/account'
 import { describe, expect, it } from 'bun:test'
-import type { Account, Message } from '../types'
-import { filterThreads, isAllFeedsThreadId, isRssAccount, labelThreads, newestThreadFirst } from './threadActions'
+import type { Account, Folder, Message } from '../types'
+import {
+  filterThreads,
+  folderMenuName,
+  isAllFeedsThreadId,
+  isRssAccount,
+  labelThreads,
+  newestThreadFirst,
+} from './threadActions'
 
 const thread = (overrides: Partial<Message>): Message =>
   ({ thread_id: 't', unread: false, starred: false, ...overrides }) as Message
@@ -107,5 +114,20 @@ describe('the RSS "All" card', () => {
     expect(labelled[1]).toBe(feed)
     expect(labelThreads([feed])[0]).toBe(feed)
     expect(labelThreads(undefined)).toEqual([])
+  })
+})
+
+describe('folderMenuName', () => {
+  const folder = (role: string, account_id = 'acc') => ({ id: 'x', account_id, name: 'INBOX', role }) as Folder
+
+  it('names an inbox as the header does', () => {
+    expect(folderMenuName(folder('inbox'), 'INBOX')).toBe('Inbox')
+    expect(folderMenuName(folder('inbox'), 'INBOX', true)).toBe('All feeds')
+  })
+
+  it('leaves other folders, and the unified inbox, their names', () => {
+    expect(folderMenuName(folder(''), 'Travel')).toBe('Travel')
+    expect(folderMenuName(folder('inbox', 'unified'), 'Unified inbox')).toBe('Unified inbox')
+    expect(folderMenuName(undefined, 'Projects')).toBe('Projects')
   })
 })

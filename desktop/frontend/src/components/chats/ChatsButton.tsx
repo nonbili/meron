@@ -61,7 +61,7 @@ function AllChatsMenu({ x, y, onClose }: { x: number; y: number; onClose: () => 
         label={label('accounts')}
         onClick={() => {
           onClose()
-          openSettingsAt('chats', '')
+          openSettingsAt(accounts[0]?.id ?? 'general', '')
         }}
       />
       <RailMenuItem

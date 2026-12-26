@@ -855,15 +855,24 @@ internal fun RecipientChipFace(
     val (name, email) = remember(recipient) { parseEmailRecipient(recipient) }
     val displayName = if (name.isNotEmpty()) name else email
     val initials = if (displayName.isNotEmpty()) displayName.take(1).uppercase() else "?"
+    // No address at all, which most servers refuse.
+    val incomplete = "@" !in email
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         border =
             androidx.compose.foundation.BorderStroke(
                 1.dp,
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                if (incomplete) {
+                    MaterialTheme.colorScheme.error
+                } else if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                },
             ),
-        modifier = modifier.height(28.dp),
+        // Taller with large text.
+        modifier = modifier.heightIn(min = 28.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -887,7 +896,14 @@ internal fun RecipientChipFace(
             Text(
                 text = displayName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                color =
+                    if (incomplete) {
+                        MaterialTheme.colorScheme.error
+                    } else if (selected) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

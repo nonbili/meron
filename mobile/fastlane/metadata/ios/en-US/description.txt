@@ -6,10 +6,13 @@ ONE INBOX FOR YOUR ACCOUNTS
 Read mail from multiple accounts in one place or switch to an individual mailbox. Connect IMAP/SMTP accounts with OAuth sign-in where supported or automatic mailbox discovery.
 
 ORGANIZE EMAIL ON A KANBAN BOARD
-Arrange mail in columns by folder, tag or saved search. Use rules to tag, archive, move or forward messages automatically.
+Arrange mail in columns by folder, tag or saved search. Use rules to tag, archive, move or forward messages automatically. Send mail later, set reminders and mute conversations.
 
 READ AND REPLY LIKE A CONVERSATION
 Choose chat or traditional conversation layouts. Keep replies together in threaded conversations, write with rich-text formatting, and browse attachments in media galleries.
+
+CHAT IN THE SAME APP
+Sign in to your Telegram, Signal and Matrix accounts and keep those chats next to your email. Reply, react, send files and record voice messages. Signal chats are always end-to-end encrypted, and so are Matrix rooms with encryption turned on. Telegram cloud chats are not, and Telegram secret chats are not supported. You can also add chats to Kanban boards and smart folders. On iPhone and iPad, chats connect while Meron is open, and new chat messages do not send notifications.
 
 FOLLOW RSS AND ATOM FEEDS
 Read updates from your favorite blogs and publications in the same app as your email.

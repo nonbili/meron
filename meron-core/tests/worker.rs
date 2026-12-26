@@ -219,7 +219,6 @@ fn a_worker_refuses_what_the_server_manages() {
     writeln!(stdin, "{}", json!({ "bootstrap": {} })).unwrap();
     for (id, method) in [
         "account.connect",
-        "account.addRss",
         "account.remove",
         "account.setProxy",
         "account.setAliasSmtp",
@@ -246,8 +245,325 @@ fn a_worker_refuses_what_the_server_manages() {
         .iter()
         .filter(|line| line["error"]["message"] == "not available in a worker")
         .count();
-    assert_eq!(refused, 11, "{lines:?}");
+    assert_eq!(refused, 10, "{lines:?}");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A feed account is the user's own, in the worker's store: added, read, kept
+/// from one worker to the next, and removed there, unlike a mailbox.
+#[test]
+fn a_worker_keeps_feed_accounts() {
+    let dir = profile("feeds");
+    let bootstrap = || json!({ "accounts": [provided("mail", "Ada")], "secrets": { "mail": { "password": "pw" } } });
+    let feed = serve_feed();
+    let list = json!({ "id": 99, "method": "account.list", "params": {} });
+    let answer = |lines: &[Value], id: u64| {
+        lines
+            .iter()
+            .find(|line| line["id"] == id)
+            .unwrap_or_else(|| panic!("no answer to {id}: {lines:?}"))
+            .clone()
+    };
+
+    let lines = run_worker(
+        &dir,
+        bootstrap(),
+        &[json!({ "id": 1, "method": "account.addRSS", "params": {
+            "feed_url": feed, "display_name": "Harbour news",
+        } })],
+    );
+    let added = answer(&lines, 1);
+    let id = added["result"]["account"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{added}"))
+        .to_string();
+    assert!(id.starts_with("rss-"));
+
+    let lines = run_worker(
+        &dir,
+        bootstrap(),
+        &[
+            json!({ "id": 1, "method": "mail.threadList", "params": { "account_id": id, "folder_id": "inbox" } }),
+            json!({ "id": 2, "method": "rss.exportOpml", "params": { "account": id } }),
+            json!({ "id": 3, "method": "account.setRSSSyncInterval", "params": { "id": id, "minutes": 60 } }),
+            json!({ "id": 4, "method": "mail.sync", "params": { "account_id": id } }),
+            // A mailbox is the server's, whatever else the request names.
+            json!({ "id": 5, "method": "account.remove", "params": { "account": "mail", "id": id } }),
+            json!({ "id": 6, "method": "account.remove", "params": { "id": "mail" } }),
+            list.clone(),
+        ],
+    );
+    assert!(answer(&lines, 1).to_string().contains("Tide tables"));
+    assert!(
+        answer(&lines, 2)["result"]["opml"]
+            .as_str()
+            .unwrap()
+            .contains(&feed)
+    );
+    assert!(answer(&lines, 3)["error"].is_null(), "{lines:?}");
+    assert_eq!(answer(&lines, 4)["result"]["ok"], true);
+    // The refresh it started finishes before the worker does.
+    assert!(event(&lines, "mail.synced").is_some(), "{lines:?}");
+    for refused in [5, 6] {
+        assert_eq!(
+            answer(&lines, refused)["error"]["message"],
+            "not available in a worker"
+        );
+    }
+    assert_eq!(listed(&lines).len(), 2);
+
+    run_worker(
+        &dir,
+        bootstrap(),
+        &[json!({ "id": 1, "method": "account.remove", "params": { "id": id } })],
+    );
+    let lines = run_worker(&dir, bootstrap(), &[list]);
+    assert_eq!(listed(&lines).len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The server has a worker fetch the feeds due, which needs no mailbox's
+/// secrets, and learns when the next are.
+#[test]
+fn a_worker_fetches_the_feeds_due() {
+    let dir = profile("feeds-due");
+    let bootstrap = || json!({ "accounts": [provided("mail", "Ada")] });
+    let run = json!({ "id": 9, "method": "worker.feedsRun", "params": {} });
+    let next = |lines: &[Value]| {
+        lines
+            .iter()
+            .find(|line| line["id"] == 9)
+            .map(|line| line["result"]["next"].clone())
+            .unwrap_or_else(|| panic!("{lines:?}"))
+    };
+    // No feeds: never.
+    assert!(next(&run_worker(&dir, bootstrap(), std::slice::from_ref(&run))).is_null());
+
+    let feed = serve_feed();
+    let lines = run_worker(
+        &dir,
+        bootstrap(),
+        &[json!({ "id": 1, "method": "account.addRSS", "params": { "feed_url": feed } })],
+    );
+    let id = lines
+        .iter()
+        .find_map(|line| line["result"]["account"]["id"].as_str())
+        .unwrap_or_else(|| panic!("{lines:?}"))
+        .to_string();
+    // Just fetched as it was added.
+    let lines = run_worker(&dir, bootstrap(), std::slice::from_ref(&run));
+    assert!(
+        lines
+            .iter()
+            .any(|line| line["result"]["accounts"] == json!([id])),
+        "{lines:?}"
+    );
+    assert!(next(&lines).as_i64().unwrap() > meron_core::store::now_unix() + 3000);
+    assert!(event(&lines, "mail.synced").is_none(), "{lines:?}");
+
+    // One imported was never fetched: due at once.
+    let opml = format!(
+        r#"<opml version="2.0"><body><outline type="rss" text="Log" xmlUrl="{feed}?log"/></body></opml>"#
+    );
+    run_worker(
+        &dir,
+        bootstrap(),
+        &[
+            json!({ "id": 1, "method": "rss.importOpml", "params": { "account": id, "opml": opml } }),
+        ],
+    );
+    let lines = run_worker(&dir, bootstrap(), &[run]);
+    let new = event(&lines, "mail.newMessages").unwrap_or_else(|| panic!("{lines:?}"));
+    assert_eq!(new["detail"]["account"], id.as_str());
+    assert_eq!(
+        new["detail"]["messages"][0]["subject"],
+        "High water at noon"
+    );
+    assert!(next(&lines).as_i64().unwrap() > meron_core::store::now_unix() + 3000);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A refresh the user asks for while the feeds due are being fetched isn't lost
+/// to that run, which leaves the others alone.
+#[test]
+fn a_refresh_during_a_feeds_run_follows_it() {
+    use std::io::Read;
+    const FEED: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel>
+<title>Tide tables</title><item><title>High water</title><guid>tide-1</guid></item></channel></rss>"#;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let feed = format!("http://{}", listener.local_addr().unwrap());
+    let (asked, asks) = std::sync::mpsc::channel::<String>();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = [0u8; 2048];
+            let read = stream.read(&mut request).unwrap_or(0);
+            let line = String::from_utf8_lossy(&request[..read]);
+            let path = line.split(' ').nth(1).unwrap_or_default().to_string();
+            let slow = path == "/slow";
+            let _ = asked.send(path);
+            if slow {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{FEED}",
+                FEED.len()
+            );
+        }
+    });
+    let wait = std::time::Duration::from_secs(20);
+
+    let dir = profile("feeds-refresh");
+    let lines = run_worker(
+        &dir,
+        json!({}),
+        &[
+            json!({ "id": 1, "method": "account.addRSS", "params": { "feed_url": format!("{feed}/other") } }),
+        ],
+    );
+    let id = lines
+        .iter()
+        .find_map(|line| line["result"]["account"]["id"].as_str())
+        .unwrap_or_else(|| panic!("{lines:?}"))
+        .to_string();
+    let opml = format!(
+        r#"<opml version="2.0"><body><outline type="rss" text="Slow" xmlUrl="{feed}/slow"/></body></opml>"#
+    );
+    run_worker(
+        &dir,
+        json!({}),
+        &[
+            json!({ "id": 1, "method": "rss.importOpml", "params": { "account": id, "opml": opml } }),
+        ],
+    );
+    while asks.try_recv().is_ok() {}
+
+    let mut child = worker(&dir, true);
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "bootstrap": {} })).unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({ "id": 1, "method": "worker.feedsRun", "params": {} })
+    )
+    .unwrap();
+    // Only the feed never fetched is due.
+    assert_eq!(asks.recv_timeout(wait).unwrap(), "/slow");
+    writeln!(
+        stdin,
+        "{}",
+        json!({ "id": 2, "method": "mail.sync", "params": { "account_id": id } })
+    )
+    .unwrap();
+    while asks.recv_timeout(wait).expect("the refresh was dropped") != "/other" {}
+    drop(stdin);
+    output(child);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What one feed brings is announced while a slow one after it is still being
+/// fetched: a worker killed then has told of all it stored.
+#[test]
+fn new_items_are_announced_while_other_feeds_are_slow() {
+    use std::io::{BufRead, BufReader, Read};
+    const FEED: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel>
+<title>Tide tables</title><item><title>High water</title><guid>tide-1</guid></item></channel></rss>"#;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let feed = format!("http://{}", listener.local_addr().unwrap());
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let released = std::sync::Arc::new(std::sync::Mutex::new(released));
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let released = released.clone();
+            std::thread::spawn(move || {
+                let mut request = [0u8; 2048];
+                let read = stream.read(&mut request).unwrap_or(0);
+                if String::from_utf8_lossy(&request[..read]).starts_with("GET /b") {
+                    let _ = released
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(18));
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{FEED}",
+                    FEED.len()
+                );
+            });
+        }
+    });
+    let dir = profile("feeds-slow");
+    let lines = run_worker(
+        &dir,
+        json!({}),
+        &[
+            json!({ "id": 1, "method": "account.addRSS", "params": { "feed_url": format!("{feed}/first") } }),
+        ],
+    );
+    let id = lines
+        .iter()
+        .find_map(|line| line["result"]["account"]["id"].as_str())
+        .unwrap_or_else(|| panic!("{lines:?}"))
+        .to_string();
+    let opml = format!(
+        r#"<opml version="2.0"><body><outline type="rss" text="A" xmlUrl="{feed}/a"/><outline type="rss" text="B" xmlUrl="{feed}/b"/></body></opml>"#
+    );
+    run_worker(
+        &dir,
+        json!({}),
+        &[
+            json!({ "id": 1, "method": "rss.importOpml", "params": { "account": id, "opml": opml } }),
+        ],
+    );
+    let mut child = worker(&dir, true);
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{}", json!({ "bootstrap": {} })).unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({ "id": 1, "method": "worker.feedsRun", "params": {} })
+    )
+    .unwrap();
+    let (mut batches, mut synced) = (0, 0);
+    for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+        let line: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        if line["event"] == "mail.newMessages" {
+            batches += 1;
+            assert_eq!(line["detail"]["count"], 1, "{line}");
+            let _ = release.send(());
+        }
+        synced += usize::from(line["event"] == "mail.synced");
+        if line["id"] == 1 {
+            break;
+        }
+    }
+    // The last batch says the sync ended.
+    assert_eq!((batches, synced), (2, 0));
+    drop(stdin);
+    let _ = child.wait();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A feed on this machine, for as long as the test runs.
+fn serve_feed() -> String {
+    use std::io::Read;
+    const FEED: &str = r#"<?xml version="1.0"?><rss version="2.0"><channel>
+<title>Tide tables</title><link>https://example.com</link>
+<item><title>High water at noon</title><guid>tide-1</guid><description>Springs.</description></item>
+</channel></rss>"#;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let _ = stream.read(&mut [0u8; 2048]);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/rss+xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{FEED}",
+                FEED.len()
+            );
+        }
+    });
+    format!("http://{addr}/feed.xml")
 }
 
 /// Mail to send later stays from one worker to the next, which says when it is

@@ -26,6 +26,8 @@ internal fun AddAccountRouteContent(
             // Reconnect pre-fills the address of an account core can no
             // longer sign in to; any other address is a new account.
             reconnecting = coreAccounts.any { it.needsReconnect && it.email.equals(email.trim(), ignoreCase = true) },
+            signingInAgain = chatSigningInAgain,
+            mailServersFixed = mailServersFixed,
             displayName = displayName,
             onDisplayNameChange = { displayName = it },
             senderName = senderName,
@@ -33,7 +35,10 @@ internal fun AddAccountRouteContent(
             email = email,
             onEmailChange = { email = it },
             username = username,
-            onUsernameChange = { username = it },
+            onUsernameChange = {
+                username = it
+                usernameTouched = it.isNotBlank()
+            },
             password = password,
             onPasswordChange = { password = it },
             host = host,
@@ -96,7 +101,7 @@ internal fun AddAccountRouteContent(
             onRssDisplayNameChange = { rssDisplayName = it },
             rssAccountAdding = rssAccountAdding,
             onAddRss = ::addRssAccount,
-            chatPanel = if (chats.services.isEmpty()) null else ({ ChatSignInPanel(state) }),
+            chatPanel = if (chats.services.isEmpty()) null else ({ shown -> ChatSignInPanel(state, shown) }),
         )
     }
 }

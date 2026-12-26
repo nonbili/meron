@@ -121,6 +121,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -377,7 +379,7 @@ private fun KanbanSearchScopeChip(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // Whose folder it is, since a board can hold the same folder of several accounts.
-        AccountBadgeAvatar(columnAvatarLabel(column, accounts), columnAvatarUrl(column, accounts), 16.dp, columnAvatarFallbackIcon(column, accounts))
+        ColumnAvatar(column, accounts, 16.dp)
         if (showName) {
             Text(
                 searchScopeTitle(column, accounts, foldersByAccount),
@@ -434,6 +436,8 @@ internal fun KanbanScreen(
     onAddColumn: () -> Unit,
     showSenderImages: Boolean,
     kanbanColumnWidth: Dp,
+    onOpenChat: (ChatRef) -> Unit,
+    onChatDialog: (ChatDialog) -> Unit,
 ) {
     if (accountsLoading) {
         LoadingState(tr("mobile.status.loadingAccounts"))
@@ -450,7 +454,10 @@ internal fun KanbanScreen(
         return
     }
     val boardColumns = board?.columns.orEmpty()
-    var minimizedColumns by remember(board?.id) { mutableStateOf(emptySet<String>()) }
+    // Kept while a chat opened from the board covers it.
+    var minimizedColumns by rememberSaveable(board?.id, stateSaver = listSaver(save = { it.toList() }, restore = { it.toSet() })) {
+        mutableStateOf(emptySet<String>())
+    }
     val holdSlop = with(LocalDensity.current) { 12.dp.toPx() }
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnDropThreads by rememberUpdatedState(onDropThreads)
@@ -581,13 +588,37 @@ internal fun KanbanScreen(
                                 )
                         if (key in minimizedColumns) {
                             val state = columns[key] ?: KanbanColumnState()
+                            val chatUnread =
+                                LocalChats.current
+                                    ?.takeIf { isChatSource(column.accountId) }
+                                    ?.listedIn(listOf(column.accountId to column.folderId))
+                                    ?.sumOf { it.news }
+                                    ?.toInt()
                             KanbanMinimizedColumn(
                                 column = column,
                                 accounts = accounts,
                                 foldersByAccount = foldersByAccount,
-                                unread = kanbanColumnUnreadCount(column, state.unreadCount, state.threads),
+                                unread = chatUnread ?: kanbanColumnUnreadCount(column, state.unreadCount, state.threads),
                                 onRestore = { minimizedColumns = minimizedColumns - key },
                                 modifier = placement.then(pickUpColumn(key)),
+                            )
+                        } else if (isChatSource(column.accountId)) {
+                            ChatColumn(
+                                column = column,
+                                accounts = accounts,
+                                filter = filter,
+                                attachmentsOnly = attachmentsOnly,
+                                search = if (searchScope.ifBlank { "all" } == "all" || searchScope == key) search else "",
+                                width = kanbanColumnWidth,
+                                onOpen = onOpenChat,
+                                onDialog = onChatDialog,
+                                onSearch = { onSearchColumn(column) },
+                                onMinimize = { minimizedColumns = minimizedColumns + key },
+                                onRemove = { onRemoveColumn(column) },
+                                onMoveLeft = { onMoveColumn(column, -1) },
+                                onMoveRight = { onMoveColumn(column, 1) },
+                                modifier = placement,
+                                headerModifier = pickUpColumn(key),
                             )
                         } else {
                             KanbanColumn(
@@ -690,7 +721,8 @@ internal fun KanbanScreen(
             // Over the carried card, so the chip under the finger stays in sight.
             KanbanDropBar(
                 drag = cardDrag,
-                columns = boardColumns,
+                // Mail can't be moved to a chat.
+                columns = boardColumns.filterNot { isChatSource(it.accountId) },
                 accounts = accounts,
                 foldersByAccount = foldersByAccount,
                 modifier = Modifier.align(Alignment.TopCenter),
@@ -823,7 +855,7 @@ internal fun FilterModeButton(
 
 /** A column is a card that runs off the bottom of the screen, under the
  *  navigation bar, so only its top corners round. */
-private val KanbanColumnShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+internal val KanbanColumnShape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
 
 @Composable
 internal fun KanbanColumn(
@@ -1067,6 +1099,34 @@ internal fun KanbanColumn(
     }
 }
 
+/** A long press on a column's header carries it; a screen reader, which can't
+ *  drag, moves it a place at a time instead. */
+@Composable
+internal fun Modifier.columnMoveActions(
+    onMoveLeft: () -> Unit,
+    onMoveRight: () -> Unit,
+): Modifier {
+    val moveLeftLabel = tr("kanban.actions.moveColumnLeft")
+    val moveRightLabel = tr("kanban.actions.moveColumnRight")
+    // A right-to-left board puts the earlier columns on the right.
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val moveLeft = if (rtl) onMoveRight else onMoveLeft
+    val moveRight = if (rtl) onMoveLeft else onMoveRight
+    return semantics {
+        customActions =
+            listOf(
+                CustomAccessibilityAction(moveLeftLabel) {
+                    moveLeft()
+                    true
+                },
+                CustomAccessibilityAction(moveRightLabel) {
+                    moveRight()
+                    true
+                },
+            )
+    }
+}
+
 @Composable
 internal fun KanbanColumnHeader(
     column: KanbanColumnSpec,
@@ -1129,29 +1189,10 @@ internal fun KanbanColumnHeader(
     val renamableColumnFolder = deletableColumnFolder
     // Any single mail or feed account can gain a folder, which the column then shows.
     val newFolderAccount = account?.takeIf { column.accountId != UNIFIED_ACCOUNT_ID }
-    val moveLeftLabel = tr("kanban.actions.moveColumnLeft")
-    val moveRightLabel = tr("kanban.actions.moveColumnRight")
-    // A right-to-left board puts the earlier columns on the right.
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val moveLeft = if (rtl) onMoveRight else onMoveLeft
-    val moveRight = if (rtl) onMoveLeft else onMoveRight
     Row(
         modifier
-            // A long press on the header carries the column; a screen reader,
-            // which can't drag, moves it a place at a time instead.
-            .semantics {
-                customActions =
-                    listOf(
-                        CustomAccessibilityAction(moveLeftLabel) {
-                            moveLeft()
-                            true
-                        },
-                        CustomAccessibilityAction(moveRightLabel) {
-                            moveRight()
-                            true
-                        },
-                    )
-            }.fillMaxWidth()
+            .columnMoveActions(onMoveLeft, onMoveRight)
+            .fillMaxWidth()
             .height(48.dp)
             .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1302,7 +1343,7 @@ private fun KanbanColumnAvatar(
     accounts: List<AccountSummary>,
 ) {
     Box {
-        AccountBadgeAvatar(columnAvatarLabel(column, accounts), columnAvatarUrl(column, accounts), 26.dp, columnAvatarFallbackIcon(column, accounts))
+        ColumnAvatar(column, accounts, 26.dp)
         if (column.query.isNotBlank()) {
             Box(
                 Modifier
@@ -1485,6 +1526,7 @@ internal fun KanbanColumnDialog(
     accounts: List<AccountSummary>,
     board: KanbanBoardSpec?,
     foldersByAccount: Map<String, List<FolderSummary>>,
+    chats: ChatsState,
     onApply: (List<KanbanColumnSpec>) -> Unit,
     onCreateFolder: (AccountSummary) -> Unit,
     onDismiss: () -> Unit,
@@ -1608,6 +1650,17 @@ internal fun KanbanColumnDialog(
                         }
                     }
                 }
+                chats.accounts.forEach { account ->
+                    chatSourceRows(
+                        chats = chats,
+                        account = account,
+                        single = emptyList(),
+                        collapsed = collapsedAccounts[chatSourceAccount(account.id)] == true,
+                        onCollapse = { collapsedAccounts[chatSourceAccount(account.id)] = it },
+                        isSelected = { selected.contains(kanbanColumnKey(KanbanColumnSpec(chatSourceAccount(account.id), it))) },
+                        onToggle = { toggle(KanbanColumnSpec(chatSourceAccount(account.id), it)) },
+                    )
+                }
             }
         },
         confirmButton = {
@@ -1629,6 +1682,23 @@ internal fun AccountHeaderDialogRow(
     onClick: () -> Unit,
 ) {
     val label = account.displayName.ifBlank { account.email.ifBlank { account.id } }
+    AccountHeaderDialogRow(label, collapsed, onClick) {
+        AccountBadgeAvatar(
+            label = label,
+            avatarUrl = account.avatarUrl,
+            size = 22.dp,
+            fallbackIcon = accountAvatarFallbackIcon(account),
+        )
+    }
+}
+
+@Composable
+internal fun AccountHeaderDialogRow(
+    label: String,
+    collapsed: Boolean,
+    onClick: () -> Unit,
+    avatar: @Composable () -> Unit,
+) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -1644,12 +1714,7 @@ internal fun AccountHeaderDialogRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Spacer(Modifier.width(6.dp))
-        AccountBadgeAvatar(
-            label = label,
-            avatarUrl = account.avatarUrl,
-            size = 22.dp,
-            fallbackIcon = accountAvatarFallbackIcon(account),
-        )
+        avatar()
         Spacer(Modifier.width(9.dp))
         Text(
             label,

@@ -155,6 +155,9 @@ pub(crate) fn alias_smtp_creds(
     creds.smtp_tls = smtp.security == "tls";
     creds.smtp_starttls = smtp.security == "starttls";
     creds.smtp_cert_pin = None;
+    // Nor the one accepted for the account's IMAP server, which would count for
+    // a submission server of the same name (`Creds::smtp_pin`).
+    creds.cert_pin = None;
     creds.user = smtp.user.clone();
     creds.password = password;
     creds.auth_type = "password".to_string();
@@ -519,6 +522,77 @@ pub async fn save_draft(engine: &Arc<Engine>, p: &Value) -> Result<()> {
     Ok(())
 }
 
+/// The most the files of a draft may take together once files are added to
+/// those it has, so that adding can't grow it without end.
+const MAX_KEPT_ATTACHMENTS: u64 = 64 << 20;
+
+/// How long reading the replaced draft may take.
+const KEPT_DRAFT_BUDGET: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Saves that read what they replace, one at a time: of two for one draft at
+/// once, the later would otherwise miss the files the earlier added.
+static KEEPING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// [`save_draft`] with the files of the saved draft it replaces put before
+/// those in `p`. A draft whose files can't be read is left as it is.
+pub async fn save_draft_keeping_attachments(engine: &Arc<Engine>, p: &mut Value) -> Result<()> {
+    let _turn = KEEPING.lock().await;
+    let account = req_str(p, "account")?;
+    let draft_id = req_str(p, "draft_id").unwrap_or_default();
+    if let Some(raw) = saved_draft(engine, &account, &draft_id).await? {
+        let kept = crate::parse::draft_files(&raw, &openpgp::keyring::current())
+            .context("can't keep the files of this draft")?;
+        drop(raw);
+        keep_files(p, kept)?;
+    }
+    save_draft(engine, p).await
+}
+
+/// The draft `draft_id` as it is in Drafts now; none when it isn't there.
+async fn saved_draft(
+    engine: &Arc<Engine>,
+    account: &str,
+    draft_id: &str,
+) -> Result<Option<Vec<u8>>> {
+    if draft_id.trim().is_empty() {
+        return Ok(None);
+    }
+    engine
+        .with_transfer_session(account, KEPT_DRAFT_BUDGET, |session| {
+            let draft_id = draft_id.to_owned();
+            Box::pin(async move {
+                let drafts = imap::find_drafts_folder(session)
+                    .await?
+                    .context("no Drafts folder found")?;
+                imap::fetch_draft(session, &drafts, &draft_id).await
+            })
+        })
+        .await
+}
+
+/// Put the replaced draft's files before those in `p`, and keep the draft
+/// encrypted if it was, unless the caller switched that off.
+fn keep_files(p: &mut Value, kept: crate::parse::DraftFiles) -> Result<()> {
+    let added = opt_attachments(p)?;
+    if !added.is_empty() && !kept.files.is_empty() {
+        let mut total = 0;
+        for file in kept.files.iter().chain(&added) {
+            total += file.size()?;
+        }
+        anyhow::ensure!(
+            total <= MAX_KEPT_ATTACHMENTS,
+            "the draft's files would be larger than {} MB together",
+            MAX_KEPT_ATTACHMENTS >> 20
+        );
+    }
+    let files: Vec<_> = kept.files.into_iter().chain(added).collect();
+    p["attachments"] = serde_json::to_value(files)?;
+    if kept.encrypted && !p.get("plain").and_then(Value::as_bool).unwrap_or(false) {
+        p["encrypt"] = Value::Bool(true);
+    }
+    Ok(())
+}
+
 /// The draft `p` describes, with `attachments`, as it is kept in Drafts, sent
 /// from an address of the account `creds` sign in to: built with its sign
 /// switch, and encrypted to the account's own key when it is an encrypted
@@ -644,6 +718,62 @@ pub async fn discard_draft(
         )?;
     }
     Ok(deleted)
+}
+
+#[cfg(test)]
+mod kept_file_tests {
+    use super::*;
+    use crate::parse::DraftFiles;
+    use serde_json::json;
+
+    fn file(filename: &str, size: usize) -> smtp::AttachmentInput {
+        smtp::AttachmentInput {
+            filename: filename.into(),
+            data: "A".repeat(size / 3 * 4),
+            ..Default::default()
+        }
+    }
+
+    fn names(p: &Value) -> Vec<&str> {
+        let files = p["attachments"].as_array().unwrap();
+        files
+            .iter()
+            .map(|f| f["filename"].as_str().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn kept_files_come_first_and_an_encrypted_draft_stays_so() {
+        let kept = |encrypted| DraftFiles {
+            files: vec![file("old.pdf", 3)],
+            encrypted,
+        };
+        let mut p = json!({ "attachments": [{ "filename": "new.pdf", "mime": "", "data": "" }] });
+        keep_files(&mut p, kept(false)).unwrap();
+        assert_eq!(names(&p), ["old.pdf", "new.pdf"]);
+        assert!(p.get("encrypt").is_none());
+
+        let mut p = json!({ "attachments": null });
+        keep_files(&mut p, kept(true)).unwrap();
+        assert_eq!(names(&p), ["old.pdf"]);
+        assert_eq!(p["encrypt"], true);
+
+        let mut p = json!({ "plain": true });
+        keep_files(&mut p, kept(true)).unwrap();
+        assert!(p.get("encrypt").is_none());
+    }
+
+    #[test]
+    fn files_are_added_up_to_a_limit_but_a_larger_draft_keeps_its_own() {
+        let large = || DraftFiles {
+            files: vec![file("large.zip", MAX_KEPT_ATTACHMENTS as usize + 3)],
+            encrypted: false,
+        };
+        keep_files(&mut json!({}), large()).unwrap();
+        let mut p = json!({ "attachments": [{ "filename": "new.pdf", "mime": "", "data": "" }] });
+        let err = keep_files(&mut p, large()).unwrap_err().to_string();
+        assert!(err.contains("64 MB"), "{err}");
+    }
 }
 
 #[cfg(test)]
@@ -779,7 +909,44 @@ mod alias_smtp_tests {
         assert!(out.smtp_tls && !out.smtp_starttls);
         assert_eq!((out.user.as_str(), out.password.as_str()), ("news", "pw"));
         assert_eq!(out.auth_type, "password");
-        assert!(out.access_token.is_none() && out.smtp_cert_pin.is_none());
+        assert!(out.access_token.is_none() && out.smtp_pin().is_none());
+    }
+
+    #[test]
+    fn a_certificate_accepted_for_imap_counts_for_smtp_on_the_same_host() {
+        let mut creds = imap::Creds {
+            host: "mail.example".into(),
+            port: 993,
+            user: "a".into(),
+            password: String::new(),
+            tls: true,
+            starttls: false,
+            smtp_host: "Mail.example".into(),
+            smtp_port: 465,
+            smtp_tls: true,
+            smtp_starttls: false,
+            auth_type: "password".into(),
+            access_token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            oauth_client_id: String::new(),
+            oauth_client_secret: String::new(),
+            oauth_token_url: String::new(),
+            oauth_scope: String::new(),
+            proxy: crate::proxy::ProxyChoice::Direct,
+            cert_pin: None,
+            smtp_cert_pin: None,
+            rejected_grant: None,
+        };
+        assert_eq!(creds.smtp_pin(), None);
+        creds.cert_pin = Some("imap".into());
+        assert_eq!(creds.smtp_pin(), Some("imap"));
+        // Its own comes first, and another host's certificate says nothing.
+        creds.smtp_cert_pin = Some("smtp".into());
+        assert_eq!(creds.smtp_pin(), Some("smtp"));
+        creds.smtp_cert_pin = None;
+        creds.smtp_host = "smtp.example".into();
+        assert_eq!(creds.smtp_pin(), None);
     }
 }
 

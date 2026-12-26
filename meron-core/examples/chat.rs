@@ -336,11 +336,11 @@ impl Client {
                     "qr" => AuthInput::Qr,
                     phone => AuthInput::Phone(phone.into()),
                 },
-                AuthStep::Code { hint } if hint == "recovery" => {
+                AuthStep::Code { hint, .. } if hint == "recovery" => {
                     println!("recovery key (empty to go on without)");
                     AuthInput::Code(self.input.next_line().await?.unwrap_or_default())
                 }
-                AuthStep::Code { hint } => {
+                AuthStep::Code { hint, .. } => {
                     AuthInput::Code(self.ask(&format!("code sent by {hint}")).await?)
                 }
                 AuthStep::Password { hint, .. } => {

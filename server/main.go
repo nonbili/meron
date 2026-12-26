@@ -81,6 +81,7 @@ func main() {
 	sweepMCP := func() {
 		if gateway.mcp != nil {
 			gateway.mcp.sessions.sweep()
+			gateway.sweepUploads()
 		}
 	}
 	sweepMCP()
@@ -133,6 +134,7 @@ func main() {
 	}()
 	go gateway.runOutbox(ctx)
 	go gateway.runReminders(ctx)
+	go gateway.runFeeds(ctx)
 	if gateway.chats != nil {
 		go gateway.chats.Run(ctx)
 	}

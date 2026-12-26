@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -32,9 +34,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val POLL_MS = 1_000L
-
-/** The chat page among those for adding an account (`addSection`). */
-internal const val CHAT_SECTION = 2
 
 /** A server keeps chats only where its administrator offers it. */
 internal val MeronMobileState.chatsAvailable get() = core.remote == null || serverChatsOffered
@@ -69,6 +68,18 @@ private val ChatSignInStep.field: SignInField?
             else -> null
         }
 
+/** What a chat service's names for the failures people meet at signing in mean. */
+private val SIGN_IN_FAILURES =
+    listOf(
+        "CODE_EXPIRED" to "chats.codeExpired",
+        "SEND_CODE_UNAVAILABLE" to "chats.noOtherCode",
+        "FLOOD" to "chats.tooManyTries",
+        "NUMBER_BANNED" to "chats.numberBanned",
+    )
+
+/** The catalog key that says in plain words what a failure at signing in means. */
+internal fun signInFailureKey(message: String): String? = SIGN_IN_FAILURES.firstOrNull { (name, _) -> name in message }?.second ?: plainReasonKey(message)
+
 /** One attempt to sign in to an account on [service]. */
 internal class ChatSignIn(
     private val chats: ChatsState,
@@ -87,6 +98,19 @@ internal class ChatSignIn(
         private set
     var busy by mutableStateOf(false)
         private set
+
+    /** Whether what comes next is waited for in place of the step: another way
+     *  to sign in was picked, or all is answered and the chats are read. */
+    var switching by mutableStateOf(false)
+        private set
+
+    /** Whether the step follows an answer, so its field is typed in next. */
+    var answered by mutableStateOf(false)
+        private set
+
+    /** Counts the steps, as one can be the same as the last. */
+    var steps by mutableStateOf(0)
+        private set
     private var attempt = ""
     private var closed = false
 
@@ -97,11 +121,19 @@ internal class ChatSignIn(
     private suspend fun advance(next: ChatSignInStep) {
         if (next.kind == "done") {
             attempt = ""
+            switching = true
             onDone(next.attempt)
             return
         }
         attempt = next.attempt
         step = next
+        steps++
+    }
+
+    private fun fail(failure: Exception) {
+        val message = failure.message.orEmpty()
+        error = signInFailureKey(message)?.let(chats::phrase) ?: message
+        broken = true
     }
 
     fun start() {
@@ -113,8 +145,7 @@ internal class ChatSignIn(
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                error = failure.message.orEmpty()
-                broken = true
+                fail(failure)
             }
         }
     }
@@ -134,8 +165,8 @@ internal class ChatSignIn(
             throw failure
         } catch (failure: Exception) {
             if (closed || step !== from || busy) return
-            error = failure.message.orEmpty()
-            broken = true
+            switching = false
+            fail(failure)
         }
     }
 
@@ -147,6 +178,7 @@ internal class ChatSignIn(
         if (busy) return
         val from = attempt
         busy = true
+        switching = input == "qr" || input == "browser"
         error = ""
         broken = false
         scope.launch {
@@ -154,19 +186,20 @@ internal class ChatSignIn(
                 val next = chats.signIn(input, attempt = from, value = typed)
                 // Left meanwhile, though the account is there if that was all.
                 if (closed && next.kind != "done") return@launch
-                if (next.kind == current.kind && next.field == current.field) {
+                if (input != "resend" && next.kind == current.kind && next.field == current.field) {
                     error = chats.words(next.field?.wrong ?: "unsupportedStep")
                 } else {
                     value = ""
+                    answered = true
                 }
                 advance(next)
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: Exception) {
-                error = failure.message.orEmpty()
-                broken = true
+                fail(failure)
             } finally {
                 busy = false
+                switching = false
             }
         }
     }
@@ -178,30 +211,55 @@ internal class ChatSignIn(
     }
 }
 
-/** Open the page that signs in to a chat account. */
-internal fun MeronMobileState.openChatSignIn(service: String) {
-    chatSignInService = service
-    addSection = CHAT_SECTION
-    previousTopScreen = Screen.Chats
+/** Open the page that adds an account. A chat service picked there earlier is
+ *  forgotten, as its page starts to sign in to it; one given in [chatService]
+ *  is to be signed in to again. */
+internal fun MeronMobileState.showAddAccount(
+    section: AddAccountSection,
+    chatService: String = "",
+) {
+    chatSignInService = chatService
+    chatSigningInAgain = chatService.isNotEmpty()
+    addSection = section
     screen = Screen.AddAccount
+}
+
+/** Open the page that signs in again to a chat account on [service], or with
+ *  an empty one adds an account. */
+internal fun MeronMobileState.openChatSignIn(service: String) {
+    previousTopScreen = screen
+    showAddAccount(AddAccountSection.Chat, service)
 }
 
 /** The add-account page for chats: a service, and then its questions. */
 @Composable
-internal fun ChatSignInPanel(state: MeronMobileState) {
+internal fun ChatSignInPanel(
+    state: MeronMobileState,
+    shown: Boolean,
+) {
     val chats = state.chats
     var round by remember { mutableStateOf(0) }
     val service = state.chatSignInService
     SetupCard(title = "") {
-        Text(chatText("pickService"), style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            chats.services.forEach { one ->
-                FilterChip(
-                    selected = one == service,
-                    onClick = { state.chatSignInService = one },
-                    label = { Text(serviceName(one)) },
-                    leadingIcon = { ServiceIcon(one, 18.dp) },
-                )
+        if (state.chatSigningInAgain) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ServiceIcon(service, 24.dp)
+                Text(serviceName(service), style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Text(chatText("pickService"), style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                chats.services.forEach { one ->
+                    FilterChip(
+                        selected = one == service,
+                        onClick = { state.chatSignInService = one },
+                        label = { Text(serviceName(one)) },
+                        leadingIcon = { ServiceIcon(one, 18.dp) },
+                    )
+                }
             }
         }
         if (service in chats.services) {
@@ -230,7 +288,7 @@ internal fun ChatSignInPanel(state: MeronMobileState) {
                     signIn.start()
                     onDispose { signIn.close() }
                 }
-                SignInSteps(state, signIn) { round++ }
+                SignInSteps(state, signIn, shown) { round++ }
             }
         }
     }
@@ -291,6 +349,7 @@ private fun SignInNote(
 private fun SignInSteps(
     state: MeronMobileState,
     signIn: ChatSignIn,
+    shown: Boolean,
     onAgain: () -> Unit,
 ) {
     val step = signIn.step
@@ -306,21 +365,27 @@ private fun SignInSteps(
     LaunchedEffect(page) { if (page.isNotEmpty()) state.services.openUrl(page) }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (signIn.switching || (step == null && signIn.error.isEmpty())) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            Text(
+                chatText("connecting", "service" to serviceName(signIn.service)),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            return@Column
+        }
         when {
-            step == null -> {
-                if (signIn.error.isEmpty()) {
-                    CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    Text(
-                        chatText("connecting", "service" to serviceName(signIn.service)),
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.align(Alignment.CenterHorizontally),
-                    )
-                }
-            }
+            step == null -> {}
 
             step.kind == "qr" -> {
                 Text(chatText(if (signIn.service == "signal") "qrSignal" else "qrTelegram"), style = MaterialTheme.typography.bodyMedium)
                 Box(Modifier.align(Alignment.CenterHorizontally)) { SyncQrImage(step.detail, chatText("useQr")) }
+                // Opening it as a link is no way around: Telegram refuses that.
+                Text(
+                    chatText("qrSameDevice", "service" to serviceName(signIn.service)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
 
             field == null -> {
@@ -333,6 +398,11 @@ private fun SignInSteps(
         }
         if (step != null && field != null) {
             SignInNote(signIn, step)
+            val submit = {
+                if (!signIn.busy && signIn.value.isNotBlank()) {
+                    signIn.answer(if (step.kind == "browser") "callback" else step.kind, signIn.value)
+                }
+            }
             key(field) {
                 SetupField(
                     signIn.value,
@@ -341,16 +411,44 @@ private fun SignInSteps(
                     isPassword = field.secret,
                     keyboardType = field.keyboard,
                     verbatim = true,
+                    readOnly = signIn.busy,
+                    // Not from another tab, whose field may be typed in.
+                    autoFocus = shown && signIn.answered,
+                    onSubmit = submit,
                 )
             }
             Button(
-                onClick = { signIn.answer(if (step.kind == "browser") "callback" else step.kind, signIn.value) },
+                onClick = submit,
                 enabled = !signIn.busy && signIn.value.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(chatText("next")) }
+            ) {
+                if (signIn.busy) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(chatText("next"))
+                }
+            }
         }
         ChatProblem(signIn.error)
         SignInOthers(signIn, step, field, onAgain)
+    }
+}
+
+/** Asks for another code, once the service would send one. */
+@Composable
+private fun ResendButton(
+    signIn: ChatSignIn,
+    after: Long,
+) {
+    var left by remember(signIn.steps) { mutableStateOf(after) }
+    LaunchedEffect(signIn.steps) {
+        while (left > 0) {
+            delay(1_000)
+            left--
+        }
+    }
+    TextButton(onClick = { signIn.answer("resend", "") }, enabled = !signIn.busy && left <= 0) {
+        Text(if (left > 0) chatText("resendCodeIn", "seconds" to left) else chatText("resendCode"))
     }
 }
 
@@ -369,6 +467,7 @@ private fun SignInOthers(
         if (step?.browser == true) {
             TextButton(onClick = { signIn.answer("browser", "") }, enabled = !signIn.busy) { Text(chatText("useBrowser")) }
         }
+        step?.resendAfter?.let { ResendButton(signIn, it) }
         if (step?.kind == "phone") {
             TextButton(onClick = { signIn.answer("qr", "") }, enabled = !signIn.busy) { Text(chatText("useQr")) }
         }

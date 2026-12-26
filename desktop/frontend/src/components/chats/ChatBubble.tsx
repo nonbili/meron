@@ -1,3 +1,4 @@
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import {
   AlertCircle,
   Check,
@@ -38,7 +39,7 @@ export const messageText = (message: ChatMessage) => message.runs.map((run) => r
 export const maskedText = (message: ChatMessage) =>
   message.runs.map(({ text, styles }) => (styles.includes('spoiler') ? text.replace(/\S/gu, '▒') : text)).join('')
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), clockOptions())
 
 function StateMark({ message }: { message: ChatMessage }) {
   const label = useChatLabels()
@@ -102,7 +103,8 @@ export function ChatBubble({
   const showsSender = !message.outgoing && chat.kind === 'group'
   const sent = message.state === 'ok'
   const stuck = message.state === 'failed' || message.state === 'uncertain'
-  const canDelete = message.outgoing ? chat.can_delete : chat.can_delete_others
+  const inTime = (until: number | null) => until === null || Date.now() < until
+  const canDelete = message.outgoing ? chat.can_delete && inTime(message.delete_until) : chat.can_delete_others
   const react = (key: string, added: boolean) => void chatCommand('chat.react', { ...ids, key, added })
   const mine = new Set(message.reactions.filter((reaction) => reaction.mine).map((reaction) => reaction.key))
 
@@ -245,7 +247,10 @@ export function ChatBubble({
         )}
         <div className="flex items-center justify-end gap-1 text-[0.625rem] text-secondary">
           {message.edited && <span>{label('edited')}</span>}
-          <time dateTime={new Date(message.date).toISOString()} title={new Date(message.date).toLocaleString()}>
+          <time
+            dateTime={new Date(message.date).toISOString()}
+            title={new Date(message.date).toLocaleString(dateLocale())}
+          >
             {time(message.date)}
           </time>
           <StateMark message={message} />
@@ -384,6 +389,7 @@ export function ChatBubble({
           {chat.can_edit &&
             message.outgoing &&
             !message.forwarded &&
+            inTime(message.edit_until) &&
             sent &&
             text &&
             item(Pencil, label('edit'), onEdit)}

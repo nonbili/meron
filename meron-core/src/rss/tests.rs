@@ -998,6 +998,17 @@ fn remove_feed_deletes_subscription_and_items() {
 fn remove_feed_rejects_invalid_thread_id() {
     let conn = rss_conn_with_feed("rss-acct", "feed-1");
     assert!(remove_feed(&conn, "garbage").is_err());
+    // A folder that is no feed's keeps its messages.
+    insert_item(&conn, "mail", "INBOX", "kept", 100);
+    remove_feed(&conn, "mail#rss#INBOX").unwrap();
+    let kept: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE account = 'mail'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(kept, 1);
 }
 
 // ---- OPML export round-trips with import --------------------------------
@@ -1129,6 +1140,113 @@ fn mime_guesses_from_extension() {
     assert_eq!(image_mime("https://x/a.bin"), "image/jpeg"); // default
     assert_eq!(video_mime("https://x/a.webm"), "video/webm");
     assert_eq!(video_mime("https://x/a"), "video/mp4"); // default
+}
+
+#[test]
+fn feeds_left_longest_are_fetched_first() {
+    let conn = rss_conn_with_feed("rss-a", "feed-1");
+    for (id, title, tried_at) in [("feed-2", "Aardvark", 300), ("feed-3", "Zebra", 100)] {
+        conn.execute(
+            "INSERT INTO subscriptions(id, account, url, title, feed_title, enabled, last_sync_at)
+                 VALUES(?1, 'rss-a', 'https://example.com/' || ?1, ?2, ?2, 1, ?3)",
+            params![id, title, tried_at],
+        )
+        .unwrap();
+    }
+    conn.execute(
+        "UPDATE subscriptions SET last_sync_at = 200 WHERE id = 'feed-1'",
+        [],
+    )
+    .unwrap();
+    let order: Vec<String> = load_subscriptions(&conn, "rss-a")
+        .unwrap()
+        .into_iter()
+        .map(|sub| sub.id)
+        .collect();
+    assert_eq!(order, ["feed-3", "feed-1", "feed-2"]);
+}
+
+#[test]
+fn accounts_are_due_by_their_interval() {
+    let conn = rss_conn_with_feed("rss-a", "feed-1");
+    let now = 1_000_000;
+    // Never tried: at once.
+    let due = accounts_due(&conn, now).unwrap();
+    assert!(due.len() == 1 && due[0].1 <= now, "{due:?}");
+    let tried = |at: i64| {
+        conn.execute("UPDATE subscriptions SET last_sync_at = ?1", params![at])
+            .unwrap();
+    };
+    tried(now - 100);
+    // A new name isn't a try.
+    conn.execute("UPDATE subscriptions SET updated_at = ?1", params![now])
+        .unwrap();
+    assert_eq!(
+        accounts_due(&conn, now).unwrap(),
+        [("rss-a".to_string(), now - 100 + 3600)]
+    );
+    store::set_account_pref_u64(&conn, "rss-a", "rss_sync_interval_minutes", 5).unwrap();
+    assert_eq!(accounts_due(&conn, now).unwrap()[0].1, now - 100 + 300);
+    // The clock was set back since.
+    tried(now + 90_000);
+    assert!(accounts_due(&conn, now).unwrap()[0].1 <= now);
+    store::set_account_pref(&conn, "rss-a", "paused", true).unwrap();
+    assert!(accounts_due(&conn, now).unwrap().is_empty());
+}
+
+#[test]
+fn a_feed_that_fails_waits_for_its_interval() {
+    let conn = rss_conn_with_feed("rss-a", "feed-1");
+    // Nothing listens there.
+    conn.execute("UPDATE subscriptions SET url = 'http://127.0.0.1:9/'", [])
+        .unwrap();
+    let db = Mutex::new(conn);
+    let before = store::now_unix();
+    sync_account(&db, "rss-a").unwrap();
+    let due = accounts_due(&db.lock().unwrap(), store::now_unix()).unwrap();
+    assert!(due[0].1 >= before + 3600, "{due:?}");
+}
+
+#[test]
+fn only_feeds_due_are_fetched() {
+    let conn = rss_conn_with_feed("rss-a", "feed-1");
+    let url = serve_feed(
+        r#"<?xml version="1.0"?><rss version="2.0"><channel><title>Tides</title>
+<item><title>High water</title><guid>tide-1</guid></item></channel></rss>"#,
+    );
+    let now = store::now_unix();
+    // The first long due, the second soon enough to come along, the third not.
+    conn.execute(
+        "UPDATE subscriptions SET url = ?1 || '?1', updated_at = ?2, last_sync_at = ?2",
+        params![url, now - 4000],
+    )
+    .unwrap();
+    for (id, tried) in [("feed-2", now - 3000), ("feed-3", now - 600)] {
+        conn.execute(
+            "INSERT INTO subscriptions(id, account, url, title, enabled, updated_at, last_sync_at)
+                 VALUES(?1, 'rss-a', ?2 || '?' || ?1, ?1, 1, ?3, ?3)",
+            params![id, url, tried],
+        )
+        .unwrap();
+    }
+    let db = Mutex::new(conn);
+    let fetch = |until: Instant| {
+        let mut fetched: Vec<String> = Vec::new();
+        sync_due_feeds(&db, "rss-a", now, until, &mut |items| {
+            fetched.extend(items.into_iter().map(|item| item.subscription_id));
+        })
+        .unwrap();
+        fetched
+    };
+    // Out of time, all stay due.
+    assert!(fetch(Instant::now()).is_empty());
+    let mut fetched = fetch(Instant::now() + std::time::Duration::from_secs(60));
+    fetched.sort();
+    assert_eq!(fetched, ["feed-1", "feed-2"]);
+    assert_eq!(
+        accounts_due(&db.lock().unwrap(), now).unwrap()[0].1,
+        now - 600 + 3600
+    );
 }
 
 // ---- end-to-end feed fetch over a real HTTP server ----------------------
@@ -1688,6 +1806,8 @@ fn a_feed_list_page_lists_every_feed_whatever_its_limit() {
         filter: String::new(),
         attachments: false,
         before_cursor: None,
+        at_stored_end: false,
+        above_shown: 0,
         search_before_cursor: None,
         limit: 2,
     };

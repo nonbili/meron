@@ -40,7 +40,8 @@ internal fun OpenThreadPager(
     pull: PullToDismissState,
 ) {
     with(state) {
-        BackHandler(enabled = threadOpen, onBack = popAppBack)
+        // Still here while it fades out: a second Back then would leave the app.
+        BackHandler { if (threadOpen) popAppBack() }
         // Without a summary there is nothing to show and nothing to
         // load, so leave rather than sit on an endless spinner (the
         // thread was moved away, or the route was restored without it).

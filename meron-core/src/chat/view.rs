@@ -6,6 +6,7 @@ use anyhow::Result;
 use serde::Serialize;
 use std::collections::BTreeSet;
 
+use super::adapter::Offers;
 use super::markup;
 use super::model::*;
 use super::store::{
@@ -84,6 +85,9 @@ pub struct ChatSignInStep {
     /// Whether signing in on a web page is another way, for a `username` or
     /// `password`.
     pub browser: bool,
+    /// For a `code`: in how many seconds `resend` may ask for another. Null
+    /// where it can't.
+    pub resend_after: Option<u32>,
 }
 
 /// Whom to mention.
@@ -287,6 +291,13 @@ pub struct ChatMessage {
     pub forwarded_from: String,
     /// Whether `chat.forward` takes it.
     pub can_forward: bool,
+    /// When the service stops taking edits of it, in milliseconds, or null when
+    /// it never does. Whether it can be edited at all is up to
+    /// [`Chat::can_edit`].
+    pub edit_until: Option<i64>,
+    /// The same for deleting it for everyone, if it is this account's own: see
+    /// [`Chat::can_delete`].
+    pub delete_until: Option<i64>,
     pub reply_to: Option<ChatQuote>,
     pub reactions: Vec<ChatReaction>,
     /// The thread it is in, or else the one it began or would begin: what to
@@ -501,13 +512,18 @@ pub fn page(
     cursor: &str,
     limit: u32,
     now: i64,
-    blocks: bool,
+    offers: Offers,
     look_up_links: bool,
 ) -> Result<ChatPage> {
     let opened = thread;
     let row = store.conversation(id)?;
     let request = row.as_ref().is_some_and(|row| row.requested);
     let protected = row.as_ref().is_some_and(|row| row.capabilities.protected);
+    let to_self = row.as_ref().is_some_and(|row| row.to_self);
+    let edit_always = row.as_ref().is_some_and(|row| row.capabilities.edit_always);
+    let edit_for = offers.edit_for.filter(|_| !to_self && !edit_always);
+    let delete_for = offers.delete_for.filter(|_| !to_self);
+    let blocks = offers.blocks;
     // Elsewhere it is clear who writes.
     let faces = row
         .as_ref()
@@ -564,6 +580,8 @@ pub fn page(
             message.replies = store.thread_size(chat, &thread)?;
         }
         message.can_forward &= !protected;
+        message.edit_until = edit_for.map(|limit| message.date + limit);
+        message.delete_until = delete_for.map(|limit| message.date + limit);
         // A stranger's pictures are not fetched, or shown, by themselves.
         if request && !message.outgoing {
             let picture = message.preview.as_mut();
@@ -764,6 +782,8 @@ fn message(
         forwarded: content.forwarded.is_some(),
         forwarded_from,
         can_forward,
+        edit_until: None,
+        delete_until: None,
         reply_to,
         reactions: row
             .reactions

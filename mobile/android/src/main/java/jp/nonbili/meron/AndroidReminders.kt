@@ -11,6 +11,8 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import jp.nonbili.meron.shared.parseNotificationThreadId
+import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -87,7 +89,7 @@ object AndroidReminders {
         synchronized(shownFromServer) {
             if (shownFromServer.put("$identity#$key", Unit) != null) return
         }
-        show(context, reminder, "$profileId#$key", serverGroup(profileId))
+        show(context, reminder, "$profileId#$key", serverGroup(profileId), profileId)
     }
 
     /** Withdraws those of [profileId]'s server, signed out of or forgotten. */
@@ -120,9 +122,12 @@ object AndroidReminders {
         reminder: JSONObject,
         tag: String,
         group: String? = null,
+        profileId: String = LOCAL_PROFILE_ID,
     ): Boolean {
         val local = localizedAppContext(context)
-        val open = PendingIntent.getActivity(context, 0, Intent(context, ComposeMainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        // A task made from mail opens it; anything else only opens the app.
+        val mail = parseNotificationThreadId(reminder.optString("thread_id"))
+        val open = mail?.let { AndroidNotificationService.openAppIntent(context, it.accountId, it.folder, it.threadKey, profileId) } ?: PendingIntent.getActivity(context, 0, Intent(context, ComposeMainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val kind = local.getString(if (reminder.getString("kind") == "tasks") R.string.tasks_title else R.string.calendar_title)
         val body = listOf(kind, reminder.optString("body")).filter { it.isNotBlank() }.joinToString(" · ")
         val notification =
@@ -194,6 +199,11 @@ class AndroidReminderReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) ServerPush.timeZoneChanged(context)
+        // Nothing else starts live push before the app is next opened. Both
+        // broadcasts may start a foreground service of its type (specialUse).
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            AndroidMailPushService.start(context)
+        }
         val pending = goAsync()
         AndroidReminders.receive(context) { pending.finish() }
     }

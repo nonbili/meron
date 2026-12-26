@@ -141,6 +141,8 @@ export type Message = {
   message_count?: number
   starred: boolean
   tags?: string[]
+  /** New mail in the conversation raises no notification. */
+  muted?: boolean
   /** RSS thread only: at least one item in the feed is starred. This does not
    * mean the feed card itself is starred. */
   has_starred_items?: boolean
@@ -359,6 +361,10 @@ export type SystemCheck = {
   mailboxes_addable?: boolean
   /** On a Meron server: where its mailboxes may be (server/hosts.go). */
   mailbox_hosts?: 'configured' | 'any'
+  /** On a Meron server, whether it keeps feed accounts. */
+  feeds?: boolean
+  /** On a Meron server, whether it fetches feeds as they fall due by itself. */
+  feeds_scheduled?: boolean
   /** On a Meron server, whether it sends mail later. */
   send_later?: boolean
   /** On a Meron server, whether AI assistants are given access there. */

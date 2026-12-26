@@ -85,6 +85,14 @@ describe('AccountPanel on a server profile', () => {
     expect(signIn.queryByText('Remove account')).toBeNull()
     expect(signIn.queryByText('Edit')).toBeNull()
   })
+
+  it('removes feed accounts where the server keeps them', () => {
+    const feeds = { ...account(''), id: 'rss-1', provider: 'rss', auth_type: 'rss' } as Account
+    expect(render(<AccountPanel account={feeds} />).queryByText('Remove account')).toBeNull()
+    cleanup()
+    ui$.system.set({ accounts_locked: true, mailboxes_addable: true, feeds: true } as SystemCheck)
+    expect(render(<AccountPanel account={feeds} />).queryByText('Remove account')).not.toBeNull()
+  })
 })
 
 describe('SettingsDialog reveal', () => {

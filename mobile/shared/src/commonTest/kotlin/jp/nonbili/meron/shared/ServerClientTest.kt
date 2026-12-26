@@ -93,6 +93,18 @@ class ServerClientTest {
     }
 
     @Test
+    fun asksWhereMailboxesMayBe() {
+        val transport = FakeTransport()
+        val url = "https://example.org/api/info"
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        assertEquals(null, runServer { core.mailServersFixed() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"mailbox_hosts":"configured"}""")
+        assertEquals(true, runServer { core.mailServersFixed() })
+        transport.replies[url] = ServerReply(200, """{"server":"meron","api":1,"mailbox_hosts":"any"}""")
+        assertEquals(false, runServer { RemoteMeronCore("https://example.org", "t0k", transport).mailServersFixed() })
+    }
+
+    @Test
     fun normalizesServerUrls() {
         assertEquals("https://mail.example.org", normalizeServerUrl(" mail.example.org/ "))
         assertEquals("http://192.168.1.2:8090", normalizeServerUrl("http://192.168.1.2:8090"))
@@ -162,6 +174,31 @@ class ServerClientTest {
     }
 
     @Test
+    fun remoteCoreSendsFeedCommandsUnderTheSharedNames() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"ok":true}}""")
+        transport.replies["https://example.org/api/info"] =
+            ServerReply(200, """{"server":"meron","api":1,"commands":["account.addRSS","rss.addFeed"]}""")
+        val client = MobileMailCommandClient(core)
+
+        runServer { client.addRssFeed(AddRssFeedParams(accountId = "rss-1", feedUrl = "https://example.com/feed.xml")) }
+        assertEquals(
+            """{"method":"rss.addFeed","params":{"feed_url":"https://example.com/feed.xml","account_id":"rss-1"}}""",
+            transport.posts.last().second,
+        )
+        runServer { client.syncRss(SyncRssParams(accountId = "rss-1")) }
+        assertEquals("""{"method":"mail.sync","params":{"account_id":"rss-1"}}""", transport.posts.last().second)
+        runServer { client.markRssStarred(RssMarkStarredParams("rss-1#rss#feed-1", starred = true, itemKeys = listOf("a"))) }
+        assertEquals(
+            """{"method":"mail.markStarred","params":{"thread_id":"rss-1#rss#feed-1","starred":true,"item_keys":["a"]}}""",
+            transport.posts.last().second,
+        )
+        assertTrue(runServer { core.offers(MobileCommand.AccountAddRss) })
+        assertFalse(runServer { core.offers(MobileCommand.FeedRemove) })
+    }
+
+    @Test
     fun sendLaterMayBeOffForOneUser() {
         val transport = FakeTransport()
         val core = RemoteMeronCore("https://example.org", "t0k", transport)
@@ -171,6 +208,17 @@ class ServerClientTest {
         assertTrue(runServer { core.sendsLater() })
         transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"send_later":false}}""")
         assertFalse(runServer { core.sendsLater() })
+    }
+
+    @Test
+    fun feedsAreTheServersToFetchOnlyWhereItSaysSo() {
+        val transport = FakeTransport()
+        val core = RemoteMeronCore("https://example.org", "t0k", transport)
+        // A server from before, or with background work off for the user.
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"feeds":true}}""")
+        assertFalse(runServer { core.schedulesFeeds() })
+        transport.replies["https://example.org/api/call"] = ServerReply(200, """{"result":{"feeds_scheduled":true}}""")
+        assertTrue(runServer { core.schedulesFeeds() })
     }
 
     @Test
@@ -198,5 +246,20 @@ class ServerClientTest {
 
         RemoteMeronCore("https://example.org", "t0k", transport, showsReminders = { true }).events().subscribe {}
         assertEquals("https://example.org/api/events?reminders=1", transport.streamedUrl)
+    }
+
+    @Test
+    fun plainHttpToAnotherMachineIsFlagged() {
+        listOf("http://mail.example.org", " HTTP://192.168.1.5:8080/meron", "http://localhost.example.org").forEach {
+            assertTrue(sendsPlainText(it), it)
+        }
+        listOf(
+            "",
+            "mail.example.org",
+            "https://mail.example.org",
+            "http://localhost:8080",
+            "http://127.0.0.1",
+            "http://[::1]:8080/",
+        ).forEach { assertFalse(sendsPlainText(it), it) }
     }
 }

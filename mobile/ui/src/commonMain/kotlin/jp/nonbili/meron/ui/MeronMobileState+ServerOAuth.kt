@@ -75,8 +75,7 @@ internal fun MeronMobileState.finishServerSignIn(redirect: ServerOAuthRedirect) 
     // A reconnect is finished where it was asked for: on Add account, a
     // retry would add the mailbox again rather than reconnect it.
     if (redirect.reconnect == null) {
-        addSection = 0
-        screen = Screen.AddAccount
+        showAddAccount(AddAccountSection.Mail)
     }
     status = trs("accounts.oauth.finishingSignIn")
     val params =

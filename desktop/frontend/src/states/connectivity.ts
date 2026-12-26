@@ -11,6 +11,10 @@ export const connectivity$ = observable({
   error: null as string | null,
   account: null as string | null,
   migrating: false,
+  /** The core died and is being started again. */
+  coreDown: false,
+  /** How often it came back: what it was asked to watch is asked again. */
+  coreRestarts: 0,
 })
 
 // A quick upgrade finishes unnoticed rather than flashing a banner.
@@ -46,6 +50,36 @@ export function watchCoreMigration() {
     window.clearTimeout(timer)
     if (typeof offBegin === 'function') offBegin()
     if (typeof offDone === 'function') offDone()
+  }
+}
+
+// Follow a core that died until it is back, then have `reload` read again what
+// is shown: calls made meanwhile failed, or were answered as if there were no
+// mail.
+export function watchCoreRestart(reload: () => void) {
+  const eventsOn = (window as any).runtime?.EventsOn
+  if (!eventsOn) return
+  let heard = false
+  const offDown = eventsOn('core.down', () => {
+    heard = true
+    connectivity$.coreDown.set(true)
+  })
+  const offRecovered = eventsOn('core.recovered', () => {
+    heard = true
+    connectivity$.coreDown.set(false)
+    connectivity$.coreRestarts.set((count) => count + 1)
+    reload()
+  })
+  // It may have died before this window listened.
+  void invoke<{ down?: boolean }>('core.status')
+    .then((status) => {
+      if (!heard && status.down) connectivity$.coreDown.set(true)
+    })
+    .catch(() => {})
+  return () => {
+    heard = true
+    if (typeof offDown === 'function') offDown()
+    if (typeof offRecovered === 'function') offRecovered()
   }
 }
 

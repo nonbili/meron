@@ -83,6 +83,18 @@ impl Fixture {
         .await;
     }
 
+    /// Wait until nothing is being sent, received or looked up, which typing
+    /// gives way to.
+    async fn idle(&self) {
+        eventually("nothing is going on", || {
+            self.server.waiting() == 0
+                && self.store.outbox().unwrap().is_empty()
+                && self.store.next_job(now_ms()).unwrap().is_none()
+                && self.store.private_turn.try_lock().is_ok()
+        })
+        .await;
+    }
+
     fn chat(&self, conversation: &str) -> Option<ConversationRow> {
         let mut all = self.store.conversations(false).unwrap();
         all.extend(self.store.conversations(true).unwrap());
@@ -1662,6 +1674,27 @@ async fn an_edit_of_what_the_phone_sent_goes_to_those_who_got_it() {
     f.sent().await;
     assert_eq!(edited(), [ALICE]);
 
+    // Others would ignore it by now.
+    from_phone(at - super::send::CHANGE_FOR as u64, &[ALICE]);
+    f.settled().await;
+    let old = f.messages(&group).remove(0);
+    f.enqueue(Command::Edit {
+        conversation: group.clone(),
+        target: old.refs[0].clone(),
+        content: Content::text("old notes"),
+    });
+    f.sent().await;
+    assert_eq!(edited(), [ALICE]);
+    let posted = f.server.state().sent.len();
+    f.enqueue(Command::Delete {
+        conversation: group.clone(),
+        targets: vec![old.refs[0].clone()],
+        for_everyone: true,
+    });
+    f.sent().await;
+    assert_eq!(f.server.state().sent.len(), posted);
+    assert_eq!(f.messages(&group).remove(0).refs, old.refs);
+
     // Nobody knows who got this one.
     from_phone(at + 5000, &[]);
     f.settled().await;
@@ -1749,13 +1782,13 @@ async fn others_see_that_one_is_writing() {
     };
     // Not a stranger.
     f.say(BOB, "hi");
-    f.settled().await;
+    f.idle().await;
     runtime().typing(BOB, true).await.unwrap();
     runtime().typing(BOB, false).await.unwrap();
     assert_eq!(told(), []);
 
     send(&f.store, BOB, "hello");
-    f.sent().await;
+    f.idle().await;
     // Once is enough for a while, and nobody hears twice that it is over.
     for active in [true, true, false, false] {
         runtime().typing(BOB, active).await.unwrap();

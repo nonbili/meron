@@ -51,9 +51,34 @@ export const isLocalSendId = (id: string) => id.startsWith(LOCAL_SEND_PREFIX)
 
 const registry = new Map<string, PendingSend>()
 
-export const setPendingSend = (id: string, payload: PendingSend) => {
+/** The bubble of each send in the registry, as it stands: the message page is
+ * replaced when the user leaves the conversation, and a failed reply has to be
+ * there to retry when they come back. */
+const bubbles = new Map<string, Message>()
+
+export const setPendingSend = (id: string, payload: PendingSend, bubble?: Message) => {
   registry.set(id, payload)
+  if (bubble) bubbles.set(id, bubble)
 }
+
+/** The messages each send's conversation showed as it went out: none of them is
+ * the server's copy of it. */
+const knownBefore = new Map<string, ReadonlySet<string>>()
+
+export const notePendingSendKnown = (id: string, messageIds: string[]) => {
+  knownBefore.set(id, new Set(messageIds))
+}
+
+export const pendingSendKnown = (id: string): ReadonlySet<string> => knownBefore.get(id) ?? new Set()
+
+export const setPendingSendStatus = (id: string, status: Message['send_status']) => {
+  const bubble = bubbles.get(id)
+  if (bubble) bubbles.set(id, { ...bubble, send_status: status })
+}
+
+export const pendingSendBubble = (id: string) => bubbles.get(id)
+
+export const pendingSendBubbles = () => [...bubbles.values()]
 
 export const getPendingSend = (id: string) => registry.get(id)
 
@@ -61,6 +86,8 @@ export const pendingSendIds = () => [...registry.keys()]
 
 export const discardPendingSend = (id: string) => {
   registry.delete(id)
+  bubbles.delete(id)
+  knownBefore.delete(id)
 }
 
 /** A reply whose send died before it ever had a payload to retry, and whose

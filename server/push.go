@@ -815,6 +815,7 @@ func (s *Server) enableBackground(keys *Keys) error {
 	s.pushes = newPushes(s.cfg.Data, keys)
 	s.pushes.changed = s.pushedBrowser
 	s.outbox = newOutbox(s.cfg.Data, keys)
+	s.feeds = newFeeds(s.cfg.Data, keys)
 	if s.cfg.Background && s.cfg.MaxWatchers == 0 {
 		// Mail no one watches is never pushed: nothing to offer devices.
 		log.Printf("push: off, as MERON_SERVER_MAX_WATCHERS is 0")
@@ -858,6 +859,9 @@ func (s *Server) startBackground() {
 	if err := s.outbox.load(); err != nil {
 		log.Printf("outbox: %v; keeping every user's background secrets", err)
 		loaded = false
+	}
+	if err := s.feeds.load(); err != nil {
+		log.Printf("feeds: %v; fetched once their users open an app", err)
 	}
 	for _, user := range s.outbox.users() {
 		allowed, err := s.users.backgroundAllowed(user, s.cfg.Background)
@@ -1273,12 +1277,12 @@ func pushPayload(user, event string, detail json.RawMessage) ([]byte, error) {
 			kept[key] = truncateRunes(value, 200)
 		}
 	}
-	// The newest's uid, for the device to tell it from the same mail heard
+	// The newest's uid (a feed item's key), for the device to tell it from the same mail heard
 	// on its event stream.
 	if len(messages) > 0 {
 		if newest, ok := messages[0].(map[string]any); ok {
 			entry := map[string]any{}
-			for _, key := range []string{"uid", "threadKey", "date"} {
+			for _, key := range []string{"uid", "itemKey", "threadKey", "date"} {
 				if value, ok := newest[key]; ok {
 					entry[key] = value
 				}

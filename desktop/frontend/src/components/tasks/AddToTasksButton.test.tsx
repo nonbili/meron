@@ -79,7 +79,7 @@ it('is lit while the thread has an open task, and a press completes it with a ti
   await waitFor(() => expect(count('tasks.setDone')).toBe(1))
   expect(calls.find((call) => call.command === 'tasks.setDone')?.payload).toEqual({ task_id: 'task-1', done: true })
   await waitFor(() => expect(view.getByTestId('task-done-flash')).toBeTruthy())
-  const add = view.getByRole('button', { name: 'Add to Tasks' })
+  const add = view.getByRole('button', { name: 'Add task or reminder' })
   expect(add.getAttribute('aria-pressed')).toBe('false')
   expect(count('tasks.create')).toBe(0)
   expect(ui$.toast.get()).toBe('')
@@ -91,7 +91,7 @@ it('opens the same task again, rather than filing a copy, after completing it', 
     task({ id: 'latest', done: true, completed_at: 5 }),
   ]
   const view = button()
-  const add = await view.findByRole('button', { name: 'Add to Tasks' })
+  const add = await view.findByRole('button', { name: 'Add task or reminder' })
   fireEvent.click(add)
   await waitFor(() => expect(count('tasks.setDone')).toBe(1))
   expect(calls.find((call) => call.command === 'tasks.setDone')?.payload).toEqual({ task_id: 'latest', done: false })
@@ -101,7 +101,8 @@ it('opens the same task again, rather than filing a copy, after completing it', 
 
 it('files a thread with no task, and is lit afterwards', async () => {
   const view = button()
-  fireEvent.click(await view.findByRole('button', { name: 'Add to Tasks' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Add task or reminder' }))
+  fireEvent.click(await view.findByRole('button', { name: 'Only list' }))
   await waitFor(() => expect(count('tasks.create')).toBe(1))
   await view.findByRole('button', { name: 'Complete task' })
 })
@@ -112,7 +113,7 @@ it('follows a task completed in the panel', async () => {
   await view.findByRole('button', { name: 'Complete task' })
   threadTasks = [task({ done: true, completed_at: 3 })]
   act(() => handlers.get('tasks.changed')?.())
-  await view.findByRole('button', { name: 'Add to Tasks' })
+  await view.findByRole('button', { name: 'Add task or reminder' })
 })
 
 it('only points out an open task in a list this device cannot change', async () => {
@@ -154,4 +155,17 @@ it('files nothing when it cannot tell whether the thread has a task', async () =
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(count('tasks.create')).toBe(0)
   expect(count('tasks.setDone')).toBe(0)
+})
+
+it('files a thread by the time to be reminded of it, and is lit afterwards', async () => {
+  const view = button()
+  fireEvent.click(await view.findByRole('button', { name: 'Add task or reminder' }))
+  fireEvent.click(await view.findByRole('button', { name: /^Tomorrow morning/ }))
+  await waitFor(() => expect(count('tasks.create')).toBe(1))
+  expect(calls.find((call) => call.command === 'tasks.create')?.payload).toMatchObject({
+    list_id: 'only',
+    thread_id: 'thread',
+    due_has_time: true,
+  })
+  await view.findByRole('button', { name: 'Complete task' })
 })

@@ -78,7 +78,7 @@ function composeFromDraftMessage(message: Message): ComposeSeed {
       messageId: message.id,
       folderId: message.folder_id,
     },
-    title: message.subject || 'New message',
+    title: message.subject || t('notify.newMessage'),
     noSignature: true,
     // An encrypted draft reopens encrypted, and its quote (if any) came from
     // an encrypted conversation, so it stays guarded the same way.

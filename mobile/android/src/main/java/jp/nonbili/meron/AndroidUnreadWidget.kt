@@ -393,7 +393,8 @@ object AndroidUnreadWidget {
 
     internal fun ensureCore(context: Context): Boolean {
         if (!MeronCoreNative.isLoaded()) return false
-        MeronCoreNative.initJson(context.filesDir.absolutePath, MeronDbKey.get(context))
+        val dbKey = runCatching { MeronDbKey.get(context) }.getOrNull() ?: return false
+        MeronCoreNative.initJson(context.filesDir.absolutePath, dbKey)
         return true
     }
 

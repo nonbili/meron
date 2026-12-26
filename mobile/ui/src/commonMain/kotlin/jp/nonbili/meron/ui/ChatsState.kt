@@ -241,6 +241,9 @@ internal class ChatsState(
         args: Map<String, Any?> = emptyMap(),
     ): String = text("chats.$key", args)
 
+    /** A string by its whole key. */
+    fun phrase(key: String): String = text(key, emptyMap())
+
     fun account(id: String): ChatAccount? = accounts.firstOrNull { it.id == id }
 
     /** Whether the user has disconnected an account: it can only be read. */

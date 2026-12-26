@@ -91,6 +91,14 @@ export function parseRecipient(entry: string): { name: string; addr: string } {
   return { name: name.trim(), addr: match[2].trim() }
 }
 
+/** The recipients in these fields that have no @, so are no address at all. */
+export function incompleteRecipients(...fields: (string | undefined)[]): string[] {
+  return fields.flatMap((field) => {
+    const { entries, tail } = splitRecipients(field ?? '')
+    return [...entries, tail.trim()].filter((entry) => entry && !parseRecipient(entry).addr.includes('@'))
+  })
+}
+
 /** Normalize separators without dropping unrecognized text or the active tail. */
 export function normalizeRecipientInput(value: string): string {
   if (!recipientSeparatorIndices(value).length) return value

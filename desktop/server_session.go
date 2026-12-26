@@ -419,7 +419,7 @@ func (s *serverSession) onEvent(name string, detail any) {
 		// Not withdrawn once read: that asks this computer's store.
 		s.app.deliverNewMail(detail, s.profile.TokenKey)
 	case "reminder.due":
-		s.app.deliverServerReminder(detail)
+		s.app.deliverServerReminder(detail, s.profile.TokenKey)
 	case "chat.arrived", "chat.settled":
 		s.app.handleChatEvent(s.profile.TokenKey, name, detail)
 	case "gateway.streamOpened":
@@ -561,6 +561,14 @@ func (a *App) invokeOnServer(ctx context.Context, s *serverSession, command stri
 		return nil, fmt.Errorf("the server can't be reached: %w", err)
 	}
 	if takes {
+		call := func(method string, params map[string]any) (any, error) { return s.call(s.ctx, method, params) }
+		switch command {
+		// The server's feeds, a file of this computer's.
+		case "rss.exportOpml":
+			return a.exportOpml(ctx, payload, call)
+		case "rss.importOpml":
+			return a.importOpml(ctx, payload, call)
+		}
 		return s.call(s.ctx, command, payload)
 	}
 	if answer, ok := offOnServer[command]; ok {
@@ -599,10 +607,15 @@ func (a *App) systemCheckOnServer(ctx context.Context, s *serverSession) (any, e
 		return ok
 	}
 	merged["mailboxes_addable"] = takes("account.addPassword")
+	merged["feeds"] = takes("account.addRSS")
 	merged["send_later"] = takes("scheduled.create")
 	if m, ok := remote.(map[string]any); ok && m["send_later"] == false {
 		// Off for this user alone.
 		merged["send_later"] = false
+	}
+	if m, ok := remote.(map[string]any); ok {
+		// A server from before says nothing: the app asks for feeds itself.
+		merged["feeds_scheduled"] = m["feeds_scheduled"] == true
 	}
 	merged["mcp"] = takes("mcp.status")
 	merged["gmail_oauth_configured"] = takes("oauth.gmailBegin")

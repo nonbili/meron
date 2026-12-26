@@ -4,14 +4,14 @@ import { Composer } from './components/composer/Composer'
 import { AppConfirm } from './components/dialog/AppConfirm'
 import { AppToast } from './components/toast/AppToast'
 import { invoke, invokeRetryingTimeout } from './lib/bridge'
-import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i18n'
+import i18n, { useTranslation } from './lib/i18n'
 import { isMac } from './lib/shortcuts'
 import { accounts$ } from './states/accounts'
 import { openComposeTab, updateComposeDraft } from './states/compose'
 import { compose$, newDraftMessageId } from './states/composeState'
 import { closeComposeSessionKeepingDraft } from './states/composeSessions'
 import { loadSendLater } from './states/scheduled'
-import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
 import type { Account } from './types'
 
 // Deliberately avoid boot(): it restores inbox navigation, claims preference
@@ -23,11 +23,11 @@ export function ComposeWindow() {
   const startup = useRef<Promise<string | undefined> | null>(null)
   const initialized = useRef(false)
   const tabs = useValue(compose$.tabs)
-  const language = useValue(settings$.language)
+  const language = useValue(appLanguage)
   const tab = tabs.find((candidate) => candidate.id === tabId)
 
   useEffect(() => {
-    void i18n.changeLanguage(language || resolveI18nLanguageFromWebLocale(navigator.language) || 'en')
+    void i18n.changeLanguage(language)
   }, [language])
 
   useEffect(() => {

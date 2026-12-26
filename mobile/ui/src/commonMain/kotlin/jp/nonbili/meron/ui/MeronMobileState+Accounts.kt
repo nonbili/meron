@@ -24,6 +24,7 @@ import jp.nonbili.meron.shared.AppPrefsSetParams
 import jp.nonbili.meron.shared.AutodiscoverAccountParams
 import jp.nonbili.meron.shared.CertificateProtocol
 import jp.nonbili.meron.shared.ExportOpmlParams
+import jp.nonbili.meron.shared.MobileCommand
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.ProxyParams
 import jp.nonbili.meron.shared.ProxySpec
@@ -134,7 +135,7 @@ internal fun MeronMobileState.applyAccounts(
         selectedCoreFolder = loadMailFolderForAccount(prefs, selectedCoreAccountId)
     }
     saveLastMailLocation(prefs, selectedCoreAccountId, selectedCoreFolder)
-    kanbanBoards = ensureKanbanDefaults(kanbanPrefs, kanbanBoards, parsed)
+    kanbanBoards = ensureKanbanDefaults(kanbanPrefs, kanbanBoards, parsed, textLanguageTag)
     if (activeKanbanBoardId.isBlank() || kanbanBoards.none { it.id == activeKanbanBoardId }) {
         activeKanbanBoardId = kanbanBoards.firstOrNull()?.id.orEmpty()
         saveActiveKanbanBoardId(kanbanPrefs, activeKanbanBoardId)
@@ -926,6 +927,23 @@ internal fun MeronMobileState.addPasswordAccount() {
         status = coreUnavailableMessage
         return
     }
+    if (mailServersFixed) {
+        // The server knows its own mail servers, and refuses any other.
+        addPasswordAccount(
+            AddPasswordAccountParams(
+                email = email.trim(),
+                displayName = displayName.trim(),
+                senderName = senderName.trim(),
+                imapHost = "",
+                imapPort = 0,
+                smtpHost = "",
+                smtpPort = 0,
+                username = email.trim(),
+                password = password,
+            ),
+        )
+        return
+    }
     addPasswordAccount(
         AddPasswordAccountParams(
             email = email.trim(),
@@ -1030,6 +1048,7 @@ private fun shouldPromptForNewCertificate(
 internal fun MeronMobileState.resetPasswordAccountForm() {
     email = ""
     username = ""
+    usernameTouched = false
     password = ""
     displayName = ""
     senderName = ""
@@ -1051,6 +1070,7 @@ internal fun MeronMobileState.resetPasswordAccountForm() {
 }
 
 internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false) {
+    if (mailServersFixed) return
     val emailValue = email.trim()
     if (!emailValue.contains('@') || emailValue.endsWith('@')) {
         // Don't nag while the user is still typing the address.
@@ -1125,7 +1145,8 @@ internal fun MeronMobileState.autodiscoverPasswordAccount(auto: Boolean = false)
                 smtpPortTouched = false
                 smtpSecurityTouched = false
             }
-            if (discovered.username.isNotBlank()) username = discovered.username
+            // Not over a name typed by hand, unless the lookup was asked for.
+            if (discovered.username.isNotBlank() && (!auto || !usernameTouched)) username = discovered.username
             status =
                 when {
                     // Google and Microsoft mostly refuse passwords: point to
@@ -1356,8 +1377,13 @@ internal fun MeronMobileState.saveAccountSettings(
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
                 client.setAccountName(AccountNameParams(account.id, displayName.trim()))
-                client.setAccountAvatar(AccountAvatarParams(account.id, avatarUrl.trim()))
-                client.setAccountChatWallpaper(AccountChatWallpaperParams(account.id, presetId = wallpaperPresetId.trim()))
+                // A server keeps no pictures, and which accounts are paused itself.
+                if (core.offers(MobileCommand.AccountSetAvatar)) {
+                    client.setAccountAvatar(AccountAvatarParams(account.id, avatarUrl.trim()))
+                }
+                if (core.offers(MobileCommand.AccountSetChatWallpaper)) {
+                    client.setAccountChatWallpaper(AccountChatWallpaperParams(account.id, presetId = wallpaperPresetId.trim()))
+                }
                 if (!accountSummaryIsRss(account)) {
                     client.setAccountSenderName(AccountNameParams(account.id, senderName.trim()))
                     client.setAccountAliases(AccountAliasesParams(account.id, aliases))
@@ -1366,7 +1392,9 @@ internal fun MeronMobileState.saveAccountSettings(
                 client.setAccountConversationHtml(AccountFlagParams(account.id, conversationHtml))
                 client.setAccountUnified(AccountFlagParams(account.id, includedInUnified))
                 client.setAccountMuted(AccountFlagParams(account.id, muted))
-                client.setAccountPaused(AccountFlagParams(account.id, paused))
+                if (core.offers(MobileCommand.AccountSetPaused)) {
+                    client.setAccountPaused(AccountFlagParams(account.id, paused))
+                }
                 if (accountSummaryIsRss(account)) {
                     client.setAccountRssSyncInterval(AccountRssSyncIntervalParams(account.id, rssSyncIntervalMinutes.coerceIn(5, 1440)))
                 }
@@ -1374,6 +1402,8 @@ internal fun MeronMobileState.saveAccountSettings(
             }
         }.onSuccess {
             applyAccounts(it)
+            // Watch what is no longer paused, and nothing that now is.
+            if (paused != account.paused) mobileHost.syncLiveMailPush(liveMailPushEnabled)
             accountSettingsTargetId = null
             status = trs("mobile.status.accountSettingsSaved")
         }.onFailure {
@@ -1382,17 +1412,25 @@ internal fun MeronMobileState.saveAccountSettings(
     }
 }
 
-internal fun MeronMobileState.setAccountNavigationVisible(
-    account: AccountSummary,
+/** Give an account, of mail, feeds or chats, a row in the drawer or none. */
+internal fun MeronMobileState.setNavigationVisible(
+    accountId: String,
     visible: Boolean,
 ) {
     hiddenNavigationAccountIds =
         if (visible) {
-            hiddenNavigationAccountIds - account.id
+            hiddenNavigationAccountIds - accountId
         } else {
-            hiddenNavigationAccountIds + account.id
+            hiddenNavigationAccountIds + accountId
         }
     saveAppStringSet(prefs, HIDDEN_NAV_ACCOUNTS_PREF, hiddenNavigationAccountIds)
+}
+
+internal fun MeronMobileState.setAccountNavigationVisible(
+    account: AccountSummary,
+    visible: Boolean,
+) {
+    setNavigationVisible(account.id, visible)
     if (!visible && selectedCoreAccountId == account.id) {
         selectedCoreAccountId = UNIFIED_ACCOUNT_ID
         selectedCoreFolder = INBOX_FOLDER
