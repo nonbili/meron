@@ -1037,6 +1037,17 @@ export type ChatMessage = {
   forwarded_from: string
   /** Whether `chat.forward` takes it. */
   can_forward: boolean
+  /**
+   * When the service stops taking edits of it, in milliseconds, or null when
+   * it never does. Whether it can be edited at all is up to
+   * `Chat::can_edit`.
+   */
+  edit_until: number | null
+  /**
+   * The same for deleting it for everyone, if it is this account's own: see
+   * `Chat::can_delete`.
+   */
+  delete_until: number | null
   reply_to: ChatQuote | null
   reactions: ChatReaction[]
   /**

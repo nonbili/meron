@@ -1662,6 +1662,27 @@ async fn an_edit_of_what_the_phone_sent_goes_to_those_who_got_it() {
     f.sent().await;
     assert_eq!(edited(), [ALICE]);
 
+    // Others would ignore it by now.
+    from_phone(at - super::send::CHANGE_FOR as u64, &[ALICE]);
+    f.settled().await;
+    let old = f.messages(&group).remove(0);
+    f.enqueue(Command::Edit {
+        conversation: group.clone(),
+        target: old.refs[0].clone(),
+        content: Content::text("old notes"),
+    });
+    f.sent().await;
+    assert_eq!(edited(), [ALICE]);
+    let posted = f.server.state().sent.len();
+    f.enqueue(Command::Delete {
+        conversation: group.clone(),
+        targets: vec![old.refs[0].clone()],
+        for_everyone: true,
+    });
+    f.sent().await;
+    assert_eq!(f.server.state().sent.len(), posted);
+    assert_eq!(f.messages(&group).remove(0).refs, old.refs);
+
     // Nobody knows who got this one.
     from_phone(at + 5000, &[]);
     f.settled().await;

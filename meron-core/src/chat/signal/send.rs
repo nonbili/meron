@@ -42,8 +42,16 @@ const GROUP_TRIES: u32 = 5;
 const PROOFS: usize = 100;
 /// What to wait when the server doesn't say.
 const WAIT: i64 = 5_000;
+/// How long after a message Signal's own apps still offer to edit it, or delete
+/// it for everyone. A day later they ignore both.
+pub(super) const CHANGE_FOR: i64 = 24 * 60 * 60 * 1000;
 /// The first format with reactions.
 const REACTIONS: u32 = 4;
+
+/// Whether it is too late to change a message sent then.
+fn is_old(sent: u64) -> bool {
+    now_ms() - sent as i64 >= CHANGE_FOR
+}
 
 /// How a try went, once nothing is left to doubt.
 enum Posted {
@@ -163,6 +171,11 @@ impl Shared {
                     ..content.clone()
                 };
                 let (_, target) = parse_ref(target).context("not a Signal message")?;
+                // Nobody would say so: others just ignore a late one.
+                if *conversation != me && is_old(target) {
+                    let reason = "Signal messages can only be edited for 24 hours";
+                    return Ok(Outcome::Rejected(reason.into()));
+                }
                 // It says all of the message again, and where its files are,
                 // which is not for somebody who joined the group since.
                 let only: Option<BTreeSet<String>> =
@@ -210,6 +223,11 @@ impl Shared {
                 targets,
                 for_everyone: true,
             } => {
+                let too_old = |target| parse_ref(target).is_some_and(|(_, sent)| is_old(sent));
+                if *conversation != me && targets.iter().any(too_old) {
+                    let reason = "Signal messages can only be deleted for everyone for 24 hours";
+                    return Ok(Outcome::Rejected(reason.into()));
+                }
                 let mut posted = Posted::Sent;
                 for (index, target) in targets.iter().enumerate() {
                     let (_, target) = parse_ref(target).context("not a Signal message")?;

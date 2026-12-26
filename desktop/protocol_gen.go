@@ -905,9 +905,16 @@ type ChatMessage struct {
 	// Who said it there first, or empty when that isn't known.
 	ForwardedFrom string `json:"forwarded_from"`
 	// Whether `chat.forward` takes it.
-	CanForward bool           `json:"can_forward"`
-	ReplyTo    *ChatQuote     `json:"reply_to"`
-	Reactions  []ChatReaction `json:"reactions"`
+	CanForward bool `json:"can_forward"`
+	// When the service stops taking edits of it, in milliseconds, or null when
+	// it never does. Whether it can be edited at all is up to
+	// `Chat::can_edit`.
+	EditUntil *int64 `json:"edit_until"`
+	// The same for deleting it for everyone, if it is this account's own: see
+	// `Chat::can_delete`.
+	DeleteUntil *int64         `json:"delete_until"`
+	ReplyTo     *ChatQuote     `json:"reply_to"`
+	Reactions   []ChatReaction `json:"reactions"`
 	// The thread it is in, or else the one it began or would begin: what to
 	// ask `chat.messages` for. Empty where there are none.
 	Thread string `json:"thread"`

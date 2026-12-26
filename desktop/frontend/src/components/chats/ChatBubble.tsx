@@ -102,7 +102,8 @@ export function ChatBubble({
   const showsSender = !message.outgoing && chat.kind === 'group'
   const sent = message.state === 'ok'
   const stuck = message.state === 'failed' || message.state === 'uncertain'
-  const canDelete = message.outgoing ? chat.can_delete : chat.can_delete_others
+  const inTime = (until: number | null) => until === null || Date.now() < until
+  const canDelete = message.outgoing ? chat.can_delete && inTime(message.delete_until) : chat.can_delete_others
   const react = (key: string, added: boolean) => void chatCommand('chat.react', { ...ids, key, added })
   const mine = new Set(message.reactions.filter((reaction) => reaction.mine).map((reaction) => reaction.key))
 
@@ -384,6 +385,7 @@ export function ChatBubble({
           {chat.can_edit &&
             message.outgoing &&
             !message.forwarded &&
+            inTime(message.edit_until) &&
             sent &&
             text &&
             item(Pencil, label('edit'), onEdit)}

@@ -1,5 +1,5 @@
 use super::*;
-use crate::chat::adapter::{ChangeBatch, Outcome, Receipt};
+use crate::chat::adapter::{ChangeBatch, Offers, Outcome, Receipt};
 use crate::chat::model::*;
 use crate::chat::runtime::now_ms;
 use crate::chat::search::search;
@@ -1482,6 +1482,47 @@ fn a_picture_does_not_replace_what_is_said_of_a_newer_one() {
 }
 
 /// Two edits of the same second have the same revision.
+#[test]
+fn changes_end_with_the_time_for_them_except_where_there_is_none() {
+    let until = |edit_always, is_self| {
+        let f = fixture();
+        f.commit(vec![
+            Change::Actor(ActorPatch {
+                remote_id: "room".into(),
+                name: None,
+                username: None,
+                is_self: Some(is_self),
+                is_bot: None,
+            }),
+            Change::ConversationUpdated(ConversationPatch {
+                kind: Some(ConversationKind::Direct),
+                capabilities: Some(Capabilities {
+                    edit_own: true,
+                    edit_always,
+                    ..Capabilities::default()
+                }),
+                ..ConversationPatch::new("room")
+            }),
+            Change::Message(message(1, "hi")),
+        ]);
+        let id = f.room().id;
+        let page = |offers| {
+            let page =
+                crate::chat::view::page(&f.store, "a", id, "", "", 10, 0, offers, false).unwrap();
+            (page.messages[0].edit_until, page.messages[0].delete_until)
+        };
+        assert_eq!(page(Offers::default()), (None, None));
+        page(Offers {
+            edit_for: Some(500),
+            delete_for: Some(700),
+            ..Offers::default()
+        })
+    };
+    assert_eq!(until(false, false), (Some(1500), Some(1700)));
+    assert_eq!(until(true, false), (None, Some(1700)));
+    assert_eq!(until(false, true), (None, None));
+}
+
 #[test]
 fn a_preview_does_not_outlive_the_link_it_is_of() {
     let f = fixture();

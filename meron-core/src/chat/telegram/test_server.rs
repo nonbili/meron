@@ -13,6 +13,7 @@ use tl::functions as f;
 use tokio::sync::mpsc;
 
 use super::convert::{channel_key, message_ref, peer_key};
+use super::receiver::CHATS_VERSION;
 use super::rpc::Rpc;
 use super::session::set_self_id;
 use super::{ApiCredentials, TelegramAdapter};
@@ -40,11 +41,11 @@ pub fn peer(conversation: &str) -> Peer {
 
 /// A type with every optional field left out, from its required ones. The
 /// generated types have too many fields to spell out, and no default.
-fn bare<T: Deserializable>(fields: &[Vec<u8>]) -> T {
+pub fn bare<T: Deserializable>(fields: &[Vec<u8>]) -> T {
     T::from_bytes(&fields.concat()).unwrap()
 }
 
-fn no_flags() -> Vec<u8> {
+pub fn no_flags() -> Vec<u8> {
     0u32.to_bytes()
 }
 
@@ -777,6 +778,7 @@ impl TestService for Arc<Server> {
         if state.sequences.is_empty() {
             let batch = crate::chat::adapter::ChangeBatch::default().checkpoint(
                 serde_json::json!({
+                    "chats_version": CHATS_VERSION,
                     "pts": 1, "qts": 1, "date": 1, "seq": 0, "channels": {"100": 1, "101": 1},
                 })
                 .to_string(),

@@ -61,6 +61,9 @@ pub struct Capabilities {
     pub send_media: bool,
     pub reply: bool,
     pub edit_own: bool,
+    /// Whether that has no time limit here, where the service has one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edit_always: bool,
     pub delete_own: bool,
     pub delete_others: bool,
     /// Whether a message can go here and stay with everyone else.
