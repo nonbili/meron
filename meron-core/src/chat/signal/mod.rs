@@ -214,6 +214,8 @@ impl ChatAdapter for SignalAdapter {
     fn offers(&self) -> Offers {
         Offers {
             join: true,
+            edit_for: Some(send::CHANGE_FOR),
+            delete_for: Some(send::CHANGE_FOR),
             ..Offers::default()
         }
     }

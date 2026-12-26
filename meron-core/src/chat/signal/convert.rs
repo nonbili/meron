@@ -74,6 +74,7 @@ pub(super) fn capabilities() -> Capabilities {
         send_media: true,
         reply: true,
         edit_own: true,
+        edit_always: false,
         delete_own: true,
         delete_others: false,
         delete_for_me: true,

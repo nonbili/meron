@@ -200,6 +200,7 @@ impl Room {
             send_media: may(kind),
             reply: may(kind),
             edit_own: may(kind),
+            edit_always: false,
             delete_own: redact,
             delete_others: redact && self.power(me) >= number(&powers["redact"]).unwrap_or(50),
             delete_for_me: false,

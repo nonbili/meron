@@ -68,7 +68,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
         "chat.messages" => {
             let p: ChatMessagesParams = parse(command, params)?;
             let account = p.account_id.clone();
-            let blocks = chats.has_blocks(&account)?;
+            let offers = chats.offers(&account)?;
             let look_up_links = chats.looks_up_links(&account)?;
             let page = on(chats, &p.account_id, move |store| {
                 let limit = p.limit.clamp(1, MAX_PAGE);
@@ -80,7 +80,7 @@ pub(crate) async fn run(chats: &Chats, command: &str, params: &Value) -> Result<
                     &p.before,
                     limit,
                     now_ms(),
-                    blocks,
+                    offers,
                     look_up_links,
                 )
             });

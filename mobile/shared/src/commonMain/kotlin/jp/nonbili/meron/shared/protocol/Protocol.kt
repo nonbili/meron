@@ -1274,6 +1274,19 @@ data class ChatMessage(
     /** Whether `chat.forward` takes it. */
     @SerialName("can_forward")
     val canForward: Boolean = false,
+    /**
+     * When the service stops taking edits of it, in milliseconds, or null when
+     * it never does. Whether it can be edited at all is up to
+     * `Chat::can_edit`.
+     */
+    @SerialName("edit_until")
+    val editUntil: Long? = null,
+    /**
+     * The same for deleting it for everyone, if it is this account's own: see
+     * `Chat::can_delete`.
+     */
+    @SerialName("delete_until")
+    val deleteUntil: Long? = null,
     @SerialName("reply_to")
     val replyTo: ChatQuote? = null,
     val reactions: List<ChatReaction> = emptyList(),

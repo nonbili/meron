@@ -1272,7 +1272,10 @@ async fn threads_are_shown_whole() {
             "",
             100,
             now_ms(),
-            true,
+            Offers {
+                blocks: true,
+                ..Offers::default()
+            },
             false,
         )
         .unwrap()

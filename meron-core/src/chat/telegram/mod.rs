@@ -248,6 +248,8 @@ impl ChatAdapter for TelegramAdapter {
             leave_direct: false,
             blocks: true,
             forward: true,
+            edit_for: Some(send::EDIT_FOR),
+            delete_for: None,
         }
     }
 

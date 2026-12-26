@@ -43,8 +43,18 @@ const CHANNEL_DIFFERENCE_LIMIT: i32 = 100;
 /// How long to leave a channel alone when Telegram has trouble with it.
 const CHANNEL_REST: Duration = Duration::from_secs(60);
 
+/// Grows when more is kept of each chat than before, to read the chat list
+/// again: quiet chats don't come with updates. 1 brought
+/// [`Capabilities::edit_always`].
+///
+/// [`Capabilities::edit_always`]: crate::chat::model::Capabilities::edit_always
+pub(super) const CHATS_VERSION: u32 = 1;
+
 #[derive(Serialize, Deserialize)]
 pub(super) struct Checkpoint {
+    /// The [`CHATS_VERSION`] the chat list was last asked for with.
+    #[serde(default)]
+    chats_version: u32,
     pts: i32,
     qts: i32,
     date: i32,
@@ -56,6 +66,7 @@ impl Checkpoint {
     fn of(boxes: &MessageBoxes) -> Self {
         let state = boxes.session_state();
         Self {
+            chats_version: CHATS_VERSION,
             pts: state.pts,
             qts: state.qts,
             date: state.date,
@@ -98,6 +109,15 @@ impl TelegramAdapter {
         let boxes = match checkpoint {
             Some(saved) => {
                 let mut saved: Checkpoint = serde_json::from_slice(&saved)?;
+                if saved.chats_version < CHATS_VERSION {
+                    saved.chats_version = CHATS_VERSION;
+                    let batch = ChangeBatch {
+                        jobs: vec![dialogs_job()],
+                        ..ChangeBatch::default()
+                    };
+                    sink.commit(batch.checkpoint(serde_json::to_vec(&saved)?))
+                        .await?;
+                }
                 // All at once: `MessageBoxes` only catches up on what it is
                 // loaded with.
                 for (id, pts) in self.store.private_all(CHANNELS)? {

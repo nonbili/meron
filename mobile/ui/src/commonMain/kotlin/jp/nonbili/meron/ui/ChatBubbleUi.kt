@@ -413,13 +413,14 @@ private fun MessageSheet(
                     action(Icons.Filled.Save, chatText("saveFile"), false) { state.saveChatMedia(chat, message.id, index, media) }
                 }
             }
-            if (chat.canEdit && message.outgoing && !message.forwarded && sent && words.isNotEmpty()) {
+            val inTime = { until: Long? -> until == null || currentTimeMillis() < until }
+            if (chat.canEdit && inTime(message.editUntil) && message.outgoing && !message.forwarded && sent && words.isNotEmpty()) {
                 action(Icons.Filled.Edit, chatText("edit"), false) { draft.editing = message }
             }
             if (sent && chat.canDeleteForMe) {
                 action(Icons.Filled.Delete, chatText("deleteForMe"), true) { onDialog(ChatDialog.Delete(chat, message, forEveryone = false)) }
             }
-            if (sent && if (message.outgoing) chat.canDelete else chat.canDeleteOthers) {
+            if (sent && if (message.outgoing) chat.canDelete && inTime(message.deleteUntil) else chat.canDeleteOthers) {
                 action(Icons.Filled.Delete, chatText("deleteForEveryone"), true) {
                     onDialog(ChatDialog.Delete(chat, message, forEveryone = true))
                 }

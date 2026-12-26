@@ -278,6 +278,14 @@ pub struct Offers {
     pub blocks: bool,
     /// It forwards messages itself: those sent with [`Content::original`].
     pub forward: bool,
+    /// How long after sending a message it can be edited, in milliseconds, where
+    /// there is a limit. It isn't for notes to oneself, or where
+    /// [`Capabilities::edit_always`] is set.
+    ///
+    /// [`Capabilities::edit_always`]: super::model::Capabilities::edit_always
+    pub edit_for: Option<i64>,
+    /// The same for deleting one's own for everyone, except in notes to oneself.
+    pub delete_for: Option<i64>,
 }
 
 /// Somebody in a conversation.

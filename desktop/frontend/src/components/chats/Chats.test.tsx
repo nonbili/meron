@@ -105,6 +105,8 @@ const message = (id: number, text: string, more: Partial<ChatMessage> = {}): Cha
   forwarded: false,
   forwarded_from: '',
   can_forward: true,
+  edit_until: null,
+  delete_until: null,
   reply_to: null,
   reactions: [],
   thread: '',
@@ -418,6 +420,22 @@ it('replies, and edits only its own messages', async () => {
       { account_id: 'a1', message_id: 11, text: 'See you here', markup: false, mentions: [] },
     ]),
   )
+})
+
+it('offers to edit a message, or delete it for everyone, only while the service allows it', async () => {
+  const own = (id: number, text: string, until: number) =>
+    message(id, text, { outgoing: true, edit_until: until, delete_until: until })
+  answers['chat.messages'] = () =>
+    page([own(11, 'See you there', Date.now() + 60_000), own(10, 'Hello', Date.now() - 1)])
+  const view = await openBob()
+  menuOf(view.getByText('Hello'))
+  expect(view.getByRole('button', { name: 'Reply' })).toBeTruthy()
+  expect(view.queryByRole('button', { name: 'Edit' })).toBeNull()
+  expect(view.queryByRole('button', { name: 'Delete for everyone' })).toBeNull()
+  expect(view.getByRole('button', { name: 'Delete for me' })).toBeTruthy()
+  menuOf(view.getByText('See you there'))
+  expect(view.getByRole('button', { name: 'Edit' })).toBeTruthy()
+  expect(view.getByRole('button', { name: 'Delete for everyone' })).toBeTruthy()
 })
 
 it('offers only the deletions a chat has, and asks first', async () => {
