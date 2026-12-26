@@ -62,7 +62,7 @@ func TestReadLoopTakesAnswersOfAnySize(t *testing.T) {
 	big, after := make(chan sidecarResponse, 1), make(chan sidecarResponse, 1)
 	s.pending[1], s.pending[2] = big, after
 	size := 17 * 1024 * 1024
-	s.readLoop(nil, strings.NewReader(`{"id":1,"result":"`+strings.Repeat("a", size)+`"}`+"\n"+`{"id":2,"result":"ok"}`+"\n"), 0)
+	s.readLoop(t.Context(), strings.NewReader(`{"id":1,"result":"`+strings.Repeat("a", size)+`"}`+"\n"+`{"id":2,"result":"ok"}`+"\n"), 0)
 	if got, _ := (<-big).Result.(string); len(got) != size {
 		t.Fatalf("big answer has %d bytes", len(got))
 	}

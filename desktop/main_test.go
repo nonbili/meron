@@ -24,7 +24,7 @@ func runInTempHome(m *testing.M) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	setTestHome(dir, func(name, value string) { _ = os.Setenv(name, value) })
 	return m.Run()
 }
