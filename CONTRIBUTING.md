@@ -42,6 +42,13 @@ enters [`desktop/`](desktop/) for you:
 bun run dev           # wails3 dev
 ```
 
+Try the app by hand on a local mail server with sample conversations (in
+Docker; it prints the account to add in the app):
+
+```sh
+bun run dev:mail start    # also stop, reseed and clean
+```
+
 ### Keychain prompts on macOS
 
 The core keeps the store key and account passwords in the keychain, and macOS
