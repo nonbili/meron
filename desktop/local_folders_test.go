@@ -7,7 +7,7 @@ import (
 )
 
 func TestLocalBackupRefusesLiveDatabases(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	useTempHome(t)
 	for _, name := range []string{"archive.db", "archive.db-wal", "meron.db"} {
 		if !isLiveDatabasePath(filepath.Join(appConfigDir(), name)) {
 			t.Fatalf("%s accepted as a backup destination", name)
