@@ -23,8 +23,10 @@ while IFS= read -r line; do
   account=$(printf '%s' "$line" | sed -n 's/.*"account_id":"\([^"]*\)".*/\1/p')
   result='{"ok":true}'
   case "$line" in
-    *'"account.list"'*) result='{"accounts":[{"id":"mail","email":"ada@example.com","display_name":"Ada","provider":"imap"},{"id":"other","email":"studio@example.com"}]}' ;;
+    *'"account.list"'*) result='{"accounts":[{"id":"mail","email":"ada@example.com","display_name":"Ada","provider":"imap","aliases":[{"email":"Studio@example.com","name":"Studio"}]},{"id":"other","email":"studio@example.com"}]}' ;;
     *'"mail.threadList"'*) result="{\"threads\":[{\"id\":\"$account#INBOX#1\",\"date\":5}],\"next_cursor\":\"more\"}" ;;
+    *'"mcp.compose"'*'"html":""'*) result='{"html":"","text":"Hi\n\nAda","attachments":[]}' ;;
+    *'"mcp.compose"'*) result='{"html":"<p>Clean</p>","text":"Clean","attachments":[{"filename":"logo.png","mime":"image/png","inline_id":"logo@meron","data":"iVBORw=="}]}' ;;
     *'"mcp.prepareDelete"'*) result='{"account":"mail","folder":"INBOX","uidvalidity":7,"uids":[3],"messages":[{"uid":3,"subject":"Old tides"}]}' ;;
   esac
   echo "{\"id\":$id,\"result\":$result}"
@@ -439,6 +441,21 @@ func TestMCPActsWithoutAskingWhereAllowed(t *testing.T) {
 			t.Errorf("taken: %v", bad)
 		}
 	}
+	if answer, failed := f.use(token, "create_folder", map[string]any{"account_id": mailAccount, "name": " Work/Invoices "}); failed {
+		t.Error(answer)
+	}
+	for _, bad := range []map[string]any{
+		{"account_id": mailAccount, "name": " "},
+		{"account_id": mailAccount, "name": "Work\r\nA1 DELETE INBOX"},
+		{"account_id": "elsewhere", "name": "Work"},
+	} {
+		if _, failed := f.use(token, "create_folder", bad); !failed {
+			t.Errorf("taken: %v", bad)
+		}
+	}
+	if created := f.asked("mail.folderCreate"); len(created) != 1 || !strings.Contains(created[0], `"name":"Work/Invoices"`) {
+		t.Errorf("created: %v", created)
+	}
 	if answer, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "subject": "Hi\r\nBcc: eve@example.com", "body": "x"}); !failed {
 		t.Errorf("a header with a line break: %s", answer)
 	}
@@ -447,6 +464,76 @@ func TestMCPActsWithoutAskingWhereAllowed(t *testing.T) {
 	}
 	if _, failed := f.use(token, "send_message", map[string]any{"account_id": mailAccount, "to": "bob@example.com", "body": "x", "request_id": "r2"}); !failed {
 		t.Error("sends without the permission")
+	}
+}
+
+func TestMCPSenderAndHTML(t *testing.T) {
+	f := newMCPFixture(t)
+	token, _ := f.give(map[string]any{"drafts": true, "send": true})
+	if answer, _ := f.use(token, "list_accounts", nil); !strings.Contains(answer, `"send_as"`) || !strings.Contains(answer, "Studio@example.com") {
+		t.Errorf("accounts: %s", answer)
+	}
+	if answer, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "from": "studio@example.com", "html": "<p id=x>Clean</p>"}); failed {
+		t.Fatal(answer)
+	}
+	// The gateway's JSON escapes < and >.
+	saved := f.asked("mail.saveDraft")
+	if len(saved) != 1 || !strings.Contains(saved[0], `"from":"Studio@example.com"`) || !strings.Contains(saved[0], `"body":"Clean"`) || strings.Contains(saved[0], "id=x") {
+		t.Fatalf("saved: %v", saved)
+	}
+	for _, bad := range []map[string]any{
+		{"from": "bob@example.com", "body": "x"},
+		{"body": "x", "html": "<p>x</p>"},
+		{"subject": "x"},
+	} {
+		bad["account_id"] = mailAccount
+		if _, failed := f.use(token, "create_draft", bad); !failed {
+			t.Errorf("taken: %v", bad)
+		}
+	}
+	message := map[string]any{"account_id": mailAccount, "from": "studio@example.com", "to": "bob@example.com", "body": "x", "request_id": "r1"}
+	op, _ := f.operation(token, "send_message", message)
+	if _, body := f.invoke(f.page, "mcp.pending", nil); !strings.Contains(body, `"from":"Studio@example.com"`) {
+		t.Errorf("preview: %s", body)
+	}
+	f.ask("mcp.resolve", map[string]any{"id": op, "approve": true}, &struct{}{})
+	if sent := f.asked("mail.send"); len(sent) != 1 || !strings.Contains(sent[0], `"from":"Studio@example.com"`) {
+		t.Errorf("sent: %v", sent)
+	}
+	if saved := f.asked("mail.saveDraft"); len(saved) != 1 {
+		t.Errorf("saved: %v", saved)
+	}
+}
+
+func TestMCPSignature(t *testing.T) {
+	f := newMCPFixture(t)
+	token, _ := f.give(map[string]any{"organize": true})
+	if _, failed := f.use(token, "list_signatures", map[string]any{"account_id": mailAccount}); !failed {
+		t.Error("lists signatures to a client that may not write")
+	}
+	token, _ = f.give(map[string]any{"drafts": true, "send": true})
+	if answer, failed := f.use(token, "list_signatures", map[string]any{"account_id": mailAccount}); failed || len(f.asked("mcp.signatures")) != 1 {
+		t.Error(answer)
+	}
+	if answer, failed := f.use(token, "create_draft", map[string]any{"account_id": mailAccount, "html": "<p>Hi</p>", "signature": "default"}); failed {
+		t.Error(answer)
+	}
+	if saved := f.asked("mail.saveDraft"); len(saved) != 1 || !strings.Contains(saved[0], `"inline_id":"logo@meron"`) {
+		t.Errorf("saved: %v", saved)
+	}
+	// The user approves the message as it is sent, and a retry composes nothing.
+	args := map[string]any{"account_id": mailAccount, "to": "bob@example.com", "body": "Hi", "signature": "own:work", "request_id": "r1"}
+	op, _ := f.operation(token, "send_message", args)
+	if _, body := f.invoke(f.page, "mcp.pending", nil); !strings.Contains(body, `"body":"Hi\n\nAda"`) {
+		t.Errorf("pending: %s", body)
+	}
+	composed := len(f.asked("mcp.compose"))
+	if again, _ := f.operation(token, "send_message", args); again != op || len(f.asked("mcp.compose")) != composed {
+		t.Error("a retry was composed anew")
+	}
+	f.ask("mcp.resolve", map[string]any{"id": op, "approve": true}, &struct{}{})
+	if sent := f.asked("mail.send"); len(sent) != 1 || !strings.Contains(sent[0], `"body":"Hi\n\nAda"`) {
+		t.Errorf("sent: %v", sent)
 	}
 }
 
@@ -486,8 +573,8 @@ func TestMCPTurnedOff(t *testing.T) {
 func TestMCPToolSchemas(t *testing.T) {
 	encoded, _ := json.Marshal(mcpArgs{
 		AccountID: "x", FolderID: "x", Query: "x", Filter: "x", BeforeCursor: "x", ServerSearch: true, ThreadID: "x", Key: "x",
-		To: "x", Cc: "x", Bcc: "x", Subject: "x", Body: "x", InReplyTo: "x", References: "x", DraftID: "x", UIDs: []uint32{1},
-		Action: "x", TargetFolderID: "x", Add: []string{"x"}, Remove: []string{"x"}, RequestID: "x", OperationID: "x",
+		To: "x", Cc: "x", Bcc: "x", Subject: "x", Signature: "x", From: "x", Body: "x", HTML: "x", InReplyTo: "x", References: "x", DraftID: "x", UIDs: []uint32{1},
+		Name: "x", Action: "x", TargetFolderID: "x", Add: []string{"x"}, Remove: []string{"x"}, RequestID: "x", OperationID: "x",
 	})
 	var known map[string]any
 	_ = json.Unmarshal(encoded, &known)
@@ -522,6 +609,9 @@ func TestTheCoreAnswersMCP(t *testing.T) {
 			t.Errorf("%s: %s", tool, answer)
 		}
 	}
+	if answer, failed := f.use(token, "list_signatures", map[string]any{"account_id": mailAccount}); failed || !strings.Contains(answer, `"signatures":[]`) {
+		t.Errorf("list_signatures: %s", answer)
+	}
 	// No mail server to do these on, but the worker takes them up.
 	for tool, more := range map[string]any{"organize_messages": "archive", "delete_permanently": nil} {
 		args := map[string]any{"account_id": mailAccount, "folder_id": "INBOX", "uids": []int{3}}
@@ -533,6 +623,9 @@ func TestTheCoreAnswersMCP(t *testing.T) {
 		if answer, failed := f.use(token, tool, args); !failed || strings.Contains(answer, "not available") || strings.Contains(answer, "unknown") {
 			t.Errorf("%s: %s", tool, answer)
 		}
+	}
+	if answer, failed := f.use(token, "create_folder", map[string]any{"account_id": mailAccount, "name": "Invoices"}); !failed || strings.Contains(answer, "not available") || strings.Contains(answer, "unknown") {
+		t.Errorf("create_folder: %s", answer)
 	}
 	message := map[string]any{"account_id": mailAccount, "to": "bob@example.com", "subject": "Lighthouse", "body": "At the pier", "request_id": "r1"}
 	if answer, failed := f.use(token, "send_message", message); failed {

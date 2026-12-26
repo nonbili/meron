@@ -47,6 +47,8 @@ pub(crate) async fn dispatch(
         "mcp.prepareDelete" => meron_core::mcp_mail::prepare_delete(engine, p.clone()).await,
         "mcp.delete" => meron_core::mcp_mail::delete(engine, p.clone()).await,
         "mcp.organize" => meron_core::mcp_mail::organize(engine, p.clone()).await,
+        "mcp.compose" => meron_core::mcp_mail::compose(engine, p),
+        "mcp.signatures" => meron_core::mcp_mail::signatures(engine, p),
         "ping" => Ok(ping_response()),
         "worker.accessToken" if crate::sidecar::worker::enabled() => {
             crate::sidecar::worker::access_token(engine, p).await

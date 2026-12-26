@@ -23,6 +23,7 @@ beforeEach(() => {
       expires_at: new Date(Date.now() + 300000).toISOString(),
       preview: {
         kind: 'send',
+        from: 'studio@example.com',
         to: 'to@example.com',
         cc: 'cc@example.com',
         bcc: 'bcc@example.com',
@@ -68,6 +69,7 @@ test('shows the complete send preview as text and approves once through Wails', 
   await act(async () => {})
   expect(view.getByText('My assistant')).toBeTruthy()
   expect(view.getByText('Account: work@example.com')).toBeTruthy()
+  expect(view.getByText('From: studio@example.com')).toBeTruthy()
   expect(view.getByText('Bcc: bcc@example.com')).toBeTruthy()
   expect(view.getByText('The exact subject')).toBeTruthy()
   expect(view.getByRole('alertdialog').querySelector('script')).toBeNull()

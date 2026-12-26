@@ -23,6 +23,7 @@ const (
 	mcpManageSettings    mcpPermission = "manage_settings"
 	mcpManageRules       mcpPermission = "manage_rules"
 	mcpReadRules         mcpPermission = "read_rules"
+	mcpReadSignatures    mcpPermission = "read_signatures"
 	mcpReadAccounts      mcpPermission = "read_accounts"
 	mcpReadSettings      mcpPermission = "read_settings"
 	mcpReadConfiguration mcpPermission = "read_configuration"
@@ -44,6 +45,8 @@ func mcpPermitted(c mcpClient, p mcpPermission) bool {
 		return c.Send
 	case mcpDelete:
 		return c.Delete
+	case mcpReadSignatures:
+		return c.Drafts || c.Send
 	case mcpManageAccounts, mcpReadAccounts, mcpCreateAccount:
 		return c.ManageAccounts
 	case mcpReadConfiguration, mcpManageRail:

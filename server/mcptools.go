@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // The tools MCP clients have, spelled as the desktop app's (docs/mcp.md): what
@@ -29,6 +30,8 @@ const (
 	mcpOrganize mcpPermission = "organize"
 	mcpSend     mcpPermission = "send"
 	mcpDelete   mcpPermission = "delete"
+	// To read what messages can be written with: for clients that may write.
+	mcpReadSignatures mcpPermission = "read_signatures"
 )
 
 // given reports whether the user gave client the permission.
@@ -44,6 +47,8 @@ func (p mcpPermission) given(client mcpClient) bool {
 		return client.Send
 	case mcpDelete:
 		return client.Delete
+	case mcpReadSignatures:
+		return client.Drafts || client.Send
 	}
 	return false
 }
@@ -77,15 +82,19 @@ type mcpArgs struct {
 	ServerSearch   bool     `json:"server_search,omitempty"`
 	ThreadID       string   `json:"thread_id,omitempty"`
 	Key            string   `json:"key,omitempty"`
+	From           string   `json:"from,omitempty"`
 	To             string   `json:"to,omitempty"`
 	Cc             string   `json:"cc,omitempty"`
 	Bcc            string   `json:"bcc,omitempty"`
 	Subject        string   `json:"subject,omitempty"`
 	Body           string   `json:"body,omitempty"`
+	Signature      string   `json:"signature,omitempty"`
+	HTML           string   `json:"html,omitempty"`
 	InReplyTo      string   `json:"in_reply_to,omitempty"`
 	References     string   `json:"references,omitempty"`
 	DraftID        string   `json:"draft_id,omitempty"`
 	UIDs           []uint32 `json:"uids,omitempty"`
+	Name           string   `json:"name,omitempty"`
 	Action         string   `json:"action,omitempty"`
 	TargetFolderID string   `json:"target_folder_id,omitempty"`
 	Add            []string `json:"add,omitempty"`
@@ -113,10 +122,12 @@ const mcpRequestID = "Unique ID for this operation, 1–128 characters. Reuse it
 func mcpMessage(more map[string]any) map[string]any {
 	properties := map[string]any{
 		"account_id":  text("Account ID returned by list_accounts"),
+		"from":        text("Address to send from: the account's own or one of its aliases, from send_as in list_accounts. Omit for the account's own."),
 		"to":          text("Recipients, comma separated"),
 		"cc":          text("Cc recipients, comma separated"),
 		"bcc":         text("Bcc recipients, comma separated"),
 		"subject":     text("Subject"),
+		"signature":   text("Signature to end the message with: default for the one the account starts new messages with, or an id from list_signatures. Omit for none. Don't also write it in the body."),
 		"body":        text("Plain text body"),
 		"in_reply_to": text("message_id of the message being replied to, from read_thread; keeps the reply in its thread"),
 		"references":  text("The replied-to message's references plus its message_id, space separated"),
@@ -124,6 +135,14 @@ func mcpMessage(more map[string]any) map[string]any {
 	for name, property := range more {
 		properties[name] = property
 	}
+	return properties
+}
+
+// mcpDraftOf is what the tools that write drafts take.
+func mcpDraftOf(more map[string]any) map[string]any {
+	properties := mcpMessage(more)
+	properties["body"] = text("Plain text body. Give either body or html.")
+	properties["html"] = text("Formatted body, instead of body: paragraphs, headings, lists, links, quotes, bold, italic, underline, strikethrough and code. Images, tables and styles aren't supported. The plain text version is made from it.")
 	return properties
 }
 
@@ -149,7 +168,7 @@ func (t mcpTool) description() map[string]any {
 	return map[string]any{
 		"name": t.name, "description": t.about, "inputSchema": schema,
 		"annotations": map[string]any{
-			"readOnlyHint":    t.permission == mcpRead,
+			"readOnlyHint":    t.permission == mcpRead || t.permission == mcpReadSignatures,
 			"destructiveHint": t.permission == mcpOrganize || t.permission == mcpDelete,
 		},
 	}
@@ -158,7 +177,7 @@ func (t mcpTool) description() map[string]any {
 var mcpTools = []mcpTool{
 	{
 		name: "list_accounts", permission: mcpRead, run: (*mcpCall).listAccounts,
-		about: "List accounts this client is allowed to read. Does not expose credentials or server settings.",
+		about: "List accounts this client is allowed to read. For clients that may write mail, send_as lists the addresses each account can send from. Does not expose credentials or server settings.",
 	},
 	{
 		name: "list_folders", permission: mcpRead, run: (*mcpCall).listFolders,
@@ -209,16 +228,22 @@ var mcpTools = []mcpTool{
 		needs: []string{"operation_id"},
 	},
 	{
+		name: "list_signatures", permission: mcpReadSignatures, run: (*mcpCall).listSignatures,
+		about: "List the signatures messages from one approved account can end with: each has an id to pass as signature to create_draft, update_draft or send_message, its name, how it starts, and whether new messages start with it (default). The id app is the app-wide signature.",
+		takes: map[string]any{"account_id": text("Account ID returned by list_accounts")},
+		needs: []string{"account_id"},
+	},
+	{
 		name: "create_draft", permission: mcpDraft, run: (*mcpCall).createDraft,
-		about: "Create a NEW plain text draft for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. Attachments and sender overrides are not supported.",
-		takes: mcpMessage(nil),
-		needs: []string{"account_id", "body"},
+		about: "Create a NEW draft, plain text or formatted, for review in Meron. Never sends or overwrites existing drafts. Retrying creates another draft. Attachments are not supported.",
+		takes: mcpDraftOf(nil),
+		needs: []string{"account_id"},
 	},
 	{
 		name: "update_draft", permission: mcpDraft, run: (*mcpCall).updateDraft,
-		about: "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The whole draft is overwritten, so send every field again, not only the changed ones: anything omitted is cleared. Never sends.",
-		takes: mcpMessage(map[string]any{"draft_id": text("The draft_id create_draft returned for this draft")}),
-		needs: []string{"account_id", "body", "draft_id"},
+		about: "Replace an existing draft in an approved account: one create_draft returned, or one the user started in Meron, whose message_id read_thread reports for a message in Drafts. The whole draft is overwritten, so send every field again, not only the changed ones: anything omitted is cleared, the signature too, and without from it goes from the account's own address. Never sends.",
+		takes: mcpDraftOf(map[string]any{"draft_id": text("The draft_id create_draft returned for this draft")}),
+		needs: []string{"account_id", "draft_id"},
 	},
 	{
 		name: "organize_messages", permission: mcpOrganize, run: (*mcpCall).organize,
@@ -245,8 +270,17 @@ var mcpTools = []mcpTool{
 		needs: []string{"account_id", "folder_id", "uids"},
 	},
 	{
+		name: "create_folder", permission: mcpOrganize, run: (*mcpCall).createFolder,
+		about: "Create a folder in a mail account, to move messages into with organize_messages. On Gmail this creates a label. Returns the new folder, whose id is the target_folder_id for a move. Fails if the folder exists. Check list_folders first; renaming and deleting folders is done in Meron.",
+		takes: map[string]any{
+			"account_id": text("Account ID returned by list_accounts"),
+			"name":       text("Full name of the folder. To nest it, give the whole path with the account's delimiter from list_folders, such as Work/Invoices."),
+		},
+		needs: []string{"account_id", "name"},
+	},
+	{
 		name: "send_message", permission: mcpSend, run: (*mcpCall).send,
-		about: "Send a plain text email, reply or forward. Usually returns pending_approval for review inside Meron; poll operation_status until completed. Sending is separate from draft permission. Reuse request_id unchanged for retries. No attachments or sender override.",
+		about: "Send a plain text email, reply or forward. Usually returns pending_approval for review inside Meron; poll operation_status until completed. Sending is separate from draft permission. Reuse request_id unchanged for retries. No attachments.",
 		takes: mcpMessage(map[string]any{"request_id": text(mcpRequestID)}),
 		needs: []string{"account_id", "to", "body", "request_id"},
 	},
@@ -390,32 +424,57 @@ func (c *mcpCall) core(ctx context.Context, method string, params map[string]any
 	return nil, errors.New("something went wrong")
 }
 
-func (c *mcpCall) listAccounts() (any, error) {
+// mcpAddress is one an account may send from.
+type mcpAddress struct {
+	Email string `json:"email"`
+	Name  string `json:"name"`
+}
+
+type mcpListed struct {
+	ID         string       `json:"id"`
+	Name       string       `json:"display_name"`
+	SenderName string       `json:"sender_name"`
+	Email      string       `json:"email"`
+	Provider   string       `json:"provider"`
+	Aliases    []mcpAddress `json:"aliases"`
+}
+
+// sendAs is the addresses the account may send from, its own first.
+func (a mcpListed) sendAs() []mcpAddress {
+	return append([]mcpAddress{{a.Email, a.SenderName}}, a.Aliases...)
+}
+
+// listed is the accounts the client may read, as the core knows them.
+func (c *mcpCall) listed() ([]mcpListed, error) {
 	raw, err := c.core(c.ctx, "account.list", map[string]any{})
 	if err != nil {
 		return nil, err
 	}
-	var listed struct {
-		Accounts []struct {
-			ID       string `json:"id"`
-			Name     string `json:"display_name"`
-			Email    string `json:"email"`
-			Provider string `json:"provider"`
-		} `json:"accounts"`
+	var answer struct {
+		Accounts []mcpListed `json:"accounts"`
 	}
-	if err := json.Unmarshal(raw, &listed); err != nil {
+	if err := json.Unmarshal(raw, &answer); err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(answer.Accounts, func(a mcpListed) bool { return !hasAccount(c.accounts, a.ID) }), nil
+}
+
+func (c *mcpCall) listAccounts() (any, error) {
+	listed, err := c.listed()
+	if err != nil {
 		return nil, err
 	}
 	accounts := []any{}
-	for _, account := range listed.Accounts {
-		if !hasAccount(c.accounts, account.ID) {
-			continue
-		}
-		accounts = append(accounts, map[string]any{
+	for _, account := range listed {
+		entry := map[string]any{
 			"id": account.ID, "name": account.Name, "email": account.Email, "provider": account.Provider,
 			"can_create_draft": c.client.Drafts, "can_organize": c.client.Organize,
 			"can_send": c.client.Send, "can_delete_permanently": c.client.Delete,
-		})
+		}
+		if c.client.Drafts || c.client.Send {
+			entry["send_as"] = account.sendAs()
+		}
+		accounts = append(accounts, entry)
 	}
 	return map[string]any{"accounts": accounts}, nil
 }
@@ -426,6 +485,10 @@ func (c *mcpCall) listFolders() (any, error) {
 
 func (c *mcpCall) listTags() (any, error) {
 	return c.core(c.ctx, "tags.list", map[string]any{"account": c.args.AccountID})
+}
+
+func (c *mcpCall) listSignatures() (any, error) {
+	return c.core(c.ctx, "mcp.signatures", map[string]any{"account": c.args.AccountID})
 }
 
 // mcpSearchLimit is one page of conversations, the core's own.
@@ -628,6 +691,31 @@ func validMessageID(id string) bool {
 
 func newMessageID() string { return "<" + randomID() + "@meron.local>" }
 
+// sender is the address of the account that the call's from names, as it is
+// saved; empty when it names none. The core refuses any other address too,
+// but for a send only once the user has approved it.
+func (c *mcpCall) sender() (string, error) {
+	from := strings.TrimSpace(c.args.From)
+	if from == "" {
+		return "", nil
+	}
+	listed, err := c.listed()
+	if err != nil {
+		return "", err
+	}
+	for _, account := range listed {
+		if account.ID != c.args.AccountID {
+			continue
+		}
+		for _, address := range account.sendAs() {
+			if email := strings.TrimSpace(address.Email); strings.EqualFold(email, from) {
+				return email, nil
+			}
+		}
+	}
+	return "", userErrorf("from must be one of the account's send_as addresses from list_accounts")
+}
+
 // message is the message the call's arguments write.
 func (c *mcpCall) message() (map[string]any, error) {
 	a := c.args
@@ -650,10 +738,50 @@ func (c *mcpCall) message() (map[string]any, error) {
 			return nil, userErrorf("references must be Message-IDs separated by spaces")
 		}
 	}
-	return map[string]any{
+	from, err := c.sender()
+	if err != nil {
+		return nil, err
+	}
+	message := map[string]any{
 		"account_id": a.AccountID, "to": a.To, "cc": a.Cc, "bcc": a.Bcc, "subject": a.Subject, "body": a.Body,
 		"in_reply_to": a.InReplyTo, "references": a.References,
-	}, nil
+	}
+	if from != "" {
+		message["from"] = from
+	}
+	return message, nil
+}
+
+// compose puts what the client wrote into message: its plain text body, or
+// its html made safe with the plain text version, and the chosen signature.
+func (c *mcpCall) compose(message map[string]any) error {
+	if c.args.HTML == "" && c.args.Signature == "" {
+		return nil
+	}
+	raw, err := c.core(c.ctx, "mcp.compose", map[string]any{
+		"account": c.args.AccountID, "body": c.args.Body, "html": c.args.HTML, "signature": c.args.Signature,
+	})
+	if err != nil {
+		return err
+	}
+	var composed struct {
+		HTML, Text  string
+		Attachments []any
+	}
+	if err := json.Unmarshal(raw, &composed); err != nil {
+		return err
+	}
+	if composed.Text == "" || (c.args.HTML != "" && composed.HTML == "") {
+		return userErrorf("the message could not be composed")
+	}
+	message["body"] = composed.Text
+	if composed.HTML != "" {
+		message["html"] = composed.HTML
+	}
+	if len(composed.Attachments) > 0 {
+		message["attachments"] = composed.Attachments
+	}
+	return nil
 }
 
 func (c *mcpCall) createDraft() (any, error) { return c.saveDraft(newMessageID()) }
@@ -671,6 +799,15 @@ func (c *mcpCall) saveDraft(id string) (any, error) {
 		return nil, err
 	}
 	params["draft_id"] = id
+	switch {
+	case c.args.HTML != "" && c.args.Body != "":
+		return nil, userErrorf("give either body or html, not both; the plain text version is made from html")
+	case c.args.HTML == "" && c.args.Body == "":
+		return nil, userErrorf("body or html is required")
+	}
+	if err := c.compose(params); err != nil {
+		return nil, err
+	}
 	if _, err := c.core(c.ctx, "mail.saveDraft", params); err != nil {
 		return nil, err
 	}
@@ -731,6 +868,15 @@ func (c *mcpCall) tag() (any, error) {
 	})
 }
 
+func (c *mcpCall) createFolder() (any, error) {
+	name := strings.TrimSpace(c.args.Name)
+	if name == "" || len(name) > 1024 || strings.ContainsFunc(name, unicode.IsControl) {
+		return nil, userErrorf("a valid folder name is required")
+	}
+	defer c.s.mcpMailChanged(c.session.User, c.args.AccountID)
+	return c.core(c.ctx, "mail.folderCreate", map[string]any{"account_id": c.args.AccountID, "name": name})
+}
+
 // operate takes up what the call asks as an operation that runs execute.
 func (c *mcpCall) operate(preview any, execute func(context.Context) (any, error)) (any, error) {
 	return c.s.startMCP(&mcpOperation{
@@ -741,6 +887,10 @@ func (c *mcpCall) operate(preview any, execute func(context.Context) (any, error
 }
 
 func (c *mcpCall) send() (any, error) {
+	// Before all else: a retry gets its answer whatever changed since.
+	if before, err := c.s.mcp.asked(c.session.User, c.client, c.args.RequestID, mcpFingerprint(c.tool.name, c.args)); before != nil || err != nil {
+		return before, err
+	}
 	params, err := c.message()
 	if err != nil {
 		return nil, err
@@ -753,11 +903,16 @@ func (c *mcpCall) send() (any, error) {
 			return nil, userErrorf("invalid recipient address")
 		}
 	}
+	// What is approved is what is sent, the signature included, whatever
+	// becomes of the signature meanwhile.
+	if err := c.compose(params); err != nil {
+		return nil, err
+	}
 	// The same message however it comes to be sent.
 	params["message_id"] = newMessageID()
 	preview := map[string]any{
-		"kind": "send", "to": c.args.To, "cc": c.args.Cc, "bcc": c.args.Bcc, "subject": c.args.Subject,
-		"body": c.args.Body, "in_reply_to": c.args.InReplyTo, "references": c.args.References,
+		"kind": "send", "from": params["from"], "to": c.args.To, "cc": c.args.Cc, "bcc": c.args.Bcc, "subject": c.args.Subject,
+		"body": params["body"], "in_reply_to": c.args.InReplyTo, "references": c.args.References,
 	}
 	return c.operate(preview, func(ctx context.Context) (any, error) {
 		ctx, cancel := context.WithTimeout(ctx, callTimeout("mail.send"))
