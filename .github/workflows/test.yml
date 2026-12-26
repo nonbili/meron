@@ -209,6 +209,9 @@ jobs:
       # Function size and complexity: past them, :ui's compile runs out of memory.
       - run: ./mobile/gradlew -p mobile detekt
       - run: ./mobile/gradlew -p mobile :shared:allTests :ui:allTests
+      # The app itself, its unit tests, and the device tests as far as they
+      # compile. The Rust core has a job of its own below.
+      - run: ./mobile/gradlew -p mobile :android:testDebugUnitTest :android:compileDebugAndroidTestKotlin -x :android:packageRustCoreAndroid
 
   # A dependency that doesn't build for Android would otherwise show only at the
   # release, which builds the core the same way.
