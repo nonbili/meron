@@ -668,6 +668,9 @@ internal class MeronMobileState(
     var accountSettingsTargetId by mutableStateOf<String?>(null)
     var accountSettingsProxyTargetId by mutableStateOf<String?>(null)
     var settingsGeneralTarget by mutableStateOf(false)
+
+    /** Whether the settings are to open at the chat accounts. */
+    var chatAccountsSettingsTarget by mutableStateOf(false)
     var showAddFeedDialog by mutableStateOf(false)
     var addFeedUrl by mutableStateOf("")
     var addFeedError by mutableStateOf("")

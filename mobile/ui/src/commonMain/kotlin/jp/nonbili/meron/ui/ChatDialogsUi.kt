@@ -1,7 +1,6 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -14,15 +13,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,11 +45,9 @@ import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatDeleteParams
 import jp.nonbili.meron.shared.protocol.ChatMessage
-import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
 import jp.nonbili.meron.shared.protocol.ChatSetParams
 import jp.nonbili.meron.shared.protocol.ChatVerifyParams
 import jp.nonbili.meron.shared.protocol.ChatVerifyStep
-import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.CoreCommands
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -66,8 +59,6 @@ private const val POLL_MS = 1_000L
 internal sealed interface ChatDialog {
     data object Join : ChatDialog
 
-    data object Accounts : ChatDialog
-
     data class Members(
         val chat: Chat,
     ) : ChatDialog
@@ -77,10 +68,6 @@ internal sealed interface ChatDialog {
     ) : ChatDialog
 
     data class Verify(
-        val accountId: String,
-    ) : ChatDialog
-
-    data class Wallpaper(
         val accountId: String,
     ) : ChatDialog
 
@@ -185,10 +172,6 @@ internal fun ChatDialogs(
             JoinDialog(chats, close)
         }
 
-        ChatDialog.Accounts -> {
-            AccountsSheet(state, show)
-        }
-
         is ChatDialog.Members -> {
             MembersSheet(chats, dialog.chat, show)
         }
@@ -199,10 +182,6 @@ internal fun ChatDialogs(
 
         is ChatDialog.Verify -> {
             chats.account(dialog.accountId)?.let { VerifyDialog(chats, it, close) }
-        }
-
-        is ChatDialog.Wallpaper -> {
-            chats.account(dialog.accountId)?.let { WallpaperSheet(state, it) { show(ChatDialog.Accounts) } }
         }
 
         is ChatDialog.SignOut -> {
@@ -383,141 +362,6 @@ private fun SignOutDialog(
         },
         dismissButton = { TextButton(onClick = onClose, enabled = !busy) { Text(chatText("cancel")) } },
     )
-}
-
-/** The chat accounts, and what can be done with each. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AccountsSheet(
-    state: MeronMobileState,
-    show: (ChatDialog?) -> Unit,
-) {
-    val chats = state.chats
-    val signIn = { service: String ->
-        show(null)
-        state.openChatSignIn(service)
-    }
-    MeronModalBottomSheet(onDismissRequest = { show(null) }) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text(
-                chatText("accounts"),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            chats.accounts.forEach { account ->
-                ChatAccountRows(chats, account, canSignIn = account.service in chats.services, onSignIn = signIn, show = show)
-                HorizontalDivider()
-            }
-            chats.services.forEach { service ->
-                TextButton(onClick = { signIn(service) }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    ServiceIcon(service, 20.dp)
-                    Text(chatText("addAccount", "service" to serviceName(service)), modifier = Modifier.padding(start = 10.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatAccountRows(
-    chats: ChatsState,
-    account: ChatAccount,
-    canSignIn: Boolean,
-    onSignIn: (String) -> Unit,
-    show: (ChatDialog?) -> Unit,
-) {
-    val set = { params: ChatSetAccountParams ->
-        chats.scope.launch { chats.setAccount(params) }
-        Unit
-    }
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box {
-            ChatAvatar(account.name, account.avatar, 40.dp)
-            Box(Modifier.align(Alignment.BottomEnd)) { ServiceIcon(account.service, 16.dp) }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(account.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val trust =
-                when (account.trust) {
-                    "verified" -> chatText("verified")
-                    "unverified" -> chatText("unverified")
-                    "asked" -> chatText("verifyAsked", "name" to account.name)
-                    else -> serviceName(account.service)
-                }
-            Text(trust, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ChatProblem(if (account.signedOut) chatText("signedOut") else account.problem)
-        }
-    }
-    FlowRow(Modifier.padding(horizontal = 8.dp)) {
-        if (account.signedOut) {
-            if (canSignIn) TextButton(onClick = { onSignIn(account.service) }) { Text(chatText("signInAgain")) }
-        } else if (account.canCompare || account.locked) {
-            TextButton(onClick = { show(ChatDialog.Verify(account.id)) }) {
-                Text(chatText(if (account.canCompare) "verify" else "unlock"))
-            }
-        }
-        TextButton(onClick = { show(ChatDialog.SignOut(account)) }) {
-            Text(chatText("signOut"), color = MaterialTheme.colorScheme.error)
-        }
-    }
-    SettingsRow(
-        icon = Icons.Filled.Image,
-        title = tr("settings.account.chatBackground"),
-        subtitle =
-            if (account.wallpaperUrl.isNotEmpty()) {
-                tr("wallpaper.customBackground")
-            } else {
-                wallpaperPresetDisplayName(account.wallpaperPreset)
-            },
-        onClick = { show(ChatDialog.Wallpaper(account.id)) },
-        trailing = { WallpaperRowPreview(account.wallpaperPreset, account.wallpaperUrl) },
-    )
-    SettingsToggleRow(
-        icon = Icons.Filled.NotificationsOff,
-        title = tr("settings.account.muteNotifications"),
-        hint = tr("settings.account.muteNotificationsHint"),
-        checked = account.muted,
-    ) { set(ChatSetAccountParams(account.id, muted = !account.muted)) }
-    val pauseHint = tr("settings.account.pauseAccountHint")
-    SettingsToggleRow(
-        icon = Icons.Filled.Pause,
-        title = tr("settings.account.pauseAccount"),
-        hint = if (account.service == "signal") "$pauseHint ${chatText("pauseHintSignal")}" else pauseHint,
-        checked = account.paused,
-    ) { set(ChatSetAccountParams(account.id, paused = !account.paused)) }
-}
-
-internal val ChatAccount?.wallpaperPreset: String
-    get() = (this?.wallpaper as? ChatWallpaper.Preset)?.presetId.orEmpty()
-
-internal val ChatAccount?.wallpaperUrl: String
-    get() = (this?.wallpaper as? ChatWallpaper.Custom)?.url.orEmpty()
-
-/** Picks the background of an account's chats. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WallpaperSheet(
-    state: MeronMobileState,
-    account: ChatAccount,
-    onClose: () -> Unit,
-) {
-    val chats = state.chats
-    val url = account.wallpaperUrl
-    MeronModalBottomSheet(onDismissRequest = onClose) {
-        WallpaperPickerPage(
-            selected = if (url.isNotEmpty()) "__custom" else account.wallpaperPreset,
-            previewPresetId = account.wallpaperPreset,
-            previewCustomUrl = url,
-            onSelect = { preset ->
-                chats.scope.launch { chats.setAccount(ChatSetAccountParams(account.id, wallpaper = ChatWallpaper.Preset(preset))) }
-            },
-            onUpload = { state.pickChatWallpaper(account.id) },
-        )
-    }
 }
 
 /** One go at having other devices, and other people's, trust this one. */

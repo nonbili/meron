@@ -331,6 +331,10 @@ private fun MeronMobileScreenContent(
                     if (!currentEntry.awaitSettled()) return@LaunchedEffect
                     if (!navController.popBackStack(targetRoute, inclusive = false)) {
                         navController.navigate(targetRoute) {
+                            // Signed in to: back mustn't ask for the account again.
+                            if (currentRoute == AppRoutes.AddAccount && targetRoute == AppRoutes.Chats) {
+                                popUpTo(AppRoutes.AddAccount) { inclusive = true }
+                            }
                             launchSingleTop = true
                         }
                     }

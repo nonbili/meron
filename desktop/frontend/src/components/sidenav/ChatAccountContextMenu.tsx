@@ -30,7 +30,7 @@ export function ChatAccountContextMenu({
         label={t('settings.account.accountSettings')}
         onClick={() => {
           onClose()
-          openSettingsAt('chats', '')
+          openSettingsAt(account.id, '')
         }}
       />
       <RailMenuItem

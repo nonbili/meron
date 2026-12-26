@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { isMac } from '../../lib/shortcuts'
+import { useValue } from '@legendapp/state/react'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatHits, ChatMessage, ChatPage } from '../../generated/protocol'
 import {
@@ -25,7 +26,8 @@ import type { Account } from '../../types'
 import { SideNav } from '../sidenav/SideNav'
 import { AccountDialog } from '../dialog/AccountDialog'
 import { AppConfirm } from '../dialog/AppConfirm'
-import { ChatAccountsPanel } from './ChatAccountsPanel'
+import { SettingsDialog } from '../dialog/SettingsDialog'
+import { ChatAccountPanel } from './ChatAccountPanel'
 import { ChatDialogs } from './ChatDialogs'
 import { ChatPane } from './ChatPane'
 import { ChatsList } from './ChatsList'
@@ -209,6 +211,12 @@ afterEach(() => {
   settings$.showAllChatsInSideNav.set(true)
   settings$.showUnreadAccountBadge.set(false)
 })
+
+/** The settings of the first account, once it is there. */
+function FirstAccountPanel() {
+  const first = useValue(chats$.accounts)[0]
+  return first ? <ChatAccountPanel account={first} /> : null
+}
 
 async function openBob() {
   stop = watchChats()
@@ -1317,7 +1325,7 @@ it('asks before removing an account whose service cannot be told', async () => {
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <AppConfirm />
     </>,
   )
@@ -1340,7 +1348,7 @@ it('offers to sign in again to an account that was signed out elsewhere', async 
   const ended = { ...account, problem: 'AUTH_KEY_UNREGISTERED', signed_out: true }
   answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [ended] })
   stop = watchChats()
-  const view = render(<ChatAccountsPanel />)
+  const view = render(<FirstAccountPanel />)
   fireEvent.click(await view.findByRole('button', { name: 'Sign in again' }))
   expect(view.queryByText(/AUTH_KEY/)).toBeNull()
   expect(ui$.setupOpen.peek()).toBe(true)
@@ -1386,7 +1394,7 @@ it('mutes an account from its tile or Settings', async () => {
   const view = render(
     <>
       <SideNav />
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
     </>,
   )
   const tile = await view.findByRole('button', { name: 'Ada (Telegram)' })
@@ -1464,6 +1472,21 @@ it('closes the verification of an account that is paused elsewhere', async () =>
   expect(chats$.verifying.peek()).toBe('')
 })
 
+it('opens the settings of the account they were asked for', async () => {
+  const other = { ...account, id: 'a2', name: 'Grace' }
+  answers['chat.accounts'] = () => ({ services: ['telegram'], accounts: [account, other] })
+  stop = watchChats()
+  const view = render(<SideNav />)
+  fireEvent.contextMenu(await view.findByRole('button', { name: 'Grace (Telegram)' }))
+  fireEvent.click(view.getByRole('button', { name: 'Account settings...' }))
+  const settings = render(<SettingsDialog />)
+  expect(settings.getByRole('heading', { name: 'Grace' })).toBeTruthy()
+  fireEvent.click(settings.getByTitle('Ada (Telegram)'))
+  expect(settings.getByRole('heading', { name: 'Ada' })).toBeTruthy()
+  ui$.settingsOpen.set(false)
+  ui$.accountSettingsId.set('')
+})
+
 it('pauses an account from its tile', async () => {
   stop = watchChats()
   const view = render(<SideNav />)
@@ -1475,10 +1498,12 @@ it('pauses an account from its tile', async () => {
 it('adds an account from Settings in the same dialog', async () => {
   answers['chat.signIn'] = () => signInStep('phone')
   stop = watchChats()
-  const view = render(<ChatAccountsPanel />)
-  fireEvent.click(await view.findByRole('button', { name: 'Add Telegram account' }))
+  const view = render(<SettingsDialog />)
+  const group = (await view.findByText('Chat accounts')).parentElement!
+  fireEvent.click(within(group).getByTitle('Add account'))
   expect(ui$.setupOpen.peek()).toBe(true)
   const dialog = render(<AccountDialog />)
+  fireEvent.click(within(dialog.getByRole('dialog', { name: 'Add Account' })).getByRole('button', { name: 'Telegram' }))
   expect(await dialog.findByLabelText('Phone number')).toBeTruthy()
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(ui$.setupOpen.peek()).toBe(false)
@@ -2241,7 +2266,7 @@ it('compares emoji to have the device trusted', async () => {
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <ChatDialogs />
     </>,
   )
@@ -2276,7 +2301,7 @@ it('takes the recovery key of a device that has nothing to compare', async () =>
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <ChatDialogs />
     </>,
   )
@@ -2311,7 +2336,7 @@ it('gives the chats of an account a background of their own', async () => {
   stop = watchChats()
   const view = render(
     <>
-      <ChatAccountsPanel />
+      <FirstAccountPanel />
       <ChatPane />
     </>,
   )

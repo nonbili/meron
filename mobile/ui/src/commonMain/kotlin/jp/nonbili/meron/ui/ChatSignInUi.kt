@@ -182,7 +182,7 @@ internal class ChatSignIn(
 internal fun MeronMobileState.openChatSignIn(service: String) {
     chatSignInService = service
     addSection = CHAT_SECTION
-    previousTopScreen = Screen.Chats
+    previousTopScreen = screen
     screen = Screen.AddAccount
 }
 

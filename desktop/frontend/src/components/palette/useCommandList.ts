@@ -456,6 +456,17 @@ export function useCommandList(): Command[] {
         })
       }
     }
+    for (const account of chatAccounts) {
+      const service = serviceName(account.service)
+      list.push({
+        id: `setting.chat.${account.id}`,
+        label: `${settingsLabel}: ${account.name} (${service})`,
+        icon: icon(SlidersHorizontal),
+        keywords: `preferences chats account ${service}`,
+        searchOnly: true,
+        run: run(() => openSettingsAt(account.id, '')),
+      })
+    }
     for (const board of boards) {
       list.push({
         id: `setting.board.${board.id}`,

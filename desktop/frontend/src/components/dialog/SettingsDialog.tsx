@@ -5,13 +5,13 @@ import type { LucideIcon } from 'lucide-react'
 import {
   CalendarDays,
   ChevronRight,
+  CircleAlert,
   Wrench,
   X,
   SlidersHorizontal,
   Plus,
   Columns3,
   Lock,
-  MessageCircle,
   Pause,
   BellOff,
   MessagesSquare,
@@ -47,9 +47,13 @@ import { SettingsMessagesSection } from './SettingsMessagesSection'
 import { SettingsComposerSection } from './SettingsComposerSection'
 import { SyncSettingsPanel } from './SyncSettingsPanel'
 import { ProfilesSettingsPanel } from './ProfilesSettingsPanel'
-import { ChatAccountsPanel } from '../chats/ChatAccountsPanel'
-import { useChatLabels } from '../chats/labels'
-import { chats$ } from '../../states/chats'
+import { ChatAccountPanel } from '../chats/ChatAccountPanel'
+import { ServiceIcon } from '../chats/ServiceIcon'
+import { serviceName, useChatLabels } from '../chats/labels'
+import { addChatAccount, canCompare, chats$ } from '../../states/chats'
+import { mediaUrl } from '../../lib/composerMedia'
+import type { ChatAccount } from '../../generated/protocol'
+import { Avatar } from '../avatar/Avatar'
 import { openProfile } from '../../lib/profileStorage'
 
 export { AccountPanel } from './AccountPanel'
@@ -73,7 +77,6 @@ const PAGE_IDS = new Set<string>([
   'encryption',
   'calendars',
   'profiles',
-  'chats',
 ])
 
 export function SettingsDialog() {
@@ -84,8 +87,8 @@ export function SettingsDialog() {
   const mcp = useValue(offersMcp)
   const boards = useValue(settings$.kanbanBoards)
   const chatLabel = useChatLabels()
-  // Nothing to set where the build has no chat services.
-  const hasChats = useValue(() => chats$.services.get().length > 0 || chats$.accounts.get().length > 0)
+  const chatAccounts = useValue(chats$.accounts)
+  const canAddChats = useValue(() => chats$.services.get().length > 0)
   // The selected account or board id ("" = General; account, board, and section
   // ids never collide). Kept in shared state so flows outside the dialog (e.g.
   // saving a new account, the board context menu) can navigate the panel.
@@ -94,15 +97,14 @@ export function SettingsDialog() {
   const selectAccount = (id: string) => ui$.accountSettingsId.set(id)
 
   const selectedAccount = accounts.find((acc) => acc.id === selected)
+  const selectedChatAccount = chatAccounts.find((acc) => acc.id === selected)
   const selectedBoard = !selectedAccount ? boards.find((board) => board.id === selected) : undefined
   // A removed account/board (or a stale id) falls back to General.
   const activeKey: string =
     selectedAccount ||
+    selectedChatAccount ||
     selectedBoard ||
-    (PAGE_IDS.has(selected) &&
-      !(locked && selected === 'sync') &&
-      (hasChats || selected !== 'chats') &&
-      (mcp || selected !== 'mcp'))
+    (PAGE_IDS.has(selected) && !(locked && selected === 'sync') && (mcp || selected !== 'mcp'))
       ? selected
       : 'general'
 
@@ -164,12 +166,6 @@ export function SettingsDialog() {
             <CalendarDays size={15} className="shrink-0" />
             <span>{t('settings.calendars.nav')}</span>
           </NavItem>
-          {hasChats && (
-            <NavItem active={activeKey === 'chats'} onClick={() => selectAccount('chats')}>
-              <MessageCircle size={15} className="shrink-0" />
-              <span className="truncate">{chatLabel('accounts')}</span>
-            </NavItem>
-          )}
           <NavItem active={activeKey === 'encryption'} onClick={() => selectAccount('encryption')}>
             <Lock size={15} className="shrink-0" />
             <span>{t('crypto.peers.nav')}</span>
@@ -205,6 +201,23 @@ export function SettingsDialog() {
             onAdd={addable ? () => onAddAccount('gmail') : undefined}
             emptyLabel={t('settings.sections.noMailAccounts')}
           />
+          {/* Not where the build has no chat services. */}
+          {(canAddChats || chatAccounts.length > 0) && (
+            <NavGroup
+              label={chatLabel('accounts')}
+              onAdd={canAddChats ? () => addChatAccount('') : undefined}
+              emptyLabel={chatLabel('noAccounts')}
+            >
+              {chatAccounts.map((account) => (
+                <ChatAccountNavItem
+                  key={account.id}
+                  account={account}
+                  active={activeKey === account.id}
+                  onClick={() => selectAccount(account.id)}
+                />
+              ))}
+            </NavGroup>
+          )}
           <AccountGroup
             label={t('settings.sections.feedAccounts')}
             accounts={feedAccounts}
@@ -228,14 +241,14 @@ export function SettingsDialog() {
         <div ref={contentRef} className="flex-1 min-w-0 overflow-y-auto bg-chats p-6">
           {selectedAccount ? (
             <AccountPanel account={selectedAccount} />
+          ) : selectedChatAccount ? (
+            <ChatAccountPanel key={selectedChatAccount.id} account={selectedChatAccount} />
           ) : selectedBoard ? (
             <BoardPanel board={selectedBoard} />
           ) : activeKey === 'profiles' ? (
             <ProfilesSettingsPanel />
           ) : activeKey === 'mcp' ? (
             <McpSettingsPanel />
-          ) : activeKey === 'chats' ? (
-            <ChatAccountsPanel />
           ) : activeKey === 'sync' ? (
             <SyncSettingsPanel />
           ) : selected === 'encryption' ? (
@@ -346,20 +359,17 @@ function AdvancedGroup({ activeKey, children }: { activeKey: string; children: R
   )
 }
 
-function AccountGroup({
+/** One kind of account in the nav rail, and adding one. */
+function NavGroup({
   label,
-  accounts,
-  activeKey,
-  onSelect,
   onAdd,
   emptyLabel,
+  children,
 }: {
   label: string
-  accounts: Account[]
-  activeKey: string
-  onSelect: (id: string) => void
   onAdd?: () => void
   emptyLabel: string
+  children: ReactNode[]
 }) {
   const { t } = useTranslation()
   return (
@@ -376,25 +386,77 @@ function AccountGroup({
           </button>
         )}
       </div>
-      {accounts.length === 0 ? (
+      {children.length === 0 ? (
         <p className="px-3 py-1 text-[0.65625rem] text-secondary font-medium">{emptyLabel}</p>
       ) : (
-        accounts.map((account) => {
-          const { displayName, subtitle } = accountMeta(account, t)
-          return (
-            <NavItem
-              key={account.id}
-              active={activeKey === account.id}
-              onClick={() => onSelect(account.id)}
-              title={subtitle}
-            >
-              <AccountNavAvatar account={account} displayName={displayName} />
-              <span className="truncate">{displayName}</span>
-            </NavItem>
-          )
-        })
+        children
       )}
     </>
+  )
+}
+
+function AccountGroup({
+  accounts,
+  activeKey,
+  onSelect,
+  ...group
+}: {
+  label: string
+  accounts: Account[]
+  activeKey: string
+  onSelect: (id: string) => void
+  onAdd?: () => void
+  emptyLabel: string
+}) {
+  const { t } = useTranslation()
+  return (
+    <NavGroup {...group}>
+      {accounts.map((account) => {
+        const { displayName, subtitle } = accountMeta(account, t)
+        return (
+          <NavItem
+            key={account.id}
+            active={activeKey === account.id}
+            onClick={() => onSelect(account.id)}
+            title={subtitle}
+          >
+            <AccountNavAvatar account={account} displayName={displayName} />
+            <span className="truncate">{displayName}</span>
+          </NavItem>
+        )
+      })}
+    </NavGroup>
+  )
+}
+
+function ChatAccountNavItem({
+  account,
+  active,
+  onClick,
+}: {
+  account: ChatAccount
+  active: boolean
+  onClick: () => void
+}) {
+  const problem = account.signed_out || !!account.problem
+  const Status =
+    problem || canCompare(account) ? CircleAlert : account.paused ? Pause : account.muted ? BellOff : undefined
+  return (
+    <NavItem active={active} onClick={onClick} title={`${account.name} (${serviceName(account.service)})`}>
+      <span className="relative shrink-0">
+        <span className={account.paused ? 'grayscale opacity-40' : ''}>
+          <Avatar name={account.name} src={account.avatar ? mediaUrl(account.avatar) : undefined} size={20} />
+        </span>
+        {/* The same name is often on several services. */}
+        <span className="absolute -right-1 -bottom-1 rounded-full ring-2 ring-raised">
+          <ServiceIcon service={account.service} size={11} />
+        </span>
+      </span>
+      <span className="min-w-0 flex-1 truncate">{account.name}</span>
+      {Status && (
+        <Status size={13} aria-hidden className={`shrink-0 ${problem ? 'text-rose-500' : 'text-secondary'}`} />
+      )}
+    </NavItem>
   )
 }
 

@@ -89,6 +89,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -115,6 +116,9 @@ import jp.nonbili.meron.shared.QuietRange
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.StorageUsage
 import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
+import jp.nonbili.meron.shared.protocol.ChatWallpaper
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
@@ -134,6 +138,14 @@ internal fun SettingsScreen(
     initialAccountId: String?,
     initialAccountProxy: Boolean,
     onConsumeInitialAccount: () -> Unit,
+    snackbarHost: @Composable () -> Unit,
+    chats: ChatsState,
+    onChatDialog: (ChatDialog) -> Unit,
+    onChatSignIn: (service: String) -> Unit,
+    onPickChatWallpaper: (accountId: String) -> Unit,
+    /** Whether to show the chat accounts first. */
+    initialChatAccounts: Boolean,
+    onConsumeInitialChatAccounts: () -> Unit,
     initialKanbanBoardId: String?,
     onConsumeInitialKanbanBoard: () -> Unit,
     accounts: List<AccountSummary>,
@@ -285,6 +297,8 @@ internal fun SettingsScreen(
     val settingsBackStackEntry by settingsNavController.currentBackStackEntryAsState()
     var selectedSettingsAccountId by remember { mutableStateOf<String?>(null) }
     var selectedSettingsBoardId by remember { mutableStateOf<String?>(null) }
+    // Kept while signing in to it again.
+    var selectedChatAccountId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusAccountProxy by remember { mutableStateOf(false) }
     var directOpenRoute by remember { mutableStateOf<String?>(null) }
     // An open rule takes over the Rules page, and back closes it first.
@@ -299,6 +313,8 @@ internal fun SettingsScreen(
             SettingsRoutes.AccountWallpaper -> selectedSettingsAccountId?.let { SettingsPage.AccountWallpaper(it) } ?: SettingsPage.Root
             SettingsRoutes.KanbanBoard -> selectedSettingsBoardId?.let { SettingsPage.KanbanBoardDetail(it) } ?: SettingsPage.Root
             SettingsRoutes.KanbanBoardWallpaper -> selectedSettingsBoardId?.let { SettingsPage.KanbanBoardWallpaper(it) } ?: SettingsPage.Root
+            SettingsRoutes.ChatAccount -> SettingsPage.ChatAccountDetail
+            SettingsRoutes.ChatAccountWallpaper -> SettingsPage.ChatAccountWallpaper
             SettingsRoutes.Sync -> SettingsPage.Sync
             SettingsRoutes.SyncLog -> SettingsPage.SyncLog
             SettingsRoutes.RemoteSenders -> SettingsPage.RemoteSenders
@@ -328,6 +344,10 @@ internal fun SettingsScreen(
             }
             onConsumeInitialAccount()
         }
+    }
+    // The main page then scrolls to them.
+    LaunchedEffect(initialChatAccounts) {
+        if (initialChatAccounts) settingsNavController.popBackStack(SettingsRoutes.Root, inclusive = false)
     }
     LaunchedEffect(initialKanbanBoardId) {
         if (!initialKanbanBoardId.isNullOrBlank()) {
@@ -374,6 +394,7 @@ internal fun SettingsScreen(
     BackHandler(onBack = handleBack)
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = snackbarHost,
         topBar = {
             TopAppBar(
                 colors = canvasAppBarColors(),
@@ -389,6 +410,8 @@ internal fun SettingsScreen(
                             is SettingsPage.AccountWallpaper -> tr("settings.account.chatBackground")
                             is SettingsPage.KanbanBoardDetail -> tr("kanban.board.label")
                             is SettingsPage.KanbanBoardWallpaper -> tr("settings.account.chatBackground")
+                            SettingsPage.ChatAccountDetail -> tr("settings.account.account")
+                            SettingsPage.ChatAccountWallpaper -> tr("settings.account.chatBackground")
                             SettingsPage.Sync -> tr("sync.title")
                             SettingsPage.SyncLog -> tr("settings.viewSyncLog")
                             SettingsPage.RemoteSenders -> tr("settings.privacy.remoteSenders")
@@ -703,6 +726,42 @@ internal fun SettingsScreen(
                 }
             }
 
+            composable(SettingsRoutes.ChatAccount) {
+                val account = selectedChatAccountId?.let { chats.account(it) }
+                if (account == null) {
+                    LaunchedEffect(Unit) { settingsNavController.popBackStack(SettingsRoutes.Root, inclusive = false) }
+                } else {
+                    ChatAccountSettingsPage(
+                        chats = chats,
+                        account = account,
+                        onSignIn = onChatSignIn,
+                        onOpenWallpaper = { settingsNavController.navigate(SettingsRoutes.ChatAccountWallpaper) },
+                        onDialog = onChatDialog,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            composable(SettingsRoutes.ChatAccountWallpaper) {
+                val account = selectedChatAccountId?.let { chats.account(it) }
+                if (account == null) {
+                    LaunchedEffect(Unit) { settingsNavController.popBackStack(SettingsRoutes.Root, inclusive = false) }
+                } else {
+                    WallpaperPickerPage(
+                        selected = if (account.wallpaperUrl.isNotEmpty()) "__custom" else account.wallpaperPreset,
+                        previewPresetId = account.wallpaperPreset,
+                        previewCustomUrl = account.wallpaperUrl,
+                        onSelect = { preset ->
+                            chats.scope.launch {
+                                chats.setAccount(ChatSetAccountParams(account.id, wallpaper = ChatWallpaper.Preset(preset)))
+                            }
+                        },
+                        onUpload = { onPickChatWallpaper(account.id) },
+                        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                    )
+                }
+            }
+
             composable(SettingsRoutes.KanbanBoardWallpaper) {
                 val board = selectedSettingsBoardId?.let { id -> kanbanBoards.firstOrNull { it.id == id } }
                 if (board == null) {
@@ -746,10 +805,14 @@ internal fun SettingsScreen(
             composable(SettingsRoutes.Root) {
                 // Mirrors the desktop Settings sidebar: General, Messages,
                 // Composer, Rules, Calendars & tasks and Encryption, then Kanban
-                // boards, Mail accounts, and Feed accounts.
+                // boards, Mail accounts, Chat accounts, and Feed accounts.
                 val mailAccounts = accounts.filter { !accountSummaryIsRss(it) }
                 val feedAccounts = accounts.filter { accountSummaryIsRss(it) }
+                val chatAccounts = chats.accounts
+                val chatServices = chats.services
                 val rootListState = rememberLazyListState()
+                // Where the list has them, as it was last put together.
+                val chatAccountsIndex = remember { intArrayOf(0) }
                 SettingsList(Modifier.fillMaxSize().appScrollbar(rootListState), state = rootListState) {
                     item {
                         SettingsRow(
@@ -855,6 +918,19 @@ internal fun SettingsScreen(
                             onClick = onAddMailAccount,
                         )
                     }
+                    // Not where there are no chat services.
+                    if (chatServices.isNotEmpty() || chatAccounts.isNotEmpty()) {
+                        chatAccountsIndex[0] = entries.size
+                        ChatAccountsSection(
+                            accounts = chatAccounts,
+                            services = chatServices,
+                            onOpen = {
+                                selectedChatAccountId = it
+                                settingsNavController.navigate(SettingsRoutes.ChatAccount)
+                            },
+                            onSignIn = onChatSignIn,
+                        )
+                    }
                     section(tr("settings.sections.feedAccounts"))
                     if (feedAccounts.isEmpty()) {
                         item { SettingsEmptyLabel(tr("settings.sections.noFeedAccounts")) }
@@ -880,6 +956,12 @@ internal fun SettingsScreen(
                             subtitle = null,
                             onClick = onAddFeedAccount,
                         )
+                    }
+                }
+                LaunchedEffect(initialChatAccounts) {
+                    if (initialChatAccounts) {
+                        rootListState.scrollToItem(chatAccountsIndex[0])
+                        onConsumeInitialChatAccounts()
                     }
                 }
             }
@@ -972,6 +1054,10 @@ private sealed class SettingsPage {
         val boardId: String,
     ) : SettingsPage()
 
+    data object ChatAccountDetail : SettingsPage()
+
+    data object ChatAccountWallpaper : SettingsPage()
+
     data object Sync : SettingsPage()
 
     data object SyncLog : SettingsPage()
@@ -987,6 +1073,8 @@ private object SettingsRoutes {
     const val Rules = "settings/rules"
     const val Account = "settings/account"
     const val AccountWallpaper = "settings/account-wallpaper"
+    const val ChatAccount = "settings/chat-account"
+    const val ChatAccountWallpaper = "settings/chat-account-wallpaper"
     const val KanbanBoard = "settings/kanban-board"
     const val KanbanBoardWallpaper = "settings/kanban-board-wallpaper"
     const val Sync = "settings/sync"
