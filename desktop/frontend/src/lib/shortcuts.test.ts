@@ -68,7 +68,7 @@ describe('matchShortcut', () => {
   it('matches bare H as the HTML / plain text switch, a key no other default uses', () => {
     expect(matchShortcut(keydown('h'))).toBe('thread.viewMode')
     expect(shortcutConflict('thread.viewMode', DEFAULT_SHORTCUTS['thread.viewMode'])).toBeNull()
-    expect(SHORTCUT_GROUPS.find((group) => group.title === 'Threads')?.ids).toContain('thread.viewMode')
+    expect(SHORTCUT_GROUPS.find((group) => group.title === 'shortcuts.threads')?.ids).toContain('thread.viewMode')
   })
 })
 
@@ -76,7 +76,7 @@ describe('reply all', () => {
   it('matches bare A as Reply all, a key no other default uses, listed beside Reply', () => {
     expect(matchShortcut(keydown('a'))).toBe('reply.all')
     expect(shortcutConflict('reply.all', DEFAULT_SHORTCUTS['reply.all'])).toBeNull()
-    const mail = SHORTCUT_GROUPS.find((group) => group.title === 'Mail')?.ids ?? []
+    const mail = SHORTCUT_GROUPS.find((group) => group.title === 'mobile.tabs.mail')?.ids ?? []
     expect(mail.indexOf('reply.all')).toBe(mail.indexOf('reply.focus') + 1)
   })
 })
@@ -316,5 +316,30 @@ describe('writing shortcuts', () => {
     expect(chordBindable('compose.link', { mod: true, key: 'Enter' })).toBe(false)
     expect(chordBindable('thread.next', { key: 'l' })).toBe(true)
     expect(sanitizeShortcutOverrides({ 'compose.link': { key: 'l' } })).toEqual({})
+  })
+})
+
+describe('other keyboard layouts', () => {
+  const press = (key: string, code: string, init: KeyboardEventInit = {}) =>
+    matchShortcut(new KeyboardEvent('keydown', { key, code, ...init }))
+
+  it('goes by the place of a key whose letter is not Latin', () => {
+    // Russian: the keys J and A are on.
+    expect(press('о', 'KeyJ')).toBe(press('j', 'KeyJ'))
+    expect(press('о', 'KeyJ')).toBe('thread.next')
+    expect(press('ф', 'KeyA')).toBe('reply.all')
+  })
+
+  it('keeps answering to a letter it was once rebound to', () => {
+    setShortcutOverrides({ 'thread.next': { key: 'о' } })
+    expect(press('о', 'KeyJ')).toBe('thread.next')
+    // One not rebound still goes by its place.
+    expect(press('ф', 'KeyA')).toBe('reply.all')
+    setShortcutOverrides({})
+  })
+
+  it('goes by the letter on a Latin layout', () => {
+    // AZERTY has A where a US keyboard has Q.
+    expect(press('a', 'KeyQ')).toBe('reply.all')
   })
 })

@@ -17,8 +17,6 @@ export function QuitHotkey() {
       // Quit rebound to a single key follows the other single-key shortcuts:
       // never while typing or with a modal open (Enter on a dialog button).
       if (isBareKeystroke(event) && (isTyping(event.target) || modalOpen())) return
-      // The Go side decides: hide to the tray with close-to-tray on, quit with
-      // it off.
       event.preventDefault()
       void invoke('app.quit').catch(() => {})
     }

@@ -20,7 +20,7 @@ import { FloatingContextMenu } from './FloatingContextMenu'
 import { MenuItem } from './MenuItem'
 import { menuItemBase } from './menuStyles'
 import { buildFolderTree, type TreeNode } from '../../lib/folderTree'
-import { feedInboxName, isRssAccount } from '../../lib/threadActions'
+import { folderMenuName, isRssAccount } from '../../lib/threadActions'
 
 const FILTER_THRESHOLD = 8
 
@@ -95,7 +95,7 @@ function FolderNodeRow({
           ) : (
             <Icon size={13} className="shrink-0 text-secondary" />
           )}
-          <span className="min-w-0 truncate">{feedInbox ? feedInboxName() : node.name}</span>
+          <span className="min-w-0 truncate">{folderMenuName(node.folder, node.name, rss)}</span>
           {unread > 0 && (
             <span className="ml-auto shrink-0 pl-2 text-xs font-normal tabular-nums text-accent">
               {unread > 9999 ? '9999+' : unread}
@@ -219,9 +219,7 @@ export function FolderSwitcher({
       buildFolderTree(
         folders.filter((folder) => {
           if (!needle) return true
-          // A feed account's Inbox is listed as "All feeds".
-          const name = rss && folder.role === 'inbox' ? feedInboxName() : folder.name
-          return name.toLowerCase().includes(needle)
+          return folderMenuName(folder, folder.name, rss).toLowerCase().includes(needle)
         }),
       ),
     [folders, needle, rss],

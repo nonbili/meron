@@ -52,7 +52,7 @@ export function ThreadListItem({
   bulkSelected?: boolean
 }) {
   const { t } = useTranslation()
-  const threadTitle = thread.subject || '(no subject)'
+  const threadTitle = thread.subject || t('threads.noSubject')
   // RSS feed rows carry a feed_url (and, once cached, a feed_icon). For those,
   // skip the email-based gravatar/favicon resolution and use the feed's icon.
   const allFeeds = !!thread.all_feeds
@@ -194,7 +194,7 @@ export function ThreadListItem({
               className={clsx(
                 'shrink-0 text-[0.6875rem]',
                 !folderLabel && 'ml-auto',
-                unread ? 'font-medium text-primary' : 'font-normal text-secondary/65 dark:text-secondary/55',
+                unread ? 'font-medium text-primary' : 'font-normal text-secondary',
               )}
             >
               {formatThreadDate(thread.date)}
@@ -213,6 +213,8 @@ export function ThreadListItem({
               />
             )}
             <p
+              // A subject in Arabic or Hebrew reads, and is cut off, from its own side.
+              dir="auto"
               className={clsx('flex-1 truncate text-[0.75rem] leading-snug', unread ? 'font-semibold' : 'font-normal')}
             >
               {hasDraft && <span className="mr-1 font-normal text-rose-500">{t('chat.draft')}</span>}
@@ -220,12 +222,7 @@ export function ThreadListItem({
                 {threadTitle}
               </span>
               {!previewLine && thread.preview && (
-                <span
-                  className={clsx(
-                    'font-normal',
-                    unread ? 'text-secondary/90' : 'text-secondary/75 dark:text-secondary/60',
-                  )}
-                >
+                <span className={clsx('font-normal', unread ? 'text-secondary' : 'text-secondary')}>
                   {' - '}
                   {thread.preview}
                 </span>
@@ -241,10 +238,8 @@ export function ThreadListItem({
           </div>
           {previewLine && thread.preview && (
             <p
-              className={clsx(
-                'truncate text-[0.75rem] leading-snug',
-                unread ? 'text-secondary/90' : 'text-secondary/75 dark:text-secondary/60',
-              )}
+              dir="auto"
+              className={clsx('truncate text-[0.75rem] leading-snug', unread ? 'text-secondary' : 'text-secondary')}
             >
               {thread.preview}
             </p>

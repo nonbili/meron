@@ -2,15 +2,21 @@ import { t } from '../lib/i18n'
 import type { Attachment, ComposerAttachment, Message } from '../types'
 import { invoke } from '../lib/bridge'
 import { ui$, showToast } from './ui'
+import { holdQuit } from './quitHold'
+import { threadData$ } from './threadData'
 import { thread$ } from './thread'
 import { accounts$, isLocalAccountId } from './accounts'
-import { mail$, getActiveThread, loadThread, normalizeMessageId } from './mail'
+import { bubblesWithServerCopy, mail$, getActiveThread, loadThread, normalizeMessageId } from './mail'
 import { isDraftFolder } from './mailFolders'
 import { discardSavedDraftCopy } from './mailMoves'
 import {
   LOCAL_SEND_PREFIX,
   type PendingSend,
   setPendingSend,
+  setPendingSendStatus,
+  notePendingSendKnown,
+  pendingSendKnown,
+  pendingSendBubbles,
   getPendingSend,
   discardPendingSend,
   pendingSendIds,
@@ -69,6 +75,7 @@ import {
   startFreshQuickReply,
   unconfirmedDraftIds,
   unconfirmedQuickReplyDraftId,
+  restoreUnsentBubbles,
 } from './quickReply'
 
 // Sending from the quick-reply composer: optimistic bubbles, dispatch, retry,
@@ -118,7 +125,40 @@ export function conversationHtmlBody(text: string, attachments: ComposerAttachme
 /** Sends the quick reply, or with `sendAt` (epoch seconds) puts it in the
  * outbox to go out then. A scheduled reply shows no bubble: it is listed under
  * Scheduled, not in the conversation, until it is sent. */
-export async function sendReply(sendAt?: number) {
+export function sendReply(sendAt?: number): Promise<void> {
+  // From the click on: until the core has the reply, this window is all that
+  // does, and quitting would lose it.
+  return holdUntilSettled(prepareAndSend(sendAt))
+}
+
+/** Keeps the app from quitting while `work` puts a reply out. Work that answers
+ * false failed without leaving a bubble to retry. */
+async function holdUntilSettled(work: Promise<void | false>) {
+  const release = holdQuit(settleQuickReplySends)
+  const failedSends = () => pendingSendBubbles().flatMap((m) => (m.send_status === 'failed' ? [m.id] : []))
+  const failedBefore = new Set(failedSends())
+  let failed = true
+  try {
+    const answer = await work
+    failed = answer === false || failedSends().some((id) => !failedBefore.has(id))
+  } finally {
+    // One that failed is still here to retry: the app stays open to say so.
+    release(failed)
+  }
+}
+
+/** Saves a reply that never went out as a draft. Until it lands, this window is
+ * all that has it, so the app may not quit meanwhile. */
+async function retryRescue(tempId: string) {
+  const release = holdQuit(settleQuickReplySends)
+  try {
+    await getUnsentRescue(tempId)?.retry()
+  } finally {
+    release(!!getUnsentRescue(tempId))
+  }
+}
+
+async function prepareAndSend(sendAt?: number): Promise<void | false> {
   const scope = quickReplyScope
   const pending = waitForQuickReplyRead()
   if (pending) await pending
@@ -265,6 +305,8 @@ export async function sendReply(sendAt?: number) {
       url: a.mime.startsWith('image/') || a.mime.startsWith('video/') ? attachmentSrc(a) : undefined,
     })),
   }
+  // Read now: another conversation may be open by the time this goes out.
+  const shownBefore = mail$.messages.peek().map((message) => message.id)
   if (sendAt === undefined) {
     mail$.messages.push(sent)
     thread$.pendingOwnSendId.set(tempId)
@@ -420,14 +462,15 @@ export async function sendReply(sendAt?: number) {
         inFlight: false,
         cancelled: false,
       })
-      void rescueUnsentQuickReply()
+      void retryRescue(tempId)
     }
     return error
   }
 
-  const failSchedule = (error: unknown) => {
+  const failSchedule = (error: unknown): false => {
     abortUnsent(error)
     showToast(error instanceof Error ? error.message : t('compose.toast.sendFailed'), 'error')
+    return false
   }
 
   // Guarantee the open thread is loaded *with Message-IDs* before choosing a
@@ -510,7 +553,7 @@ export async function sendReply(sendAt?: number) {
     releaseComposerFiles({ keys: files.flatMap((file) => (file.key ? [file.key] : [])) })
     guardSendingDraft(tempId, claim, replyAccountId)
     showToast(t('scheduled.saved'))
-    void finishQuickReplySendLifecycle(tempId)
+    finishAfterSend(tempId)
     return
   }
 
@@ -544,18 +587,20 @@ export async function sendReply(sendAt?: number) {
   // fresh thread. The bubble may be gone by now — a thread switch during the
   // awaits above drops it from the list — in which case there is nothing to
   // patch; the send itself is unaffected.
-  const bubbleIndex = mail$.messages.peek().findIndex((message) => message.id === tempId)
-  if (bubbleIndex >= 0) {
-    mail$.messages[bubbleIndex].assign({
-      message_id: messageId,
-      references: addressed.references,
-      to: addressed.to,
-      cc: addressed.cc,
-      from_addr: addressed.from || activeAcc?.email || '',
-    })
+  const identity = {
+    message_id: messageId,
+    references: addressed.references,
+    to: addressed.to,
+    cc: addressed.cc,
+    from_addr: addressed.from || activeAcc?.email || '',
   }
+  patchBubble(tempId, identity)
   guardSendingDraft(tempId, claim, replyAccountId)
-  setPendingSend(tempId, payload)
+  setPendingSend(tempId, payload, {
+    ...sent,
+    ...identity,
+  })
+  notePendingSendKnown(tempId, shownBefore)
 
   await dispatchSend(tempId)
 }
@@ -581,8 +626,19 @@ function guardSendingDraft(tempId: string, claim: QuickReplySendClaim, accountId
 
 // Set the send lifecycle status on the optimistic message with the given id.
 function setSendStatus(tempId: string, status: Message['send_status']) {
-  const idx = mail$.messages.get().findIndex((m) => m.id === tempId)
-  if (idx >= 0) mail$.messages[idx].send_status.set(status)
+  setPendingSendStatus(tempId, status)
+  patchBubble(tempId, { send_status: status })
+}
+
+function patchBubble(tempId: string, patch: Partial<Message>) {
+  const idx = mail$.messages.peek().findIndex((m) => m.id === tempId)
+  if (idx >= 0) mail$.messages[idx].assign(patch)
+  // A conversation out of view keeps its page, which would come back with what
+  // the bubble had when it was left.
+  for (const [threadId, data] of Object.entries(threadData$.peek())) {
+    const at = data?.messages.findIndex((m) => m.id === tempId) ?? -1
+    if (at >= 0) threadData$[threadId].messages[at].assign(patch)
+  }
 }
 
 const sendsInFlight = new Set<Promise<unknown>>()
@@ -630,10 +686,16 @@ async function dispatchSend(tempId: string) {
     setSendStatus(tempId, 'sent')
     if (thrownAway) releaseComposerFiles({ sent: tempId })
     warnUndelivered(deliveryOf(result))
-    void finishQuickReplySendLifecycle(tempId)
+    finishAfterSend(tempId)
   } catch (error) {
     settleFailedQuickReplySendGuard(tempId)
     setSendStatus(tempId, 'failed')
+    if (getPendingSend(tempId)) {
+      // Its copy may have come, and taken the bubble's place, while this waited.
+      letGoOfDelivered(mail$.messages.peek())
+      if (!getPendingSend(tempId)) return
+      restoreUnsentBubbles(mail$.messages.peek())
+    }
     // The bubble was thrown away while this send was out (deleteMessage forgot
     // its payload): nothing will retry it.
     if (!getPendingSend(tempId))
@@ -644,10 +706,32 @@ async function dispatchSend(tempId: string) {
     // until that certificate is pinned. Offer it and retry on acceptance
     // instead of leaving a failed bubble the user can only retry into the same
     // failure.
-    if (await offerCertificateTrust(payload.account_id, message, () => dispatchSend(tempId))) return
+    if (await offerCertificateTrust(payload.account_id, message, () => holdUntilSettled(dispatchSend(tempId)))) return
     showToast(message, 'error')
   }
 }
+
+/** Discards the draft of a reply that is out. Quitting before it is gone would
+ * leave the reply looking unsent. */
+function finishAfterSend(tempId: string) {
+  const release = holdQuit(settleQuickReplySends)
+  void finishQuickReplySendLifecycle(tempId).finally(() => release())
+}
+
+// A send can fail here and have gone out all the same (the server took the
+// reply, and its answer was lost): once its copy shows, there is nothing left
+// to retry, and its draft goes.
+const letGoOfDelivered = (messages: Message[]) => {
+  const failed = pendingSendBubbles().filter((bubble) => bubble.send_status === 'failed')
+  if (failed.length === 0) return
+  for (const id of bubblesWithServerCopy(failed, messages, pendingSendKnown)) {
+    const payload = getPendingSend(id)
+    discardPendingSend(id)
+    releaseComposerFiles({ keys: payload?.attachments.flatMap((a) => (a.key ? [a.key] : [])) ?? [] })
+    finishAfterSend(id)
+  }
+}
+mail$.messages.onChange(({ value }) => letGoOfDelivered(value))
 
 async function finishQuickReplySendLifecycle(tempId: string) {
   const guard = quickReplySendHydrationGuards.get(tempId)
@@ -698,9 +782,9 @@ export async function retrySend(messageId: string) {
   // by the in-flight flag instead.
   const rescue = getUnsentRescue(messageId)
   if (rescue) {
-    if (!rescue.inFlight) await rescue.retry()
+    if (!rescue.inFlight) await retryRescue(messageId)
     return
   }
   if (!getPendingSend(messageId)) return
-  await dispatchSend(messageId)
+  await holdUntilSettled(dispatchSend(messageId))
 }

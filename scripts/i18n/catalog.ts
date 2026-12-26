@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const canonicalLocalesDir = path.join(root, 'locales')
 const desktopOutput = path.join(root, 'desktop', 'frontend', 'src', 'generated', 'locales.ts')
+// One file each, so a window loads only the language it shows.
+const desktopMessagesOutput = path.join(root, 'desktop', 'frontend', 'src', 'generated', 'locales')
 const androidResDir = path.join(root, 'mobile', 'android', 'src', 'main', 'res')
 const androidHelperOutput = path.join(
   root,
@@ -174,8 +176,21 @@ export type SupportedI18nLanguage = (typeof supportedI18nLanguages)[number]
 
 export const languageNativeNames: Record<SupportedI18nLanguage, string> = ${JSON.stringify(languageNativeNames, null, 2)}
 
-export const messages: Record<SupportedI18nLanguage, Record<string, string>> = ${JSON.stringify(catalogs, null, 2)}
+type Messages = Record<string, string>
+
+/** English is always there: it stands in for a language that isn't loaded. */
+export const messageLoaders: Record<Exclude<SupportedI18nLanguage, 'en'>, () => Promise<{ default: Messages }>> = {
+${supportedLocales
+  .filter((locale) => locale !== 'en')
+  .map((locale) => `  ${locale}: () => import('./locales/${locale}.json'),`)
+  .join('\n')}
+}
 `
+  fs.rmSync(desktopMessagesOutput, { recursive: true, force: true })
+  ensureDir(desktopMessagesOutput)
+  for (const locale of supportedLocales) {
+    fs.writeFileSync(path.join(desktopMessagesOutput, `${locale}.json`), JSON.stringify(catalogs[locale]))
+  }
   fs.writeFileSync(desktopOutput, body)
 }
 

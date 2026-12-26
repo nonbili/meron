@@ -12,6 +12,7 @@ import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { useScheduledTranslation } from '../scheduled/labels'
 import { confirmAction, showToast } from '../../states/ui'
+import { incompleteRecipients } from '../../lib/recipientInput'
 import { settings$ } from '../../states/settings'
 import type { ComposeDraft, ComposerAttachment } from '../../types'
 import {
@@ -1016,6 +1017,18 @@ export function useComposer(tabId: string) {
     if (!canSend || !draft) return
     setSending(true)
     setError('')
+    const incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc)
+    if (
+      incomplete.length > 0 &&
+      !(await confirmAction({
+        title: t('composer.invalidRecipient.title'),
+        message: t('composer.invalidRecipient.message', { addresses: incomplete.join(', ') }),
+        confirmLabel: t('crypto.keyChange.sendAnyway'),
+      }))
+    ) {
+      setSending(false)
+      return
+    }
     // A recipient's key changed since the last encrypted mail: ask first.
     if (
       draft.encrypt &&
@@ -1049,9 +1062,9 @@ export function useComposer(tabId: string) {
     if (
       !subject &&
       !(await confirmAction({
-        title: 'No subject',
-        message: sendAt === undefined ? 'Send this message without a subject?' : scheduled('noSubject'),
-        confirmLabel: sendAt === undefined ? 'Send' : scheduled('sendLater'),
+        title: t('threads.noSubject'),
+        message: sendAt === undefined ? t('composer.noSubjectConfirm') : scheduled('noSubject'),
+        confirmLabel: sendAt === undefined ? t('buttons.send') : scheduled('sendLater'),
       }))
     ) {
       session.savesStopped = false

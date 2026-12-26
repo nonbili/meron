@@ -1,4 +1,5 @@
 import { CalendarClock } from 'lucide-react'
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { MenuItem } from '../menu/MenuItem'
 import { useScheduledTranslation } from './labels'
 import { sendPresets, type SendPreset } from './presets'
@@ -15,12 +16,11 @@ export function TimePresetItems({
   onChoose: (time?: number) => void
 }) {
   const scheduled = useScheduledTranslation()
-  const format = new Intl.DateTimeFormat(undefined, {
+  const format = new Intl.DateTimeFormat(dateLocale(), {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
+    ...clockOptions(),
   })
   return (
     <>

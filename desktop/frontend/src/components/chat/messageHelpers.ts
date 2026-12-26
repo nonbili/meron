@@ -1,3 +1,5 @@
+import { t } from '../../lib/i18n'
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { splitAddressList } from '../../lib/address'
 import { findBareUrls } from '../../lib/linkify'
 import {
@@ -270,11 +272,7 @@ function dateOnly(date: Date): Date {
 export function formatMessageTime(epochSeconds: number): string {
   if (!epochSeconds) return ''
   const date = new Date(epochSeconds * 1000)
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  })
+  return date.toLocaleTimeString(dateLocale(), clockOptions())
 }
 
 export function formatDateDivider(epochSeconds: number): string {
@@ -283,10 +281,10 @@ export function formatDateDivider(epochSeconds: number): string {
   const today = dateOnly(new Date())
   const yesterday = new Date(today)
   yesterday.setDate(today.getDate() - 1)
-  if (date.getTime() === today.getTime()) return 'Today'
-  if (date.getTime() === yesterday.getTime()) return 'Yesterday'
+  if (date.getTime() === today.getTime()) return t('calendar.today')
+  if (date.getTime() === yesterday.getTime()) return t('common.yesterday')
 
-  return date.toLocaleDateString([], {
+  return date.toLocaleDateString(dateLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -296,14 +294,12 @@ export function formatDateDivider(epochSeconds: number): string {
 export function formatFullTimestamp(epochSeconds: number): string {
   if (!epochSeconds) return ''
   const date = new Date(epochSeconds * 1000)
-  return date.toLocaleString([], {
+  return date.toLocaleString(dateLocale(), {
     weekday: 'short',
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
+    ...clockOptions(),
   })
 }
 
@@ -316,7 +312,7 @@ export function formatMessageStamp(epochSeconds: number, _showDate: boolean): st
     date.getFullYear() === now.getFullYear()
       ? { month: 'short', day: 'numeric' }
       : { month: 'short', day: 'numeric', year: 'numeric' }
-  return date.toLocaleDateString([], options)
+  return date.toLocaleDateString(dateLocale(), options)
 }
 
 export function normalizeUrl(urlStr: string): string {

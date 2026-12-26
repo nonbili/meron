@@ -1,3 +1,4 @@
+import { errorDetails, plainError } from '../lib/errors'
 import { sanitizeCustomViews, viewAccountId } from '../lib/customViews'
 import { threadWindowSession } from '../lib/windowSession'
 import { observable } from '@legendapp/state'
@@ -142,6 +143,8 @@ export const ui$ = observable({
   mobilePane: 'threads' as MobilePane,
   busy: false,
   toast: '',
+  // Counts the toasts: two in a row can say the same.
+  toastSeq: 0,
   // Visual tone of the current toast: "success" shows a green check, "error" a
   // red alert. Defaults to success for the common confirmation case.
   toastTone: 'success' as ToastTone,
@@ -223,10 +226,13 @@ export function showToast(
   duration = tone === 'error' ? 0 : 2200,
   placement: ToastPlacement = 'app',
 ) {
+  // Raw engine text; a message that already says what failed is left alone.
+  if (tone === 'error' && !errorDetails(msg) && /^(?:sidecar|dns lookup|tcp connect)\b/.test(msg)) msg = plainError(msg)
   clearTimeout(toastTimer)
   ui$.toastUndo.set(null)
   ui$.toastPlacement.set(placement)
   ui$.toastTone.set(tone)
+  ui$.toastSeq.set((seq) => seq + 1)
   ui$.toast.set(msg)
   if (duration === 0) return
   toastTimer = setTimeout(() => {

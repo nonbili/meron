@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { clsx } from '../../lib/utils'
 import { menuItemBase } from '../menu/menuStyles'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
@@ -22,7 +23,7 @@ export const TIME_SLOTS_ATTRIBUTE = 'data-time-slots'
 
 function slotLabel(slot: string): string {
   const [hours, minutes] = slot.split(':').map(Number)
-  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return new Date(2000, 0, 1, hours, minutes).toLocaleTimeString(dateLocale(), clockOptions())
 }
 
 /** The slot at or just before a time, or the first for no time. */

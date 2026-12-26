@@ -1,5 +1,6 @@
 import { observable } from '@legendapp/state'
 
+import { clockOptions, dateLocale } from '../lib/dateLocale'
 import { invoke, invokeRetryingTimeout } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { openThreadTabById } from './compose'
@@ -319,7 +320,12 @@ export async function remindOfMail(mail: MailToRemind, at: number) {
   } finally {
     filingThreads.delete(mail.threadId)
   }
-  const time = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(at * 1000)
+  const time = new Date(at * 1000).toLocaleString(dateLocale(), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    ...clockOptions(),
+  })
   showToast(t('tasks.reminderSet', { time }))
   if (ui$.tasksPanelOpen.peek()) await loadTasks(ui$.activeTaskList.peek(), true)
 }

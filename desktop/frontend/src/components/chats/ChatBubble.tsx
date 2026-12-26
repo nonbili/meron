@@ -1,3 +1,4 @@
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import {
   AlertCircle,
   Check,
@@ -38,7 +39,7 @@ export const messageText = (message: ChatMessage) => message.runs.map((run) => r
 export const maskedText = (message: ChatMessage) =>
   message.runs.map(({ text, styles }) => (styles.includes('spoiler') ? text.replace(/\S/gu, '▒') : text)).join('')
 
-const time = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+const time = (ms: number) => new Date(ms).toLocaleTimeString(dateLocale(), clockOptions())
 
 function StateMark({ message }: { message: ChatMessage }) {
   const label = useChatLabels()
@@ -246,7 +247,10 @@ export function ChatBubble({
         )}
         <div className="flex items-center justify-end gap-1 text-[0.625rem] text-secondary">
           {message.edited && <span>{label('edited')}</span>}
-          <time dateTime={new Date(message.date).toISOString()} title={new Date(message.date).toLocaleString()}>
+          <time
+            dateTime={new Date(message.date).toISOString()}
+            title={new Date(message.date).toLocaleString(dateLocale())}
+          >
             {time(message.date)}
           </time>
           <StateMark message={message} />

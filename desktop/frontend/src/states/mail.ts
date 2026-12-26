@@ -1061,7 +1061,8 @@ export async function loadMoreThreads() {
       const existing = mail$.threads.get()
       const seen = new Set(existing.map((thread) => thread.thread_id))
       const merged = read.filter([...existing, ...moreThreads.filter((thread) => !seen.has(thread.thread_id))])
-      if (isMergedAccount(selectedAcc)) {
+      // Older by number isn't always older by date: imported mail.
+      if (isMergedAccount(selectedAcc) || !q.trim()) {
         merged.sort((a, b) => b.date - a.date)
       }
       mail$.threads.set(merged)
@@ -1188,12 +1189,48 @@ export function mergeRefreshedThreadMessages(current: Message[], refreshed: Mess
   // A bubble still waiting on its Message-ID has not been handed to SMTP yet, so
   // nothing this refresh reveals can be its copy — only an earlier reply of ours
   // that happens to look alike, which must not swallow it.
-  const dispatched = unresolved.filter((message) => !!message.message_id || message.send_status !== 'sending')
+  // One that failed may never have gone out (see bubblesWithServerCopy).
+  const dispatched = unresolved.filter(
+    (message) => message.send_status !== 'failed' && (!!message.message_id || message.send_status !== 'sending'),
+  )
   const paired = pairLocalSendsWithServerCopies(dispatched, candidates)
   for (const [localId, copyId] of paired) setSentCopyRenderKey(threadId, copyId, messageRenderKey(localId))
   const optimistic = unresolved.filter((message) => !paired.has(message.id))
   if (optimistic.length === 0) return refreshed
   return [...refreshed, ...optimistic].sort((a, b) => a.date - b.date)
+}
+
+/** Which of `bubbles`, replies this window is sending or failed to send,
+ * `messages` already hold the server's copy of. One on its way goes by the same
+ * signs as in mergeRefreshedThreadMessages, less what was there before it
+ * (`known`). One that failed can be the only copy of a reply that never went
+ * out, so only its Message-ID will do: what looks alike may be another's. */
+export function bubblesWithServerCopy(
+  bubbles: Message[],
+  messages: Message[],
+  known: (id: string) => ReadonlySet<string>,
+): Set<string> {
+  const found = new Set<string>()
+  // One that never got a Message-ID was never sent.
+  const sent = bubbles.filter((bubble) => normalizeMessageId(bubble.message_id))
+  if (sent.length === 0) return found
+  const rows = messages.filter(
+    (message) => !isLocalSendId(message.id) && !isDraftFolder(message.folder_id, message.account_id),
+  )
+  const taken = new Set<string>()
+  for (const bubble of sent) {
+    const copy = rows.find((row) => normalizeMessageId(row.message_id) === normalizeMessageId(bubble.message_id))
+    if (!copy) continue
+    found.add(bubble.id)
+    taken.add(copy.id)
+  }
+  const paired = pairLocalSendsWithServerCopies(
+    sent.filter((bubble) => !found.has(bubble.id) && bubble.send_status !== 'failed'),
+    rows.filter((row) => row.outgoing && !taken.has(row.id)),
+    (bubble, row) => row.thread_id === bubble.thread_id && !known(bubble.id).has(row.id),
+  )
+  for (const id of paired.keys()) found.add(id)
+  return found
 }
 
 /** How far the server's Date header may sit from the moment we rendered the
@@ -1218,11 +1255,15 @@ const SENT_COPY_MATCH_WINDOW_SECONDS = 600
  *
  * Returns each bubble that found a copy, with the id of that copy.
  */
-function pairLocalSendsWithServerCopies(locals: Message[], candidates: Message[]): Map<string, string> {
+function pairLocalSendsWithServerCopies(
+  locals: Message[],
+  candidates: Message[],
+  allowed: (local: Message, candidate: Message) => boolean = () => true,
+): Map<string, string> {
   const pairs: { localId: string; candidateId: string; contentMismatch: number; skew: number }[] = []
   for (const local of locals) {
     for (const candidate of candidates) {
-      if (!isPlausibleSentCopy(local, candidate)) continue
+      if (!isPlausibleSentCopy(local, candidate) || !allowed(local, candidate)) continue
       pairs.push({
         localId: local.id,
         candidateId: candidate.id,

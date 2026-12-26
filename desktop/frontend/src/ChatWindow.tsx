@@ -9,13 +9,13 @@ import { invoke, invokeRetryingTimeout } from './lib/bridge'
 import type { ChatWindowRef } from './lib/chatWindow'
 import { configurationRefresh } from './lib/configurationRefresh'
 import { errorMessage } from './lib/errors'
-import i18n, { resolveI18nLanguageFromWebLocale, useTranslation } from './lib/i18n'
+import i18n, { useTranslation } from './lib/i18n'
 import { isMac, setWindowShortcuts } from './lib/shortcuts'
 import { closeTopEscapeLayer } from './lib/useEscapeKey'
 import { chatKey, chats$, openChat, openChatSearch, timeline$, titleOf, watchChats } from './states/chats'
 import { addAttachments } from './states/chatFiles'
 import { saveDrafts } from './states/chatDrafts'
-import { hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
 import { modalOpen, ui$ } from './states/ui'
 
 /** A chat in a window of its own. */
@@ -24,7 +24,7 @@ export function ChatWindow({ session }: { session: string }) {
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const language = useValue(settings$.language)
+  const language = useValue(appLanguage)
   const selected = useValue(chats$.selected)
   const title = useValue(() => {
     const chat = timeline$.chat.get()
@@ -32,7 +32,7 @@ export function ChatWindow({ session }: { session: string }) {
   })
 
   useEffect(() => {
-    void i18n.changeLanguage(language || resolveI18nLanguageFromWebLocale(navigator.language) || 'en')
+    void i18n.changeLanguage(language)
   }, [language])
   useEffect(() => {
     document.title = title ? `${title} — Meron` : 'Meron'

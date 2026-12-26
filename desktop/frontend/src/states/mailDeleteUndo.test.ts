@@ -419,7 +419,7 @@ describe('deleteThread', () => {
     expect(await discard).toBe(false)
     expect(mail$.messages.get()).toEqual([loaded])
     // Wails rejects with a plain string, which is still the reason.
-    expect(ui$.toast.get()).toBe('Could not discard draft: sidecar discard_draft timeout after 15s')
+    expect(ui$.toast.get()).toBe('Could not discard draft: The server took too long to answer. Try again.')
   })
 
   it('puts a draft back when its discard fails', async () => {

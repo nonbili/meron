@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { ArrowLeft, Check, Copy, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react'
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { accounts$ } from '../../states/accounts'
 import { confirmAction, showToast } from '../../states/ui'
 import { invoke } from '../../lib/bridge'
@@ -611,7 +612,7 @@ export function McpSettingsPanel() {
                     <p className="truncate text-[0.6875rem] text-secondary">{emailOf(entry.account)}</p>
                   </div>
                   <span className="shrink-0 text-[0.6875rem] text-secondary">
-                    {new Date(entry.time).toLocaleTimeString()}
+                    {new Date(entry.time).toLocaleTimeString(dateLocale(), { ...clockOptions(), second: '2-digit' })}
                   </span>
                 </div>
               ))}

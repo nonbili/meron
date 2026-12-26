@@ -1,6 +1,6 @@
 import { Rss } from 'lucide-react'
 import { folderIcon } from '../../lib/folderIcon'
-import { feedInboxName } from '../../lib/threadActions'
+import { folderMenuName } from '../../lib/threadActions'
 import { clsx } from '../../lib/utils'
 import { buildFolderTree, type TreeNode } from '../../lib/folderTree'
 import type { Folder } from '../../types'
@@ -43,7 +43,7 @@ function FolderMenuRow({
         onClick={() => folder && onPick(folder)}
       >
         <Icon size={13} className="shrink-0 text-secondary" />
-        <span className="min-w-0 truncate">{feedInbox ? feedInboxName() : node.name}</span>
+        <span className="min-w-0 truncate">{folderMenuName(folder, node.name, feeds)}</span>
       </button>
       {node.children.map((child) =>
         hasPickable(child, excluded) ? (

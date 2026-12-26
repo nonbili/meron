@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
+import { clockOptions } from './dateLocale'
 import { formatEventRange, formatSendTime, formatThreadDate, taskIsOverdue, fromDateInputValue } from './date'
 
 // Fixed reference: Wednesday 2026-06-10 15:30 local time.
@@ -21,7 +22,9 @@ describe('formatThreadDate', () => {
   })
 
   it('formats a same-day timestamp as HH:MM', () => {
-    expect(formatThreadDate(sec(new Date(2026, 5, 10, 9, 5)))).toBe('09:05')
+    expect(formatThreadDate(sec(new Date(2026, 5, 10, 9, 5)))).toBe(
+      new Date(2026, 5, 10, 9, 5).toLocaleTimeString([], clockOptions()),
+    )
   })
 
   it('formats yesterday as month + day', () => {
@@ -105,7 +108,7 @@ describe('task due times', () => {
 describe('formatSendTime', () => {
   const labels = { today: 'Today', tomorrow: 'Tomorrow' }
   const at = (date: Date, compact = false) => formatSendTime(sec(date), labels, compact)
-  const time = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const time = (date: Date) => date.toLocaleTimeString([], clockOptions())
 
   it('names today and tomorrow', () => {
     const today = new Date(2026, 5, 10, 16, 30)

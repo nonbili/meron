@@ -30,6 +30,7 @@ import {
 import { accountFolderForRole, unifiedFolderRole } from '../../lib/unifiedFolders'
 import { isMac } from '../../lib/shortcuts'
 import { filterThreads, isAllFeedsThreadId } from '../../lib/threadActions'
+import { connectivity$ } from '../../states/connectivity'
 import { mail$ } from '../../states/mailState'
 
 /** The modifier that turns a card drag into a copy: Option on macOS, where
@@ -50,6 +51,13 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
   const foldersByAccount = useFoldersByAccount()
   const searchedColumnKeysRef = useRef<Set<string>>(new Set())
   const watchedKanbanFoldersRef = useRef<Set<string>>(new Set())
+  const coreRestarts = useValue(connectivity$.coreRestarts)
+
+  // A core that was started again watches nothing yet. Before the effect below,
+  // which then asks for every folder.
+  useEffect(() => {
+    if (coreRestarts > 0) watchedKanbanFoldersRef.current.clear()
+  }, [coreRestarts])
 
   useEffect(() => {
     const desired = new Set<string>()
@@ -89,7 +97,7 @@ export function useKanbanBoardSync(boardId: string, visibleColumns: KanbanColumn
       if (account && folder) void invoke('watch.start', { account, folder })
       current.add(key)
     }
-  }, [accounts, foldersByAccount, visibleColumns])
+  }, [accounts, foldersByAccount, visibleColumns, coreRestarts])
 
   useEffect(() => {
     return () => {

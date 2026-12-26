@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Lock } from 'lucide-react'
+import { clockOptions, dateLocale } from '../../lib/dateLocale'
 import { accounts$ } from '../../states/accounts'
 import { invoke } from '../../lib/bridge'
 import { useTranslation } from '../../lib/i18n'
@@ -175,7 +176,8 @@ export function McpApprovalDialog() {
         </p>
       )}
       <p className="text-xs text-secondary">
-        {t('accounts.certificate.expires')}: {new Date(current.expires_at).toLocaleTimeString()}
+        {t('accounts.certificate.expires')}:{' '}
+        {new Date(current.expires_at).toLocaleTimeString(dateLocale(), clockOptions())}
       </p>
       <div tabIndex={0} className="min-h-0 overflow-y-auto rounded-lg border border-border p-3 text-sm select-text">
         {running ? (
@@ -206,7 +208,7 @@ export function McpApprovalDialog() {
                 <li key={`${message.account}\n${message.folder}\n${message.uid}`}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
                   <p className="break-all text-secondary">
-                    {message.from} · {new Date(message.date * 1000).toLocaleString()}
+                    {message.from} · {new Date(message.date * 1000).toLocaleString(dateLocale())}
                   </p>
                 </li>
               ))}
@@ -226,7 +228,7 @@ export function McpApprovalDialog() {
                 <li key={message.uid}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
                   <p className="break-all text-secondary">
-                    {message.from} · {new Date(message.date * 1000).toLocaleString()} · UID {message.uid}
+                    {message.from} · {new Date(message.date * 1000).toLocaleString(dateLocale())} · UID {message.uid}
                   </p>
                 </li>
               ))}

@@ -1,3 +1,4 @@
+import { clockOptions } from '../../lib/dateLocale'
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { Calendar, Contact, File, FileImage, FileKey, FileText, Mail } from 'lucide-react'
 import {
@@ -347,7 +348,9 @@ describe('messageHelpers text and link helpers', () => {
 describe('messageHelpers timestamp helpers', () => {
   it('formats bubble stamps with Gmail-style dates', () => {
     expect(formatMessageStamp(0, false)).toBe('')
-    expect(formatMessageStamp(sec(new Date(2026, 5, 10, 9, 5)), false)).toBe('09:05')
+    expect(formatMessageStamp(sec(new Date(2026, 5, 10, 9, 5)), false)).toBe(
+      new Date(2026, 5, 10, 9, 5).toLocaleTimeString([], clockOptions()),
+    )
     expect(formatMessageStamp(sec(new Date(2026, 5, 9, 9, 0)), false)).toMatch(/Jun 9/)
     expect(formatMessageStamp(sec(new Date(2025, 11, 31, 9, 0)), false)).toMatch(/2025/)
   })

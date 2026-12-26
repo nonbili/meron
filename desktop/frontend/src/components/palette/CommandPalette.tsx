@@ -15,6 +15,7 @@ export function CommandPalette() {
   const query = useValue(ui$.paletteQuery)
   const index = useValue(ui$.paletteIndex)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const selectedRef = useRef<HTMLButtonElement | null>(null)
 
   const commands = useCommandList()
   const filtered = useMemo(() => filterCommands(commands, query), [commands, query])
@@ -25,6 +26,11 @@ export function CommandPalette() {
     const max = Math.max(0, filtered.length - 1)
     if (index > max) ui$.paletteIndex.set(max)
   }, [open, filtered.length, index])
+
+  // Arrow keys can move past what is on screen.
+  useEffect(() => {
+    if (open) selectedRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, index])
 
   if (!open) return null
 
@@ -87,6 +93,7 @@ export function CommandPalette() {
             return (
               <button
                 key={command.id}
+                ref={selected ? selectedRef : undefined}
                 onMouseEnter={() => ui$.paletteIndex.set(i)}
                 onClick={() => command.run()}
                 className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[0.8125rem] transition-colors cursor-pointer ${

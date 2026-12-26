@@ -18,6 +18,7 @@
 
 # Generated localization artifacts (source of truth: locales/*.json, see scripts/i18n/catalog.ts).
 /desktop/frontend/src/generated/locales.ts
+/desktop/frontend/src/generated/locales/
 /mobile/android/src/main/res/values/strings.xml
 /mobile/android/src/main/res/values-*/strings.xml
 /mobile/android/src/main/java/jp/nonbili/meron/GeneratedIcuStrings.kt

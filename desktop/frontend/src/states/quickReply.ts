@@ -8,14 +8,21 @@ import { t } from '../lib/i18n'
 import { decryptFailed } from '../lib/crypto'
 import { focusQuickReply, showToast, ui$ } from './ui'
 import { accounts$, isLocalAccountId, isSendableAccount } from './accounts'
-import { getActiveThread, normalizeMessageId } from './mail'
+import { getActiveThread, bubblesWithServerCopy, normalizeMessageId } from './mail'
 // From the leaf module: this one subscribes to it while loading, which can be
 // inside an import cycle through mail.ts.
 import { mail$ } from './mailState'
 import { threadData$ } from './threadData'
 import { isDraftFolder } from './mailFolders'
 import { discardSavedDraftCopy } from './mailMoves'
-import { getPendingSend, getUnsentRescue, unsentRescues } from './pendingSends'
+import {
+  getPendingSend,
+  getUnsentRescue,
+  pendingSendBubble,
+  pendingSendBubbles,
+  pendingSendKnown,
+  unsentRescues,
+} from './pendingSends'
 import {
   quickReplyDraftSignatureAmong,
   signatureForms,
@@ -1314,30 +1321,37 @@ mail$.messages.onChange(({ value }) => {
     }
   }
   publishSendingDraftIds()
-  restoreUnsentRescueBubbles(value)
+  restoreUnsentBubbles(value)
   hydrateQuickReplyFromTailDraft(value)
 })
 
-/** Put the bubbles of failed rescues back when their thread is loaded again.
- * Such a bubble is the only copy of a reply that never reached the server, and
- * navigating away replaces the message page wholesale — without this the reply,
- * and the Retry that could still save it, would be gone for good. */
-function restoreUnsentRescueBubbles(messages: Message[]) {
-  const missing = unsentRescues().filter(
-    ([tempId, rescue]) =>
-      !messages.some((message) => message.id === tempId) &&
-      messages.some((message) => message.thread_id === rescue.threadId),
+/** Put the bubbles of replies that are not out back when their thread is loaded
+ * again. Such a bubble can be the only copy of a reply that never reached the
+ * server, and navigating away replaces the message page wholesale — without
+ * this the reply, and the Retry that could still send or save it, would be gone
+ * for good. */
+export function restoreUnsentBubbles(messages: Message[]) {
+  const unsent = [...unsentRescues().map(([, rescue]) => rescue.bubble), ...pendingSendBubbles()]
+  const copied = bubblesWithServerCopy(unsent, messages, pendingSendKnown)
+  const missing = unsent.filter(
+    (bubble) =>
+      !messages.some((message) => message.id === bubble.id) &&
+      messages.some((message) => message.thread_id === bubble.thread_id) &&
+      !copied.has(bubble.id),
   )
   if (missing.length === 0) return
   // Deferred: this runs inside the change notification that just replaced the
   // page, and pushing back into it from there fights the update in flight.
   queueMicrotask(() => {
-    for (const [tempId, rescue] of missing) {
-      if (!getUnsentRescue(tempId)) continue
+    for (const { id, thread_id } of missing) {
+      const bubble = getUnsentRescue(id)?.bubble ?? pendingSendBubble(id)
+      if (!bubble) continue
       const current = mail$.messages.peek()
-      if (current.some((message) => message.id === tempId)) continue
-      if (!current.some((message) => message.thread_id === rescue.threadId)) continue
-      mail$.messages.push(rescue.bubble)
+      if (current.some((message) => message.id === id)) continue
+      if (!current.some((message) => message.thread_id === thread_id)) continue
+      // Its copy may have come since.
+      if (bubblesWithServerCopy([bubble], current, pendingSendKnown).size > 0) continue
+      mail$.messages.push({ ...bubble })
     }
   })
 }

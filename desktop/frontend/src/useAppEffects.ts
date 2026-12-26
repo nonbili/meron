@@ -10,7 +10,7 @@ import { invoke } from './lib/bridge'
 import { onMeronServer } from './lib/gateway'
 import { tellProfileNotice } from './lib/profileNotice'
 import { startGatewayPolling, watchGatewayAccounts, watchGatewayMail, watchGatewayPrefs } from './lib/gatewayPoll'
-import { watchCoreMigration } from './states/connectivity'
+import { connectivity$, watchCoreMigration, watchCoreRestart } from './states/connectivity'
 import { mediaKinds } from './components/chats/labels'
 import { openNotifiedChat, watchChats } from './states/chats'
 import { watchNewerSchema } from './states/newerSchema'
@@ -30,6 +30,7 @@ import { setSyncError, clearSyncErrorFor } from './states/connectivity'
 import {
   settingSaved,
   settings$,
+  appLanguage,
   applyDocumentLanguage,
   watchSystemAppearance,
   applyThreadWindowSetting,
@@ -44,7 +45,7 @@ import type { UpdateStatus } from './lib/update'
 import { folderMatches, syncFolderAndWait, useFoldersByAccount } from './lib/kanbanData'
 import { boardBadgeAccountIds, boardBadgeSyncTargets } from './lib/boardUnread'
 import { setTrayUnread } from './lib/trayUnread'
-import i18n, { resolveI18nLanguageFromWebLocale, t, translationTemplate } from './lib/i18n'
+import i18n, { t, translationTemplate } from './lib/i18n'
 import { isConnectivitySyncError } from './components/banner/connectivityBannerHelpers'
 
 const SEARCH_DEBOUNCE_MS = 300
@@ -195,7 +196,7 @@ export function useAppEffects() {
   const activeBoardId = useValue(kanban$.activeBoardId)
   const startupSyncDone = useRef(false)
   const boardBadgeSyncRunning = useRef(false)
-  const language = useValue(settings$.language)
+  const language = useValue(appLanguage)
   const showAccountBadges = useValue(settings$.showUnreadAccountBadge)
   const showTaskbarUnreadBadge = useValue(settings$.showTaskbarUnreadBadge)
   const hasViews = useValue(() => settings$.customViews.get().length > 0)
@@ -212,30 +213,33 @@ export function useAppEffects() {
   const autoUpdateCheck = useValue(settings$.autoUpdateCheck)
 
   useEffect(() => {
-    const systemLanguage = resolveI18nLanguageFromWebLocale(navigator.language) || 'en'
-    const targetLanguage = language || systemLanguage
-    if (i18n.language !== targetLanguage) {
-      void i18n.changeLanguage(targetLanguage)
-    }
-    void invoke('i18n.setNativeLabels', {
-      language: targetLanguage,
-      trayShow: t('tray.showMeron'),
-      trayHide: t('tray.hideToTray'),
-      trayHideTooltip: t('tray.hideMeronTooltip'),
-      trayQuit: t('tray.quitMeron'),
-      trayCompose: t('composer.actions.newMessage'),
-      newMessage: t('notify.newMessage'),
-      newMessageCount: translationTemplate('notify.newMessageCount'),
-      calendar: t('calendar.title'),
-      tasks: t('tasks.title'),
-      noSubject: t('notify.noSubject'),
-      unknownSender: t('notify.unknownSender'),
-      copyCode: t('notification.actionCopyCode'),
-      chatKinds: mediaKinds(),
-    }).catch(() => {})
+    let replaced = false
+    // The labels are read once their language is loaded.
+    void i18n.changeLanguage(language).then(() => {
+      if (replaced) return
+      void invoke('i18n.setNativeLabels', {
+        language,
+        trayShow: t('tray.showMeron'),
+        trayHide: t('tray.hideToTray'),
+        trayHideTooltip: t('tray.hideMeronTooltip'),
+        trayQuit: t('tray.quitMeron'),
+        trayCompose: t('composer.actions.newMessage'),
+        newMessage: t('notify.newMessage'),
+        newMessageCount: translationTemplate('notify.newMessageCount'),
+        calendar: t('calendar.title'),
+        tasks: t('tasks.title'),
+        noSubject: t('notify.noSubject'),
+        unknownSender: t('notify.unknownSender'),
+        copyCode: t('notification.actionCopyCode'),
+        chatKinds: mediaKinds(),
+      }).catch(() => {})
+    })
     // Reflect the resolved locale to <html lang>/dir, driving :lang() CJK glyph
     // selection (see index.css) and RTL. Synced to a paint-time cache in settings.
-    applyDocumentLanguage(targetLanguage)
+    applyDocumentLanguage(language)
+    return () => {
+      replaced = true
+    }
   }, [language])
 
   // The backend samples the window on every resize (the webview fires at most
@@ -263,21 +267,49 @@ export function useAppEffects() {
 
   useEffect(() => installWindowChrome(), [])
 
+  // Settled once startup has applied the accounts it read (or failed).
+  const startup = useRef<Promise<void>>(Promise.resolve())
+  const booted = useRef(false)
+  const startApp = () => {
+    startup.current = boot()
+      .then((complete) => {
+        booted.current = complete && !connectivity$.coreDown.peek()
+      })
+      .catch((error) => {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error('App startup failed:', error)
+        showToast(message, 'error')
+      })
+  }
+
   // Before boot: its first requests are the ones a store upgrade holds up.
   useEffect(() => watchCoreMigration(), [])
+  useEffect(
+    () =>
+      watchCoreRestart(() => {
+        void startup.current
+          .then(() => {
+            // It died while the app was starting: what was read then is missing.
+            if (!booted.current) startApp()
+            return startup.current
+          })
+          // Reading the accounts also has the core watch them for new mail again.
+          .then(() => reloadAccounts([]))
+          .then(() => {
+            void loadThreads(false)
+            void loadFolders(ui$.selectedAccount.peek(), false)
+            const thread = ui$.selectedThread.peek()
+            if (thread) void loadThread(thread)
+          })
+          .catch((error) => console.error('reload after core restart failed', error))
+      }),
+    [],
+  )
   useEffect(() => watchNewerSchema(), [])
   useEffect(() => watchStoreInUse(), [])
   useEffect(() => watchSyncEvents(), [])
 
-  // Settled once startup has applied the accounts it read (or failed).
-  const startup = useRef<Promise<void>>(Promise.resolve())
-  useEffect(() => {
-    startup.current = boot().catch((error) => {
-      const message = error instanceof Error ? error.message : String(error)
-      console.error('App startup failed:', error)
-      showToast(message, 'error')
-    })
-  }, [])
+  useEffect(startApp, [])
 
   useEffect(() => {
     const unsubAccount = ui$.selectedAccount.onChange(() => mail$.readThreads.set({}))

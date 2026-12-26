@@ -2,6 +2,8 @@
 // `date` as Unix epoch seconds (0 when unknown); these format it for display in
 // the user's local time.
 
+import { clockOptions, dateLocale } from './dateLocale'
+
 /** Convert epoch seconds to a Date, or null when unknown (0/falsy). */
 function fromEpochSeconds(epochSeconds: number): Date | null {
   if (!epochSeconds) return null
@@ -14,13 +16,13 @@ export function formatThreadDate(epochSeconds: number): string {
   if (!date) return ''
   const now = new Date()
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+    return date.toLocaleTimeString(dateLocale(), clockOptions())
   }
   const options: Intl.DateTimeFormatOptions =
     date.getFullYear() === now.getFullYear()
       ? { month: 'short', day: 'numeric' }
       : { month: 'short', day: 'numeric', year: 'numeric' }
-  return date.toLocaleDateString([], options)
+  return date.toLocaleDateString(dateLocale(), options)
 }
 
 /**
@@ -38,15 +40,15 @@ export function formatSendTime(
   if (!date) return ''
   const now = new Date()
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const time = date.toLocaleTimeString(dateLocale(), clockOptions())
   if (date.toDateString() === now.toDateString()) return compact ? time : `${labels.today}, ${time}`
   if (date.toDateString() === tomorrow.toDateString()) return `${labels.tomorrow}, ${time}`
   if (date.getFullYear() !== now.getFullYear()) {
-    const day = date.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-    return compact ? day : `${date.toLocaleDateString([], { weekday: 'short' })}, ${day}, ${time}`
+    const day = date.toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric', year: 'numeric' })
+    return compact ? day : `${date.toLocaleDateString(dateLocale(), { weekday: 'short' })}, ${day}, ${time}`
   }
-  const day = date.toLocaleDateString([], { month: 'short', day: 'numeric' })
-  return compact ? `${day}, ${time}` : `${date.toLocaleDateString([], { weekday: 'short' })}, ${day}, ${time}`
+  const day = date.toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' })
+  return compact ? `${day}, ${time}` : `${date.toLocaleDateString(dateLocale(), { weekday: 'short' })}, ${day}, ${time}`
 }
 
 /** A task's due date: month/day, with the year once it isn't this one. */
@@ -58,8 +60,8 @@ export function formatDueDate(epochSeconds: number, hasTime = false): string {
       ? { month: 'short', day: 'numeric' }
       : { month: 'short', day: 'numeric', year: 'numeric' }
   return (
-    date.toLocaleDateString([], options) +
-    (hasTime ? ` ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '')
+    date.toLocaleDateString(dateLocale(), options) +
+    (hasTime ? ` ${date.toLocaleTimeString(dateLocale(), clockOptions())}` : '')
   )
 }
 
@@ -102,17 +104,16 @@ export function formatEventRange(start: number, end: number, allDay: boolean): s
       timeZone: 'UTC',
     }
     const last = new Date(Math.max(start, end - 86_400) * 1000)
-    return formatRange(new Intl.DateTimeFormat([], options), from, last)
+    return formatRange(new Intl.DateTimeFormat(dateLocale(), options), from, last)
   }
   const options: Intl.DateTimeFormatOptions = {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
+    ...clockOptions(),
   }
-  return formatRange(new Intl.DateTimeFormat([], options), from, new Date(Math.max(start, end) * 1000))
+  return formatRange(new Intl.DateTimeFormat(dateLocale(), options), from, new Date(Math.max(start, end) * 1000))
 }
 
 export function formatRange(format: Intl.DateTimeFormat, from: Date, to: Date): string {

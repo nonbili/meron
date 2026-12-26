@@ -16,7 +16,7 @@ import { settings$ } from '../../states/settings'
 import { clearSyncErrorFor } from '../../states/connectivity'
 import { openMailAccount } from '../../states/kanban'
 import { nextRssAccountDisplayName } from '../../states/feeds'
-import { errorMessage } from '../../lib/errors'
+import { errorMessage, plainError } from '../../lib/errors'
 import { onMeronServer } from '../../lib/gateway'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { defaultFeedSettings } from './FeedSettingsFields'
@@ -626,7 +626,7 @@ export function useAccountDialog() {
           return
         }
       }
-      setError(message)
+      setError(plainError(message))
       if (mode === 'custom') setAdvancedOpen(true)
     } finally {
       setLoading(false)

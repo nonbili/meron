@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { messages } from '../generated/locales'
+import russian from '../generated/locales/ru.json'
 import i18n, { normalizeI18nLanguage, resolveI18nLanguageFromWebLocale, t } from './i18n'
 
 describe('i18n', () => {
@@ -62,7 +62,7 @@ describe('i18n', () => {
 
   it('formats every Russian message with its required arguments', async () => {
     await i18n.changeLanguage('ru')
-    for (const [key, message] of Object.entries(messages.ru)) {
+    for (const [key, message] of Object.entries(russian)) {
       const values: Record<string, string | number> = {}
       for (const match of message.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)(?:\s*,\s*(number|plural))?\s*[,}]/g)) {
         values[match[1]] = match[2] ? 22 : 'пример'
@@ -86,6 +86,13 @@ describe('i18n', () => {
     expect(t('scheduled.mobileNoSubject')).toBe('(Sin asunto)')
     expect(t('scheduled.androidTiming')).toContain('Android')
     expect(t('scheduled.timing')).not.toContain('Android')
+  })
+
+  it('shows the language asked for last, whichever loads first', async () => {
+    await Promise.all([i18n.changeLanguage('it'), i18n.changeLanguage('en')])
+    expect(i18n.language).toBe('en')
+    await Promise.all([i18n.changeLanguage('sv'), i18n.changeLanguage('it')])
+    expect(i18n.language).toBe('it')
   })
 
   it('uses defaultValue for compatibility when a key is missing', () => {

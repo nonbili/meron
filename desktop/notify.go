@@ -220,9 +220,12 @@ func (a *App) handleSidecarEvent(name string, detail any) {
 	switch name {
 	case "ready":
 		a.checkProtocolVersion(detail)
+		a.notePasswordStore(detail)
+		a.coreRestart.recovered(a)
 		return
 	case "core.fatal":
 		a.recordCoreError(detail)
+		a.coreRestart.gaveUp(a)
 		return
 	// Another Meron app is waiting for the accounts and the user asked there
 	// for this one to quit: quit for real, as the tray's Quit does.

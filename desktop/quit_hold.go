@@ -7,13 +7,14 @@ import (
 	wailsRuntime "meron/internal/desktopruntime"
 )
 
-// quitHold keeps the app from quitting while a window still has reactions to
-// send: they wait in the window for their Undo to pass.
+// quitHold keeps the app from quitting while a window still has something to
+// send: reactions wait in the window for their Undo to pass, and a quick reply
+// is prepared there and its draft removed once it is out.
 type quitHold struct {
 	mu sync.Mutex
-	// Windows with reactions to send, by session; the main window's is empty.
+	// Windows with something to send, by session; the main window's is empty.
 	held map[string]bool
-	// A reaction failed since the quit began.
+	// Something failed to send since the quit began.
 	failed   bool
 	flushing bool
 	// Closed once the last window has sent its own.
@@ -56,10 +57,10 @@ func (a *App) setQuitHold(payload map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-// holdForReactions puts off a quit while reactions are unsent: the windows
-// send them now, and the quit follows. When one can't be sent the app stays
+// holdForUnsent puts off a quit while a window has mail to send: the windows
+// send it now, and the quit follows. When one can't be sent the app stays
 // open to say so, unless it has to go (a signal, an update).
-func (a *App) holdForReactions() bool {
+func (a *App) holdForUnsent() bool {
 	h := &a.quitHold
 	h.mu.Lock()
 	defer h.mu.Unlock()

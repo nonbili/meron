@@ -1,3 +1,4 @@
+import { clockOptions } from '../../lib/dateLocale'
 import { expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { firstDayOfWeek, monthGrid, weekGrid } from '../../lib/calendarGrid'
@@ -178,9 +179,7 @@ it('reschedules events using week time slots and month dates', async () => {
     expect(view.value).toBe('week')
 
     const dayLabel = new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' }).format(days[1])
-    const timeLabel = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false }).format(
-      new Date(2000, 0, 1, 14),
-    )
+    const timeLabel = new Intl.DateTimeFormat([], clockOptions()).format(new Date(2000, 0, 1, 14))
     const slot = screen.getByTitle(`${dayLabel} ${timeLabel}`)
     const drag = (target: HTMLElement) => {
       const dataTransfer = { setData: () => {} }
@@ -189,7 +188,7 @@ it('reschedules events using week time slots and month dates', async () => {
       return act(async () => fireEvent.drop(target, { dataTransfer }))
     }
     const sourceSlot = screen.getByTitle(
-      `${new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' }).format(days[0])} ${new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(2000, 0, 1, 9))}`,
+      `${new Intl.DateTimeFormat([], { weekday: 'short', day: 'numeric' }).format(days[0])} ${new Intl.DateTimeFormat([], clockOptions()).format(new Date(2000, 0, 1, 9))}`,
     )
     // Drawn from its start to its end: 09:15 to 10:00 is three quarters of an hour row.
     const block = screen.getByRole('button', { name: /Planning/ }).parentElement!

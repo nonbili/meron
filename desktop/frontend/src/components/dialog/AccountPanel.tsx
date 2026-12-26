@@ -202,6 +202,7 @@ export function AccountPanel({ account }: { account: Account }) {
       )}
 
       {isLocal && <LocalStorageGroup />}
+      {!isLocal && !isRSS && !onMeronServer() && <KeyFileNotice />}
 
       {account.needs_reconnect &&
         mailboxEditable &&
@@ -392,4 +393,22 @@ function LocalStorageGroup() {
       )}
     </SettingsGroup>
   )
+}
+
+/** Said where a password is kept with its key beside it, for want of a system keyring. */
+function KeyFileNotice() {
+  const { t } = useTranslation()
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void invoke<{ keyFile?: boolean }>('core.status')
+      .then((status) => {
+        if (alive) setShown(!!status?.keyFile)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  return shown ? <p className="px-1 text-xs text-secondary">{t('settings.sections.keyFileNotice')}</p> : null
 }

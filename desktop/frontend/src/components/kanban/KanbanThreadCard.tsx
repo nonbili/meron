@@ -25,7 +25,7 @@ import {
   type KanbanColumn,
 } from '../../states/kanban'
 import { foreignFolderLabel, isUnifiedStarredColumn, useFoldersByAccount } from '../../lib/kanbanData'
-import { isLinuxPlatform } from '../../lib/platform'
+import { offscreenRowClass } from '../../lib/offscreenRow'
 import { isRssAccount } from '../../lib/threadActions'
 import { clsx } from '../../lib/utils'
 import type { Message } from '../../types'
@@ -35,10 +35,6 @@ import { KANBAN_PANE_ANIMATION_MS } from './KanbanConversationPane'
 
 // The longest the selected card is followed while the conversation pane opens.
 const FOLLOW_CAP_MS = 2000
-
-const userAgent = navigator.userAgent
-// WebKit can leave a card's children blank after it scrolls into view (bug 321501).
-const isWebKitGtk = isLinuxPlatform(userAgent) && /AppleWebKit\//.test(userAgent) && !/Chrom(?:e|ium)\//.test(userAgent)
 
 // Memoized, and every store read below is narrowed to this card, so a click or
 // right-click re-renders only the cards whose highlight actually changes rather
@@ -209,14 +205,7 @@ export const KanbanThreadCard = memo(function KanbanThreadCard({
         // Rows run the column's full width, split by faint dividers. The margin
         // reaches past the column's border to the board's gutter, so scrolling
         // to a card shows its whole column.
-        className={clsx(
-          'scroll-mx-[9px] border-b border-border/40',
-          // Off-screen cards skip style and layout: every layout read (opening a
-          // conversation, positioning a menu) otherwise lays out the whole board.
-          // `auto` keeps a card's real height once it has rendered. Off on
-          // WebKitGTK, which can leave a card blank after it scrolls into view.
-          !isWebKitGtk && '[content-visibility:auto] [contain-intrinsic-size:auto_67px]',
-        )}
+        className={clsx('scroll-mx-[9px] border-b border-border/40', offscreenRowClass)}
         bulkSelectable={bulkSelectable}
         bulkSelected={bulkSelected}
         onSelect={(event) => {

@@ -3,9 +3,9 @@ import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
 import { errorMessage } from '../lib/errors'
 import { t } from '../lib/i18n'
-import { threadWindowSession } from '../lib/windowSession'
 import type { Message, MessageReaction } from '../types'
 import { offerCertificateTrust } from './certificateTrust'
+import { holdQuit } from './quitHold'
 import { showToast, showUndoToast, UNDO_TOAST_MS } from './ui'
 
 /** The emoji offered, as every client should show them (Android has the same). */
@@ -77,18 +77,18 @@ function setOwn(messageId: string, emoji: string, shown: boolean) {
   ownReactions$[messageId].set(shown ? [...others, emoji] : others)
 }
 
-/** Keep the app from quitting while a reaction is not out yet: it asks for
- * them with `app.quitting`, and goes once none is left (`holdForReactions`). */
+/** Keep the app from quitting while a reaction is not out yet. */
+let release: ReturnType<typeof holdQuit> | null = null
+let anyFailed = false
 function updateQuitHold(failed = false) {
-  const held = waiting.size + sending.size > 0
-  void invoke('app.holdQuit', { window: threadWindowSession, held, failed }).catch(() => {})
-}
-
-let listening = false
-function sendBeforeLeaving() {
-  if (listening) return
-  listening = true
-  ;(window as any).runtime?.EventsOn?.('app.quitting', () => void settleReactions())
+  anyFailed ||= failed
+  if (waiting.size + sending.size > 0) {
+    release ??= holdQuit(settleReactions)
+    return
+  }
+  release?.(anyFailed)
+  release = null
+  anyFailed = false
 }
 
 /** Mail a reaction now, keeping track of it until it is out. */
@@ -107,7 +107,6 @@ function send(message: Message, emoji: string): Promise<boolean> {
  * once sent, so it goes out only when its Undo has passed. */
 export function reactToMessage(message: Message, emoji: string) {
   if (shownReactions(message).some((reaction) => reaction.outgoing && reaction.emoji === emoji)) return
-  sendBeforeLeaving()
   const key = `${message.id} ${emoji}`
   const release = () => {
     clearTimeout(waiting.get(key)?.timer)

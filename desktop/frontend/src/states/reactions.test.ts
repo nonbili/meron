@@ -79,6 +79,8 @@ it('sends nothing when undone', async () => {
   reactToMessage(target, '🎉')
   runToastUndo()
   expect(mine(target)).toEqual([])
+  // Reported after the one still on its way.
+  for (let i = 0; i < 5; i++) await Promise.resolve()
   expect(holds.at(-1)).toMatchObject({ held: false, failed: false })
   jest.advanceTimersByTime(UNDO_TOAST_MS * 2)
   await settleReactions()

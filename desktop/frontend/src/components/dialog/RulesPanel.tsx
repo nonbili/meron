@@ -5,6 +5,7 @@ import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } 
 import { CSS } from '@dnd-kit/utilities'
 import { useValue } from '@legendapp/state/react'
 import { ArrowLeft, Forward, GripVertical, Pencil, Play, Plus, Square, Trash2, Upload } from 'lucide-react'
+import { dateLocale } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { copyText } from '../../lib/native'
 import { accounts$, isLocalAccountId, isSendableAccount } from '../../states/accounts'
@@ -852,7 +853,7 @@ export function RulesPanel() {
               >
                 {entry.subject || t('rules.activityRun', { count: entry.count })}
               </span>
-              <span className="shrink-0 text-secondary">{new Date(entry.at * 1000).toLocaleString()}</span>
+              <span className="shrink-0 text-secondary">{new Date(entry.at * 1000).toLocaleString(dateLocale())}</span>
             </div>
           ))}
         </SettingsGroup>

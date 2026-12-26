@@ -14,10 +14,29 @@ export interface ThreadData {
 // Each mounted conversation owns a page independently of the active-thread
 // interface used by actions and the single quick-reply composer.
 export const threadData$ = observable({} as Record<string, ThreadData>)
+
+// A page holds copies of the active messages. Those are edited in place (a send
+// status, a star), and a page sharing the object would already hold the new
+// value when the edit is mirrored: nothing would look changed, and the bubble
+// would not redraw.
+const pageCopies = new WeakMap<Message, Message>()
+function pageCopy(message: Message): Message {
+  const known = pageCopies.get(message)
+  if (known) {
+    const keys = new Set([...Object.keys(known), ...Object.keys(message)]) as Set<keyof Message>
+    if ([...keys].every((key) => known[key] === message[key])) return known
+  }
+  const copy = { ...message }
+  pageCopies.set(message, copy)
+  return copy
+}
+const pageOf = (messages: Message[], threadId: string) =>
+  messages.filter((message) => message.thread_id === threadId).map(pageCopy)
+
 export function ensureThreadData(threadId: string) {
   if (!threadData$[threadId].peek()) {
     threadData$[threadId].set({
-      messages: mail$.messages.peek().filter((message) => message.thread_id === threadId),
+      messages: pageOf(mail$.messages.peek(), threadId),
       cursor: '',
       loading: false,
       loadingMore: false,
@@ -35,7 +54,7 @@ mail$.messages.onChange(({ value }) => {
   const ids = new Set(value.map((message) => message.thread_id))
   for (const id of new Set([...previousThreads, ...ids])) {
     if ((ids.has(id) || (ids.size === 0 && ui$.selectedThread.peek() === id)) && threadData$[id].peek())
-      threadData$[id].messages.set(value.filter((message) => message.thread_id === id))
+      threadData$[id].messages.set(pageOf(value, id))
   }
   previousThreads = ids
 })

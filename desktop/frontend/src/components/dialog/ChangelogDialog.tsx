@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
+import { dateLocale } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { ui$ } from '../../states/ui'
@@ -12,7 +13,7 @@ function formatDate(iso: string): string {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  return date.toLocaleDateString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 export function ChangelogDialog() {

@@ -1,3 +1,4 @@
+import { clockOptions } from '../../lib/dateLocale'
 import { describe, expect, it } from 'bun:test'
 import type { CalendarItem } from '../../states/calendar'
 import { timeSpan } from './CalendarPanel'
@@ -22,15 +23,12 @@ const item = (start: number, end: number): CalendarItem => ({
   response: '',
 })
 
-const clock = (day: number, hour: number) =>
-  new Date(2026, 9, day, hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+const clock = (day: number, hour: number) => new Date(2026, 9, day, hour).toLocaleTimeString([], clockOptions())
 const dated = (day: number, hour: number) =>
   new Date(2026, 9, day, hour).toLocaleString([], {
     month: 'short',
     day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
+    ...clockOptions(),
   })
 
 describe('timeSpan', () => {

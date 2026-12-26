@@ -241,7 +241,7 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
     kind: 'compose',
     messageId: '',
     threadId: seed?.threadId ?? '',
-    subject: seed?.title || draft.subject || 'New message',
+    subject: seed?.title || draft.subject || t('notify.newMessage'),
     from: '',
     body: '',
     viewMode: 'plain',
@@ -390,7 +390,7 @@ export function openMailtoCompose(raw: string) {
     subject: draft.subject,
     text: draft.body,
     showCcBcc: !!draft.cc || !!draft.bcc,
-    title: draft.subject || 'New message',
+    title: draft.subject || t('notify.newMessage'),
   })
 }
 
@@ -426,7 +426,7 @@ export async function editAsNewMessage(message: Message) {
     rich,
     html: rich ? html : '',
     text: rich ? '' : (message.body ?? ''),
-    title: message.subject || 'New message',
+    title: message.subject || t('notify.newMessage'),
     noSignature: true,
     // A copy of encrypted mail carries its decrypted text: encrypted only.
     encrypt: !!message.crypto?.encrypted || undefined,

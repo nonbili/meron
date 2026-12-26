@@ -1,3 +1,4 @@
+import { shortcutLabel } from '../../lib/shortcutLabels'
 import { useEffect, useState } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
@@ -11,7 +12,6 @@ import {
   formatShortcutAliases,
   isMac,
   SHORTCUT_GROUPS,
-  SHORTCUT_LABELS,
   shortcutConflict,
   shortcutBindingConflict,
   type ShortcutId,
@@ -121,7 +121,7 @@ export function ShortcutsDialog() {
         <p className="text-[0.75rem] text-secondary">{t('shortcuts.customizeHint')}</p>
         {SHORTCUT_GROUPS.map((group) => (
           <section key={group.title}>
-            <h3 className="mb-1.5 text-[0.75rem] font-semibold text-secondary">{group.title}</h3>
+            <h3 className="mb-1.5 text-[0.75rem] font-semibold text-secondary">{t(group.title)}</h3>
             <div className="overflow-hidden rounded-lg border border-border">
               {group.ids.map((id, i) => (
                 <ShortcutRow
@@ -169,7 +169,7 @@ function ShortcutRow({
   return (
     <div className={`px-3 py-2 text-[0.8125rem] text-primary ${first ? '' : 'border-t border-border'}`}>
       <div className="flex items-center justify-between gap-4">
-        <span>{SHORTCUT_LABELS[id]}</span>
+        <span>{shortcutLabel(id)}</span>
         <div className="flex shrink-0 items-center gap-1">
           {customized && (
             <IconButton
@@ -207,7 +207,7 @@ function ShortcutRow({
       </div>
       {conflict && (
         <p className="mt-1 text-right text-[0.6875rem] text-rose-600 dark:text-rose-400">
-          {t('shortcuts.conflict', { name: SHORTCUT_LABELS[conflict] })}
+          {t('shortcuts.conflict', { name: shortcutLabel(conflict) })}
         </p>
       )}
     </div>
