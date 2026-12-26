@@ -775,7 +775,10 @@ async fn signing_in_with_a_code_and_a_password() {
     server.answer::<f::auth::SendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
     let phone = AuthInput::Phone("+1 555 0100".into());
     let step = adapter.authenticate(phone).await.unwrap();
-    let asks = AuthStep::Code { hint: "app".into() };
+    let asks = AuthStep::Code {
+        hint: "app".into(),
+        resend_after: None,
+    };
     assert_eq!(step, asks);
     assert_eq!(server.state().moved_to, Some(4));
 
@@ -842,7 +845,8 @@ async fn a_code_sent_by_email_is_checked_as_one() {
     assert_eq!(
         asks,
         AuthStep::Code {
-            hint: "email".into()
+            hint: "email".into(),
+            resend_after: None,
         }
     );
     server.answer::<f::auth::SignIn>(Ok(authorization().to_bytes()));
@@ -854,6 +858,60 @@ async fn a_code_sent_by_email_is_checked_as_one() {
         code: "222222".into(),
     };
     assert_eq!(request.email_verification, Some(sent.into()));
+}
+
+#[tokio::test]
+async fn another_code_can_be_asked_for() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let adapter = server.connect(&account.open(), QUEUE);
+    assert!(adapter.authenticate(AuthInput::Resend).await.is_err());
+    let code = tl::types::auth::SentCode {
+        r#type: tl::types::auth::SentCodeTypeApp { length: 5 }.into(),
+        phone_code_hash: "first".into(),
+        next_type: Some(tl::enums::auth::CodeType::Sms),
+        timeout: Some(60),
+    };
+    server.answer::<f::auth::SendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
+    let phone = AuthInput::Phone("+1 555 0100".into());
+    let asks = |hint: &str, resend_after| AuthStep::Code {
+        hint: hint.into(),
+        resend_after,
+    };
+    let step = adapter.authenticate(phone).await.unwrap();
+    assert_eq!(step, asks("app", Some(60)));
+
+    // A wrong code doesn't start the wait anew.
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    server.answer::<f::auth::SignIn>(Err(rpc_error(400, "PHONE_CODE_INVALID")));
+    let wrong = AuthInput::Code("11111".into());
+    let step = adapter.authenticate(wrong).await.unwrap();
+    let AuthStep::Code {
+        resend_after: Some(left),
+        ..
+    } = step
+    else {
+        panic!("{step:?}");
+    };
+    assert!(left < 60, "{left}");
+
+    let code = tl::types::auth::SentCode {
+        r#type: tl::types::auth::SentCodeTypeSms { length: 5 }.into(),
+        phone_code_hash: "second".into(),
+        next_type: None,
+        timeout: None,
+    };
+    server.answer::<f::auth::ResendCode>(Ok(tl::enums::auth::SentCode::from(code).to_bytes()));
+    let step = adapter.authenticate(AuthInput::Resend).await.unwrap();
+    assert_eq!(step, asks("sms", None));
+    let request = server.requests::<f::auth::ResendCode>().remove(0);
+    assert_eq!(request.phone_code_hash, "first");
+
+    server.answer::<f::auth::SignIn>(Ok(authorization().to_bytes()));
+    let right = AuthInput::Code("22222".into());
+    assert_eq!(adapter.authenticate(right).await.unwrap(), done());
+    let request = server.requests::<f::auth::SignIn>().pop().unwrap();
+    assert_eq!(request.phone_code_hash, "second");
 }
 
 /// Taking it for "not signed in" would get the account removed.

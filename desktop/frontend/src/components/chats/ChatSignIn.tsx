@@ -1,8 +1,9 @@
 import { useValue } from '@legendapp/state/react'
+import { LoaderCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { ChatSignInStep } from '../../generated/protocol'
 import { invoke } from '../../lib/bridge'
-import { errorMessage } from '../../lib/errors'
+import { errorMessage, plainError } from '../../lib/errors'
 import { onMeronServer } from '../../lib/gateway'
 import { openExternal } from '../../lib/native'
 import { loadChatAccounts, loadChats, openChats } from '../../states/chats'
@@ -10,7 +11,7 @@ import { Button } from '../button/Button'
 import { QrCode } from '../dialog/QrCode'
 import { Field } from '../field/Field'
 import { Form } from '../field/Form'
-import { serviceName, useChatLabels, type ChatLabel } from './labels'
+import { chatText, serviceName, useChatLabels, type ChatLabel } from './labels'
 
 const POLL_MS = 1_000
 
@@ -42,6 +43,36 @@ const CODE_NOTES: Record<string, ChatLabel> = {
   recovery: 'recoveryHint',
 }
 
+/** What a service's names for the failures people meet here mean. */
+const FAILURES: [string, ChatLabel][] = [
+  ['CODE_EXPIRED', 'codeExpired'],
+  ['SEND_CODE_UNAVAILABLE', 'noOtherCode'],
+  ['FLOOD', 'tooManyTries'],
+  ['NUMBER_BANNED', 'numberBanned'],
+]
+
+function failureText(failure: unknown): string {
+  const message = errorMessage(failure, '')
+  const known = FAILURES.find(([name]) => message.includes(name))
+  return known ? chatText(known[1]) : plainError(message)
+}
+
+/** Asks for another code, once the service would send one. */
+function ResendButton({ after, disabled, onClick }: { after: number; disabled: boolean; onClick: () => void }) {
+  const label = useChatLabels()
+  const [left, setLeft] = useState(after)
+  useEffect(() => {
+    if (left <= 0) return
+    const timer = setTimeout(() => setLeft(left - 1), 1_000)
+    return () => clearTimeout(timer)
+  }, [left])
+  return (
+    <Button variant="ghost" disabled={disabled || left > 0} onClick={onClick}>
+      {left > 0 ? label('resendCodeIn', { seconds: left }) : label('resendCode')}
+    </Button>
+  )
+}
+
 /** Signs in to an account on `service`: the add-account dialog's panel for it.
  *  Mounted anew for each service; leaving it gives the attempt up. */
 export function ChatSignIn({ service, onDone }: { service: string; onDone: () => void }) {
@@ -53,8 +84,12 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
   // Whether the error is more than a wrong answer, and may stay.
   const [broken, setBroken] = useState(false)
   const [busy, setBusy] = useState(false)
+  // Whether another way to sign in was picked, waited for in place of the step.
+  const [switching, setSwitching] = useState(false)
   // Bumped to begin again.
   const [round, setRound] = useState(0)
+  // Counts the steps, for what each starts anew.
+  const [steps, setSteps] = useState(0)
   const attempt = useRef('')
 
   const advance = (next: ChatSignInStep) => {
@@ -68,6 +103,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
     }
     attempt.current = next.attempt
     setCurrent(next)
+    setSteps((count) => count + 1)
   }
 
   useEffect(() => {
@@ -78,7 +114,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
     setValue('')
     step({ input: 'start', service }).then(
       (next) => (closed ? giveUp(next.attempt) : advance(next)),
-      (failure) => !closed && setError(errorMessage(failure, '')),
+      (failure) => !closed && setError(failureText(failure)),
     )
     return () => {
       closed = true
@@ -112,7 +148,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
         },
         (failure) => {
           if (closed) return
-          setError(errorMessage(failure, ''))
+          setError(failureText(failure))
           setBroken(true)
         },
       )
@@ -127,21 +163,23 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
     if (!current || busy) return
     const from = attempt.current
     setBusy(true)
+    setSwitching(input === 'qr' || input === 'browser')
     setError('')
     setBroken(false)
     try {
       const next = await step({ input, attempt: from, value: typed })
       if (attempt.current !== from) return
-      if (next.kind === current.kind && fieldFor(next) === fieldFor(current))
+      if (input !== 'resend' && next.kind === current.kind && fieldFor(next) === fieldFor(current))
         setError(label(fieldFor(next)?.wrong ?? 'unsupportedStep'))
       else setValue('')
       advance(next)
     } catch (failure) {
       if (attempt.current !== from) return
-      setError(errorMessage(failure, ''))
+      setError(failureText(failure))
       setBroken(true)
     } finally {
       setBusy(false)
+      setSwitching(false)
     }
   }
 
@@ -167,13 +205,16 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
               .join(' ')
           : ''
 
+  if (switching || (!current && !error))
+    return (
+      <p role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-secondary">
+        <LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin" />
+        {label('connecting', { service: name })}
+      </p>
+    )
+
   return (
     <div>
-      {!current && !error && (
-        <p role="status" className="py-8 text-center text-xs text-secondary">
-          {label('connecting', { service: name })}
-        </p>
-      )}
       {current?.kind === 'qr' && (
         <div className="mt-4 flex flex-col items-center gap-4">
           <p className="text-xs leading-relaxed text-secondary">
@@ -207,7 +248,8 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
             onChange={setValue}
             disabled={busy}
           />
-          <Button type="submit" disabled={busy || !value.trim()}>
+          <Button type="submit" disabled={busy || !value.trim()} aria-busy={busy}>
+            {busy && <LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin" />}
             {label('next')}
           </Button>
         </Form>
@@ -233,6 +275,14 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
           <Button variant="ghost" disabled={busy} onClick={() => void answer('browser', '')}>
             {label('useBrowser')}
           </Button>
+        )}
+        {current?.resend_after != null && (
+          <ResendButton
+            key={steps}
+            after={current.resend_after}
+            disabled={busy}
+            onClick={() => void answer('resend', '')}
+          />
         )}
         {current?.kind === 'phone' && (
           <Button variant="ghost" disabled={busy} onClick={() => void answer('qr', '')}>

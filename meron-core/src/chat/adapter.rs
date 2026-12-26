@@ -318,6 +318,9 @@ pub enum AuthStep {
     /// A code was sent; `hint` says where.
     Code {
         hint: String,
+        /// In how many seconds [`AuthInput::Resend`] may ask for another, if it
+        /// may at all.
+        resend_after: Option<u32>,
     },
     Password {
         hint: String,
@@ -347,6 +350,8 @@ pub enum AuthInput {
     Phone(String),
     Username(String),
     Code(String),
+    /// Send another code, perhaps in another way.
+    Resend,
     Password(String),
     Callback(String),
 }
@@ -363,6 +368,7 @@ impl std::fmt::Debug for AuthInput {
             Self::Phone(_) => "Phone(..)",
             Self::Username(_) => "Username(..)",
             Self::Code(_) => "Code(..)",
+            Self::Resend => "Resend",
             Self::Password(_) => "Password(..)",
             Self::Callback(_) => "Callback(..)",
         })

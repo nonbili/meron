@@ -697,6 +697,7 @@ fn step_of(kind: &str) -> AuthStep {
         },
         "recovery" => AuthStep::Code {
             hint: "recovery".into(),
+            resend_after: None,
         },
         _ => AuthStep::Server,
     }

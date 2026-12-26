@@ -22,6 +22,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -66,10 +67,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -79,7 +83,6 @@ import jp.nonbili.meron.ui.resources.Res
 import jp.nonbili.meron.ui.resources.ic_google_g
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
-import kotlin.math.abs
 
 /** The pages for adding an account, in the order of the desktop's tabs. */
 internal enum class AddAccountSection { Mail, Chat, Rss }
@@ -195,6 +198,9 @@ internal fun AddAccountScreen(
                 state = pagerState,
                 // A server may say late that it has chats: stay on the same page.
                 key = { sections[it] },
+                // Every page is kept: one that goes gives up signing in to a chat
+                // service, and so loses a code already sent.
+                beyondViewportPageCount = sections.size - 1,
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -356,12 +362,7 @@ private fun AddAccountTabs(
                 selected = pagerState.currentPage == index,
                 onClick = {
                     coroutineScope.launch {
-                        // Not over the chat page, which would start signing in.
-                        if (abs(index - pagerState.currentPage) > 1) {
-                            pagerState.scrollToPage(index)
-                        } else {
-                            pagerState.animateScrollToPage(index)
-                        }
+                        pagerState.animateScrollToPage(index)
                     }
                 },
                 text = { Text(label, maxLines = 1) },
@@ -495,7 +496,16 @@ internal fun SetupField(
      *  a password that is shown too. */
     verbatim: Boolean = isPassword,
     onFocusLost: (() -> Unit)? = null,
+    /** Not to be changed for now; it keeps the keyboard, as disabling doesn't. */
+    readOnly: Boolean = false,
+    /** Focus it as it appears. */
+    autoFocus: Boolean = false,
+    /** What the keyboard's action key does, if anything. */
+    onSubmit: (() -> Unit)? = null,
 ) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus) focus.requestFocus() }
+
     // Compose Multiplatform on iOS doesn't show the long-press paste menu while a
     // PasswordVisualTransformation is active, so reveal the password by default
     // there; the eye toggle still lets the user hide it. Android keeps it masked.
@@ -538,14 +548,17 @@ internal fun SetupField(
         label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         lineLimits = TextFieldLineLimits.SingleLine,
+        readOnly = readOnly,
+        onKeyboardAction = onSubmit?.let { submit -> KeyboardActionHandler { submit() } },
         keyboardOptions =
             nativeTextKeyboardOptions.copy(
                 keyboardType = keyboardType,
+                imeAction = if (onSubmit != null) ImeAction.Go else ImeAction.Unspecified,
                 capitalization = if (verbatim) KeyboardCapitalization.None else KeyboardCapitalization.Unspecified,
                 autoCorrectEnabled = if (verbatim) false else null,
             ),
         modifier =
-            Modifier.fillMaxWidth().let { m ->
+            Modifier.fillMaxWidth().focusRequester(focus).let { m ->
                 if (onFocusLost != null) {
                     m.onFocusChanged { focusState ->
                         if (wasFocused && !focusState.isFocused) onFocusLost()

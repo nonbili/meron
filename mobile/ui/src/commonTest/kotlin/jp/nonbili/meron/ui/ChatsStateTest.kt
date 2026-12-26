@@ -457,6 +457,14 @@ class ChatsStateTest {
     }
 
     @Test
+    fun saysWhySigningInFailed() {
+        assertEquals("chats.codeExpired", signInFailureKey("request error: rpc error 400: PHONE_CODE_EXPIRED caused by auth.signIn"))
+        assertEquals("chats.tooManyTries", signInFailureKey("rpc error 420: FLOOD_WAIT (value: 300)"))
+        assertEquals("errors.timeout", signInFailureKey("request error: timed out"))
+        assertEquals(null, signInFailureKey("the account has no password"))
+    }
+
+    @Test
     fun offersAllChatsWhereAnAccountHasNoRow() {
         val one = ChatAccount(id = "a")
         assertEquals(false, offersAllChats(listOf(one), emptySet()))

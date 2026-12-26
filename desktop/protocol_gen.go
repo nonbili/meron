@@ -1084,7 +1084,8 @@ type ChatSetParams struct {
 // `chat.signIn`: the next step in adding a chat account. Not printable: `value`
 // may be a password.
 type ChatSignInParams struct {
-	// `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers.
+	// `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+	// answers.
 	Input string `json:"input"`
 	// What to sign in to, to start.
 	Service *string `json:"service,omitempty"`
@@ -1106,6 +1107,9 @@ type ChatSignInStep struct {
 	// Whether signing in on a web page is another way, for a `username` or
 	// `password`.
 	Browser bool `json:"browser"`
+	// For a `code`: in how many seconds `resend` may ask for another. Null
+	// where it can't.
+	ResendAfter *uint32 `json:"resend_after"`
 }
 
 // `chat.signOut`: end a chat account's session and forget its messages.

@@ -85,6 +85,9 @@ pub struct ChatSignInStep {
     /// Whether signing in on a web page is another way, for a `username` or
     /// `password`.
     pub browser: bool,
+    /// For a `code`: in how many seconds `resend` may ask for another. Null
+    /// where it can't.
+    pub resend_after: Option<u32>,
 }
 
 /// Whom to mention.

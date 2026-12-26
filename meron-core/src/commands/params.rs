@@ -1556,7 +1556,8 @@ mod tests {
 #[derive(Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChatSignInParams {
-    /// `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers.
+    /// `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+    /// answers.
     pub input: String,
     /// What to sign in to, to start.
     #[serde(default)]

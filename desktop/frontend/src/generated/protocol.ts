@@ -1237,7 +1237,10 @@ export type ChatSetParams = {
  * may be a password.
  */
 export type ChatSignInParams = {
-  /** `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers. */
+  /**
+   * `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+   * answers.
+   */
   input: string
   /** What to sign in to, to start. */
   service?: string
@@ -1265,6 +1268,11 @@ export type ChatSignInStep = {
    * `password`.
    */
   browser: boolean
+  /**
+   * For a `code`: in how many seconds `resend` may ask for another. Null
+   * where it can't.
+   */
+  resend_after: number | null
 }
 
 /** `chat.signOut`: end a chat account's session and forget its messages. */

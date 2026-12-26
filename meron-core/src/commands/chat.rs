@@ -635,6 +635,7 @@ async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
                 kind: "cancelled".into(),
                 detail: String::new(),
                 browser: false,
+                resend_after: None,
             });
         }
         "qr" => AuthInput::Qr,
@@ -644,6 +645,7 @@ async fn sign_in(chats: &Chats, p: ChatSignInParams) -> Result<ChatSignInStep> {
         "phone" => AuthInput::Phone(p.value),
         "username" => AuthInput::Username(p.value),
         "code" => AuthInput::Code(p.value),
+        "resend" => AuthInput::Resend,
         "password" => AuthInput::Password(p.value),
         "callback" => AuthInput::Callback(p.value),
         _ => bail!("signing in has no such step"),
@@ -657,12 +659,16 @@ fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
         step,
         AuthStep::Username { browser: true } | AuthStep::Password { browser: true, .. }
     );
+    let resend_after = match step {
+        AuthStep::Code { resend_after, .. } => resend_after,
+        _ => None,
+    };
     let (kind, detail) = match step {
         AuthStep::Qr { payload, .. } => ("qr", payload),
         AuthStep::Server => ("server", String::new()),
         AuthStep::Phone => ("phone", String::new()),
         AuthStep::Username { .. } => ("username", String::new()),
-        AuthStep::Code { hint } => ("code", hint),
+        AuthStep::Code { hint, .. } => ("code", hint),
         AuthStep::Password { hint, .. } => ("password", hint),
         AuthStep::Browser { url } => ("browser", url),
         AuthStep::Done { name, .. } => ("done", name),
@@ -672,6 +678,7 @@ fn sign_in_step(attempt: String, step: AuthStep) -> ChatSignInStep {
         kind: kind.into(),
         detail,
         browser,
+        resend_after,
     }
 }
 

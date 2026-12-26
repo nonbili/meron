@@ -1517,7 +1517,10 @@ data class ChatSetParams(
  */
 @Serializable
 data class ChatSignInParams(
-    /** `start`, `qr`, `poll`, `cancel`, or the kind of step `value` answers. */
+    /**
+     * `start`, `qr`, `poll`, `resend`, `cancel`, or the kind of step `value`
+     * answers.
+     */
     val input: String,
     /** What to sign in to, to start. */
     val service: String = "",
@@ -1546,6 +1549,12 @@ data class ChatSignInStep(
      * `password`.
      */
     val browser: Boolean = false,
+    /**
+     * For a `code`: in how many seconds `resend` may ask for another. Null
+     * where it can't.
+     */
+    @SerialName("resend_after")
+    val resendAfter: Long? = null,
 )
 
 /** `chat.signOut`: end a chat account's session and forget its messages. */

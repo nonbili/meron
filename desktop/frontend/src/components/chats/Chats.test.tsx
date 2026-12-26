@@ -1287,6 +1287,40 @@ it('signs in to Matrix on a web page, which may have to be pasted', async () => 
   expect(opened).toHaveLength(1)
 })
 
+it('says it is connecting while a QR code is fetched', async () => {
+  let answer = (_: unknown) => {}
+  answers['chat.signIn'] = ({ input }) =>
+    input === 'qr' ? new Promise((resolve) => (answer = resolve)) : signInStep(input === 'poll' ? 'qr' : 'phone', 'x')
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  await pickTelegram(view)
+  fireEvent.click(await view.findByRole('button', { name: 'Use a QR code' }))
+  await view.findByText('Connecting to Telegram…')
+  expect(view.queryByLabelText('Phone number')).toBeNull()
+  await act(async () => answer(signInStep('qr', 'tg://login?token=x')))
+  await view.findByRole('img', { name: 'Use a QR code' })
+  expect(view.queryByText('Connecting to Telegram…')).toBeNull()
+})
+
+it('asks for another code when one may be sent', async () => {
+  answers['chat.signIn'] = ({ input }) => {
+    if (input === 'phone') return { ...signInStep('code', 'app'), resend_after: 3 }
+    return input === 'resend' ? { ...signInStep('code', 'sms'), resend_after: null } : signInStep('phone')
+  }
+  stop = watchChats()
+  const view = render(<AccountDialog />)
+  await pickTelegram(view)
+  fireEvent.change(await view.findByLabelText('Phone number'), { target: { value: '+1 555 0100' } })
+  fireEvent.click(view.getByRole('button', { name: 'Next' }))
+  const waiting = await view.findByRole('button', { name: /^Send another code in \d s$/ })
+  expect((waiting as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(await view.findByRole('button', { name: 'Send another code' }, { timeout: 4500 }))
+  await view.findByText('A code was sent to your phone in a text message.')
+  // Asked for again, but nothing was wrong.
+  expect(view.queryByRole('alert')).toBeNull()
+  expect(view.queryByRole('button', { name: /Send another code/ })).toBeNull()
+})
+
 it('lets a sign-in that broke off start over', async () => {
   answers['chat.signIn'] = ({ input }) => {
     if (input === 'code') throw new Error('PHONE_CODE_EXPIRED')
