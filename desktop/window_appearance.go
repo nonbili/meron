@@ -22,13 +22,17 @@ var roundedWindowCorners = runtime.GOOS == "linux"
 //
 // setNativeWindowDark applies the platform's native appearance.
 // setNativeTitlebarColors then paints the
-// title bar in the side nav's colors where the platform allows it.
+// title bar in the side nav's colors where the platform allows it, and
+// setNativePopupColors the popups the webview hands to the native toolkit.
 func (a *App) setWindowAppearance(payload map[string]any) (any, error) {
 	dark, _ := payload["dark"].(bool)
 	setNativeWindowDark(dark)
 	bg, _ := payload["titlebar"].(string)
 	fg, _ := payload["titlebarText"].(string)
 	setNativeTitlebarColors(bg, fg)
+	popupBg, _ := payload["popup"].(string)
+	popupFg, _ := payload["popupText"].(string)
+	setNativePopupColors(popupBg, popupFg)
 	return map[string]any{"ok": true}, nil
 }
 

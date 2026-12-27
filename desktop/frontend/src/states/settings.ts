@@ -815,12 +815,15 @@ function applyActiveTheme() {
   // The webview doesn't paint the native title bar, so hand the appearance to
   // the backend as well and let it tint the window chrome to match. Where the
   // title bar takes arbitrary colors (GTK client-side decorations) it wears
-  // the side nav's, reading as one piece with the rail below it.
+  // the side nav's, reading as one piece with the rail below it. The popups
+  // WebKitGTK draws natively (<select> lists) wear the in-app menus' colors.
   if (new URLSearchParams(window.location.search).has('eml')) return
   void invoke('window.setAppearance', {
     dark: def.appearance === 'dark',
     titlebar: toHex(def.tokens.bgSideNav),
     titlebarText: toHex(sideNavInkColor(def.tokens)),
+    popup: toHex(def.tokens.bgChats),
+    popupText: toHex(def.tokens.textPrimary),
   }).catch(() => {})
 }
 applyActiveTheme()

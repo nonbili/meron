@@ -105,3 +105,6 @@ var enumMainWindowCallback = windows.NewCallback(func(hwnd uintptr, pid uintptr)
 })
 
 func refreshNativeTitlebarCss() {}
+
+// setNativePopupColors: only GTK themes the webview's popups by itself.
+func setNativePopupColors(bg, fg string) {}
