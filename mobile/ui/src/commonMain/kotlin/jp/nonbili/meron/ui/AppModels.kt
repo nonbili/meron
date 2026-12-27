@@ -168,7 +168,7 @@ internal fun longMessages(
     }
 
 /** What swiping a row of the mail list one way does. */
-internal enum class SwipeAction { Archive, Delete, None }
+internal enum class SwipeAction { Archive, Move, Delete, None }
 
 internal const val UNIFIED_ACCOUNT_ID = "unified"
 internal const val INBOX_FOLDER = "inbox"

@@ -330,6 +330,7 @@ internal fun MailList(
     onOpen: (ThreadSummary) -> Unit,
     onToggleStar: (ThreadSummary) -> Unit,
     onArchive: (ThreadSummary) -> Unit,
+    onMove: (ThreadSummary) -> Unit,
     onDelete: (ThreadSummary) -> Unit,
     swipeStartToEndAction: SwipeAction,
     swipeEndToStartAction: SwipeAction,
@@ -467,6 +468,7 @@ internal fun MailList(
                             action == SwipeAction.None -> Unit
                             isRss -> pendingFeedRemoval = thread
                             action == SwipeAction.Archive -> onArchive(thread)
+                            action == SwipeAction.Move -> onMove(thread)
                             action == SwipeAction.Delete -> onDelete(thread)
                         }
                     }
@@ -511,13 +513,12 @@ internal fun MailList(
                                 contentAlignment = if (fromStart) Alignment.CenterStart else Alignment.CenterEnd,
                             ) {
                                 Icon(
-                                    if (deleting) Icons.Filled.Delete else Icons.Filled.Archive,
-                                    contentDescription =
-                                        when {
-                                            isRss -> tr("mobile.actions.removeFeed")
-                                            deleting -> tr("buttons.delete")
-                                            else -> tr("notification.actionArchive")
-                                        },
+                                    when {
+                                        deleting -> Icons.Filled.Delete
+                                        action == SwipeAction.Move -> Icons.Outlined.FolderOpen
+                                        else -> Icons.Filled.Archive
+                                    },
+                                    contentDescription = if (isRss) tr("mobile.actions.removeFeed") else action.label(),
                                     tint =
                                         if (deleting) {
                                             MaterialTheme.colorScheme.onErrorContainer
@@ -665,12 +666,7 @@ private fun Modifier.swipeAccessibilityActions(
 ): Modifier {
     val offered =
         actions.map { action ->
-            val label =
-                when {
-                    isRss -> tr("mobile.actions.removeFeed")
-                    action == SwipeAction.Delete -> tr("buttons.delete")
-                    else -> tr("notification.actionArchive")
-                }
+            val label = if (isRss) tr("mobile.actions.removeFeed") else action.label()
             CustomAccessibilityAction(label) {
                 onAction(action)
                 true

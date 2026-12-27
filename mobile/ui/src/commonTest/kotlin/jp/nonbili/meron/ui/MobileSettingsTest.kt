@@ -60,6 +60,10 @@ class MobileSettingsTest {
         assertEquals(SwipeAction.None, loadSwipeAction(app, SWIPE_END_TO_START_PREF))
         assertEquals("none", collectCachedSettings(app, kanban)["mobile.app.$SWIPE_END_TO_START_PREF"])
 
+        saveSwipeAction(app, SWIPE_START_TO_END_PREF, SwipeAction.Move)
+        assertEquals("move", collectCachedSettings(app, kanban)["mobile.app.$SWIPE_START_TO_END_PREF"])
+        assertEquals(SwipeAction.Move, loadSwipeAction(app, SWIPE_START_TO_END_PREF))
+
         app.putString(SWIPE_START_TO_END_PREF, "bogus")
         assertEquals(SwipeAction.Archive, loadSwipeAction(app, SWIPE_START_TO_END_PREF))
     }

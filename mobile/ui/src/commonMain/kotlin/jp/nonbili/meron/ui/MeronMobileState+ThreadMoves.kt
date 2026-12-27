@@ -104,6 +104,21 @@ internal fun MeronMobileState.ensureThreadActionFolders(
     }
 }
 
+/** Shows the folder picker for [thread], swiped in the mail list. Nothing is
+ *  asked once the user has gone on to something else while the folders loaded:
+ *  another swipe, a selection, another mailbox or screen. */
+internal fun MeronMobileState.askWhereToMoveSwipedThread(thread: ThreadSummary) {
+    val request = ++swipeMoveRequest
+    val accountId = selectedCoreAccountId
+    val folderId = selectedCoreFolder
+    ensureThreadActionFolders(thread, includeAllMailAccounts = true) {
+        val stillThere = screen == Screen.Mail && selectedCoreAccountId == accountId && selectedCoreFolder == folderId
+        if (request == swipeMoveRequest && stillThere && selectedMailThreadIds.isEmpty()) {
+            selectedMailMoveThreads = listOf(thread)
+        }
+    }
+}
+
 internal fun MeronMobileState.moveThreadToFolder(
     thread: ThreadSummary,
     targetFolderId: String,

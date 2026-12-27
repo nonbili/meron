@@ -1873,8 +1873,15 @@ private fun MeronMobileState.MailRouteList(
                     loadingMore = loadingMoreThreads,
                     onOpen = { readCoreThread(it, browseSource = ThreadBrowseSource.MailList) },
                     onToggleStar = ::toggleStar,
-                    onArchive = ::archiveOrRemove,
-                    onDelete = ::deleteThread,
+                    onArchive = { thread ->
+                        swipeMoveRequest++
+                        archiveOrRemove(thread)
+                    },
+                    onMove = ::askWhereToMoveSwipedThread,
+                    onDelete = { thread ->
+                        swipeMoveRequest++
+                        deleteThread(thread)
+                    },
                     swipeStartToEndAction = swipeStartToEndAction,
                     swipeEndToStartAction = swipeEndToStartAction,
                     selectedThreadIds = selectedMailThreadIds,

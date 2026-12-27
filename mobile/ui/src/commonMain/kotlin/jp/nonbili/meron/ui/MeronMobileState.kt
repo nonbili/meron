@@ -223,6 +223,10 @@ internal class MeronMobileState(
     // stays within one column.
     var kanbanSelectionColumnKey by mutableStateOf<String?>(null)
     var selectedMailMoveThreads by mutableStateOf(emptyList<ThreadSummary>())
+
+    // Counts mail list swipes, so a Move's folder load opens the picker only if
+    // nothing was swiped since.
+    var swipeMoveRequest = 0
     var selectedTagThread by mutableStateOf<ThreadSummary?>(null)
     var showTagsDialog by mutableStateOf(false)
 

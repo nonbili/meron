@@ -468,6 +468,43 @@ class TasksStateTest {
         }
 
     @Test
+    fun onlyTheLatestMoveSwipeAsksForAFolderAndOnlyInItsMailbox() =
+        runBlocking {
+            val core = RecordingCore()
+            val state = testState(core, this)
+            state.coreAccounts = listOf(AccountSummary(id = "account", email = "me@example.com", displayName = "Me"))
+            state.foldersByAccount = emptyMap()
+            state.screen = Screen.Mail
+            val first = ThreadSummary(id = "first", accountId = "account", folder = "INBOX", subject = "Invoice", sender = "Ada")
+            val second = first.copy(id = "second")
+
+            // The first swipe's folders arrive after the second's.
+            val slow = CompletableDeferred<Unit>()
+            core.folderListGate = slow
+            state.askWhereToMoveSwipedThread(first)
+            awaitState { core.commands.count { it == "mail.folderList" } == 1 }
+            core.folderListGate = null
+            state.askWhereToMoveSwipedThread(second)
+            awaitState { state.selectedMailMoveThreads.isNotEmpty() }
+            slow.complete(Unit)
+            delay(50)
+            assertEquals(listOf(second), state.selectedMailMoveThreads)
+
+            // Another mailbox is opened before the folders arrive.
+            state.selectedMailMoveThreads = emptyList()
+            state.foldersByAccount = emptyMap()
+            val gate = CompletableDeferred<Unit>()
+            core.folderListGate = gate
+            state.askWhereToMoveSwipedThread(first)
+            state.selectedCoreFolder = "Archive"
+            gate.complete(Unit)
+            awaitState { state.foldersByAccount.isNotEmpty() }
+            delay(20)
+            assertEquals(emptyList(), state.selectedMailMoveThreads)
+            coroutineContext.cancelChildren()
+        }
+
+    @Test
     fun missingNotificationThreadPerformsOneDirectReadWithoutScanningOrSyncing() =
         runBlocking {
             val core = RecordingCore()

@@ -487,6 +487,7 @@ internal fun ConversationFooter.label(): String =
 internal fun SwipeAction.label(): String =
     when (this) {
         SwipeAction.Archive -> tr("notification.actionArchive")
+        SwipeAction.Move -> tr("buttons.move")
         SwipeAction.Delete -> tr("buttons.delete")
         SwipeAction.None -> tr("settings.swipe.none")
     }
@@ -494,6 +495,7 @@ internal fun SwipeAction.label(): String =
 internal fun SwipeAction.storageValue(): String =
     when (this) {
         SwipeAction.Archive -> "archive"
+        SwipeAction.Move -> "move"
         SwipeAction.Delete -> "delete"
         SwipeAction.None -> "none"
     }
