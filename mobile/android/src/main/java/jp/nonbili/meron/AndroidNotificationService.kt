@@ -92,6 +92,11 @@ object AndroidNotificationService {
     const val EXTRA_FOLDER = "jp.nonbili.meron.extra.FOLDER"
     const val EXTRA_THREAD_KEY = "jp.nonbili.meron.extra.THREAD_KEY"
 
+    /** Set when a row's Move button opened the app: the conversation opens with
+     *  the folder picker over it. */
+    const val EXTRA_MOVE = "jp.nonbili.meron.extra.MOVE"
+    const val EXTRA_MOVE_ACCOUNT_NAME = "jp.nonbili.meron.extra.MOVE_ACCOUNT_NAME"
+
     /** The profile a notification's mail is in; absent for the local one. */
     const val EXTRA_PROFILE_ID = "jp.nonbili.meron.extra.PROFILE_ID"
 
@@ -396,7 +401,7 @@ object AndroidNotificationService {
                     .bigText(newMailChildBigText(item.subject, item.preview, fallback))
                     .setSummaryText(batch.accountName),
             ).setContentIntent(openAppIntent(context, batch.accountId, batch.folder, item.threadKey, batch.profileId))
-            // Archive, mark-as-read and delete — whichever of them the user
+            // Archive, mark-as-read, move and delete — whichever of them the user
             // kept in settings, see [newMailActions]. No reply: a reply needs a send queue
             // that survives being offline, which does not exist yet. All address
             // the thread by id, so a payload missing any part of it gets no
@@ -439,6 +444,18 @@ object AndroidNotificationService {
                                 accountName = batch.accountName,
                                 title = title,
                                 notificationId = id,
+                            ),
+                        )
+                    }
+                    if (NOTIFICATION_ACTION_MOVE in actions) {
+                        addAction(
+                            moveAction(
+                                context,
+                                profileId = batch.profileId,
+                                accountId = batch.accountId,
+                                folder = batch.folder,
+                                threadKey = item.threadKey,
+                                accountName = batch.accountName,
                             ),
                         )
                     }
@@ -893,6 +910,9 @@ object AndroidNotificationService {
         folder: String = "",
         threadKey: String = "",
         profileId: String = LOCAL_PROFILE_ID,
+        /** Set by a row's Move button: also asks where to move the conversation. */
+        move: Boolean = false,
+        accountName: String = "",
     ): PendingIntent {
         val intent =
             Intent(context, ComposeMainActivity::class.java).apply {
@@ -907,11 +927,18 @@ object AndroidNotificationService {
                         putExtra(EXTRA_PROFILE_ID, profileId)
                         putExtra(EXTRA_PROFILE_IDENTITY, ServerProfiles.identity(context, profileId).orEmpty())
                     }
+                    if (move) {
+                        putExtra(EXTRA_MOVE, true)
+                        putExtra(EXTRA_MOVE_ACCOUNT_NAME, accountName)
+                    }
                 }
             }
+        // Extras don't tell pending intents apart, so the Move button needs a
+        // request code of its own beside the row's tap.
+        val scope = listOf(notificationScope(accountId, profileId), folder, threadKey).joinToString("|")
         return PendingIntent.getActivity(
             context,
-            notificationScope(accountId, profileId).let { listOf(it, folder, threadKey) }.joinToString("|").hashCode(),
+            (if (move) "move|$scope" else scope).hashCode(),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -1086,18 +1113,23 @@ fun newMailActions(
     if (newMailSupportsArchive(accountId)) {
         enabled
     } else {
-        enabled - setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_DELETE)
+        enabled - setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MOVE, NOTIFICATION_ACTION_DELETE)
     }
 
 /** Android shows three buttons at most, and "Copy code" takes one. With all
  *  three of the user's own enabled, one has to go, and which is decided here
  *  rather than left to the system dropping whatever comes last: mark-as-read,
- *  since copying the code is as good as having read the mail, while archive and
- *  delete are how the user gets rid of it. */
+ *  since copying the code is as good as having read the mail, while the others
+ *  are how the user gets rid of it. Without it, archive: Move can do the same. */
 fun newMailActionsBesideCode(
     actions: Set<String>,
     hasCode: Boolean,
-): Set<String> = if (hasCode && actions.size > 2) actions - NOTIFICATION_ACTION_MARK_READ else actions
+): Set<String> =
+    when {
+        !hasCode || actions.size <= 2 -> actions
+        NOTIFICATION_ACTION_MARK_READ in actions -> actions - NOTIFICATION_ACTION_MARK_READ
+        else -> actions - NOTIFICATION_ACTION_ARCHIVE
+    }
 
 /** One summary row: who wrote, and about what. */
 fun newMailInboxLine(

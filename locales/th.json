@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "พร็อกซี",
   "settings.network.proxyHint": "ส่งการเชื่อมต่ออีเมล การดึงฟีด และคำขอเข้าสู่ระบบผ่านพร็อกซี จะมีผลเมื่อเชื่อมต่อใหม่",
   "settings.notificationActions": "ปุ่มการแจ้งเตือน",
-  "settings.notificationActionsHint": "เลือกปุ่มที่แสดงในการแจ้งเตือนอีเมลใหม่",
+  "settings.notificationActionsHint": "เลือกปุ่มที่แสดงในการแจ้งเตือนอีเมลใหม่ได้สูงสุดสามปุ่ม",
   "settings.notificationActionsNone": "ไม่มี",
   "settings.notificationsEnableHint": "อนุญาตการแจ้งเตือนอีเมลใหม่",
   "settings.pages.appearance": "รูปลักษณ์",

@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "代理伺服器",
   "settings.network.proxyHint": "轉送郵件連線、訂閱來源擷取與登入要求。在連線重新建立後生效。僅適用於此裝置。",
   "settings.notificationActions": "通知按鈕",
-  "settings.notificationActionsHint": "選擇新郵件通知上顯示的按鈕。",
+  "settings.notificationActionsHint": "選擇新郵件通知上顯示的按鈕，最多三個。",
   "settings.notificationActionsNone": "無",
   "settings.notificationsEnableHint": "允許新郵件提醒",
   "settings.pages.appearance": "外觀",

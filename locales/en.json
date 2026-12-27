@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Routes this device's mail connections, feed fetches and sign-in requests. Applies as connections are re-established.",
   "settings.notificationActions": "Notification buttons",
-  "settings.notificationActionsHint": "Choose the buttons shown on new-mail notifications.",
+  "settings.notificationActionsHint": "Choose up to three buttons to show on new-mail notifications.",
   "settings.notificationActionsNone": "None",
   "settings.notificationsEnableHint": "Allow new mail alerts",
   "settings.pages.appearance": "Appearance",

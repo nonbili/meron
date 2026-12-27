@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Encaminha as ligações de correio, a obtenção de feeds e os pedidos de início de sessão. Aplica-se ao restabelecer as ligações. Aplica-se apenas a este dispositivo.",
   "settings.notificationActions": "Botões de notificação",
-  "settings.notificationActionsHint": "Escolha os botões apresentados nas notificações de novo correio.",
+  "settings.notificationActionsHint": "Escolha até três botões apresentados nas notificações de novo correio.",
   "settings.notificationActionsNone": "Nenhum",
   "settings.notificationsEnableHint": "Permitir novos alertas de e-mail",
   "settings.pages.appearance": "Aparência",

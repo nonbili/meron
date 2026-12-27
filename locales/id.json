@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proksi",
   "settings.network.proxyHint": "Merutekan koneksi email, pengambilan feed, dan permintaan masuk. Berlaku saat koneksi dibuat ulang. Hanya berlaku untuk perangkat ini.",
   "settings.notificationActions": "Tombol notifikasi",
-  "settings.notificationActionsHint": "Pilih tombol yang ditampilkan pada notifikasi email baru.",
+  "settings.notificationActionsHint": "Pilih hingga tiga tombol yang ditampilkan pada notifikasi email baru.",
   "settings.notificationActionsNone": "Tidak ada",
   "settings.notificationsEnableHint": "Izinkan peringatan email baru",
   "settings.pages.appearance": "Tampilan",

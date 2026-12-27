@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "代理",
   "settings.network.proxyHint": "转发邮件连接、订阅源抓取和登录请求。在连接重新建立后生效。仅对此设备生效。",
   "settings.notificationActions": "通知按钮",
-  "settings.notificationActionsHint": "选择新邮件通知上显示的按钮。",
+  "settings.notificationActionsHint": "选择新邮件通知上显示的按钮，最多三个。",
   "settings.notificationActionsNone": "无",
   "settings.notificationsEnableHint": "允许新邮件提醒",
   "settings.pages.appearance": "外观",

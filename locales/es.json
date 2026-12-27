@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Enruta las conexiones de correo, la descarga de fuentes y las solicitudes de inicio de sesión. Se aplica al restablecerse las conexiones. Solo se aplica a este dispositivo.",
   "settings.notificationActions": "Botones de notificación",
-  "settings.notificationActionsHint": "Elige los botones que se muestran en las notificaciones de correo nuevo.",
+  "settings.notificationActionsHint": "Elige hasta tres botones que se muestran en las notificaciones de correo nuevo.",
   "settings.notificationActionsNone": "Ninguno",
   "settings.notificationsEnableHint": "Permitir alertas de correo nuevo",
   "settings.pages.appearance": "Apariencia",

@@ -606,6 +606,32 @@ internal fun markReadAction(
             ),
         ).build()
 
+/** Opens the conversation in the app with the folder picker over it: the shade
+ *  has no room for a list of folders. */
+internal fun moveAction(
+    context: Context,
+    profileId: String,
+    accountId: String,
+    folder: String,
+    threadKey: String,
+    accountName: String,
+): NotificationCompat.Action =
+    NotificationCompat
+        .Action
+        .Builder(
+            R.drawable.ic_action_move,
+            context.getString(R.string.buttons_move),
+            AndroidNotificationService.openAppIntent(
+                context,
+                accountId,
+                folder,
+                threadKey,
+                profileId,
+                move = true,
+                accountName = accountName,
+            ),
+        ).build()
+
 internal fun deleteAction(
     context: Context,
     profileId: String,

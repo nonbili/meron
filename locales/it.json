@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Instrada le connessioni di posta, il recupero dei feed e le richieste di accesso. Si applica quando le connessioni vengono ristabilite. Si applica solo a questo dispositivo.",
   "settings.notificationActions": "Pulsanti di notifica",
-  "settings.notificationActionsHint": "Scegli i pulsanti mostrati nelle notifiche dei nuovi messaggi.",
+  "settings.notificationActionsHint": "Scegli fino a tre pulsanti mostrati nelle notifiche dei nuovi messaggi.",
   "settings.notificationActionsNone": "Nessuno",
   "settings.notificationsEnableHint": "Consenti nuovi avvisi di posta",
   "settings.pages.appearance": "Aspetto",

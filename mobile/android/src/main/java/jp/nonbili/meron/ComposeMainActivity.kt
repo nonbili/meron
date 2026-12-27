@@ -338,6 +338,11 @@ class ComposeMainActivity : ComponentActivity() {
         // to, whose commands go there. Each keeps its own app state.
         // A notification opens the profile its mail is in. Only a fresh
         // start: opening again on another profile keeps the same intent.
+        // Android restores a killed app with the intent it was first started
+        // with, a Move request already answered included.
+        if (savedInstanceState != null && !savedInstanceState.getBoolean(STATE_MOVE_PENDING)) {
+            intent.removeExtra(AndroidNotificationService.EXTRA_MOVE)
+        }
         if (savedInstanceState == null) intent.notificationProfileId(this)?.let { switchToNotificationProfile(it) }
         val serverTransport = HttpServerTransport()
         val profileHost = AndroidProfileHost(this, serverTransport)
@@ -413,6 +418,7 @@ class ComposeMainActivity : ComponentActivity() {
                             incomingOAuthCallbackUrl = incomingOAuthCallbackUrl,
                             onOAuthCallbackConsumed = ::consumeOAuthIntent,
                             incomingNotificationThreadTarget = incomingNotificationThreadTarget,
+                            onNotificationThreadTargetConsumed = ::consumeMoveRequest,
                             // Storing and pushing to the OS both happen in MeronApp; the
                             // Activity only has to reload its resources for the new language.
                             onLanguageApplied = { recreate() },
@@ -466,6 +472,31 @@ class ComposeMainActivity : ComponentActivity() {
                     Toast.makeText(this@ComposeMainActivity, message, Toast.LENGTH_LONG).show()
                 }
             }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_MOVE_PENDING, intent.getBooleanExtra(AndroidNotificationService.EXTRA_MOVE, false))
+    }
+
+    /** Pressing a button leaves its row in the shade, unlike tapping the row, so
+     *  Move clears it here. The request also comes off the intent: recreating
+     *  the activity would otherwise ask again. */
+    private fun consumeMoveRequest() {
+        if (!intent.getBooleanExtra(AndroidNotificationService.EXTRA_MOVE, false)) return
+        val accountName = intent.getStringExtra(AndroidNotificationService.EXTRA_MOVE_ACCOUNT_NAME).orEmpty()
+        val accountId = intent.getStringExtra(AndroidNotificationService.EXTRA_ACCOUNT_ID).orEmpty()
+        val folder = intent.getStringExtra(AndroidNotificationService.EXTRA_FOLDER).orEmpty()
+        val threadKey = intent.getStringExtra(AndroidNotificationService.EXTRA_THREAD_KEY).orEmpty()
+        setIntent(
+            Intent(intent).apply {
+                removeExtra(AndroidNotificationService.EXTRA_MOVE)
+                removeExtra(AndroidNotificationService.EXTRA_MOVE_ACCOUNT_NAME)
+            },
+        )
+        val cleared = AndroidNotificationService.cancelThreadRows(this, accountId, threadKey, openProfileId)
+        if (cleared.isEmpty()) return
+        AndroidNotificationService.refreshNewMailSummary(this, accountId, accountName, folder, cleared, openProfileId)
     }
 
     private fun consumeMailtoIntent() {
@@ -655,6 +686,7 @@ class ComposeMainActivity : ComponentActivity() {
     fun currentOAuthCallbackUrlForTesting(): String? = incomingOAuthCallbackUrl
 
     private companion object {
+        const val STATE_MOVE_PENDING = "move_pending"
         const val FOREGROUND_ENGINE_TAG = "MeronForegroundEngine"
         const val FOREGROUND_TOKEN_REFRESH_CHECK_INTERVAL_MS = 5 * 60 * 1_000L
     }
@@ -687,5 +719,10 @@ private fun Intent.toNotificationThreadTarget(): jp.nonbili.meron.ui.Notificatio
     // The group summary carries no thread key: it opens the folder, not a thread.
     if (account.isBlank() || folder.isBlank()) return null
     return jp.nonbili.meron.ui
-        .NotificationThreadTarget(accountId = account, folder = folder, threadKey = threadKey)
+        .NotificationThreadTarget(
+            accountId = account,
+            folder = folder,
+            threadKey = threadKey,
+            move = getBooleanExtra(AndroidNotificationService.EXTRA_MOVE, false),
+        )
 }

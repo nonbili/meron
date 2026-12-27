@@ -112,6 +112,8 @@ data class NotificationThreadTarget(
     val threadKey: String = "",
     /** The chat to open on a chat account, instead of any mail. */
     val chatId: Long = 0,
+    /** Ask where to move the conversation once it is open. */
+    val move: Boolean = false,
     val nonce: Long = currentTimeMillis(),
 )
 
@@ -260,20 +262,24 @@ internal const val BACKGROUND_SYNC_ENABLED_PREF = "background_sync_enabled_v1"
 /** Which buttons a new-mail notification carries, as a set of the ids below.
  *  Read by the Android notification service straight from the platform store
  *  (same key and ids in AppUiUtils.kt), since it posts while the UI is not
- *  running. Unset means all of them. */
+ *  running. Unset means the default three; Move is opt-in. */
 internal const val NOTIFICATION_ACTIONS_PREF = "notification_actions_v1"
 internal const val NOTIFICATION_ACTION_ARCHIVE = "archive"
 internal const val NOTIFICATION_ACTION_MARK_READ = "mark_read"
+internal const val NOTIFICATION_ACTION_MOVE = "move"
 internal const val NOTIFICATION_ACTION_DELETE = "delete"
+
+/** Android shows no more buttons than this on one notification. */
+internal const val MAX_NOTIFICATION_ACTIONS = 3
 
 /** Every notification button, in the order the notification shows them. */
 internal val notificationActionIds =
-    listOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MARK_READ, NOTIFICATION_ACTION_DELETE)
+    listOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MARK_READ, NOTIFICATION_ACTION_MOVE, NOTIFICATION_ACTION_DELETE)
 
-internal fun loadNotificationActions(prefs: AppPreferences): Set<String> {
-    val all = notificationActionIds.toSet()
-    return prefs.getStringSet(NOTIFICATION_ACTIONS_PREF, all).intersect(all)
-}
+private val defaultNotificationActions =
+    setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MARK_READ, NOTIFICATION_ACTION_DELETE)
+
+internal fun loadNotificationActions(prefs: AppPreferences): Set<String> = prefs.getStringSet(NOTIFICATION_ACTIONS_PREF, defaultNotificationActions).intersect(notificationActionIds.toSet())
 
 internal const val POLL_INTERVAL_MINUTES_PREF = "poll_interval_minutes_v1"
 internal const val SEND_SHORTCUT_PREF = "send_shortcut_v1"

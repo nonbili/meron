@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Posta bağlantılarını, akış indirmelerini ve oturum açma isteklerini yönlendirir. Bağlantılar yeniden kurulduğunda geçerli olur. Yalnızca bu cihaz için geçerlidir.",
   "settings.notificationActions": "Bildirim düğmeleri",
-  "settings.notificationActionsHint": "Yeni posta bildirimlerinde gösterilecek düğmeleri seçin.",
+  "settings.notificationActionsHint": "Yeni posta bildirimlerinde gösterilecek en fazla üç düğme seçin.",
   "settings.notificationActionsNone": "Yok",
   "settings.notificationsEnableHint": "Yeni posta uyarılarına izin ver",
   "settings.pages.appearance": "Görünüm",

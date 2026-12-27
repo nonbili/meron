@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Διακομιστής μεσολάβησης",
   "settings.network.proxyHint": "Δρομολογεί τις συνδέσεις αλληλογραφίας, τη λήψη ροών και τα αιτήματα σύνδεσης. Ισχύει καθώς οι συνδέσεις αποκαθίστανται εκ νέου. Ισχύει μόνο για αυτή τη συσκευή.",
   "settings.notificationActions": "Κουμπιά ειδοποιήσεων",
-  "settings.notificationActionsHint": "Επιλέξτε τα κουμπιά που εμφανίζονται στις ειδοποιήσεις νέας αλληλογραφίας.",
+  "settings.notificationActionsHint": "Επιλέξτε έως τρία κουμπιά που εμφανίζονται στις ειδοποιήσεις νέας αλληλογραφίας.",
   "settings.notificationActionsNone": "Καμία",
   "settings.notificationsEnableHint": "Να επιτρέπονται νέες ειδοποιήσεις αλληλογραφίας",
   "settings.pages.appearance": "Εμφάνιση",

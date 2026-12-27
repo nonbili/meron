@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Achemine les connexions de messagerie, la récupération des flux et les demandes de connexion. Prend effet lors du rétablissement des connexions. S'applique uniquement à cet appareil.",
   "settings.notificationActions": "Boutons de notification",
-  "settings.notificationActionsHint": "Choisissez les boutons affichés dans les notifications de nouveaux messages.",
+  "settings.notificationActionsHint": "Choisissez jusqu’à trois boutons affichés dans les notifications de nouveaux messages.",
   "settings.notificationActionsNone": "Aucune",
   "settings.notificationsEnableHint": "Autoriser les nouvelles alertes e-mail",
   "settings.pages.appearance": "Apparence",

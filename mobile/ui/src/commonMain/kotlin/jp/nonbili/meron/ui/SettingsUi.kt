@@ -1951,12 +1951,14 @@ internal fun InviteCalendarRow(
 private fun notificationActionLabelKey(action: String): String =
     when (action) {
         NOTIFICATION_ACTION_ARCHIVE -> "notification.actionArchive"
+        NOTIFICATION_ACTION_MOVE -> "buttons.move"
         NOTIFICATION_ACTION_DELETE -> "notification.actionDelete"
         else -> "notification.actionMarkRead"
     }
 
 /** Picks which buttons a new-mail notification carries. The menu stays open
- *  across taps, since choosing a set usually takes more than one. */
+ *  across taps, since choosing a set usually takes more than one. With as many
+ *  chosen as fit, one has to go before another can be added. */
 @Composable
 private fun NotificationActionsRow(
     selected: Set<String>,
@@ -1978,9 +1980,11 @@ private fun NotificationActionsRow(
             Box(Modifier.fillMaxHeight().width(0.dp)) {
                 MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     notificationActionIds.forEach { action ->
+                        val enabled = action in selected || chosen.size < MAX_NOTIFICATION_ACTIONS
                         DropdownMenuItem(
                             text = { Text(tr(notificationActionLabelKey(action))) },
-                            leadingIcon = { Checkbox(checked = action in selected, onCheckedChange = null) },
+                            leadingIcon = { Checkbox(checked = action in selected, onCheckedChange = null, enabled = enabled) },
+                            enabled = enabled,
                             onClick = { onToggle(action) },
                         )
                     }

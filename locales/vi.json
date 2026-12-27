@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Định tuyến các kết nối thư, việc tải nguồn cấp và yêu cầu đăng nhập. Có hiệu lực khi các kết nối được thiết lập lại. Chỉ áp dụng cho thiết bị này.",
   "settings.notificationActions": "Nút thông báo",
-  "settings.notificationActionsHint": "Chọn các nút hiển thị trên thông báo thư mới.",
+  "settings.notificationActionsHint": "Chọn tối đa ba nút hiển thị trên thông báo thư mới.",
   "settings.notificationActionsNone": "Không",
   "settings.notificationsEnableHint": "Cho phép thông báo thư mới",
   "settings.pages.appearance": "Giao diện",

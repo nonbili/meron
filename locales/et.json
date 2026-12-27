@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Puhverserver",
   "settings.network.proxyHint": "Suunab e-posti ühendused, uudisvoogude laadimise ja sisselogimispäringud. Rakendub ühenduste taasloomisel. Kehtib ainult selles seadmes.",
   "settings.notificationActions": "Teavituste nupud",
-  "settings.notificationActionsHint": "Vali nupud, mida uue kirja teavitustes näidatakse.",
+  "settings.notificationActionsHint": "Vali kuni kolm nuppu, mida uue kirja teavitustes näidatakse.",
   "settings.notificationActionsNone": "Puudub",
   "settings.notificationsEnableHint": "Luba uute kirjade märguanded",
   "settings.pages.appearance": "Välimus",

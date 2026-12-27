@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Leidt e-mailverbindingen, het ophalen van feeds en inlogverzoeken om. Wordt van kracht zodra verbindingen opnieuw tot stand worden gebracht. Geldt alleen voor dit apparaat.",
   "settings.notificationActions": "Meldingsknoppen",
-  "settings.notificationActionsHint": "Kies de knoppen die worden weergegeven bij meldingen van nieuwe e-mail.",
+  "settings.notificationActionsHint": "Kies maximaal drie knoppen die worden weergegeven bij meldingen van nieuwe e-mail.",
   "settings.notificationActionsNone": "Geen",
   "settings.notificationsEnableHint": "Meldingen voor nieuwe e-mail toestaan",
   "settings.pages.appearance": "Weergave",

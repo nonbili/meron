@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Roteia as conexões de e-mail, a busca de feeds e as solicitações de login. Passa a valer quando as conexões são refeitas. Vale apenas para este dispositivo.",
   "settings.notificationActions": "Botões de notificação",
-  "settings.notificationActionsHint": "Escolha os botões exibidos nas notificações de novos e-mails.",
+  "settings.notificationActionsHint": "Escolha até três botões exibidos nas notificações de novos e-mails.",
   "settings.notificationActionsNone": "Nenhum",
   "settings.notificationsEnableHint": "Permitir novos alertas de e-mail",
   "settings.pages.appearance": "Aparência",

@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "الوكيل",
   "settings.network.proxyHint": "يوجّه اتصالات البريد وجلب التغذيات وطلبات تسجيل الدخول. يسري عند إعادة إنشاء الاتصالات. ينطبق على هذا الجهاز فقط.",
   "settings.notificationActions": "أزرار الإشعارات",
-  "settings.notificationActionsHint": "اختر الأزرار التي تظهر في إشعارات البريد الجديد.",
+  "settings.notificationActionsHint": "اختر ما يصل إلى ثلاثة أزرار تظهر في إشعارات البريد الجديد.",
   "settings.notificationActionsNone": "بلا",
   "settings.notificationsEnableHint": "السماح بتنبيهات البريد الجديدة",
   "settings.pages.appearance": "المظهر",

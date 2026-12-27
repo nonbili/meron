@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "プロキシ",
   "settings.network.proxyHint": "メール接続、フィード取得、サインイン要求をプロキシ経由にします。接続が張り直されたときに適用されます。このデバイスにのみ適用されます。",
   "settings.notificationActions": "通知のボタン",
-  "settings.notificationActionsHint": "新着メール通知に表示するボタンを選択します。",
+  "settings.notificationActionsHint": "新着メール通知に表示するボタンを3つまで選択します。",
   "settings.notificationActionsNone": "なし",
   "settings.notificationsEnableHint": "新着メール通知を許可する",
   "settings.pages.appearance": "外観",

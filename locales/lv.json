@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Starpniekserveris",
   "settings.network.proxyHint": "Novirza pasta savienojumus, plūsmu ielādi un pieteikšanās pieprasījumus. Stājas spēkā, atjaunojot savienojumus. Attiecas tikai uz šo ierīci.",
   "settings.notificationActions": "Paziņojumu pogas",
-  "settings.notificationActionsHint": "Izvēlieties pogas, kas tiek rādītas jaunu vēstuļu paziņojumos.",
+  "settings.notificationActionsHint": "Izvēlieties līdz trim pogām, kas tiek rādītas jaunu vēstuļu paziņojumos.",
   "settings.notificationActionsNone": "Nav",
   "settings.notificationsEnableHint": "Atļaut jaunu pasta brīdinājumus",
   "settings.pages.appearance": "Izskats",

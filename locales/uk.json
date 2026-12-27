@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Проксі-сервер",
   "settings.network.proxyHint": "Маршрутизувати мережевий трафік через проксі-сервер. Діє лише на цьому пристрої.",
   "settings.notificationActions": "Дії в сповіщеннях",
-  "settings.notificationActionsHint": "Виберіть кнопки швидких дій під час отримання нових листів",
+  "settings.notificationActionsHint": "Виберіть до трьох кнопок швидких дій під час отримання нових листів",
   "settings.notificationActionsNone": "Без додаткових дій",
   "settings.notificationsEnableHint": "Отримувати системні сповіщення про нові листи",
   "settings.pages.appearance": "Зовнішній вигляд",

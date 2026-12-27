@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Leitet Mailverbindungen, Feed-Abrufe und Anmeldeanfragen um. Wird wirksam, sobald Verbindungen neu aufgebaut werden. Gilt nur für dieses Gerät.",
   "settings.notificationActions": "Benachrichtigungsschaltflächen",
-  "settings.notificationActionsHint": "Wähle die Schaltflächen für Benachrichtigungen über neue E-Mails.",
+  "settings.notificationActionsHint": "Wähle bis zu drei Schaltflächen für Benachrichtigungen über neue E-Mails.",
   "settings.notificationActionsNone": "Keine",
   "settings.notificationsEnableHint": "Erlauben Sie neue E-Mail-Benachrichtigungen",
   "settings.pages.appearance": "Aussehen",

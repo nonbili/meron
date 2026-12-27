@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Dirigerar e-postanslutningar, flödeshämtningar och inloggningsförfrågningar. Börjar gälla när anslutningarna återupprättas. Gäller bara den här enheten.",
   "settings.notificationActions": "Aviseringsknappar",
-  "settings.notificationActionsHint": "Välj vilka knappar som visas i aviseringar om ny e-post.",
+  "settings.notificationActionsHint": "Välj upp till tre knappar som visas i aviseringar om ny e-post.",
   "settings.notificationActionsNone": "Ingen",
   "settings.notificationsEnableHint": "Tillåt nya e-postvarningar",
   "settings.pages.appearance": "Utseende",

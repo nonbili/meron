@@ -2001,7 +2001,7 @@
   "settings.network.proxy": "Serwer proxy",
   "settings.network.proxyHint": "Kieruje połączenia pocztowe, pobieranie kanałów i żądania logowania. Zaczyna działać przy ponownym nawiązywaniu połączeń. Dotyczy tylko tego urządzenia.",
   "settings.notificationActions": "Przyciski powiadomień",
-  "settings.notificationActionsHint": "Wybierz przyciski wyświetlane w powiadomieniach o nowej poczcie.",
+  "settings.notificationActionsHint": "Wybierz maksymalnie trzy przyciski wyświetlane w powiadomieniach o nowej poczcie.",
   "settings.notificationActionsNone": "Brak",
   "settings.notificationsEnableHint": "Zezwalaj na powiadomienia o nowych e-mailach",
   "settings.pages.appearance": "Wygląd",
