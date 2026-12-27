@@ -422,7 +422,7 @@ async fn open_backend(timeout: Duration) -> Result<Backend> {
 async fn open_local() -> Result<oo7::file::UnlockedKeyring> {
     let dir = local_dir()?;
     let secret = local_secret(&dir)?;
-    oo7::file::UnlockedKeyring::load(dir.join("meron.keyring"), oo7::Secret::text(&secret))
+    oo7::file::UnlockedKeyring::load(dir.join("meron.keyring"), Some(oo7::Secret::text(&secret)))
         .await
         .context("open local file keyring")
 }
@@ -525,7 +525,7 @@ async fn load_async(backend: &Backend, account: &str) -> Result<Option<String>> 
             let Some(item) = keyring.search_items(&attributes(account)).await?.pop() else {
                 return Ok(None);
             };
-            item.as_unlocked().secret().as_bytes().to_vec()
+            item.secret().as_bytes().to_vec()
         }
     };
     String::from_utf8(bytes)
