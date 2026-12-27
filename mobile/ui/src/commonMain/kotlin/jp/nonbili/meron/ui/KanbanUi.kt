@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -426,6 +427,9 @@ internal fun KanbanScreen(
     onRenameColumnFolder: (FolderSummary) -> Unit,
     onNewColumnFolder: (KanbanColumnSpec, AccountSummary) -> Unit,
     onRemoveColumn: (KanbanColumnSpec) -> Unit,
+    /** The boards besides this one, for a column to move to by its ID. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveColumnToBoard: (KanbanColumnSpec, String) -> Unit,
     onMoveColumn: (KanbanColumnSpec, Int) -> Unit,
     onSearchColumn: (KanbanColumnSpec) -> Unit,
     onSaveSearchColumn: (KanbanColumnSpec, String) -> Unit,
@@ -615,6 +619,8 @@ internal fun KanbanScreen(
                                 onSearch = { onSearchColumn(column) },
                                 onMinimize = { minimizedColumns = minimizedColumns + key },
                                 onRemove = { onRemoveColumn(column) },
+                                otherBoards = otherBoards,
+                                onMoveToBoard = { boardId -> onMoveColumnToBoard(column, boardId) },
                                 onMoveLeft = { onMoveColumn(column, -1) },
                                 onMoveRight = { onMoveColumn(column, 1) },
                                 modifier = placement,
@@ -646,6 +652,8 @@ internal fun KanbanScreen(
                                 onRenameFolder = onRenameColumnFolder,
                                 onNewFolder = { account -> onNewColumnFolder(column, account) },
                                 onRemove = { onRemoveColumn(column) },
+                                otherBoards = otherBoards,
+                                onMoveToBoard = { boardId -> onMoveColumnToBoard(column, boardId) },
                                 onMoveLeft = { onMoveColumn(column, -1) },
                                 onMoveRight = { onMoveColumn(column, 1) },
                                 onMinimize = { minimizedColumns = minimizedColumns + key },
@@ -883,6 +891,9 @@ internal fun KanbanColumn(
     onRenameFolder: (FolderSummary) -> Unit,
     onNewFolder: (AccountSummary) -> Unit,
     onRemove: () -> Unit,
+    /** The boards the column can move to. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveToBoard: (String) -> Unit,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     onMinimize: () -> Unit,
@@ -942,6 +953,8 @@ internal fun KanbanColumn(
                 onRenameFolder = onRenameFolder,
                 onNewFolder = onNewFolder,
                 onRemove = onRemove,
+                otherBoards = otherBoards,
+                onMoveToBoard = onMoveToBoard,
                 onMoveLeft = onMoveLeft,
                 onMoveRight = onMoveRight,
                 onMinimize = onMinimize,
@@ -1143,6 +1156,9 @@ internal fun KanbanColumnHeader(
     onRenameFolder: (FolderSummary) -> Unit,
     onNewFolder: (AccountSummary) -> Unit,
     onRemove: () -> Unit,
+    /** The boards the column can move to. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveToBoard: (String) -> Unit,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     onMinimize: () -> Unit,
@@ -1155,6 +1171,7 @@ internal fun KanbanColumnHeader(
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var boardsOpen by remember { mutableStateOf(false) }
     val savedSearch = column.query.isNotBlank()
     val account = accounts.firstOrNull { it.id == column.accountId }
     // A unified column is repointed by role — each account answers from its own
@@ -1282,6 +1299,14 @@ internal fun KanbanColumnHeader(
                     menuOpen = false
                     onRefresh()
                 })
+                if (otherBoards.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text(tr("threads.actions.moveTo")) }, leadingIcon = {
+                        Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null)
+                    }, onClick = {
+                        menuOpen = false
+                        boardsOpen = true
+                    })
+                }
                 DropdownMenuItem(text = { Text(tr("kanban.actions.hideColumn")) }, leadingIcon = {
                     Icon(Icons.Filled.VisibilityOff, contentDescription = null)
                 }, onClick = {
@@ -1324,6 +1349,13 @@ internal fun KanbanColumnHeader(
                     })
                 }
             }
+            ColumnBoardsMenu(
+                expanded = boardsOpen,
+                column = column,
+                boards = otherBoards,
+                onDismiss = { boardsOpen = false },
+                onPick = onMoveToBoard,
+            )
         }
     }
     if (savedSearch) {
@@ -1333,6 +1365,30 @@ internal fun KanbanColumnHeader(
         SavedSearchChip(column.query, onClick = onEditSearch, modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp))
     }
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The other boards a column can move to. One that has it already can't be picked. */
+@Composable
+internal fun ColumnBoardsMenu(
+    expanded: Boolean,
+    column: KanbanColumnSpec,
+    boards: List<KanbanBoardSpec>,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    MeronDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        boards.forEach { board ->
+            DropdownMenuItem(
+                text = { Text(board.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Filled.ViewKanban, contentDescription = null) },
+                onClick = {
+                    onDismiss()
+                    onPick(board.id)
+                },
+                enabled = board.columns.none { kanbanColumnKey(it) == kanbanColumnKey(column) },
+            )
+        }
+    }
 }
 
 // A column's account avatar. A saved search marks it too, so it stands apart

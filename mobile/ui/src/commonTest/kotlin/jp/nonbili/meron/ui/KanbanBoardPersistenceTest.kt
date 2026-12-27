@@ -77,6 +77,31 @@ class KanbanBoardPersistenceTest {
     }
 
     @Test
+    fun aColumnMovesToTheEndOfAnotherBoardUnlessItIsThere() {
+        val prefs = FakePreferences()
+        val inbox = KanbanColumnSpec("acc1", INBOX_FOLDER)
+        val search = KanbanColumnSpec("acc1", INBOX_FOLDER, "is:unread")
+        val sent = KanbanColumnSpec("acc1", "Sent")
+        saveKanbanBoards(
+            prefs,
+            listOf(KanbanBoardSpec("b1", "Mail", listOf(inbox, search)), KanbanBoardSpec("b2", "Work", listOf(sent, inbox))),
+        )
+        val state = testState(prefs)
+        state.activeKanbanBoardId = "b1"
+
+        state.moveKanbanColumnToBoard(inbox, "b2")
+        state.moveKanbanColumnToBoard(search, "gone")
+        assertEquals(listOf(listOf(inbox, search), listOf(sent, inbox)), state.kanbanBoards.map { it.columns })
+
+        state.persistKanbanSearchScope(kanbanColumnKey(search))
+        state.moveKanbanColumnToBoard(search, "b2")
+        assertEquals("all", state.kanbanSearchScope)
+        val moved = listOf(listOf(inbox), listOf(sent, inbox, search))
+        assertEquals(moved, state.kanbanBoards.map { it.columns })
+        assertEquals(moved, parseKanbanBoards(prefs.getString(KANBAN_BOARDS_PREF, "")).map { it.columns })
+    }
+
+    @Test
     fun pickingPlainClearsTheBoardBackground() {
         val prefs = FakePreferences()
         saveKanbanBoards(prefs, listOf(defaultKanbanBoard(emptyList<AccountSummary>()).copy(wallpaperPresetId = "dots")))

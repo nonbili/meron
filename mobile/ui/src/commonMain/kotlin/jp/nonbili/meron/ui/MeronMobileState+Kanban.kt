@@ -535,6 +535,29 @@ internal fun MeronMobileState.applyKanbanColumns(columns: List<KanbanColumnSpec>
         .forEach { loadKanbanColumn(it, refresh = true) }
 }
 
+/** Move a column of the active board to the end of another, unless that one has it already. */
+internal fun MeronMobileState.moveKanbanColumnToBoard(
+    column: KanbanColumnSpec,
+    boardId: String,
+) {
+    val key = kanbanColumnKey(column)
+    val target = kanbanBoards.firstOrNull { it.id == boardId && it.id != activeKanbanBoardId } ?: return
+    if (target.columns.any { kanbanColumnKey(it) == key }) return
+    val from = kanbanBoards.firstOrNull { it.id == activeKanbanBoardId } ?: return
+    if (from.columns.none { kanbanColumnKey(it) == key }) return
+    persistKanbanBoards(
+        kanbanBoards.map { board ->
+            when (board.id) {
+                from.id -> board.copy(columns = board.columns.filterNot { kanbanColumnKey(it) == key })
+                target.id -> board.copy(columns = board.columns + column)
+                else -> board
+            }
+        },
+    )
+    forgetKanbanColumn(key)
+    status = trs("common.movedTo", mapOf("place" to target.name))
+}
+
 internal fun MeronMobileState.removeKanbanColumn(column: KanbanColumnSpec) {
     val key = kanbanColumnKey(column)
     persistKanbanBoards(
@@ -548,7 +571,15 @@ internal fun MeronMobileState.removeKanbanColumn(column: KanbanColumnSpec) {
             }
         },
     )
+    forgetKanbanColumn(key)
+}
+
+// The active board lost a column: a search limited to it goes on in the others.
+private fun MeronMobileState.forgetKanbanColumn(key: String) {
     kanbanColumns = kanbanColumns - key
+    if (kanbanSearchScope != key) return
+    persistKanbanSearchScope("all")
+    if (kanbanSearch.isNotBlank()) loadKanbanBoard(refresh = false)
 }
 
 /**

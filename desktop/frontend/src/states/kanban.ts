@@ -535,6 +535,33 @@ export function reorderKanbanColumn(boardId: string, from: KanbanColumn, to: Kan
   })
 }
 
+// Move a column to the end of another board, minimized if it was. False when
+// that board already has it. What the column has loaded is kept by the column,
+// not the board, so it shows there at once.
+export function moveKanbanColumnToBoard(boardId: string, column: KanbanColumn, targetId: string): boolean {
+  const entry = kanbanColumnKey(column)
+  const boards = settings$.kanbanBoards.get()
+  const has = (id: string) =>
+    boards.find((board) => board.id === id)?.columns.some((item) => kanbanColumnKey(item) === entry)
+  // Undefined when there is no such board.
+  if (boardId === targetId || !has(boardId) || has(targetId) !== false) return false
+  settings$.kanbanBoards.set(
+    boards.map((board) => {
+      if (board.id === boardId) {
+        return { ...board, columns: board.columns.filter((item) => kanbanColumnKey(item) !== entry) }
+      }
+      return board.id === targetId ? { ...board, columns: [...board.columns, column] } : board
+    }),
+  )
+
+  // A card open in a tab goes on with its column.
+  renameKanbanPaneColumn(kanbanBoardColumnKey(boardId, column), kanbanBoardColumnKey(targetId, column))
+  // An open one opens there too, though it may have been hidden there minimized.
+  const { [kanbanBoardColumnKey(boardId, column)]: minimized, ...rest } = settings$.kanbanMinimizedColumns.get()
+  settings$.kanbanMinimizedColumns.set({ ...rest, [kanbanBoardColumnKey(targetId, column)]: !!minimized })
+  return true
+}
+
 export function removeKanbanColumn(boardId: string, column: KanbanColumn) {
   if (!boardId) return
   const entry = kanbanColumnKey(column)

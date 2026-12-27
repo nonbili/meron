@@ -24,7 +24,7 @@ import {
 } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import type { FilterMode } from '../../states/ui'
-import { useDismissOnOutside } from '../menu/useDismissOnOutside'
+import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { MenuItem } from '../menu/MenuItem'
 import { menuItemBase } from '../menu/menuStyles'
 
@@ -55,6 +55,8 @@ export type ThreadActionsMenuItemsProps = {
   syncLabel?: string
   syncingLabel?: string
   allLabel?: string
+  /** A kanban column's row to move it to another board. */
+  moveItem?: (close: () => void) => ReactNode
   onRemove?: () => void
   onSearch?: () => void
   searchLabel?: string
@@ -87,6 +89,7 @@ export function ThreadActionsMenuItems({
   syncLabel,
   syncingLabel,
   allLabel,
+  moveItem,
   onRemove,
   onSearch,
   searchLabel,
@@ -261,6 +264,7 @@ export function ThreadActionsMenuItems({
               }}
             />
           )}
+          {moveItem?.(closeMenu)}
           {onRemove && (
             <MenuItem
               className="flex-nowrap"
@@ -340,6 +344,7 @@ export function ThreadActionsMenu({
   syncLabel,
   syncingLabel,
   allLabel,
+  moveItem,
   onRemove,
   onSearch,
   searchLabel,
@@ -367,6 +372,8 @@ export function ThreadActionsMenu({
   syncLabel?: string
   syncingLabel?: string
   allLabel?: string
+  /** A kanban column's row to move it to another board. */
+  moveItem?: (close: () => void) => ReactNode
   onRemove?: () => void
   onSearch?: () => void
   searchLabel?: string
@@ -383,7 +390,9 @@ export function ThreadActionsMenu({
 
   useDismissOnOutside(
     open,
-    (target) => Boolean(rootRef.current?.contains(target as Node)),
+    // A row's flyout is portalled out of the menu.
+    (target) =>
+      Boolean(rootRef.current?.contains(target as Node)) || targetWithin(target, '[data-thread-context-menu]'),
     () => setOpen(false),
   )
 
@@ -428,6 +437,7 @@ export function ThreadActionsMenu({
             syncLabel={syncLabel}
             syncingLabel={syncingLabel}
             allLabel={allLabel}
+            moveItem={moveItem}
             onRemove={onRemove}
             onSearch={onSearch}
             searchLabel={searchLabel}

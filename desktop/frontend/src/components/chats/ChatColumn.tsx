@@ -22,6 +22,7 @@ import { Avatar } from '../avatar/Avatar'
 import { IconButton } from '../button/IconButton'
 import type { ColumnWrapper } from '../kanban/KanbanBoardColumn'
 import { KanbanColumnMinimized } from '../kanban/KanbanColumnMinimized'
+import { MoveColumnButton } from '../kanban/MoveColumnMenu'
 import { ChatRow } from './ChatsList'
 import { useChatLabels } from './labels'
 import { ServiceIcon } from './ServiceIcon'
@@ -139,6 +140,7 @@ export function ChatColumn({
             radius="lg"
             onClick={() => settings$.kanbanMinimizedColumns[boardKey].set(true)}
           />
+          <MoveColumnButton boardId={boardId} column={column} />
           <IconButton
             icon={X}
             iconSize={14}

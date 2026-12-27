@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -237,6 +238,9 @@ internal fun ChatColumn(
     onSearch: () -> Unit,
     onMinimize: () -> Unit,
     onRemove: () -> Unit,
+    /** The boards the column can move to. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveToBoard: (String) -> Unit,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     modifier: Modifier = Modifier,
@@ -266,6 +270,8 @@ internal fun ChatColumn(
             onSearch = onSearch,
             onMinimize = onMinimize,
             onRemove = onRemove,
+            otherBoards = otherBoards,
+            onMoveToBoard = onMoveToBoard,
             modifier = headerModifier.columnMoveActions(onMoveLeft, onMoveRight),
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -304,9 +310,13 @@ private fun ChatColumnHeader(
     onSearch: () -> Unit,
     onMinimize: () -> Unit,
     onRemove: () -> Unit,
+    /** The boards the column can move to. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveToBoard: (String) -> Unit,
     modifier: Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var boardsOpen by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -344,6 +354,14 @@ private fun ChatColumnHeader(
                         onSearch()
                     },
                 )
+                if (otherBoards.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text(tr("threads.actions.moveTo")) }, leadingIcon = {
+                        Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null)
+                    }, onClick = {
+                        menuOpen = false
+                        boardsOpen = true
+                    })
+                }
                 DropdownMenuItem(
                     text = { Text(tr("kanban.actions.hideColumn")) },
                     leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
@@ -353,6 +371,13 @@ private fun ChatColumnHeader(
                     },
                 )
             }
+            ColumnBoardsMenu(
+                expanded = boardsOpen,
+                column = column,
+                boards = otherBoards,
+                onDismiss = { boardsOpen = false },
+                onPick = onMoveToBoard,
+            )
         }
     }
 }

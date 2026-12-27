@@ -667,6 +667,8 @@ internal fun KanbanRouteContent(
                         promptNewFolder(account, NewFolderPlacement.SwitchColumn(activeKanbanBoardId, column))
                     },
                     onRemoveColumn = ::removeKanbanColumn,
+                    otherBoards = kanbanBoards.filter { it.id != activeKanbanBoardId },
+                    onMoveColumnToBoard = ::moveKanbanColumnToBoard,
                     onMoveColumn = ::moveKanbanColumn,
                     onSearchColumn = { column ->
                         openKanbanSearch()
