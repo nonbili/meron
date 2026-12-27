@@ -76,6 +76,28 @@ static gboolean applyTitlebarCss(gpointer data) {
 static void setTitlebarCss(const char *css) {
 	g_idle_add(applyTitlebarCss, g_strdup(css));
 }
+
+static GtkCssProvider *popupProvider = NULL;
+
+// Takes ownership of css (a g_strdup'd string).
+static gboolean applyPopupCss(gpointer data) {
+	gchar *css = data;
+	GdkDisplay *display = gdk_display_get_default();
+	if (display != NULL) {
+		if (popupProvider == NULL) {
+			popupProvider = gtk_css_provider_new();
+			gtk_style_context_add_provider_for_display(display, GTK_STYLE_PROVIDER(popupProvider),
+				GTK_STYLE_PROVIDER_PRIORITY_USER + 1);
+		}
+		gtk_css_provider_load_from_string(popupProvider, css);
+	}
+	g_free(css);
+	return G_SOURCE_REMOVE;
+}
+
+static void setPopupCss(const char *css) {
+	g_idle_add(applyPopupCss, g_strdup(css));
+}
 */
 import "C"
 
@@ -183,4 +205,43 @@ headerbar.default-decoration:backdrop windowcontrols button,
 	cs := C.CString(css)
 	defer C.free(unsafe.Pointer(cs))
 	C.setTitlebarCss(cs)
+}
+
+// popupCss colors the popovers WebKitGTK opens outside the page: the list of a
+// <select> (a tree view) and the context menu of text fields.
+func popupCss(bg, fg string) string {
+	if !opaqueHexColor.MatchString(bg) || !opaqueHexColor.MatchString(fg) {
+		return ""
+	}
+	return fmt.Sprintf(`popover > contents, popover > arrow {
+	background-color: %[1]s;
+	background-image: none;
+	border-color: alpha(%[2]s, 0.15);
+}
+popover > contents, popover > contents * {
+	color: %[2]s;
+}
+popover scrolledwindow, popover treeview.view {
+	background-color: %[1]s;
+	background-image: none;
+}
+popover treeview.view:selected, popover modelbutton:hover, popover modelbutton:selected {
+	background-color: alpha(%[2]s, 0.1);
+	background-image: none;
+	color: %[2]s;
+}
+popover treeview.view:disabled, popover modelbutton:disabled, popover modelbutton:disabled * {
+	color: alpha(%[2]s, 0.5);
+}
+`, bg, fg)
+}
+
+// setNativePopupColors gives those popovers the colors of Meron's own menus.
+// setNativeWindowDark is not enough: a GTK theme without a light variant, or a
+// user gtk.css with fixed colors, keeps them dark under a light Meron theme.
+// Anything but an opaque #rrggbb pair leaves them to the GTK theme.
+func setNativePopupColors(bg, fg string) {
+	cs := C.CString(popupCss(bg, fg))
+	defer C.free(unsafe.Pointer(cs))
+	C.setPopupCss(cs)
 }

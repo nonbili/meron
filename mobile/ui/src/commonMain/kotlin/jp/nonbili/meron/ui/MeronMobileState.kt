@@ -551,6 +551,9 @@ internal class MeronMobileState(
     var taskLists by mutableStateOf(emptyList<TaskListSummary>())
     var pendingTaskThread by mutableStateOf<ThreadSummary?>(null)
 
+    /** The open task [pendingTaskThread] already has, to move or make due. */
+    internal var pendingTask by mutableStateOf<TaskSummary?>(null)
+
     /** A thread is being filed in Tasks; a second tap meanwhile is dropped. */
     internal var filingMailToTasks = false
 
@@ -602,6 +605,7 @@ internal class MeronMobileState(
     )
     var sendShortcutMode by mutableStateOf(loadSendShortcutMode(prefs))
     var markAsReadAfter by mutableStateOf(loadMarkAsReadAfter(prefs))
+    var mailTranslationEngine by mutableStateOf(loadMailTranslationEngine(prefs))
     var conversationLayout by mutableStateOf(loadConversationLayout(prefs))
     var conversationFooter by mutableStateOf(loadConversationFooter(prefs))
     var swipeStartToEndAction by mutableStateOf(loadSwipeAction(prefs, SWIPE_START_TO_END_PREF))

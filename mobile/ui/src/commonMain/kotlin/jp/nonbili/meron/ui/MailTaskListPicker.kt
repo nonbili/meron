@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.ThreadSummary
 import kotlinx.coroutines.launch
 
-/** What to do with mail about to become a task: the list to add it to, or when
- *  to be reminded of it. */
+/** What to do with mail for Tasks: the list to add it to, or to move its open
+ *  task to, or when to be reminded of it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MailTaskListPicker(state: MeronMobileState) {
@@ -47,7 +47,8 @@ internal fun MailTaskListPicker(state: MeronMobileState) {
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         // Only lists this device may change; synced ones under their account.
-        val groups = taskListGroups(state.taskLists.filterNot { it.readOnly })
+        val filed = state.pendingTask
+        val groups = taskListGroups(mailTaskLists(state.taskLists, filed))
         LazyColumn(Modifier.heightIn(max = 520.dp)) {
             item(key = "remind") { ListItem(headlineContent = { Text(tr("tasks.remindMe")) }) }
             items(presets, key = { it.label }) { preset ->
@@ -74,9 +75,11 @@ internal fun MailTaskListPicker(state: MeronMobileState) {
                         },
                 )
             }
-            item(key = "add") {
-                HorizontalDivider()
-                ListItem(headlineContent = { Text(tr("tasks.addFromMessage")) })
+            if (groups.isNotEmpty()) {
+                item(key = "add") {
+                    HorizontalDivider()
+                    ListItem(headlineContent = { Text(tr(if (filed != null) "tasks.moveToList" else "tasks.addFromMessage")) })
+                }
             }
             groups.forEach { group ->
                 if (group.label.isNotBlank()) {
@@ -93,7 +96,7 @@ internal fun MailTaskListPicker(state: MeronMobileState) {
                     ListItem(
                         headlineContent = { Text(list.title) },
                         trailingContent = {
-                            RadioButton(selected = list.id == state.activeTaskListId, onClick = null)
+                            RadioButton(selected = list.id == (filed?.listId ?: state.activeTaskListId), onClick = null)
                         },
                         modifier =
                             Modifier.clickable {

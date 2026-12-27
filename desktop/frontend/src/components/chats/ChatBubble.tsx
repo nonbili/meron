@@ -29,7 +29,7 @@ import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { MenuItem } from '../menu/MenuItem'
 import { Avatar } from '../avatar/Avatar'
 import { ChatLinkCard } from './ChatLinkCard'
-import { ChatMedia, saveChatMedia } from './ChatMedia'
+import { ChatMedia, isPlayable, saveChatMedia } from './ChatMedia'
 import { ChatText, SAFE_LINK } from './ChatText'
 import { canWriteTo, kindText, noticeText, serviceName, useChatLabels } from './labels'
 
@@ -209,8 +209,9 @@ export function ChatBubble({
         )}
         {message.media.map((media, index) => (
           <ChatMedia
-            // An edit can put another file in its place.
-            key={`${index}:${media.id}:${media.spoiler}`}
+            // An edit can put another file in its place. What plays sees to
+            // that itself, as it may be playing.
+            key={`${index}:${isPlayable(media) ? 'playable' : media.id}:${media.spoiler}`}
             accountId={chat.account_id}
             service={service}
             available={canDownload}
@@ -218,6 +219,7 @@ export function ChatBubble({
             messageId={message.id}
             index={index}
             media={media}
+            edited={message.edited}
           />
         ))}
         {message.unsupported && (

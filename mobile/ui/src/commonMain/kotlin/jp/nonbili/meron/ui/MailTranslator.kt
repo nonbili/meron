@@ -20,7 +20,42 @@ enum class MailTranslationProblem {
 
     /** The message's language could not be identified, or is not supported. */
     UnknownLanguage,
+
+    /** The engine cannot translate between these two languages. */
+    UnsupportedLanguage,
+
+    /** The language model could not be downloaded, though there is a network. */
+    DownloadFailed,
+
+    /** The message is longer than the engine takes. */
+    TooLong,
+
+    /** Meronpan is chosen but not installed. */
+    MeronpanMissing,
+
+    /** The installed Meronpan is too old for other apps to translate with it. */
+    MeronpanOutdated,
 }
+
+/** What translates mail, where the reader has a choice. Both are product names, so not localized. */
+enum class MailTranslationEngine(
+    val storageValue: String,
+    val label: String,
+) {
+    BuiltIn("built_in", "Google ML Kit"),
+    Meronpan("meronpan", "Meronpan"),
+}
+
+/** The translator for [engine], or the other one where the build has only that. */
+internal fun chooseMailTranslator(
+    engine: MailTranslationEngine,
+    builtIn: MailTranslator?,
+    meronpan: MailTranslator?,
+): MailTranslator? =
+    when (engine) {
+        MailTranslationEngine.BuiltIn -> builtIn ?: meronpan
+        MailTranslationEngine.Meronpan -> meronpan ?: builtIn
+    }
 
 class MailTranslationException(
     val problem: MailTranslationProblem,

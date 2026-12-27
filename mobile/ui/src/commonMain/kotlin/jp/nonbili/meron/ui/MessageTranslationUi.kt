@@ -54,6 +54,9 @@ import kotlinx.coroutines.launch
 internal val LocalMessageTranslations = staticCompositionLocalOf<MessageTranslations?> { null }
 internal val LocalMailTranslationLocale = staticCompositionLocalOf { "" }
 internal val LocalMailTranslationPrefs = staticCompositionLocalOf<AppPreferences?> { null }
+internal val LocalMailTranslationEngine = staticCompositionLocalOf { MailTranslationEngine.BuiltIn }
+
+private const val MERONPAN_RELEASES_URL = "https://github.com/nonbili/meronpan/releases"
 
 // A fence the core writes around preformatted HTML when it makes the plain body.
 private val codeFenceLine = Regex("""(`{3,}|~{3,})[\w-]*""")
@@ -73,7 +76,8 @@ internal fun MessageBody.translatableText(): String {
 internal fun MessageTranslationScope(
     content: @Composable () -> Unit,
 ) {
-    val translator = LocalPlatformServices.current.mailTranslator
+    val services = LocalPlatformServices.current
+    val translator = chooseMailTranslator(LocalMailTranslationEngine.current, services.mailTranslator, services.meronpanTranslator)
     val appLocale = LocalMailTranslationLocale.current
     val prefs = LocalMailTranslationPrefs.current
     val scope = rememberCoroutineScope()
@@ -249,6 +253,7 @@ internal fun MessageTranslationControls(
     textColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val services = LocalPlatformServices.current
     var chooseLanguage by remember(message.id) { mutableStateOf(false) }
     val statusStyle = MaterialTheme.typography.bodySmall
     Column(modifier) {
@@ -288,6 +293,11 @@ internal fun MessageTranslationControls(
                             Text(tr("chat.translation.download"))
                         }
                     } else {
+                        if (state.problem == MailTranslationProblem.MeronpanMissing || state.problem == MailTranslationProblem.MeronpanOutdated) {
+                            TextButton(onClick = { services.openUrl(MERONPAN_RELEASES_URL) }) {
+                                Text(tr("chat.translation.getMeronpan"))
+                            }
+                        }
                         TextButton(onClick = { translations.translate(message, state.target) }) {
                             Text(tr("chat.retry"))
                         }
@@ -316,6 +326,11 @@ internal fun MessageTranslationControls(
                         MailTranslationProblem.Offline -> tr("chat.translation.offline")
                         MailTranslationProblem.MeteredDownload -> tr("chat.translation.metered")
                         MailTranslationProblem.UnknownLanguage -> tr("chat.translation.unknownLanguage")
+                        MailTranslationProblem.UnsupportedLanguage -> tr("chat.translation.unsupportedLanguage")
+                        MailTranslationProblem.DownloadFailed -> tr("chat.translation.downloadFailed")
+                        MailTranslationProblem.TooLong -> tr("chat.translation.tooLong")
+                        MailTranslationProblem.MeronpanMissing -> tr("chat.translation.needsMeronpanBody")
+                        MailTranslationProblem.MeronpanOutdated -> tr("chat.translation.updateMeronpanBody")
                         null -> tr("chat.translation.failed")
                     }
                 }

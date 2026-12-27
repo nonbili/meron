@@ -28,3 +28,6 @@ func setNativeWindowDark(dark bool) {
 func setNativeTitlebarColors(bg, fg string) {}
 
 func refreshNativeTitlebarCss() {}
+
+// setNativePopupColors: only GTK themes the webview's popups by itself.
+func setNativePopupColors(bg, fg string) {}

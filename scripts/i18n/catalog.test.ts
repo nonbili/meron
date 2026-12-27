@@ -105,6 +105,10 @@ describe('catalog validation helpers', () => {
       }),
     ).toThrow(/placeholder mismatch/)
   })
+
+  test('rejects a doubled percent sign', () => {
+    expect(() => validateCatalogs({ en: { size: '%1$d%' }, hu: { size: '%1$d%%' } })).toThrow(/single %/)
+  })
 })
 
 describe('platform mapping helpers', () => {

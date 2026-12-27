@@ -60,13 +60,13 @@ class TasksStateTest {
         }
 
     @Test
-    fun multipleListsWaitForAnExplicitChoice() =
+    fun aLongPressWaitsForAnExplicitChoice() =
         runBlocking {
             val core = RecordingCore()
             val state = testState(core, this)
             state.activeTaskListId = "list-1"
             val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
-            state.requestAddMailToTasks(thread)
+            state.openMailTaskMenu(thread)
             assertEquals("", core.createdPayload)
             assertEquals(thread, state.pendingTaskThread)
             state.pickMailTaskList("list-2")
@@ -77,17 +77,59 @@ class TasksStateTest {
         }
 
     @Test
-    fun aSingleListIsAskedAboutTooForAReminderInstead() =
+    fun aTapFilesInTheSelectedListAtOnce() =
         runBlocking {
             val core = RecordingCore()
-            core.lists = """[{"id":"only","title":"Only"}]"""
             val state = testState(core, this)
+            state.activeTaskListId = "list-2"
             state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
-            assertEquals("", core.createdPayload)
-            state.pickMailTaskList("only")
             assertEquals(null, state.pendingTaskThread)
             val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
-            assertEquals("only", payload["list_id"]?.jsonPrimitive?.content)
+            assertEquals("list-2", payload["list_id"]?.jsonPrimitive?.content)
+        }
+
+    @Test
+    fun theOverflowMenuAsksFirst() =
+        runBlocking {
+            val core = RecordingCore()
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.requestAddMailToTasks(thread, ask = true)
+            assertEquals("", core.createdPayload)
+            assertEquals(thread, state.pendingTaskThread)
+        }
+
+    @Test
+    fun aReminderMakesTheOpenTaskDueRatherThanCopyingIt() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadTasks = """[{"id":"task-1","list_id":"list-1","title":"Follow up","thread_id":"thread"}]"""
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            state.openMailTaskMenu(thread)
+            val at = reminderPresets().first().at
+            state.remindOfMail(thread, at)
+            assertEquals("", core.createdPayload)
+            val payload = Json.parseToJsonElement(core.updatedPayload).jsonObject
+            assertEquals("task-1", payload["task_id"]?.jsonPrimitive?.content)
+            assertEquals(at.toString(), payload["due_at"]?.jsonPrimitive?.content)
+            assertEquals("true", payload["due_has_time"]?.jsonPrimitive?.content)
+        }
+
+    @Test
+    fun aLongPressMovesAnOpenTaskBetweenListsOnThisDevice() =
+        runBlocking {
+            val core = RecordingCore()
+            core.lists = """[{"id":"list-1","title":"First"},{"id":"list-2","title":"Second"},{"id":"synced","title":"Synced","provider":"caldav"}]"""
+            core.threadTasks = """[{"id":"task-1","list_id":"list-1","title":"Follow up","thread_id":"thread"}]"""
+            val state = testState(core, this)
+            state.openMailTaskMenu(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            assertEquals(listOf("list-1", "list-2"), mailTaskLists(state.taskLists, state.pendingTask).map { it.id })
+            state.pickMailTaskList("list-2")
+            assertEquals("", core.createdPayload)
+            val payload = Json.parseToJsonElement(core.updatedPayload).jsonObject
+            assertEquals("task-1", payload["task_id"]?.jsonPrimitive?.content)
+            assertEquals("list-2", payload["list_id"]?.jsonPrimitive?.content)
         }
 
     @Test
@@ -98,7 +140,7 @@ class TasksStateTest {
             val state = testState(core, this)
             state.activeTaskListId = "google"
             val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
-            state.requestAddMailToTasks(thread)
+            state.openMailTaskMenu(thread)
             val at = reminderPresets().first().at
             state.remindOfMail(thread, at)
             val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
@@ -253,8 +295,21 @@ class TasksStateTest {
             core.forThreadGate?.complete(Unit)
             first.join()
             assertEquals(1, core.commands.count { it == "tasks.forThread" })
-            state.pickMailTaskList("only")
-            state.pickMailTaskList("only")
+            assertEquals(1, core.commands.count { it == "tasks.create" })
+        }
+
+    @Test
+    fun aTapWhileAReminderIsBeingSetFilesNoCopy() =
+        runBlocking {
+            val core = RecordingCore()
+            core.forThreadGate = CompletableDeferred()
+            val state = testState(core, this)
+            val thread = ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender")
+            val reminder = launch { state.remindOfMail(thread, reminderPresets().first().at) }
+            val tap = launch { state.requestAddMailToTasks(thread) }
+            withTimeout(5_000) { tap.join() }
+            core.forThreadGate?.complete(Unit)
+            reminder.join()
             assertEquals(1, core.commands.count { it == "tasks.create" })
         }
 
@@ -283,7 +338,6 @@ class TasksStateTest {
             val state = testState(core, this)
             state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
             assertEquals("", core.setDonePayload)
-            state.pickMailTaskList("only")
             val payload = Json.parseToJsonElement(core.createdPayload).jsonObject
             assertEquals("only", payload["list_id"]?.jsonPrimitive?.content)
         }
@@ -293,7 +347,7 @@ class TasksStateTest {
         runBlocking {
             val core = RecordingCore()
             val state = testState(core, this)
-            state.requestAddMailToTasks(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
+            state.openMailTaskMenu(ThreadSummary(id = "thread", accountId = "account", folder = "INBOX", subject = "Follow up", sender = "sender"))
             state.pendingTaskThread = null
             state.pickMailTaskList("list-2")
             assertEquals("", core.createdPayload)
@@ -390,6 +444,7 @@ class TasksStateTest {
     private class RecordingCore : MeronCore {
         val commands = Recorded<String>()
         var createdPayload = ""
+        var updatedPayload = ""
         var setDonePayload = ""
         var mutedPayload = ""
         var lists = """[{"id":"list-1","title":"First"},{"id":"list-2","title":"Second"}]"""
@@ -405,6 +460,7 @@ class TasksStateTest {
             commands += command
             if (command == "tasks.lists") return """{"lists":$lists,"default_list_id":"list-1"}"""
             if (command == "tasks.create") createdPayload = payloadJson
+            if (command == "tasks.update") updatedPayload = payloadJson
             if (command == "mail.setMuted") mutedPayload = payloadJson
             if (command == "tasks.setDone") {
                 setDonePayload = payloadJson

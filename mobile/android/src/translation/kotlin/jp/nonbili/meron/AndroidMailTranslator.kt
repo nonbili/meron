@@ -1,8 +1,6 @@
 package jp.nonbili.meron
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import com.google.android.gms.tasks.Task
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
@@ -20,8 +18,6 @@ import jp.nonbili.meron.ui.translateMailText
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
-import java.text.Collator
-import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -30,20 +26,11 @@ internal fun createAndroidMailTranslator(context: Context): MailTranslator = And
 private class AndroidMailTranslator(
     private val context: Context,
 ) : MailTranslator {
-    override suspend fun languages(displayLanguage: String): List<MailTranslationLanguage> {
-        val display = Locale.forLanguageTag(displayLanguage.replace('_', '-'))
-        val collator = Collator.getInstance(display)
-        return TranslateLanguage
-            .getAllLanguages()
-            .map { tag ->
-                val displayTag = if (tag == TranslateLanguage.CHINESE) "zh-Hans" else tag
-                val locale = Locale.forLanguageTag(displayTag)
-                val name = locale.getDisplayName(display).replaceFirstChar { it.titlecase(display) }
-                val native = locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
-                // Named in the app's language, then in its own, so either finds it.
-                MailTranslationLanguage(displayTag, if (native.equals(name, ignoreCase = true)) name else "$name · $native")
-            }.sortedWith(compareBy(collator) { it.name })
-    }
+    override suspend fun languages(displayLanguage: String): List<MailTranslationLanguage> =
+        mailTranslationLanguages(
+            TranslateLanguage.getAllLanguages().map { if (it == TranslateLanguage.CHINESE) "zh-Hans" else it },
+            displayLanguage,
+        )
 
     override suspend fun translate(
         text: String,
@@ -99,16 +86,8 @@ private class AndroidMailTranslator(
                 .map { TranslateRemoteModel.Builder(it).build() }
                 .filterNot { models.isModelDownloaded(it).await() }
         if (missing.isEmpty()) return
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val online =
-            connectivity
-                ?.getNetworkCapabilities(connectivity.activeNetwork)
-                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         // ML Kit would otherwise wait for a network indefinitely.
-        if (connectivity == null || !online) throw MailTranslationException(MailTranslationProblem.Offline)
-        if (connectivity.isActiveNetworkMetered && !allowMeteredDownload) {
-            throw MailTranslationException(MailTranslationProblem.MeteredDownload)
-        }
+        requireNetworkForDownload(context, allowMeteredDownload)
         onDownloading()
         try {
             withTimeout(MODEL_DOWNLOAD_TIMEOUT_MS) {

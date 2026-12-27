@@ -205,6 +205,7 @@ fun MeronApp(
         LocalAppLocale provides appLanguageTag.ifBlank { resolveDeviceLanguageTag(deviceLanguageTag) },
         LocalMailTranslationLocale provides appLanguageTag.ifBlank { deviceLanguageTag },
         LocalMailTranslationPrefs provides backedPrefs,
+        LocalMailTranslationEngine provides state.mailTranslationEngine,
         LocalPlatformServices provides services,
         LocalAvatarCore provides core,
         LocalShowThreadAvatars provides state.showThreadAvatars,

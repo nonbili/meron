@@ -18,6 +18,8 @@
     <queries>
         <!-- Detect the com.google account authenticator (Play services or microG). -->
         <package android:name="com.google.android.gms" />
+        <!-- The companion translator app. -->
+        <package android:name="jp.nonbili.meronpan" />
     </queries>
 
     <application

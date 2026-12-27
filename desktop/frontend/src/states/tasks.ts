@@ -237,9 +237,12 @@ export async function setThreadTaskDone(taskId: string, done: boolean) {
   if (ui$.tasksPanelOpen.peek()) await loadTasks(ui$.activeTaskList.peek(), true)
 }
 
-/** Clear a notice over the Tasks panel. An error stays, to be read. */
+/** Clear a notice over the Tasks panel, or one offering to be reminded of the
+ * mail just filed. An error stays, to be read. */
 function dismissTaskNotice() {
-  if (ui$.toast.peek() && ui$.toastPlacement.peek() === 'tasks' && ui$.toastTone.peek() !== 'error') dismissToast()
+  const notice = ui$.toast.peek()
+  if (!notice || ui$.toastTone.peek() === 'error') return
+  if (ui$.toastPlacement.peek() === 'tasks' || notice === t('tasks.addedFromMessage')) dismissToast()
 }
 
 /** Says so, rather than adding it twice, when the thread is already in Tasks. */
@@ -256,7 +259,8 @@ const filingThreads = new Set<string>()
 /**
  * Turn a message into a task in the chosen list. Callers without an explicit
  * destination use the remembered selection, or the core default on first use.
- * `checked` is for a caller that already ran warnIfThreadInTasks itself.
+ * `checked` is for a caller that already ran warnIfThreadInTasks itself, and
+ * `onRemind` puts a Remind me on the notice.
  */
 export async function addTaskFromMessage(input: {
   title: string
@@ -265,6 +269,7 @@ export async function addTaskFromMessage(input: {
   messageId?: string
   listId?: string
   checked?: boolean
+  onRemind?: () => void
 }) {
   if (filingThreads.has(input.threadId)) return
   filingThreads.add(input.threadId)
@@ -282,7 +287,8 @@ export async function addTaskFromMessage(input: {
   } finally {
     filingThreads.delete(input.threadId)
   }
-  showToast(t('tasks.addedFromMessage'))
+  if (input.onRemind) showUndoToast(t('tasks.addedFromMessage'), input.onRemind, 'app', t('tasks.remindMe'))
+  else showToast(t('tasks.addedFromMessage'))
   // The panel is very likely open and showing the list this landed in, so it
   // has to repaint; when it is closed the next open reads fresh anyway.
   if (ui$.tasksPanelOpen.peek()) await loadTasks(ui$.activeTaskList.peek(), true)

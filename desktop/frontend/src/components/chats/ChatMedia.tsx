@@ -10,6 +10,7 @@ import { downloadChatFile, downloads$, fileKey } from '../../states/chatFiles'
 import { downloadAttachment, openAttachment } from '../../states/mail'
 import { Gallery } from '../chat/Gallery'
 import { fileIconFor, formatFileSize } from '../chat/messageHelpers'
+import { useSteadySource } from '../chat/useSteadySource'
 import { VideoAttachment } from '../chat/VideoAttachment'
 import { kindText, serviceName, useChatLabels } from './labels'
 
@@ -26,6 +27,9 @@ function duration(ms: number) {
 /** Whether the webview can show it as a picture. */
 export const isPicture = ({ kind, mime }: Media) =>
   ['photo', 'sticker', 'animation'].includes(kind) && /^image\/(jpeg|png|webp|gif)$/.test(mime)
+
+/** Whether it plays here, once fetched. */
+export const isPlayable = ({ mime }: Media) => /^(audio|video)\//.test(mime)
 
 /** What to call it when saved; many have no name of their own. */
 const nameOf = (media: Media, messageId: number, file: string) =>
@@ -49,6 +53,7 @@ export function ChatMedia({
   messageId,
   index,
   media,
+  edited = false,
 }: {
   accountId: string
   service: string
@@ -58,18 +63,32 @@ export function ChatMedia({
   messageId: number
   index: number
   media: Media
+  /** Whether its message was: only then can another file take its place. */
+  edited?: boolean
 }) {
   const label = useChatLabels()
   const state = useValue(downloads$[fileKey(accountId, messageId, index, media.id)])
-  const [fetched, setFetched] = useState('')
+  /** By `media.id`: what an edit replaced can still be on its way. */
+  const [fetched, setFetched] = useState<Record<string, string>>({})
   const [open, setOpen] = useState(false)
   const [covered, setCovered] = useState(media.spoiler)
+  // Which file a player is for. One just sent gets another id once the service
+  // confirms it, and must play on; an edit brings another file.
+  const [played, setPlayed] = useState({ id: media.id, player: media.id })
+  if (played.id !== media.id) {
+    setPlayed({ id: media.id, player: edited ? media.id : played.player })
+    if (edited) {
+      setCovered(media.spoiler)
+      // Files that were replaced are gone, should another edit bring one back.
+      setFetched({})
+    }
+  }
   const place = useRef<HTMLDivElement>(null)
-  const file = media.file || fetched
+  const file = media.file || fetched[media.id] || ''
   const picture = isPicture(media)
   const fetch = async () => {
     const key = await downloadChatFile(accountId, messageId, index, media.id)
-    setFetched(key)
+    setFetched((all) => ({ ...all, [media.id]: key }))
     return key
   }
 
@@ -160,7 +179,9 @@ export function ChatMedia({
     return (
       <div className="my-1">
         <VideoAttachment
+          key={played.player}
           src={src}
+          steady
           externalUrl=""
           externalLabel=""
           attachment={{ key: file, filename, mime: media.mime }}
@@ -170,8 +191,7 @@ export function ChatMedia({
         />
       </div>
     )
-  if (file && media.mime.startsWith('audio/'))
-    return <audio controls preload="metadata" src={src} aria-label={name} className="my-1 h-10 w-72 max-w-full" />
+  if (file && media.mime.startsWith('audio/')) return <Sound key={played.player} src={src} name={name} />
 
   const Icon = fileIconFor(media.name, media.mime)
   const details = [
@@ -179,7 +199,7 @@ export function ChatMedia({
     media.size > 0 && formatFileSize(media.size),
   ].filter(Boolean)
   // Sound and pictures show here once fetched. The rest opens elsewhere.
-  const shown = /^(audio|video)\//.test(media.mime)
+  const shown = isPlayable(media)
   return (
     <button
       type="button"
@@ -209,6 +229,21 @@ export function ChatMedia({
       </span>
       {!file && available && <Progress busy={!!state?.busy} failed={!!state?.error} />}
     </button>
+  )
+}
+
+function Sound({ src, name }: { src: string; name: string }) {
+  const player = useRef<HTMLAudioElement>(null)
+  const source = useSteadySource(player, src, true)
+  return (
+    <audio
+      ref={player}
+      {...source}
+      controls
+      preload="metadata"
+      aria-label={name}
+      className="my-1 h-10 w-72 max-w-full"
+    />
   )
 }
 
