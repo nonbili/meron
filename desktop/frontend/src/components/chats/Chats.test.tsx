@@ -1592,6 +1592,121 @@ it('gets pictures by itself, and other files when asked', async () => {
   )
 })
 
+describe('a sent file that gets another address once confirmed', () => {
+  const show = async (mime: string) => {
+    const sent = (id: string, more: Partial<ChatMessage> = {}) => {
+      const file = media('voice', mime, { id, name: 'v', file: `chats/a1/12.${id}` })
+      answers['chat.messages'] = () =>
+        page([message(12, '', { outgoing: true, media: [file], ...more }), message(11, 'See you there')])
+    }
+    sent('local', { state: 'pending' })
+    const view = await openBob()
+    const change = async (id: string, more?: Partial<ChatMessage>) => {
+      const before = called('chat.messages').length
+      sent(id, more)
+      act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+      await waitFor(() => expect(called('chat.messages').length).toBeGreaterThan(before))
+      await act(async () => {})
+    }
+    return { view, change }
+  }
+  /** Stands in for playback, which there is none of in a test. */
+  const playing = (player: HTMLMediaElement, at: number) => {
+    let plays = 0
+    Object.defineProperty(player, 'paused', { configurable: true, value: false })
+    Object.defineProperty(player, 'currentTime', { configurable: true, writable: true, value: at })
+    player.play = async () => void plays++
+    return () => plays
+  }
+  const address = (player: Element) => player.getAttribute('src')
+
+  it('plays on, and moves to the new address when the old one fails', async () => {
+    const { view, change } = await show('audio/mp4')
+    const player = view.container.querySelector('audio')!
+    const plays = playing(player, 1.5)
+    await change('confirmed')
+    expect(view.container.querySelector('audio')).toBe(player)
+    expect(address(player)).toBe('/media/chats/a1/12.local')
+
+    fireEvent.error(player)
+    expect(address(player)).toBe('/media/chats/a1/12.confirmed')
+    player.currentTime = 0
+    fireEvent.loadedMetadata(player)
+    expect(player.currentTime).toBe(1.5)
+    expect(plays()).toBe(1)
+  })
+
+  it('takes the new address at once when it was not played', async () => {
+    const { view, change } = await show('audio/mp4')
+    await change('confirmed')
+    await waitFor(() => expect(address(view.container.querySelector('audio')!)).toBe('/media/chats/a1/12.confirmed'))
+  })
+
+  it('keeps a video playing, too', async () => {
+    const { view, change } = await show('video/mp4')
+    fireEvent.click(view.container.querySelector('button:has(.lucide-play)')!)
+    const player = view.container.querySelector('video')!
+    playing(player, 1.5)
+    await change('confirmed')
+    expect(view.container.querySelector('video')).toBe(player)
+    expect(address(player)).toBe('/media/chats/a1/12.local')
+  })
+
+  it('leaves a video paused that was taken back to its start', async () => {
+    const { view, change } = await show('video/mp4')
+    fireEvent.click(view.container.querySelector('button:has(.lucide-play)')!)
+    const player = view.container.querySelector('video')!
+    playing(player, 0)
+    Object.defineProperty(player, 'paused', { configurable: true, value: true })
+    Object.defineProperty(player, 'played', { configurable: true, value: { length: 1 } })
+    await change('confirmed')
+    expect(address(player)).toBe('/media/chats/a1/12.local')
+  })
+
+  it('stops for the file an edit brings, not for new words', async () => {
+    const { view, change } = await show('audio/mp4')
+    const player = view.container.querySelector('audio')!
+    playing(player, 1.5)
+    await change('confirmed')
+    await change('confirmed', { edited: true })
+    expect(view.container.querySelector('audio')).toBe(player)
+    await change('other', { edited: true })
+    const other = view.container.querySelector('audio')!
+    expect(other).not.toBe(player)
+    expect(address(other)).toBe('/media/chats/a1/12.other')
+  })
+})
+
+it('keeps the sound an edit brought when the one before it comes late', async () => {
+  const come: Record<string, (file: string) => void> = {}
+  answers['chat.download'] = ({ id }) => new Promise((resolve) => (come[id] = (file) => resolve({ file })))
+  const show = (id: string, edited: boolean) => {
+    const voice = media('voice', 'audio/mp4', { id, name: 'v.m4a' })
+    answers['chat.messages'] = () => page([message(12, '', { edited, media: [voice] }), message(11, 'See you there')])
+  }
+  show('one', false)
+  const view = await openBob()
+  fireEvent.click(await view.findByRole('button', { name: /v\.m4a/ }))
+  await waitFor(() => expect(come.one).toBeTruthy())
+  show('two', true)
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  await waitFor(() => {
+    fireEvent.click(view.getByRole('button', { name: /v\.m4a/ }))
+    expect(come.two).toBeTruthy()
+  })
+  await act(async () => come.two('chats/a1/12.two'))
+  const player = view.container.querySelector('audio')!
+  await act(async () => come.one('chats/a1/12.one'))
+  expect(view.container.querySelector('audio')).toBe(player)
+  expect(player.getAttribute('src')).toBe('/media/chats/a1/12.two')
+
+  // Its file went when it was replaced.
+  show('one', true)
+  act(() => events['chat.changed']({ account_id: 'a1', chat_ids: [1] }))
+  await view.findByRole('button', { name: /v\.m4a/ })
+  expect(view.container.querySelector('audio')).toBeNull()
+})
+
 it('shows what a link leads to, with its picture', async () => {
   const opened: string[] = []
   const runtime = (window as any).runtime

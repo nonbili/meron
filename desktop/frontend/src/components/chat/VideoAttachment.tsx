@@ -3,9 +3,12 @@ import { Download, ExternalLink, Play } from 'lucide-react'
 import { attachmentDragProps, type DraggableAttachment } from '../../lib/attachmentDrag'
 import { clearMediaSession } from '../../lib/mediaSession'
 import { openExternal } from '../../lib/native'
+import { useSteadySource } from './useSteadySource'
 
 interface VideoAttachmentProps {
   src: string
+  /** Whether another `src` is the same video, moved: it plays on. */
+  steady?: boolean
   externalUrl: string
   externalLabel: string
   attachment?: DraggableAttachment
@@ -26,6 +29,7 @@ interface VideoAttachmentProps {
 // the in-app webview can't decode the codec (common on Linux/WebKitGTK).
 export function VideoAttachment({
   src,
+  steady = false,
   externalUrl,
   externalLabel,
   attachment,
@@ -37,6 +41,7 @@ export function VideoAttachment({
 }: VideoAttachmentProps) {
   const [active, setActive] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const source = useSteadySource(videoRef, src, steady)
 
   // WebKitGTK doesn't drop the media pipeline (and its lingering MPRIS "now
   // playing" entry) just because the <video> unmounts when we switch threads.
@@ -58,7 +63,7 @@ export function VideoAttachment({
       {active ? (
         <video
           ref={videoRef}
-          src={src}
+          {...source}
           controls
           autoPlay
           preload="metadata"
