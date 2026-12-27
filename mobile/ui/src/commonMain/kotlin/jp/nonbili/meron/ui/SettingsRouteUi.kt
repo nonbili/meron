@@ -246,6 +246,12 @@ internal fun SettingsRouteContent(
                 markAsReadAfter = seconds
                 saveAppInt(prefs, MARK_AS_READ_AFTER_PREF, seconds)
             },
+            // Only a choice where the build has both.
+            mailTranslationEngine = mailTranslationEngine.takeIf { services.mailTranslator != null && services.meronpanTranslator != null },
+            onMailTranslationEngineChange = { engine ->
+                mailTranslationEngine = engine
+                prefs.putString(MAIL_TRANSLATION_ENGINE_PREF, engine.storageValue)
+            },
             conversationLayout = conversationLayout,
             onToggleConversationLayout = {
                 val next = conversationLayout.next()

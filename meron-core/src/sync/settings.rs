@@ -101,6 +101,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "mobile.app.kanban_column_width_v1",
     "mobile.app.live_mail_push_v1",
     "mobile.app.mail_search_scope_v1",
+    // Meronpan may be installed on only some devices.
+    "mobile.app.mail_translation_engine_v1",
     "mobile.app.notification_actions_v1",
     "mobile.app.notification_banner_dismissed_v1",
     "mobile.app.poll_interval_minutes_v1",

@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class MailTranslatorTest {
@@ -155,6 +156,28 @@ class MailTranslatorTest {
                 assertEquals("in de", later.state(second)?.translatedBody)
             }
         }
+
+    @Test
+    fun remembersTheChosenEngine() {
+        val prefs = StringPreferences()
+        assertEquals(MailTranslationEngine.BuiltIn, loadMailTranslationEngine(prefs))
+        prefs.putString(MAIL_TRANSLATION_ENGINE_PREF, MailTranslationEngine.Meronpan.storageValue)
+        assertEquals(MailTranslationEngine.Meronpan, loadMailTranslationEngine(prefs))
+        prefs.putString(MAIL_TRANSLATION_ENGINE_PREF, "removed_engine")
+        assertEquals(MailTranslationEngine.BuiltIn, loadMailTranslationEngine(prefs))
+    }
+
+    @Test
+    fun usesTheOnlyTranslatorTheBuildHas() {
+        val builtIn = FakeTranslator { text, _ -> MailTranslation(text, "en") }
+        val meronpan = FakeTranslator { text, _ -> MailTranslation(text, "en") }
+
+        assertSame(builtIn, chooseMailTranslator(MailTranslationEngine.BuiltIn, builtIn, meronpan))
+        assertSame(meronpan, chooseMailTranslator(MailTranslationEngine.Meronpan, builtIn, meronpan))
+        assertSame(meronpan, chooseMailTranslator(MailTranslationEngine.BuiltIn, null, meronpan))
+        assertSame(builtIn, chooseMailTranslator(MailTranslationEngine.Meronpan, builtIn, null))
+        assertNull(chooseMailTranslator(MailTranslationEngine.Meronpan, null, null))
+    }
 
     @Test
     fun translatesWhatTheReaderSees() {

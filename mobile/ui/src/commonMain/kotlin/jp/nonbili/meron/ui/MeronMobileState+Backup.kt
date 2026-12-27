@@ -408,6 +408,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 markAsReadAfter = loadMarkAsReadAfter(prefs)
             }
 
+            settingKeyFor(MAIL_TRANSLATION_ENGINE_PREF) -> {
+                mailTranslationEngine = loadMailTranslationEngine(prefs)
+            }
+
             settingKeyFor(CONVERSATION_LAYOUT_PREF) -> {
                 conversationLayout = loadConversationLayout(prefs)
             }

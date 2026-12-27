@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import jp.nonbili.meron.ui.AttachmentOpenResult
 import jp.nonbili.meron.ui.GoogleDeviceAccount
 import jp.nonbili.meron.ui.GoogleDeviceAccountResult
+import jp.nonbili.meron.ui.MailTranslator
 import jp.nonbili.meron.ui.ManagedTokenRefresh
 import jp.nonbili.meron.ui.MobileHost
 import jp.nonbili.meron.ui.OAuthRedirectListening
@@ -155,6 +156,8 @@ class AndroidPlatformServices(
         }.isSuccess
 
     override val mailTranslator = createAndroidMailTranslator(activity)
+
+    override val meronpanTranslator: MailTranslator = MeronpanTranslator(activity)
 
     override fun openOAuthUrl(
         url: String,

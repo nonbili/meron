@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.SwipeLeft
 import androidx.compose.material.icons.filled.SwipeRight
 import androidx.compose.material.icons.filled.SwipeVertical
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.ViewHeadline
@@ -238,6 +239,8 @@ internal fun SettingsScreen(
     onSuggestDeviceContactsChange: (Boolean) -> Unit,
     markAsReadAfter: Int,
     onMarkAsReadAfterChange: (Int) -> Unit,
+    mailTranslationEngine: MailTranslationEngine?,
+    onMailTranslationEngineChange: (MailTranslationEngine) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
     appFontScale: Int,
@@ -508,6 +511,8 @@ internal fun SettingsScreen(
                 SettingsMessagesPage(
                     markAsReadAfter = markAsReadAfter,
                     onMarkAsReadAfterChange = onMarkAsReadAfterChange,
+                    mailTranslationEngine = mailTranslationEngine,
+                    onMailTranslationEngineChange = onMailTranslationEngineChange,
                     conversationLayout = conversationLayout,
                     onToggleConversationLayout = onToggleConversationLayout,
                     messageFontScale = messageFontScale,
@@ -1410,11 +1415,40 @@ private fun markAsReadDelayLabel(seconds: Int): String =
         else -> tr("settings.messages.markAsReadSeconds", mapOf("count" to seconds))
     }
 
+@Composable
+private fun MailTranslationEngineRow(
+    selected: MailTranslationEngine,
+    onSelect: (MailTranslationEngine) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SettingsRow(
+            icon = Icons.Filled.Translate,
+            title = tr("settings.messages.translation"),
+            onClick = { menu = true },
+            trailing = { Text(selected.label, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        )
+        MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MailTranslationEngine.entries.forEach { engine ->
+                DropdownMenuItem(
+                    text = { Text(engine.label) },
+                    onClick = {
+                        menu = false
+                        onSelect(engine)
+                    },
+                )
+            }
+        }
+    }
+}
+
 // How received mail is shown and handled.
 @Composable
 internal fun SettingsMessagesPage(
     markAsReadAfter: Int,
     onMarkAsReadAfterChange: (Int) -> Unit,
+    mailTranslationEngine: MailTranslationEngine?,
+    onMailTranslationEngineChange: (MailTranslationEngine) -> Unit,
     conversationLayout: ConversationLayout,
     onToggleConversationLayout: () -> Unit,
     messageFontScale: Int,
@@ -1480,6 +1514,9 @@ internal fun SettingsMessagesPage(
                     }
                 }
             }
+        }
+        if (mailTranslationEngine != null) {
+            item { MailTranslationEngineRow(mailTranslationEngine, onMailTranslationEngineChange) }
         }
         if (conversationLayout == ConversationLayout.Chat) {
             item {

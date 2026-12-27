@@ -114,7 +114,11 @@ interface PlatformServices {
 
     fun tryOpenUrl(url: String): Boolean = runCatching { openUrl(url) }.isSuccess
 
+    /** The translator built into the app; null in builds without one. */
     val mailTranslator: MailTranslator? get() = null
+
+    /** Translates with the companion Meronpan app; null where it has no way in. */
+    val meronpanTranslator: MailTranslator? get() = null
 
     /** Null where the host has no contacts to read. */
     val deviceContacts: DeviceContacts? get() = null
