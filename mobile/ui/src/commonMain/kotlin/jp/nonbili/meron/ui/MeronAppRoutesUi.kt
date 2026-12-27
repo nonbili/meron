@@ -51,7 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -572,7 +571,7 @@ internal fun KanbanRouteContent(
                         )
                     }
                 },
-                snackbarHost = { SnackbarHost(snackbarHost) },
+                snackbarHost = { MeronSnackbarHost(snackbarHost) },
             ) { innerPadding ->
                 KanbanScreen(
                     // The board and its columns run on under the navigation bar.
@@ -825,7 +824,7 @@ internal fun MailRouteContent(
                 floatingActionButton = {
                     MailRouteFab(selectedAccountIsRss)
                 },
-                snackbarHost = { SnackbarHost(snackbarHost) },
+                snackbarHost = { MeronSnackbarHost(snackbarHost) },
             ) { innerPadding ->
                 Column(Modifier.fillMaxSize().padding(innerPadding.withoutBottom())) {
                     MailStatusBanners(selectedAccount)

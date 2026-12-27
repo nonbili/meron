@@ -44,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -145,7 +144,7 @@ internal fun CalendarRouteContent(
                 // The canvas shows through between the cards.
                 containerColor = MaterialTheme.colorScheme.background,
                 // Deleting an event offers an Undo here.
-                snackbarHost = { SnackbarHost(snackbarHost) },
+                snackbarHost = { MeronSnackbarHost(snackbarHost) },
                 topBar = {
                     TopAppBar(
                         colors = canvasAppBarColors(scrolled),

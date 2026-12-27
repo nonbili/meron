@@ -1,7 +1,6 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -103,7 +102,7 @@ internal fun ComposeRouteContent(
             onSchedule = if (canScheduleMail()) ({ choosingSendTime = true }) else null,
             onBack = ::closeCompose,
             sending = composeSendInFlight,
-            snackbarHost = { SnackbarHost(snackbarHost) },
+            snackbarHost = { MeronSnackbarHost(snackbarHost) },
         )
     }
 }
