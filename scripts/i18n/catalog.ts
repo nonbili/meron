@@ -143,6 +143,8 @@ function validateCatalogs(catalogs: Record<string, Catalog>) {
       if (typeof value !== 'string' || value.length === 0) {
         throw new Error(`${locale}.${key} must be a non-empty string`)
       }
+      // The apps show %% as is; androidEscape doubles % where Android resources need it.
+      if (value.includes('%%')) throw new Error(`${locale}.${key} must write a percent sign as a single %`)
       validateBalancedBraces(locale, key, value)
       const expected = enPlaceholders[key] ?? []
       const actual = placeholders(value)

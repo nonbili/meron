@@ -1795,7 +1795,7 @@
   "settings.appearance.textSize": "Szövegméret",
   "settings.appearance.textSizeHint": "Szöveg méretezése a teljes alkalmazásban.",
   "settings.appearance.textSizeSample": "Az üzenettörzsek ebben a méretben jelennek meg. Válasszon kényelmesen olvasható betűméretet.",
-  "settings.appearance.textSizeValue": "%1$d%%",
+  "settings.appearance.textSizeValue": "%1$d%",
   "settings.appearance.uiFont": "Felület betűkészlete",
   "settings.appearance.uiFontHint": "A teljes alkalmazásban használt betűkészlet.",
   "settings.backgroundSync": "Háttérszinkronizálás",
