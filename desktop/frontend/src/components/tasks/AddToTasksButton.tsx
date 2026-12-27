@@ -195,6 +195,8 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
         onClick={() => void press()}
         onContextMenu={(event) => {
           event.preventDefault()
+          // The conversation around it opens a menu of its own on right-click.
+          event.stopPropagation()
           void openMenu()
         }}
       >
@@ -214,6 +216,10 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
           overlay
           overlayClassName="fixed inset-0 z-[60]"
           className="fixed z-[61] max-h-[calc(100vh-1rem)] w-[310px] overflow-y-auto shadow-xl"
+          onContextMenu={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+          }}
         >
           <TaskOrReminderItems
             mail={{ title, account, threadId }}

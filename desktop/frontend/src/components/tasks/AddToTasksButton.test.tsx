@@ -301,3 +301,15 @@ it('asks only for a time once its conversation is behind another tab', async () 
   expect(view.queryByRole('button', { name: /^Tomorrow morning/ })).toBeNull()
   tasks$.reminderFor.set(null)
 })
+
+it('keeps a right-click from also opening the menu of the conversation around it', async () => {
+  let outer = 0
+  const view = render(
+    <div onContextMenu={() => outer++}>
+      <AddToTasksButton title="Follow up" account="account" threadId="thread" />
+    </div>,
+  )
+  fireEvent.contextMenu(await view.findByRole('button', { name: 'Add to Tasks' }))
+  fireEvent.contextMenu(await view.findByRole('button', { name: /^Tomorrow morning/ }))
+  expect(outer).toBe(0)
+})
