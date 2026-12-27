@@ -8,17 +8,19 @@ import { reminderPresets } from '../scheduled/presets'
 import { SendTimeDialog } from '../scheduled/SendTimeDialog'
 import { TaskListMenuItems } from './TaskListMenuItems'
 
-/** What mail's Tasks menu offers: the lists to add it to, and times to be
- *  reminded of it at. */
+/** What mail's Tasks menu offers: the lists to add it to, or to move its task
+ *  in `filedIn` to, and times to be reminded of it at. */
 export function TaskOrReminderItems({
   mail,
   lists,
+  filedIn,
   onPick,
   close,
   onReminded,
 }: {
   mail: MailToRemind
   lists: TaskList[]
+  filedIn?: string
   onPick: (listId: string) => void
   close: () => void
   onReminded?: () => void
@@ -27,11 +29,15 @@ export function TaskOrReminderItems({
   const selected = useValue(ui$.activeTaskList)
   return (
     <>
-      <div className="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold text-secondary">
-        {t('tasks.addFromMessage')}
-      </div>
-      <TaskListMenuItems lists={lists} selected={selected} onPick={onPick} />
-      <div className="my-1 border-t border-border" />
+      {lists.length > 0 && (
+        <>
+          <div className="px-2.5 pt-1.5 pb-1 text-[0.6875rem] font-semibold text-secondary">
+            {t(filedIn ? 'tasks.moveToList' : 'tasks.addFromMessage')}
+          </div>
+          <TaskListMenuItems lists={lists} selected={filedIn ?? selected} onPick={onPick} />
+          <div className="my-1 border-t border-border" />
+        </>
+      )}
       <TimePresetItems
         heading={t('tasks.remindMe')}
         presets={reminderPresets()}

@@ -1,6 +1,7 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -77,12 +78,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -480,6 +483,10 @@ internal fun ThreadBarActions(
         if (ui.printing) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp))
         // The actions pinned in Settings, in their order.
         pinnedActions.forEach { action ->
+            if (action == ConversationToolbarAction.Tasks) {
+                TasksBarButton(toolbar)
+                return@forEach
+            }
             IconButton(
                 onClick = { toolbar.run(action) },
                 enabled = action != ConversationToolbarAction.Print || (!ui.printing && thread != null),
@@ -504,10 +511,6 @@ internal fun ThreadBarActions(
                         Icon(action.icon, contentDescription = deleteLabel)
                     }
 
-                    ConversationToolbarAction.Tasks -> {
-                        TasksActionIcon(toolbar, tr(tasksActionLabelKey(toolbar)))
-                    }
-
                     ConversationToolbarAction.Mute -> {
                         Icon(muteActionIcon(thread), contentDescription = tr(muteActionLabelKey(thread)))
                     }
@@ -530,7 +533,7 @@ internal fun ThreadBarActions(
                     isRss = isRss,
                     deleteLabel = deleteLabel,
                     inMenu = ::inMenu,
-                    runToolbarAction = toolbar::run,
+                    runToolbarAction = toolbar::runFromMenu,
                     feed = feed,
                     filedIn = filedIn,
                     expandAllAction = expandAllAction,
@@ -1941,7 +1944,28 @@ private fun muteActionIcon(thread: ThreadSummary?): ImageVector = if (thread?.mu
 /** The tick's green, as on desktop. */
 private val TASK_DONE_TINT = Color(0xFF10B981)
 
-/** Tasks completes the conversation's open task, else adds it. */
+/** Tasks in the bar: a tap adds the conversation or completes its task, and a
+ *  long press, which an IconButton doesn't take, asks for a list or reminder. */
+@Composable
+private fun TasksBarButton(toolbar: ThreadToolbar) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = tr("tasks.addOrRemind"),
+                onLongClick = toolbar::openTasksMenu,
+                onClick = { toolbar.run(ConversationToolbarAction.Tasks) },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        TasksActionIcon(toolbar, tr(if (toolbar.taskOpen) "tasks.completeThreadTask" else "tasks.addFromMessage"))
+    }
+}
+
+/** Tasks in the ⋯ menu completes the conversation's open task, else asks how
+ *  to add it. */
 private fun tasksActionLabelKey(toolbar: ThreadToolbar): String = if (toolbar.taskOpen) "tasks.completeThreadTask" else ConversationToolbarAction.Tasks.labelKey
 
 /** Tasks' icon: lit while the conversation has an open task, as Star is while

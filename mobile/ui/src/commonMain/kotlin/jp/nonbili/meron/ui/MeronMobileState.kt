@@ -551,6 +551,9 @@ internal class MeronMobileState(
     var taskLists by mutableStateOf(emptyList<TaskListSummary>())
     var pendingTaskThread by mutableStateOf<ThreadSummary?>(null)
 
+    /** The open task [pendingTaskThread] already has, to move or make due. */
+    internal var pendingTask by mutableStateOf<TaskSummary?>(null)
+
     /** A thread is being filed in Tasks; a second tap meanwhile is dropped. */
     internal var filingMailToTasks = false
 

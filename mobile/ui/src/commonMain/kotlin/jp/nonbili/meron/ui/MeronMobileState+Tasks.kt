@@ -12,6 +12,7 @@ import jp.nonbili.meron.shared.TaskItemsParams
 import jp.nonbili.meron.shared.TaskListCreateParams
 import jp.nonbili.meron.shared.TaskListDeleteParams
 import jp.nonbili.meron.shared.TaskListRenameParams
+import jp.nonbili.meron.shared.TaskListSummary
 import jp.nonbili.meron.shared.TaskReorderParams
 import jp.nonbili.meron.shared.TaskRestoreParams
 import jp.nonbili.meron.shared.TaskSetDoneParams
@@ -127,7 +128,7 @@ internal suspend fun MeronMobileState.addTaskFromMessage(
     if (created != null) {
         status =
             if (remindAt > 0) {
-                trs("tasks.reminderSet", mapOf("time" to formatScheduledSendTime(remindAt, trs("calendar.today"), trs("scheduled.tomorrow"))))
+                reminderSetStatus(remindAt)
             } else {
                 trs("tasks.addedFromMessage")
             }
@@ -484,33 +485,87 @@ internal fun MeronMobileState.threadTaskJustDone(threadId: String?): Boolean = t
 /**
  * The conversation's Tasks button. A thread with an open task has it completed,
  * and a tick lights up for a moment; one whose task is done has that same task
- * opened again. Otherwise the user picks the list to file the thread in, or when
- * to be reminded of it. A task in a list this device can't change is only pointed out
+ * opened again. Otherwise the thread is filed in the selected list, or, from the
+ * ⋯ menu, which has no long press, [ask] has the user pick the list or when to
+ * be reminded. A task in a list this device can't change is only pointed out
  * while open, and a finished one there leaves the tap to file a new task.
  */
-internal suspend fun MeronMobileState.requestAddMailToTasks(thread: jp.nonbili.meron.shared.ThreadSummary) {
-    // Two taps both checking before either has created its task would both pass.
+internal suspend fun MeronMobileState.requestAddMailToTasks(
+    thread: jp.nonbili.meron.shared.ThreadSummary,
+    ask: Boolean = false,
+) = withThreadTask(thread) { current, defaultListId ->
+    if (current != null) {
+        val readOnly = taskLists.firstOrNull { it.id == current.listId }?.readOnly == true
+        if (readOnly && !current.done) {
+            status = trs("tasks.alreadyInTasks")
+            return@withThreadTask
+        }
+        if (!readOnly) {
+            toggleThreadTask(thread.id, current)
+            return@withThreadTask
+        }
+    }
+    // Mail can only be filed in a list this device may change.
+    val writable = taskLists.filterNot { it.readOnly }
+    val target =
+        writable.firstOrNull { it.id == activeTaskListId }
+            ?: writable.firstOrNull { it.id == defaultListId }
+            ?: writable.firstOrNull()
+            ?: return@withThreadTask
+    if (ask) {
+        pendingTask = null
+        pendingTaskThread = thread
+    } else {
+        addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = target.id)
+    }
+}
+
+/** A long press on the Tasks button: ask for the list, or when to be reminded,
+ *  whether or not the thread has a task yet. */
+internal suspend fun MeronMobileState.openMailTaskMenu(thread: jp.nonbili.meron.shared.ThreadSummary) =
+    withThreadTask(thread) { current, _ ->
+        if (taskLists.any { !it.readOnly }) {
+            pendingTask = current?.takeIf { !it.done }
+            pendingTaskThread = thread
+        }
+    }
+
+/** The lists the Tasks sheet offers: to file mail in, or to move its open
+ *  [task] to, which only works between lists kept on this device. */
+internal fun mailTaskLists(
+    lists: List<TaskListSummary>,
+    task: TaskSummary?,
+): List<TaskListSummary> {
+    val writable = lists.filterNot { it.readOnly }
+    if (task == null) return writable
+    val local = writable.filter { it.provider.isBlank() }
+    return local.takeIf { it.size > 1 && it.any { list -> list.id == task.listId } }.orEmpty()
+}
+
+/** Run a press of the Tasks button on the thread's task, with it and the lists
+ *  read afresh. */
+private suspend fun MeronMobileState.withThreadTask(
+    thread: jp.nonbili.meron.shared.ThreadSummary,
+    run: suspend (current: TaskSummary?, defaultListId: String) -> Unit,
+) {
+    filingMail {
+        // Not knowing whether the thread has a task, filing one could copy it.
+        val existing = onCore { requireCoreOk(it.threadTasks(TaskForThreadParams(thread.id))) } ?: return@filingMail
+        val current = threadToggleTask(parseTasksResponse(existing))
+        val response = onCore { requireCoreOk(it.taskLists()) } ?: return@filingMail
+        val parsed = parseTaskListsResponse(response)
+        taskLists = parsed.lists
+        run(current, parsed.defaultListId)
+    }
+}
+
+/** Run one change to a thread's task from its button or sheet at a time: two
+ *  both checking before either has created its task would both pass. */
+private suspend fun MeronMobileState.filingMail(change: suspend () -> Unit) {
     if (filingMailToTasks) return
     filingMailToTasks = true
     try {
-        // Not knowing whether the thread has a task, filing one could copy it.
-        val existing = onCore { requireCoreOk(it.threadTasks(TaskForThreadParams(thread.id))) } ?: return
-        val current = threadToggleTask(parseTasksResponse(existing))
-        val response = onCore { requireCoreOk(it.taskLists()) } ?: return
-        taskLists = parseTaskListsResponse(response).lists
-        if (current != null) {
-            val readOnly = taskLists.firstOrNull { it.id == current.listId }?.readOnly == true
-            if (readOnly && !current.done) {
-                status = trs("tasks.alreadyInTasks")
-                return
-            }
-            if (!readOnly) {
-                toggleThreadTask(thread.id, current)
-                return
-            }
-        }
-        // Mail can only be filed in a list this device may change.
-        if (taskLists.any { !it.readOnly }) pendingTaskThread = thread
+        change()
     } finally {
         filingMailToTasks = false
     }
@@ -540,23 +595,46 @@ private suspend fun MeronMobileState.toggleThreadTask(
     loadThreadTask(threadId)
 }
 
-internal suspend fun MeronMobileState.pickMailTaskList(listId: String) {
-    val thread = pendingTaskThread ?: return
-    pendingTaskThread = null
-    addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = listId)
-}
+internal suspend fun MeronMobileState.pickMailTaskList(listId: String) =
+    filingMail {
+        val thread = pendingTaskThread ?: return@filingMail
+        val task = pendingTask
+        pendingTaskThread = null
+        pendingTask = null
+        if (task == null) {
+            addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = listId)
+            return@filingMail
+        }
+        if (task.listId == listId) return@filingMail
+        onCore { requireCoreOk(it.updateTask(TaskUpdateParams(task.id, listId = listId))) } ?: return@filingMail
+        if (screen == Screen.Tasks) loadTasks()
+        if (selectedCoreThread?.id == thread.id) loadThreadTask(thread.id)
+    }
 
-/** Be reminded of [thread] at [at], in epoch seconds: by a task due then, in
+/** Be reminded of [thread] at [at], in epoch seconds: by its open task made due
+ *  then rather than copied, else by a new one, in
  *  the remembered list if this device may change it and it keeps a time of day,
  *  which Google Tasks doesn't. The core always has one of its own that does. */
 internal suspend fun MeronMobileState.remindOfMail(
     thread: jp.nonbili.meron.shared.ThreadSummary,
     at: Long,
-) {
+) = filingMail {
     val timed = taskLists.filterNot { it.readOnly || it.provider == "google" }
+    // Not knowing whether the thread has a task, filing one could copy it.
+    val existing = onCore { requireCoreOk(it.threadTasks(TaskForThreadParams(thread.id))) } ?: return@filingMail
+    val open = parseTasksResponse(existing).firstOrNull { task -> !task.done && timed.any { it.id == task.listId } }
+    if (open != null) {
+        onCore { requireCoreOk(it.updateTask(TaskUpdateParams(open.id, dueAt = at, dueHasTime = true))) } ?: return@filingMail
+        status = reminderSetStatus(at)
+        if (screen == Screen.Tasks) loadTasks()
+        if (selectedCoreThread?.id == thread.id) loadThreadTask(thread.id)
+        return@filingMail
+    }
     val list = timed.firstOrNull { it.id == activeTaskListId } ?: timed.firstOrNull()
     addTaskFromMessage(thread.subject, thread.accountId, thread.id, listId = list?.id.orEmpty(), remindAt = at)
 }
+
+private fun MeronMobileState.reminderSetStatus(at: Long): String = trs("tasks.reminderSet", mapOf("time" to formatScheduledSendTime(at, trs("calendar.today"), trs("scheduled.tomorrow"))))
 
 /** A quick time to be reminded at: its label's key, and epoch seconds. */
 internal data class ReminderPreset(

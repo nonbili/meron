@@ -138,6 +138,10 @@ internal class ThreadToolbarCallbacks(
     val onTags: (() -> Unit)?,
     /** Null when Tasks is switched off, which hides the action entirely. */
     val onAddToTasks: (() -> Unit)?,
+    /** The same from the ⋯ menu, which asks for the list or a reminder first. */
+    val onAskToTasks: (() -> Unit)? = null,
+    /** A long press on the button: the list to use, or when to be reminded. */
+    val onTasksMenu: (() -> Unit)? = null,
     /** The conversation has an open task: Tasks is lit, and completes it. */
     val taskOpen: Boolean = false,
     /** Its task was just completed from the button, which shows a tick. */
@@ -190,6 +194,15 @@ internal class ThreadToolbar(
             ConversationToolbarAction.Print,
             -> !isRss
         }
+
+    /** Run [action] from the ⋯ menu, where Tasks has no long press to ask with. */
+    fun runFromMenu(action: ConversationToolbarAction) {
+        if (action == ConversationToolbarAction.Tasks) callbacks.onAskToTasks?.invoke() else run(action)
+    }
+
+    fun openTasksMenu() {
+        callbacks.onTasksMenu?.invoke()
+    }
 
     fun run(action: ConversationToolbarAction) {
         when (action) {
@@ -621,6 +634,20 @@ internal fun MeronMobileState.threadToolbarCallbacks(
                         Unit
                     }
                 },
+        onAskToTasks =
+            selectedCoreThread?.let { thread ->
+                {
+                    scope.launch { requestAddMailToTasks(thread, ask = true) }
+                    Unit
+                }
+            },
+        onTasksMenu =
+            selectedCoreThread?.let { thread ->
+                {
+                    scope.launch { openMailTaskMenu(thread) }
+                    Unit
+                }
+            },
         taskOpen = threadTaskOpen(pageThread?.id),
         taskJustDone = threadTaskJustDone(pageThread?.id),
         loadPrintMessages = { loadThreadForPrinting() },
