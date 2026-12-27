@@ -58,7 +58,14 @@ internal class MeronpanTranslator(
                 requireNetworkForDownload(context, allowMeteredDownload)
                 onDownloading()
             }
-            val reply = service.request("translate", "text" to text, "targetLanguage" to targetLanguage, "sourceLanguage" to source)
+            val reply =
+                service.request(
+                    "translate",
+                    "text" to text,
+                    "targetLanguage" to targetLanguage,
+                    "sourceLanguage" to source,
+                    "allowMeteredDownload" to allowMeteredDownload,
+                )
             MailTranslation(reply.getString("text"), source)
         }
     }
@@ -98,7 +105,7 @@ internal class MeronpanTranslator(
 /** Runs [method] in Meronpan, stopping it there too when this coroutine is cancelled. */
 private suspend fun ITranslationService.request(
     method: String,
-    vararg params: Pair<String, String>,
+    vararg params: Pair<String, Any>,
 ): JSONObject {
     val requestId = UUID.randomUUID().toString()
     val payload = JSONObject(params.toMap()).put("requestId", requestId).toString()
@@ -122,6 +129,7 @@ private suspend fun ITranslationService.request(
 private fun meronpanFailure(problem: String): Exception =
     when (problem) {
         "offline" -> MailTranslationException(MailTranslationProblem.Offline)
+        "metered_download" -> MailTranslationException(MailTranslationProblem.MeteredDownload)
         "download_failed" -> MailTranslationException(MailTranslationProblem.DownloadFailed)
         "unknown_language" -> MailTranslationException(MailTranslationProblem.UnknownLanguage)
         "unsupported_language" -> MailTranslationException(MailTranslationProblem.UnsupportedLanguage)
