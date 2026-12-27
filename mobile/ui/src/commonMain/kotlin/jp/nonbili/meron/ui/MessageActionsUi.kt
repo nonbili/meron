@@ -157,10 +157,10 @@ internal fun MessageActionsMenu(
             Item(tr("chat.actions.editAsNewMessage"), Icons.Filled.EditNote) { onEditAsNew(message) }
         }
         Group(true) {
-            // The core supplies plain text for both plain-text and HTML email.
+            // The core supplies plain text for plain-text and HTML email and for feed items.
             // While a translation shows, the toggle under it switches back; here it
             // would sit beside "Show original" (the source) with the same label.
-            if (!isRss && translations != null && translation?.translatedBody == null && !message.bodyMissing && message.translatableText().isNotBlank()) {
+            if (translations != null && translation?.translatedBody == null && !message.bodyMissing && message.translatableText().isNotBlank()) {
                 val label =
                     when {
                         translation?.failed == true -> "chat.actions.translate"
