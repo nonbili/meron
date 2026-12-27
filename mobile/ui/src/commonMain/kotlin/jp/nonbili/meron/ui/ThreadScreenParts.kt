@@ -1184,6 +1184,11 @@ internal fun BoxScope.ThreadMessageList(
     val chat = LocalChatColors.current
     val services = LocalPlatformServices.current
     val traditional = conversationLayout == ConversationLayout.Traditional
+    val gutters =
+        remember(messages, accountEmail, traditional, isRss) {
+            // A feed's items all come from the feed.
+            if (traditional || isRss) emptyMap() else senderGutters(messages, accountEmail)
+        }
     val sidePadding = if (traditional) 8.dp else 12.dp
     val edgePadding = if (traditional) 8.dp else 16.dp
     // The last message scrolls clear of the reply card,
@@ -1272,6 +1277,7 @@ internal fun BoxScope.ThreadMessageList(
                     MessageBubble(
                         message = message,
                         outgoing = outgoing,
+                        senderGutter = gutters[message.id],
                         chat = chat,
                         preferHtml = preferHtml,
                         searchQuery = normalizedSearch,

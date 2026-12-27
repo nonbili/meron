@@ -29,6 +29,17 @@ export function useConversationMode(accountId?: string): ConversationMode {
   return resolveConversationMode(accounts, modeOverrides, accountId || activeThread?.account_id)
 }
 
+/** Whether the message is ours: on its way out, sent by the account, or from one
+ *  of the account's own addresses. */
+export function isOutgoingMessage(message: Message, account: Account | undefined): boolean {
+  const fromEmail = message.from_addr.trim().toLowerCase()
+  return (
+    !!message.send_status ||
+    message.outgoing === true ||
+    (!!account && accountIdentities(account).some((identity) => identity.email.trim().toLowerCase() === fromEmail))
+  )
+}
+
 /**
  * Everything both conversation layouts derive from a message: who sent it, which
  * body renderer applies, and the media split. MessageBubble (chat) and
@@ -48,10 +59,7 @@ export function useMessageView(message: Message) {
 
   const account: Account | undefined = accounts.find((acc) => acc.id === message.account_id)
   const fromEmail = message.from_addr.trim().toLowerCase()
-  const outgoing =
-    !!message.send_status ||
-    message.outgoing === true ||
-    (!!account && accountIdentities(account).some((identity) => identity.email.trim().toLowerCase() === fromEmail))
+  const outgoing = isOutgoingMessage(message, account)
   const isDraft = isDraftFolder(message.folder_id, message.account_id)
   const activeAccount = account ?? (activeThread ? accounts.find((acc) => acc.id === activeThread.account_id) : null)
   const isRSS = activeAccount?.provider === 'rss' || activeAccount?.auth_type === 'rss'

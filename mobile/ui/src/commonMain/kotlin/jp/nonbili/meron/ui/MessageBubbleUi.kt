@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -168,10 +169,31 @@ internal fun usesHtmlBody(
     searchQuery: String,
 ): Boolean = preferHtml && message.bodyHtml.isNotBlank() && searchQuery.isBlank()
 
+/** The room beside an incoming bubble where several people wrote. */
+@Composable
+private fun SenderGutterSlot(
+    message: MessageBody,
+    gutter: SenderGutter?,
+) {
+    if (gutter == null) return
+    Box(Modifier.width(36.dp)) {
+        if (gutter == SenderGutter.Avatar) {
+            SenderAvatar(
+                label = message.from.ifBlank { message.fromAddr },
+                enabled = LocalShowSenderImages.current,
+                size = 28.dp,
+                email = message.fromAddr,
+            )
+        }
+    }
+}
+
 @Composable
 internal fun MessageBubble(
     message: MessageBody,
     outgoing: Boolean,
+    // Set on incoming messages where several people wrote (see [senderGutters]).
+    senderGutter: SenderGutter?,
     chat: ChatColors,
     preferHtml: Boolean,
     searchQuery: String,
@@ -264,6 +286,7 @@ internal fun MessageBubble(
         Modifier.fillMaxWidth(),
         horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start,
     ) {
+        SenderGutterSlot(message, senderGutter)
         Column(
             Modifier
                 // Bubble width tracks the screen: ~85% of available width so it

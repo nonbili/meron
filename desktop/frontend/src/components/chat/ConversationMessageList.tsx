@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { scrollbarHitWidth } from '../../lib/nativeScrollbars'
+import { accounts$ } from '../../states/accounts'
 import { loadMoreMessages, messageRenderKey } from '../../states/mail'
 import { settings$ } from '../../states/settings'
 import { thread$ } from '../../states/thread'
@@ -17,7 +18,9 @@ import { FrostedBand } from './FrostedBand'
 import { LIST_TOP_PADDING_PX, PINNED_HEADER_GAP_PX, TOOLBAR_CLEARANCE_PX } from './conversationScroll'
 import { contextLinkUrl, formatDateDivider, mediaFilename, imageSource, messageSelection } from './messageHelpers'
 import { MESSAGE_PAGE_EVENT } from './messagePaging'
+import { senderGutters, type SenderGutter } from './senderGutters'
 import { ConversationScrollContext } from './useConversationScroll'
+import { isOutgoingMessage } from './useMessageView'
 
 const AUTO_LOAD_EARLIER_THRESHOLD_PX = 400
 
@@ -215,6 +218,22 @@ export function ConversationMessageList({
     setExpandOverrides(activeThreadId, (current) => ({ ...current, [messageId]: expanded }))
   }
 
+  // Chat layout only. A feed's items all come from the feed.
+  const accounts = useValue(accounts$)
+  const gutters = useMemo(() => {
+    const accountOf = (message: Message) => accounts.find((account) => account.id === message.account_id)
+    const isFeed = (message: Message) => {
+      const account = accountOf(message)
+      return account?.provider === 'rss' || account?.auth_type === 'rss'
+    }
+    if (traditional || messages.some(isFeed)) return new Map<string, SenderGutter>()
+    return senderGutters(
+      messages,
+      (message) => isOutgoingMessage(message, accountOf(message)),
+      (message, previous) => formatDateDivider(message.date) !== formatDateDivider(previous.date),
+    )
+  }, [accounts, messages, traditional])
+
   const loadEarlier = useCallback(() => {
     if (!viewActive || !messagesCursor || messagesLoadingMore || autoLoadInFlightRef.current) return
     const container = scrollRef.current
@@ -405,7 +424,11 @@ export function ConversationMessageList({
                       onToggleExpanded={() => setExpanded(message.id, !expanded)}
                     />
                   ) : (
-                    <MessageBubble message={message} galleryOffset={galleryOffsets.get(message.id) ?? 0} />
+                    <MessageBubble
+                      message={message}
+                      galleryOffset={galleryOffsets.get(message.id) ?? 0}
+                      senderGutter={gutters.get(message.id)}
+                    />
                   )}
                 </div>
               )
