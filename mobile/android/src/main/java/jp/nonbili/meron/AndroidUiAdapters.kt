@@ -216,9 +216,10 @@ class AndroidPlatformServices(
         fileName: String,
         mimeType: String,
     ): AttachmentOpenResult {
-        if (!isSafeAttachmentToOpen(fileName, mimeType)) return AttachmentOpenResult.Blocked
+        val type = resolvedOpenMimeType(fileName, mimeType, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+        if (!isSafeAttachmentToOpen(fileName, type)) return AttachmentOpenResult.Blocked
         val uri = writeBytesToAttachmentCache(activity, bytes, fileName)
-        val intent = openFileIntent(uri, mimeType)
+        val intent = openFileIntent(uri, type)
         return if (runCatching { activity.startActivity(intent) }.isSuccess) AttachmentOpenResult.Opened else AttachmentOpenResult.Unsupported
     }
 
@@ -366,6 +367,19 @@ internal fun createDocumentIntent(
         .addCategory(Intent.CATEGORY_OPENABLE)
         .setType(mimeType)
         .putExtra(Intent.EXTRA_TITLE, fileName.ifBlank { "meron-file" })
+
+/** The type to open a file as. Some senders label every file as generic binary,
+ *  which no viewer claims, so then the extension decides. */
+internal fun resolvedOpenMimeType(
+    fileName: String,
+    mimeType: String,
+    typeForExtension: (String) -> String?,
+): String {
+    val mime = mimeType.substringBefore(';').trim().lowercase()
+    if (mime.isNotEmpty() && mime != "application/octet-stream") return mimeType
+    val extension = fileName.substringAfterLast('.', "").lowercase()
+    return typeForExtension(extension) ?: "application/octet-stream"
+}
 
 internal fun isSafeAttachmentToOpen(
     fileName: String,
