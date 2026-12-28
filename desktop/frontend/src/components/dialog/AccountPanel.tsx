@@ -14,6 +14,7 @@ import {
   mailboxesAddable,
 } from '../../states/accounts'
 import { loadFolders } from '../../states/mailFolders'
+import { isMemberAccount } from '../../states/sharing'
 import type { Account } from '../../types'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { SettingRow, SettingsGroup } from './AccountSettingsRows'
@@ -23,6 +24,7 @@ import { AccountProfileGroup } from './AccountProfileGroup'
 import { useAccountAvatar } from './useAccountAvatar'
 import { RemoveImageBadge } from './RemoveImageBadge'
 import { AccountAliasesCard } from './AccountAliasesCard'
+import { AccountSharingGroup } from './AccountSharingGroup'
 import { AccountTogglesSection } from './AccountTogglesSection'
 import { AccountWallpaperCard } from './AccountWallpaperCard'
 import { AvatarCropDialog } from './AvatarCropDialog'
@@ -104,8 +106,12 @@ export function AccountPanel({ account }: { account: Account }) {
   // the server lets its users add them; its feeds and folders stay as kept,
   // and so does the mailbox its users sign in with (server/workers.go).
   const serverSignIn = onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
-  const mailboxEditable = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
-  const removable = mailboxEditable || !locked
+  const ownMailbox = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
+  // One shared with the user is its owner's to reconnect; one shared at all
+  // is left, or no longer shared, rather than removed.
+  const member = isMemberAccount(account)
+  const mailboxEditable = ownMailbox && !member
+  const removable = (mailboxEditable || !locked) && !account.shared
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const { avatarBusy, persistAvatarFile, persistAvatarUrl } = useAccountAvatar(account.id)
 
@@ -244,6 +250,7 @@ export function AccountPanel({ account }: { account: Account }) {
           )
         })()}
 
+      <AccountSharingGroup account={account} shareable={mailboxEditable} />
       <AccountProfileGroup account={account} isRSS={isRSS || isLocal} />
       <SettingsGroup title={t('settings.pages.appearance')}>
         <AccountWallpaperCard account={account} />
@@ -251,7 +258,7 @@ export function AccountPanel({ account }: { account: Account }) {
       <AccountTogglesSection account={account} isRSS={isRSS} isLocal={isLocal} />
       {!isRSS && !isLocal && <AccountEncryptionCard account={account} />}
       {!isRSS && !isLocal && !locked && <AccountProxyCard account={account} />}
-      {!isRSS && !isLocal && <AccountAliasesCard account={account} />}
+      {!isRSS && !isLocal && !member && <AccountAliasesCard account={account} />}
       {!isRSS && !isLocal && <AccountSignatureCard account={account} />}
       {isRSS && <OpmlGroup account={account.id} />}
 

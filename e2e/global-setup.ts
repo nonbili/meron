@@ -114,6 +114,7 @@ async function setUpServer(mail: MailServer) {
     MERON_SERVER_OIDC_CLIENT_SECRET: OIDC_CLIENT.secret,
     MERON_SERVER_MAILBOX_HOSTS: 'any',
     MERON_SERVER_ALLOW_PRIVATE_HOSTS: '1',
+    MERON_SERVER_SHARING: 'on',
     MERON_SERVER_IMAP: undefined,
     MERON_SERVER_SMTP: undefined,
   }))

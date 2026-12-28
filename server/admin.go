@@ -261,6 +261,10 @@ func (u *Users) removeUser(name string) (*User, string, error) {
 			return nil, "", err
 		}
 	}
+	// Out of the mailboxes shared with them; those they share go.
+	if err := u.leaveAll(user); err != nil {
+		return nil, "", err
+	}
 	if err := os.RemoveAll(profileDir(u.data, user.ID)); err != nil {
 		return nil, "", err
 	}
@@ -395,7 +399,7 @@ func listUsers(u *Users, stdout io.Writer) error {
 				}
 			}
 		}
-		lines = append(lines, fmt.Sprintf("%s\t%s\t%d mailboxes\tsince %s", name, user.ID, len(user.Accounts), user.Created.Format(time.DateOnly)))
+		lines = append(lines, fmt.Sprintf("%s\t%s\t%d mailboxes\tsince %s", name, user.ID, len(user.Accounts)+len(user.Shared), user.Created.Format(time.DateOnly)))
 	}
 	sort.Strings(lines)
 	for _, line := range lines {

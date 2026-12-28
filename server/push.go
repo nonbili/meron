@@ -754,6 +754,7 @@ func (s *Server) endBackground(user string) {
 // with background work off, it destroys what was kept for it.
 func (s *Server) enableBackground(keys *Keys) error {
 	s.background = newBackground(s.cfg.Data, keys)
+	s.background.shared = s.users.sharedSecret
 	s.pushes = newPushes(s.cfg.Data, keys)
 	s.pushes.changed = s.pushedBrowser
 	if s.cfg.Background && s.cfg.MaxWatchers == 0 {
@@ -888,10 +889,27 @@ func (s *Server) pollUncovered() {
 	}
 }
 
-// mailChanged is a watch's news of a change in the INBOX of user's account:
+// mailChanged is mailChangedFor of everyone in user's account, if it is a
+// shared one: only one of them has a watch of it (Watchers.sharedBy).
+func (s *Server) mailChanged(user, account string) {
+	for _, person := range s.everyoneIn(user, account) {
+		s.mailChangedFor(person, account)
+	}
+}
+
+// everyoneIn are the users whose account is user's too: all in a shared
+// mailbox, else user alone.
+func (s *Server) everyoneIn(user, account string) []string {
+	if people := s.users.sharedPeople(user, account); len(people) > 0 {
+		return people
+	}
+	return []string{user}
+}
+
+// mailChangedFor is a watch's news of a change in the INBOX of user's account:
 // their pages sync it, and for a user with devices to push to, so does a
 // worker, whose mail.newMessages is pushed (workerEvent).
-func (s *Server) mailChanged(user, account string) {
+func (s *Server) mailChangedFor(user, account string) {
 	line, _ := json.Marshal(map[string]any{
 		"event":  mailChangedEvent,
 		"detail": map[string]string{"account_id": account},
@@ -907,8 +925,10 @@ func (s *Server) mailChanged(user, account string) {
 // gateway restarting, a lost connection) is pushed, and a mailbox never
 // synced yet gets what the next arrivals are told apart from.
 func (s *Server) watchConnected(user, account string) {
-	if s.pushes.has(user) {
-		s.syncs.run(user+"\x00"+account, func() { s.backgroundSync(user, account) })
+	for _, user := range s.everyoneIn(user, account) {
+		if s.pushes.has(user) {
+			s.syncs.run(user+"\x00"+account, func() { s.backgroundSync(user, account) })
+		}
 	}
 }
 
@@ -991,6 +1011,7 @@ func inboxSyncEnded(event string, detail json.RawMessage) (string, bool) {
 // sync ending ends a background sync's wait, and new mail is pushed to the
 // user's devices.
 func (s *Server) workerEvent(user, event string, detail json.RawMessage) {
+	s.sharedEvent(user, event, detail)
 	if s.pushes == nil {
 		return
 	}

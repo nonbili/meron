@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -104,6 +105,10 @@ func (s *Server) accountCommand(w http.ResponseWriter, r *http.Request, session 
 		}
 		result, err = s.removeAccount(r.Context(), session, creds, request.ID)
 	default:
+		if sharedCommands[method] {
+			result, err = s.sharedCommand(r.Context(), session, creds, method, params)
+			break
+		}
 		result, err = s.oauthCommand(r, session, creds, method, params)
 	}
 	var refused *userError
@@ -144,6 +149,10 @@ func refusal(err error) error {
 		return &userError{"This is the mailbox you sign in with: sign in again to change its password."}
 	case errors.Is(err, errUnknownAccount):
 		return &userError{"No such account."}
+	case errors.Is(err, errOwnerOnly):
+		return &userError{"Only the owner of this shared mailbox can do that."}
+	case errors.Is(err, errStopSharingFirst):
+		return &userError{"This mailbox is shared: stop sharing it first."}
 	case errors.Is(err, errPrivateHost):
 		return &userError{"This server is on a private network, which this gateway doesn't connect to."}
 	}
@@ -175,6 +184,9 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 		if account.ID == mailAccount {
 			return nil, refusal(errSignInAccount)
 		}
+		if account.ofAnother() {
+			return nil, refusal(errOwnerOnly)
+		}
 		if mailboxIdentity(account.Email) != mailboxIdentity(email) {
 			return nil, &userError{"A reconnected mailbox keeps its address: add the other one instead."}
 		}
@@ -203,7 +215,7 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 			return nil, &userError{"Enter the mailbox's password."}
 		}
 	}
-	servers.Email = email
+	servers.Email, servers.Shared = email, nil
 	// With a password, whatever way it signed in before.
 	servers.Auth = ""
 	if err := s.checkMailbox(r, servers, password); err != nil {
@@ -227,6 +239,7 @@ func (s *Server) addPassword(r *http.Request, session *Session, creds *userCrede
 		return nil, refusal(err)
 	}
 	s.accountsChanged(session)
+	s.reconnected(session.User, have)
 	defer s.announceAccount(session.User, id)
 	if sender := strings.TrimSpace(request.SenderName); have == nil && sender != "" && sender != name {
 		ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
@@ -394,6 +407,9 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 	if id == "" {
 		return nil, refusal(errUnknownAccount)
 	}
+	if account, err := s.users.account(session.User, id); err == nil && account.ofAnother() {
+		return s.leaveShared(ctx, session, id)
+	}
 	key, err := creds.vaultKey()
 	if err != nil {
 		return nil, err
@@ -403,14 +419,18 @@ func (s *Server) removeAccount(ctx context.Context, session *Session, creds *use
 	}
 	s.accountsChanged(session)
 	defer s.announceAccount(session.User, id)
-	// The next worker removes its mail from the store: start it now, so
-	// that doesn't wait for the user's next request.
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	if _, err := s.pool.Call(ctx, session, "ping", nil); err != nil {
-		log.Printf("account.remove of %s: %v", shortUser(session.User), err)
-	}
+	s.dropStoredMail(ctx, session)
 	return map[string]bool{"ok": true}, nil
+}
+
+// reconnected has the others in the mailbox user reconnected, if it is a
+// shared one, sign in anew.
+func (s *Server) reconnected(user string, account *MailAccount) {
+	if account == nil || account.Shared == nil {
+		return
+	}
+	people := s.users.sharedPeople(user, account.ID)
+	s.sharedChanged(slices.DeleteFunc(people, func(other string) bool { return other == user }), account.ID)
 }
 
 // accountsChanged has the user's worker and watch take up their accounts as

@@ -14,6 +14,7 @@ import {
   showPickedThread,
 } from '../../states/compose'
 import { accounts$, isLocalAccountId, isSendableAccount, mailboxesAddable } from '../../states/accounts'
+import { isMemberAccount } from '../../states/sharing'
 import {
   clearBulkSelection,
   isWailsDesktopRuntime,
@@ -164,7 +165,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
       ? null
       : emptiableFolder(folders.find((folder) => folder.id === selectedFolder))
   // Any single mail or feed account (or local folders) can gain a folder.
-  const canCreateFolder = !isStarredView && selectedAccount !== 'unified' && !!activeAccount
+  const canCreateFolder =
+    !isStarredView && selectedAccount !== 'unified' && !!activeAccount && !isMemberAccount(activeAccount)
   // Opens the new folder, unless the view moved on while a slow server made
   // it: its id means nothing in another account, and the user went elsewhere.
   const createAndOpenFolder = async () => {

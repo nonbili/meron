@@ -1448,6 +1448,9 @@ pub struct Account {
     /// again. Set by `account.list`, for mail accounts.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub needs_reconnect: Option<bool>,
+    /// How it is shared with other users of a multi-user server, if it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shared: Option<super::SharedAccount>,
 }
 
 /// The answer to `account.list`.
@@ -1460,6 +1463,7 @@ pub struct AccountList {
 /// All accounts (mail, RSS and Local Folders) for `account.list`, in their
 /// sort order.
 pub fn list_account_records(conn: &Connection) -> Result<Vec<Account>> {
+    let shared = super::shared_accounts(conn)?;
     let mut stmt = conn.prepare(
         "SELECT a.id, a.engine, a.provider, a.email, a.display_name, a.avatar_url, a.config, a.prefs, a.sort_order, a.sender_name,
                 sra.account IS NOT NULL AS from_sync
@@ -1548,6 +1552,7 @@ pub fn list_account_records(conn: &Connection) -> Result<Vec<Account>> {
             cert_pin: None,
             smtp_cert_pin: None,
             needs_reconnect: None,
+            shared: shared.get(&id).copied(),
         };
         out.push(match engine.as_str() {
             "local" => Account {

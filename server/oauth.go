@@ -180,6 +180,9 @@ func (s *Server) beginOAuth(ctx context.Context, session *Session, provider, aut
 		if account.ID == mailAccount {
 			return nil, refusal(errSignInAccount)
 		}
+		if account.ofAnother() {
+			return nil, refusal(errOwnerOnly)
+		}
 		if loginHint == "" {
 			loginHint = account.Email
 		}
@@ -329,6 +332,7 @@ func (s *Server) completeOAuth(ctx context.Context, session *Session, creds *use
 		return nil, err
 	}
 	var id, name string
+	var reconnected *MailAccount
 	if at.account != "" {
 		have, err := s.users.account(session.User, at.account)
 		if err != nil {
@@ -343,6 +347,7 @@ func (s *Server) completeOAuth(ctx context.Context, session *Session, creds *use
 		if err != nil {
 			return nil, refusal(err)
 		}
+		reconnected = &have
 	} else {
 		name = strings.TrimSpace(displayName)
 		if name == "" || len(name) > 320 {
@@ -356,6 +361,7 @@ func (s *Server) completeOAuth(ctx context.Context, session *Session, creds *use
 		id = account.ID
 	}
 	s.accountsChanged(session)
+	s.reconnected(session.User, reconnected)
 	defer s.announceAccount(session.User, id)
 	sender := strings.TrimSpace(senderName)
 	if sender == "" {
@@ -476,6 +482,22 @@ func (s *Server) keepRenewed(session *Session, detail json.RawMessage, grant str
 	secret["renewed_at"], _ = json.Marshal(time.Now().UnixNano())
 	raw, err := json.Marshal(secret)
 	if err != nil {
+		return
+	}
+	// A shared mailbox's are with the mailbox. With another refresh token,
+	// the one the others' workers have may no longer do: they start anew.
+	replaced, err := s.users.renewShared(session.User, report.Account, raw, grant)
+	if !errors.Is(err, errNotShared) {
+		if err != nil {
+			log.Printf("shared mailbox %s: %v", report.Account, err)
+		}
+		if replaced {
+			for _, other := range s.users.sharedPeople(session.User, report.Account) {
+				if other != session.User {
+					s.pool.Stop(other)
+				}
+			}
+		}
 		return
 	}
 	if creds := vaultCredentials(session.Credentials); creds != nil {

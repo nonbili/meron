@@ -680,3 +680,112 @@ fn a_worker_needs_paths_of_its_profile() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// What running `requests` on someone else's mailbox answers, by request id.
+fn as_member(name: &str, permanent_delete: bool, requests: &[Value]) -> Vec<Value> {
+    let dir = std::env::temp_dir().join(format!("meron-worker-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut shared = provided("team", "Team");
+    shared["shared"] = json!({ "member": true, "permanent_delete": permanent_delete });
+    let mut own = provided("own", "Ada");
+    own["shared"] = json!({ "member": false, "permanent_delete": false });
+    let lines = run_worker(&dir, json!({ "accounts": [shared, own] }), requests);
+    let _ = std::fs::remove_dir_all(dir);
+    lines
+}
+
+fn error_of(lines: &[Value], id: u64) -> String {
+    let line = lines
+        .iter()
+        .find(|line| line["id"] == id)
+        .unwrap_or_else(|| panic!("request {id} answered"));
+    line["error"].to_string()
+}
+
+#[test]
+fn a_member_leaves_the_mailbox_itself_to_its_owner() {
+    let request = |id: u64, method: &str, params: Value| json!({ "id": id, "method": method, "params": params });
+    let folder =
+        |account: &str| json!({ "account_id": account, "folder_id": "Trash", "name": "Trash" });
+    let requests = [
+        request(1, "mail.folderCreate", folder("team")),
+        request(2, "mail.folderDelete", folder("team")),
+        request(3, "mail.folderRename", folder("team")),
+        request(4, "mail.emptyFolder", folder("team")),
+        request(
+            5,
+            "account.setAliases",
+            json!({ "id": "team", "aliases": [] }),
+        ),
+        request(
+            6,
+            "account.setSaveSentCopy",
+            json!({ "account_id": "team", "value": false }),
+        ),
+        // A mailbox named twice is not the user's own for one of the names.
+        request(
+            7,
+            "account.setAliases",
+            json!({ "id": "own", "account_id": "team", "aliases": [] }),
+        ),
+        // Naming none: it could be about any.
+        request(8, "mail.folderCreate", json!({})),
+        // Their own copy's settings, and their own mailbox.
+        request(
+            20,
+            "account.setColor",
+            json!({ "id": "team", "color": "#112233" }),
+        ),
+        request(
+            21,
+            "account.setMuted",
+            json!({ "id": "team", "enabled": true }),
+        ),
+        request(
+            22,
+            "account.setAliases",
+            json!({ "id": "own", "aliases": [] }),
+        ),
+        request(
+            23,
+            "account.setSaveSentCopy",
+            json!({ "id": "own", "value": false }),
+        ),
+        // No client says who is a member.
+        request(
+            30,
+            "app.prefsSet",
+            json!({ "key": "shared_accounts", "value": {} }),
+        ),
+        request(99, "account.list", json!({})),
+    ];
+    let lines = as_member("member", false, &requests);
+    for id in 1..=8 {
+        let error = error_of(&lines, id);
+        assert!(error.contains("Only the owner"), "request {id}: {error}");
+    }
+    for id in 20..=23 {
+        assert_eq!(error_of(&lines, id), "null", "request {id}");
+    }
+    assert!(error_of(&lines, 30).contains("not available"));
+    let accounts = listed(&lines);
+    let team = accounts
+        .iter()
+        .find(|account| account["id"] == "team")
+        .unwrap();
+    assert_eq!(
+        team["shared"],
+        json!({ "member": true, "permanent_delete": false })
+    );
+
+    // Emptying is the member's too where the owner says so: it fails on the
+    // server that isn't there, not on the check.
+    let lines = as_member("member-deletes", true, &requests[..4]);
+    assert!(error_of(&lines, 3).contains("Only the owner"));
+    let error = error_of(&lines, 4);
+    assert!(
+        error != "null" && !error.contains("Only the owner"),
+        "{error}"
+    );
+}

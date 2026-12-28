@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Server,
   SquarePen,
+  Users,
 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { ui$, type SetupMode } from '../../states/ui'
@@ -358,6 +359,9 @@ function AccountGroup({
             >
               <AccountNavAvatar account={account} displayName={displayName} />
               <span className="truncate">{displayName}</span>
+              {account.shared && (
+                <Users size={12} aria-label={t('sharing.title')} className="ml-auto shrink-0 text-secondary" />
+              )}
             </NavItem>
           )
         })

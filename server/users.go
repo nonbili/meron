@@ -169,7 +169,14 @@ type MailAccount struct {
 	// Auth is how it signs in: a password (empty), or through its
 	// provider's OAuth (authGmail, authOutlook), with tokens for secrets.
 	Auth string `json:"auth,omitempty"`
+	// Shared is set, in a user's list of accounts, on one that is shared
+	// (mailboxes.go); records don't keep it.
+	Shared *SharedAccount `json:"shared,omitempty"`
 }
+
+// ofAnother reports whether the mailbox is someone else's, shared with the
+// user whose list it is in.
+func (a MailAccount) ofAnother() bool { return a.Shared != nil && a.Shared.Member }
 
 // The ways other than a password a mailbox signs in, as the core names them.
 const (

@@ -29,6 +29,7 @@ mod prefs;
 mod read;
 mod rules;
 mod send;
+mod shared;
 mod sync;
 mod tasks;
 #[cfg(test)]
@@ -49,7 +50,7 @@ pub use folder_ops::{
 };
 pub use folders::{Folder, Folders, read as read_folders};
 pub use labels::{check_replace_tag, replace_tag, set_tags, tag_list};
-pub use manifest::{COMMANDS, Command, Remote, command};
+pub use manifest::{COMMANDS, Command, Members, Remote, command};
 pub use marks::{BeforeWrite, mark_read, mark_read_checked, mark_starred, mark_starred_checked};
 pub use params::*;
 pub use placement::{
@@ -138,6 +139,7 @@ pub async fn dispatch(
     command: &str,
     params: &Value,
 ) -> anyhow::Result<Value> {
+    shared::check(engine, command, params)?;
     match command {
         "account.list" => {
             parse::<NoParams>(command, params)?;

@@ -73,6 +73,8 @@ type Account struct {
 	// Whether its stored password or token is missing, so it has to sign in
 	// again. Set by `account.list`, for mail accounts.
 	NeedsReconnect *bool `json:"needs_reconnect,omitempty"`
+	// How it is shared with other users of a multi-user server, if it is.
+	Shared *SharedAccount `json:"shared,omitempty"`
 }
 
 // `account.autodiscover`: the servers an address suggests.
@@ -1628,6 +1630,14 @@ type SenderImage struct {
 	// Where it came from: `gravatar` or `favicon`, empty when none was
 	// found.
 	Kind string `json:"kind"`
+}
+
+// How a mailbox is shared, for the user whose store this is.
+type SharedAccount struct {
+	// Someone else's mailbox, not the user's own that they share.
+	Member bool `json:"member"`
+	// Whether its members may delete mail for good.
+	PermanentDelete bool `json:"permanent_delete"`
 }
 
 type SignatureMode string

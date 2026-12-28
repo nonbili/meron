@@ -8,6 +8,7 @@ import { Loader2, Minus, Pause, Plus, Rss, Search } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { clsx } from '../../lib/utils'
 import { accounts$ } from '../../states/accounts'
+import { isMemberAccount } from '../../states/sharing'
 import { openAddFeed } from '../../states/feeds'
 import { mail$ } from '../../states/mail'
 import { exportFolderAsEml } from '../../states/emlExport'
@@ -240,7 +241,8 @@ function KanbanColumnContent({
   }
   // The column shows the new folder, as picking it in the column's folder
   // picker would.
-  const canCreateFolder = !starredColumn && column.accountId !== 'unified' && !!columnAccount
+  const canCreateFolder =
+    !starredColumn && column.accountId !== 'unified' && !!columnAccount && !isMemberAccount(columnAccount)
   const newColumnFolder = async () => {
     const folder = await promptNewFolder(column.accountId)
     if (!folder || !switchKanbanColumnFolder(boardId, column, folder.id)) return

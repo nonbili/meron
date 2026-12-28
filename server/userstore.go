@@ -28,7 +28,10 @@ type User struct {
 	ID       string        `json:"id"`
 	Created  time.Time     `json:"created"`
 	Accounts []MailAccount `json:"accounts"`
-	Login    *LocalLogin   `json:"login,omitempty"`
+	// Shared are the IDs of the shared mailboxes the user may be in, their
+	// own and others': the mailboxes say whether they are (mailboxes.go).
+	Shared []string    `json:"shared,omitempty"`
+	Login  *LocalLogin `json:"login,omitempty"`
 	// OIDC is set for a user who signs in at a provider
 	// (MERON_SERVER_SIGNIN=oidc).
 	OIDC *OIDCLogin `json:"oidc,omitempty"`
@@ -63,6 +66,7 @@ func (u *Users) backgroundAllowed(user string, fallback bool) (bool, error) {
 //	                    hash of the address, so file names give no address away
 //	users/<id>/user.json the record, sealed with a key derived from the master
 //	                    key, since it holds the addresses
+//	mailboxes/<id>/mailbox.json a shared mailbox, sealed likewise (mailboxes.go)
 //
 // One gateway process owns the data folder; the lock orders its sign-ins.
 type Users struct {

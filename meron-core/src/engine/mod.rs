@@ -111,6 +111,9 @@ pub type RuleForwarding = Arc<
 pub struct Engine {
     pub accounts: Arc<Mutex<HashMap<String, imap::Creds>>>,
     pub db: Arc<std::sync::Mutex<rusqlite::Connection>>,
+    /// The mailboxes shared between users of a multi-user server: fixed for
+    /// as long as the engine runs.
+    pub shared: HashMap<String, store::SharedAccount>,
     scheduled_draft_cleanup: Mutex<()>,
     /// Accounts with a live IDLE task, to avoid spawning duplicates.
     /// Keyed by `account\nfolder` because IMAP IDLE watches one selected mailbox
@@ -546,7 +549,8 @@ impl Engine {
             }
             accounts.insert(id, creds);
         }
-        Ok(Self::from_parts(conn, accounts, host))
+        let shared = store::shared_accounts(&conn)?;
+        Ok(Self::from_parts(conn, accounts, shared, host))
     }
 
     /// An engine over a store that is not the app's: the local-folder archive.
@@ -554,17 +558,19 @@ impl Engine {
     /// can reach a server.
     pub fn for_archive(host: Box<dyn EngineHost>) -> anyhow::Result<Self> {
         let conn = host.open_db()?;
-        Ok(Self::from_parts(conn, HashMap::new(), host))
+        Ok(Self::from_parts(conn, HashMap::new(), HashMap::new(), host))
     }
 
     fn from_parts(
         conn: rusqlite::Connection,
         accounts: HashMap<String, imap::Creds>,
+        shared: HashMap<String, store::SharedAccount>,
         host: Box<dyn EngineHost>,
     ) -> Self {
         Self {
             accounts: Arc::new(Mutex::new(accounts)),
             db: Arc::new(std::sync::Mutex::new(conn)),
+            shared,
             scheduled_draft_cleanup: Mutex::new(()),
             watched: std::sync::Mutex::new(HashSet::new()),
             syncing: std::sync::Mutex::new(HashSet::new()),
@@ -604,6 +610,23 @@ impl Engine {
             google_tasks_operation: std::sync::Mutex::new(()),
             google_connecting: std::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Whether the user may delete `account`'s mail for good: always, but in a
+    /// mailbox someone else shares with them and lets nobody do that in.
+    pub fn deletes_for_good(&self, account: &str) -> bool {
+        self.shared
+            .get(account)
+            .is_none_or(|shared| shared.deletes_for_good())
+    }
+
+    /// Refuses taking mail out of `account`'s Trash where that is for good.
+    pub fn refuse_deleting_for_good(&self, account: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            self.deletes_for_good(account),
+            "Only the owner of this shared mailbox can delete mail for good"
+        );
+        Ok(())
     }
 
     /// Whether automatic checking is paused for an account (per its stored pref).

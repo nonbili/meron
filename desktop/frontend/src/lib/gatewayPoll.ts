@@ -53,39 +53,57 @@ type Locks = Pick<LockManager, 'request'>
  * tab syncs once it is shown again, so mail arriving at a tab left in the
  * background neither starts a worker nor keeps the session alive. The polls
  * go on as they were: they cover the accounts no watch does.
+ *
+ * Someone else's change in a shared mailbox names its folders too: each is
+ * synced on its own. Those come as fast as they work, so a change heard while
+ * this tab holds the lock has it sync once more on letting go.
  */
 export function watchGatewayMail(
   eventsOn: (name: string, listener: (detail: unknown) => void) => (() => void) | void,
-  sync: (accountId: string) => void,
+  sync: (accountId: string, folder?: string) => void,
   locks: Locks | null = safeLocks(),
   doc: PollDocument = document,
 ) {
-  const pending = new Set<string>()
-  const syncOnce = (accountId: string) => {
-    if (!locks) return sync(accountId)
+  const pending = new Map<string, () => void>()
+  // By lock held here: whether its folder changed again since the sync began.
+  const holding = new Map<string, boolean>()
+  const syncOnce = (accountId: string, folder?: string) => {
+    if (!locks) return sync(accountId, folder)
+    const name = `meron.gatewayMailChanged.${accountId}${folder ? `#${folder}` : ''}`
+    if (holding.has(name)) return void holding.set(name, true)
     void locks
-      .request(`meron.gatewayMailChanged.${accountId}`, { ifAvailable: true }, async (lock) => {
+      .request(name, { ifAvailable: true }, async (lock) => {
         if (!lock) return
-        sync(accountId)
-        // Held while the other tabs hear the same event, which reaches them
-        // all at once, and let go well before the gateway's next (it sends
-        // at most one per account every 2s).
-        await new Promise((resolve) => setTimeout(resolve, LOCK_HOLD_MS))
+        do {
+          holding.set(name, false)
+          sync(accountId, folder)
+          // Held while the other tabs hear the same event, which reaches them
+          // all at once, and let go well before the watch's next (it sends
+          // at most one per account every 2s).
+          await new Promise((resolve) => setTimeout(resolve, LOCK_HOLD_MS))
+        } while (holding.get(name))
+        holding.delete(name)
       })
-      .catch(() => sync(accountId))
+      .catch(() => {
+        holding.delete(name)
+        sync(accountId, folder)
+      })
   }
   const off = eventsOn(MAIL_CHANGED_EVENT, (detail) => {
-    const accountId = (detail as { account_id?: unknown } | null)?.account_id
-    if (typeof accountId !== 'string' || !accountId) return
-    if (doc.visibilityState !== 'visible') {
-      pending.add(accountId)
-      return
+    const { account_id: accountId, folders } = (detail ?? {}) as {
+      account_id?: unknown
+      folders?: unknown
     }
-    syncOnce(accountId)
+    if (typeof accountId !== 'string' || !accountId) return
+    const named = Array.isArray(folders) ? folders.filter((folder): folder is string => !!folder) : []
+    for (const folder of named.length ? named : [undefined]) {
+      if (doc.visibilityState === 'visible') syncOnce(accountId, folder)
+      else pending.set(`${accountId}#${folder ?? ''}`, () => syncOnce(accountId, folder))
+    }
   })
   const onVisibility = () => {
     if (doc.visibilityState !== 'visible') return
-    for (const accountId of pending) syncOnce(accountId)
+    for (const syncIt of pending.values()) syncIt()
     pending.clear()
   }
   doc.addEventListener('visibilitychange', onVisibility)

@@ -353,4 +353,6 @@ export type SystemCheck = {
   mailboxes_addable?: boolean
   /** On a Meron server: where its mailboxes may be (server/hosts.go). */
   mailbox_hosts?: 'configured' | 'any'
+  /** On a Meron server: whether its users may share mailboxes with each other. */
+  sharing?: boolean
 }

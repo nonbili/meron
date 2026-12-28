@@ -35,6 +35,7 @@ import {
   SETTINGS_DB_KEYS,
   WRITE_SESSION,
 } from './states/settings'
+import { offerInvitation } from './states/sharing'
 import { configurationRefresh } from './lib/configurationRefresh'
 import { applyUpdateStatus, loadUpdateStatus, runUpdateCheck } from './states/update'
 import { loadTranslationStatus } from './states/translation'
@@ -447,10 +448,10 @@ export function useAppEffects() {
     })
     const eventsOn = (window as any).runtime?.EventsOn
     const stopWatching = eventsOn
-      ? watchGatewayMail(eventsOn, (accountId) => {
+      ? watchGatewayMail(eventsOn, (accountId, folder) => {
           const account = accounts$.peek().find((a) => a.id === accountId)
           if (!account || account.paused) return
-          void invoke('mail.sync', { account_id: accountId }).catch(() => {})
+          void invoke('mail.sync', { account_id: accountId, ...(folder && { folder }) }).catch(() => {})
         })
       : () => {}
     return () => {
@@ -467,6 +468,8 @@ export function useAppEffects() {
     if (!onMeronServer()) return
     const eventsOn = (window as any).runtime?.EventsOn
     if (!eventsOn) return
+    // Joining adds a mailbox, which the watch below then reads.
+    void startup.current.then(offerInvitation)
     const stopAccounts = watchGatewayAccounts(eventsOn, (accountIds) => {
       void startup.current.then(() => reloadAccounts(accountIds))
     })

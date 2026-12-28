@@ -176,20 +176,23 @@ pub struct Trashed {
 }
 
 /// Delete messages on the server. Returns `None` for a permanent expunge
-/// (Drafts, or items already in Trash), or `Some` when moved to Trash.
+/// (Drafts, or items already in Trash), or `Some` when moved to Trash. Where
+/// the user may not delete for good, Trash is refused and Drafts, which may
+/// hold others' mail, goes to Trash.
 pub async fn delete_to_trash(
     engine: &Engine,
     account: &str,
     folder: &str,
     uids: &[u32],
 ) -> anyhow::Result<Option<Trashed>> {
+    let for_good = engine.deletes_for_good(account);
     engine
         .with_write_session(account, |session| {
             let folder = folder.to_string();
             let uids = uids.to_vec();
             Box::pin(async move {
                 let drafts = imap::find_drafts_folder(session).await?;
-                if drafts.as_deref() == Some(folder.as_str()) {
+                if for_good && drafts.as_deref() == Some(folder.as_str()) {
                     imap::expunge_uids(session, &folder, &uids).await?;
                     return anyhow::Ok(None);
                 }
@@ -197,6 +200,10 @@ pub async fn delete_to_trash(
                     .await?
                     .ok_or_else(|| anyhow::anyhow!("Trash folder not found for this account"))?;
                 if trash == folder {
+                    anyhow::ensure!(
+                        for_good,
+                        "Only the owner of this shared mailbox can delete mail for good"
+                    );
                     imap::expunge_uids(session, &folder, &uids).await?;
                     return anyhow::Ok(None);
                 }
@@ -335,7 +342,9 @@ pub fn store_refreshed_window(
     store::set_folder_state(conn, account, folder, validity, uid_next)
 }
 
-/// Move `uids` to `target` on the server and cache where they went.
+/// Move `uids` to `target` on the server and cache where they went. Not into
+/// Drafts for a user who may not delete the account's mail for good: a draft
+/// is, when it is sent, saved again or discarded.
 pub async fn move_within_account(
     engine: &Arc<Engine>,
     account: &str,
@@ -345,12 +354,22 @@ pub async fn move_within_account(
 ) -> anyhow::Result<MovedCopies> {
     let cached_ids = store::cached_message_ids(&engine.db.lock().unwrap(), account, folder, uids)?;
     let moved_ids = moved_message_ids(engine, account, folder, uids, cached_ids).await;
+    let for_good = engine.deletes_for_good(account);
     let uid_next_before = engine
         .with_write_session(account, |session| {
             let folder = folder.to_string();
             let target = target.to_string();
             let uids = uids.to_vec();
-            Box::pin(async move { imap::move_to_folder(session, &folder, &target, &uids).await })
+            Box::pin(async move {
+                if !for_good {
+                    let drafts = imap::find_drafts_folder(session).await?;
+                    anyhow::ensure!(
+                        drafts.as_deref() != Some(target.as_str()),
+                        "Only the owner of this shared mailbox can move mail to Drafts"
+                    );
+                }
+                imap::move_to_folder(session, &folder, &target, &uids).await
+            })
         })
         .await?;
     let copies = refresh_moved_copies(

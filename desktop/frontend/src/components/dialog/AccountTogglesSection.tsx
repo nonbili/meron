@@ -17,6 +17,7 @@ import { mail$ } from '../../states/mail'
 import { ensureAccountFolders, isNotifiableFolder, setFolderNotify } from '../../states/mailFolders'
 import { setRssRetention } from '../../states/feeds'
 import { settings$, setAccountSideNavHidden } from '../../states/settings'
+import { isMemberAccount } from '../../states/sharing'
 import type { Account } from '../../types'
 import { TextInput } from '../field/Field'
 import { FolderSwitcher } from '../menu/FolderSwitcher'
@@ -277,7 +278,7 @@ export function AccountTogglesSection({
           ]}
           onChange={(mode) => setAccountConversationHtml(account.id, mode === 'html')}
         />
-        {!isRSS && !isLocal && (
+        {!isRSS && !isLocal && !isMemberAccount(account) && (
           <ToggleRow
             icon={<Send size={15} />}
             title={t('settings.account.saveSentCopies')}

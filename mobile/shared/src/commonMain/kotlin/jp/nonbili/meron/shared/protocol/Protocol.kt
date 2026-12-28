@@ -118,6 +118,8 @@ data class Account(
      */
     @SerialName("needs_reconnect")
     val needsReconnect: Boolean? = null,
+    /** How it is shared with other users of a multi-user server, if it is. */
+    val shared: SharedAccount? = null,
 )
 
 /** `account.autodiscover`: the servers an address suggests. */
@@ -2283,6 +2285,16 @@ data class SenderImage(
      * found.
      */
     val kind: String = "",
+)
+
+/** How a mailbox is shared, for the user whose store this is. */
+@Serializable
+data class SharedAccount(
+    /** Someone else's mailbox, not the user's own that they share. */
+    val member: Boolean = false,
+    /** Whether its members may delete mail for good. */
+    @SerialName("permanent_delete")
+    val permanentDelete: Boolean = false,
 )
 
 @Serializable

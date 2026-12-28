@@ -302,6 +302,10 @@ async fn move_on_server(
 
     before_write()?;
     if target_account != account {
+        // Before anything is copied: out of Trash, the source goes for good.
+        if store::folder_role(&engine.db.lock().unwrap(), &account, &folder)? == "trash" {
+            engine.refuse_deleting_for_good(&account)?;
+        }
         return move_between_accounts(
             engine,
             &account,

@@ -266,6 +266,31 @@ machine itself, its LAN), for testing or a mail server of one's own beside the
 gateway. The configured servers are reached wherever they are. Proxies and
 aliases' own SMTP servers stay refused.
 
+### Shared mailboxes
+
+With `MERON_SERVER_SHARING=on`, users share mailboxes they added with each
+other (not the one they sign in with: its password is their sign-in). The
+owner makes a link in the mailbox's settings, `/join/<token>`, good for one
+person and seven days; whoever opens it signs in and confirms. Up to 5 people
+can be in a mailbox, its owner and unused links included.
+
+Each member's worker keeps its own copy of the mail, all of it, old mail
+included. What one does with it reaches the others' pages at once. Members
+read, sort, delete and send; the servers, the password, the folders, the
+mail rules and who is in it stay the owner's. What members delete goes to
+Trash, unless the owner lets them delete for good.
+
+Members are never given the password: no answer has it, and only their
+workers get it. To have it while the owner is away, the gateway keeps a shared
+mailbox's password or tokens under the master key alone, no longer in the
+owner's vault; it goes back there once the owner stops sharing. Removed
+members lose the mailbox at once, and the copy of its mail at their next
+worker's start.
+
+Turned off again, no one new can be let in, and those in a mailbox stay until
+its owner removes them. `deluser` ends the sharing of the mailboxes the user
+owned.
+
 ### Gmail and Outlook.com
 
 With `MERON_SERVER_MAILBOX_HOSTS=any`, a mailbox at Gmail or Outlook.com is
@@ -303,7 +328,8 @@ renewed one for the next worker; the mail watch signs in with it (XOAUTH2).
 | `MERON_SERVER_OIDC_ISSUER`, `MERON_SERVER_OIDC_CLIENT_ID`, `MERON_SERVER_OIDC_CLIENT_SECRET` | The provider users sign in at with `oidc`, and the gateway's client there; no secret for a public client. |
 | `MERON_SERVER_PUBLIC_URL` | The gateway's address as browsers reach it, without a path. Required with `oidc`. |
 | `MERON_SERVER_MAILBOX_HOSTS` | `configured` (default) or `any`: see [Mailboxes](#mailboxes). |
-| `MERON_SERVER_MAX_MAILBOXES` | Mailboxes a user may have, the one they sign in with among them. Default 20. Lowered, it takes none away. |
+| `MERON_SERVER_SHARING` | `on` lets users share mailboxes with each other: see [Shared mailboxes](#shared-mailboxes). Default `off`. Turning it on makes the data folder one that earlier releases refuse. |
+| `MERON_SERVER_MAX_MAILBOXES` | Mailboxes a user may have, the one they sign in with and those shared with them among them. Default 20. Lowered, it takes none away. |
 | `MERON_SERVER_ALLOW_PRIVATE_HOSTS` | `1` lets a server a user names be on a private network: loopback, LAN, link-local addresses. |
 | `MERON_SERVER_NAME` | What the apps call this server, `Studio mail` say, where a user doesn't name it themselves. Default: none, so they show its address. |
 | **Network** | |
@@ -349,6 +375,7 @@ secret only the user holds:
 | `sessions/`, `devices/` | Each browser's and device's session, with the password it signed in with, so a restart signs no one out | The master key and the session's token, which only the browser's cookie or the device holds |
 | `users/<id>/vault.json` | The passwords and OAuth tokens of the mailboxes the user added | The master key and the password the user signs in with; for `oidc` users, the master key alone |
 | `users/<id>/background.json` | A copy of the mailboxes' secrets, for push while no session is around: written as a device registers, and as the user signs in or changes mailboxes; destroyed once their last device is gone | The master key alone |
+| `mailboxes/<id>/mailbox.json` | A mailbox a user shares: its servers, its password or OAuth tokens, who is in it, and a hash of each invitation | The master key alone |
 
 Beside them, `format` holds the version of all this, in the clear. The gateway
 and the administrator's commands refuse a folder of a newer version than they
@@ -356,7 +383,7 @@ know, before they open anything in it: an older gateway would drop what it
 can't read. `testdata` has a folder of each version, which the tests open.
 
 So the disk alone, master key and all, opens no session, and no vault but
-those of `oidc` users. A user
+those of `oidc` users; it does open the mailboxes users share. A user
 who signs in with a mailbox loses the vault once that mailbox's password
 changes on the mail server, and the mailboxes they added ask to be
 reconnected. New users get a random id; users from before records existed

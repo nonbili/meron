@@ -5,6 +5,7 @@ import { folderIcon } from '../../lib/folderIcon'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import { accounts$, unifiedAccounts } from '../../states/accounts'
+import { isMemberAccount } from '../../states/sharing'
 import { mail$ } from '../../states/mail'
 import {
   deletableFolder,
@@ -155,7 +156,7 @@ export function FolderSwitcher({
   // A mail account's (or local folders', or feed) folders can be renamed here;
   // the unified view's fixed roles cannot.
   const account = useValue(accounts$).find((item) => item.id === accountId)
-  const canManage = !isUnified && !!account
+  const canManage = !isUnified && !!account && !isMemberAccount(account)
   const rss = !isUnified && isRssAccount(account, accountId)
   // Keep observing the shared cache: when it contains only the bootstrap Inbox,
   // ensureAccountFolders refreshes it in the background.

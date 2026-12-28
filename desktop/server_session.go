@@ -545,14 +545,15 @@ func (a *App) systemCheckOnServer(ctx context.Context, s *serverSession) (any, e
 			}
 		}
 	}
-	// What its own page can't do, this app can: add mailboxes, where the
-	// server lets its users, and sign in to Gmail and Outlook.com, where
-	// they may be on any server (server_oauth.go).
+	// What its own page can't do, this app can: add mailboxes and share
+	// them, where the server lets its users, and sign in to Gmail and
+	// Outlook.com, where they may be on any server (server_oauth.go).
 	takes := func(command string) bool {
 		ok, _ := s.serverTakes(command)
 		return ok
 	}
 	merged["mailboxes_addable"] = takes("account.addPassword")
+	merged["sharing"] = takes("shared.share")
 	merged["gmail_oauth_configured"] = takes("oauth.gmailBegin")
 	merged["outlook_oauth_configured"] = takes("oauth.outlookBegin")
 	// Where mailboxes are on the server's own mail servers only, it adds

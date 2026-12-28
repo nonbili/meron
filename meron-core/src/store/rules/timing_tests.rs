@@ -958,3 +958,40 @@ fn scheduled_actions_preserve_existing_automatic_work() {
     stop_rule(&conn, "timed").unwrap();
     assert_eq!(pending_rule_actions(&conn, "a", "INBOX").unwrap().len(), 2);
 }
+
+#[test]
+fn rules_leave_a_mailbox_someone_else_shares_alone() {
+    let conn = db();
+    set_rules(
+        &conn,
+        vec![
+            Rule {
+                id: "now".into(),
+                star: true,
+                ..Default::default()
+            },
+            rule(RuleTrigger::Arrival, 60),
+        ],
+    )
+    .unwrap();
+    let share = |member| {
+        let shared = crate::store::SharedAccount {
+            member,
+            permanent_delete: true,
+        };
+        crate::store::set_shared_accounts(&conn, &[("a".to_string(), shared)].into()).unwrap();
+    };
+    share(true);
+    mail(&conn, 1, false, 100);
+    apply_rules(&conn, "a", "INBOX", 7, &[1]).unwrap();
+    let later = crate::store::now_unix() + 3600;
+    assert!(due(&conn, later).is_empty());
+    assert!(!has_arrival_rules(&conn, "a", "INBOX").unwrap());
+    assert_eq!(next_rule_due(&conn, "a", "INBOX", later).unwrap(), None);
+
+    // The owner's own copy is where they run.
+    share(false);
+    mail(&conn, 2, false, 100);
+    apply_rules(&conn, "a", "INBOX", 7, &[2]).unwrap();
+    assert!(!due(&conn, later).is_empty());
+}

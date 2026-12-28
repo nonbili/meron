@@ -63,12 +63,10 @@ pub(super) fn finish_sent_then<F: std::future::Future<Output = ()> + Send + 'sta
                 if copy.observed
                     || (copy.worth_awaiting() && await_sent_copy(&engine, &account, &copy).await)
                 {
-                    emit(
-                        &out,
-                        "mail.sentCopyCached",
-                        sent_copy_cached_detail(&account),
-                    )
-                    .await;
+                    let mut detail = sent_copy_cached_detail(&account);
+                    // For a server, whose other users of the mailbox sync it.
+                    detail["sent_folder"] = json!(copy.folder);
+                    emit(&out, "mail.sentCopyCached", detail).await;
                 }
             }
             Err(err) => {

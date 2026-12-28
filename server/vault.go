@@ -160,7 +160,7 @@ func (u *Users) accountsOf(user string) ([]MailAccount, error) {
 	if err != nil {
 		return nil, err
 	}
-	return record.Accounts, nil
+	return u.allAccounts(record)
 }
 
 // addAccount gives user another mailbox, its secret kept in their vault,
@@ -173,14 +173,8 @@ func (u *Users) addAccount(user string, key []byte, account MailAccount, secret 
 	if err != nil {
 		return MailAccount{}, err
 	}
-	for _, have := range record.Accounts {
-		if mailboxIdentity(have.Email) == mailboxIdentity(account.Email) {
-			return MailAccount{}, errDuplicateMailbox
-		}
-	}
-	// Those over a limit lowered since stay; only another is refused.
-	if len(record.Accounts) >= u.maxMailboxes {
-		return MailAccount{}, errTooManyMailboxes
+	if err := u.roomFor(record, account.Email); err != nil {
+		return MailAccount{}, err
 	}
 	random := make([]byte, 6)
 	if _, err := rand.Read(random); err != nil {
@@ -215,20 +209,37 @@ func (u *Users) reconnectAccount(user string, key []byte, id string, secret json
 	}
 	i := slices.IndexFunc(record.Accounts, func(account MailAccount) bool { return account.ID == id })
 	if i < 0 {
-		return errUnknownAccount
+		// Shared, it is in a record of its own.
+		box, err := u.ownMailbox(user, id)
+		if errors.Is(err, errNotShared) {
+			return errUnknownAccount
+		}
+		if err != nil {
+			return err
+		}
+		if err := box.sealSecret(u.keys, secret); err != nil {
+			return err
+		}
+		box.Account.moveTo(servers)
+		return u.saveMailbox(box)
 	}
 	if err := u.setSecret(user, key, id, secret); err != nil {
 		return err
 	}
-	if servers == nil {
+	if !record.Accounts[i].moveTo(servers) {
 		return nil
 	}
-	account := &record.Accounts[i]
-	if account.IMAP == servers.IMAP && account.SMTP == servers.SMTP && account.Username == servers.Username && account.Auth == servers.Auth {
-		return nil
-	}
-	account.IMAP, account.SMTP, account.Username, account.Auth = servers.IMAP, servers.SMTP, servers.Username, servers.Auth
 	return u.save(record)
+}
+
+// moveTo gives the account the servers of another, and its way to sign in
+// there, unless that is nil; it reports whether that changed any.
+func (a *MailAccount) moveTo(servers *MailAccount) bool {
+	if servers == nil || (a.IMAP == servers.IMAP && a.SMTP == servers.SMTP && a.Username == servers.Username && a.Auth == servers.Auth) {
+		return false
+	}
+	a.IMAP, a.SMTP, a.Username, a.Auth = servers.IMAP, servers.SMTP, servers.Username, servers.Auth
+	return true
 }
 
 // removeAccount takes one of user's added mailboxes away, with its secret.
@@ -245,6 +256,10 @@ func (u *Users) removeAccount(user string, key []byte, id string) error {
 	}
 	kept := slices.DeleteFunc(slices.Clone(record.Accounts), func(account MailAccount) bool { return account.ID == id })
 	if len(kept) == len(record.Accounts) {
+		if box, err := u.loadMailbox(id); err == nil && box.Owner == user {
+			// It would go for everyone in it, unasked.
+			return errStopSharingFirst
+		}
 		return errUnknownAccount
 	}
 	record.Accounts = kept
@@ -404,6 +419,10 @@ func (c *userCredentials) vaultKey() ([]byte, error) {
 func (c *userCredentials) Secrets(_ context.Context, account string) (json.RawMessage, error) {
 	if account == mailAccount {
 		return sessionPassword(c.password).Secrets(context.Background(), account)
+	}
+	// A shared mailbox's is with the mailbox, not in anyone's vault.
+	if secret, err := c.users.sharedSecret(c.user, account); !errors.Is(err, errNotShared) {
+		return secret, err
 	}
 	key, err := c.vaultKey()
 	if err != nil {

@@ -46,7 +46,7 @@ func newFakeMeronServer(t *testing.T) *fakeMeronServer {
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"server": "meron", "api": 1, "name": "Studio mail", "sign_in": "local", "mailbox_hosts": "any",
-			"commands": []string{"mail.threadList", "system.check", "composer.attachmentDigest", "account.addPassword",
+			"commands": []string{"mail.threadList", "system.check", "composer.attachmentDigest", "account.addPassword", "shared.share",
 				"oauth.gmailBegin", "oauth.completeRedirect", "oauth.cancelRedirect"},
 		})
 	})

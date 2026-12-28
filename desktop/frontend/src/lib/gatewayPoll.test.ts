@@ -127,10 +127,16 @@ describe('watchGatewayMail', () => {
       },
     } as any
     jest.useFakeTimers()
-    const stop = watchGatewayMail(eventsOn, (id) => synced.push(id), locks, fakeDocument('visible') as any)
-    const fire = listeners.get(MAIL_CHANGED_EVENT)!
+    const tab = () => {
+      const stop = watchGatewayMail(eventsOn, (id) => synced.push(id), locks, fakeDocument('visible') as any)
+      return { stop, hear: listeners.get(MAIL_CHANGED_EVENT)! }
+    }
+    const [first, second] = [tab(), tab()]
+    const fire = (detail: unknown) => {
+      first.hear(detail)
+      second.hear(detail)
+    }
     // Two tabs hearing the same event: the second finds the lock held.
-    fire({ account_id: 'mail' })
     fire({ account_id: 'mail' })
     fire({ account_id: '' })
     fire(null)
@@ -142,9 +148,45 @@ describe('watchGatewayMail', () => {
     fire({ account_id: 'mail' })
     await Promise.resolve()
     expect(synced).toEqual(['mail', 'mail'])
-    stop()
+    first.stop()
+    second.stop()
     expect(listeners.has(MAIL_CHANGED_EVENT)).toBe(false)
     jest.useRealTimers()
+  })
+
+  test('syncs each folder someone changed, and once more when it changed meanwhile', async () => {
+    const synced: (string | undefined)[] = []
+    const held = new Set<string>()
+    const locks = {
+      request: async (name: string, _options: unknown, callback: (lock: unknown) => Promise<void>) => {
+        if (held.has(name)) return callback(null)
+        held.add(name)
+        await callback({ name })
+        held.delete(name)
+      },
+    } as any
+    const stop = watchGatewayMail(eventsOn, (_, folder) => synced.push(folder), locks, fakeDocument('visible') as any)
+    const fire = listeners.get(MAIL_CHANGED_EVENT)!
+    const settle = async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve()
+    }
+    fire({ account_id: 'mail', folders: ['INBOX', 'Archive'] })
+    // The inbox's own watch is another lock.
+    fire({ account_id: 'mail' })
+    await settle()
+    expect(synced).toEqual(['INBOX', 'Archive', undefined])
+    fire({ account_id: 'mail', folders: ['INBOX'] })
+    fire({ account_id: 'mail', folders: ['INBOX'] })
+    await settle()
+    expect(synced).toHaveLength(3)
+    jest.advanceTimersByTime(1_000)
+    await settle()
+    expect(synced).toEqual(['INBOX', 'Archive', undefined, 'INBOX'])
+    jest.advanceTimersByTime(1_000)
+    await settle()
+    expect(synced).toHaveLength(4)
+    expect(held.size).toBe(0)
+    stop()
   })
 
   test('syncs without Web Locks', () => {

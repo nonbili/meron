@@ -56,6 +56,11 @@ func (s *Server) serverInfo() serverInfo {
 		maps.Copy(commands, anyHostCommands)
 		maps.Copy(commands, oauthCommands)
 	}
+	for method := range sharedCommands {
+		if s.cfg.Sharing || !startsSharing[method] {
+			commands[method] = true
+		}
+	}
 	for method := range composerAnswers {
 		commands[method] = true
 	}

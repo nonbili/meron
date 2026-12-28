@@ -26,10 +26,14 @@ import (
 //     record: an older gateway would lose it. Only a gateway they sign in to
 //     (MERON_SERVER_SIGNIN=oidc) makes a folder one of these, so the others
 //     can still go back to an earlier release.
+//   - 3: shared mailboxes, in records of their own (mailboxes.go): an older
+//     gateway would lose which ones a user is in. Only a gateway with sharing
+//     on (MERON_SERVER_SHARING) makes a folder one of these.
 const (
-	dataFormat = 2
-	baseFormat = 1
-	oidcFormat = 2
+	dataFormat    = 3
+	baseFormat    = 1
+	oidcFormat    = 2
+	sharingFormat = 3
 )
 
 func formatPath(data string) string { return filepath.Join(data, "format") }
@@ -38,21 +42,28 @@ func formatPath(data string) string { return filepath.Join(data, "format") }
 // drop, as unreadable, what it doesn't know. It reports whether the folder
 // says its format; one from before the file was kept is of format 1.
 func checkFormat(data string) (bool, error) {
+	format, err := readFormat(data)
+	return format != 0, err
+}
+
+// readFormat is the format the folder says it is of, checked as checkFormat
+// does; 0 if it says none.
+func readFormat(data string) (int, error) {
 	raw, err := os.ReadFile(formatPath(data))
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return 0, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("data format: %w", err)
+		return 0, fmt.Errorf("data format: %w", err)
 	}
 	format, err := strconv.Atoi(strings.TrimSpace(string(raw)))
 	if err != nil || format < 1 {
-		return false, fmt.Errorf("data format: %s doesn't hold a version", formatPath(data))
+		return 0, fmt.Errorf("data format: %s doesn't hold a version", formatPath(data))
 	}
 	if format > dataFormat {
-		return false, fmt.Errorf("%s was written by a newer meron-server (format %d, this one knows up to %d): run that version, or restore a backup from before the upgrade", data, format, dataFormat)
+		return 0, fmt.Errorf("%s was written by a newer meron-server (format %d, this one knows up to %d): run that version, or restore a backup from before the upgrade", data, format, dataFormat)
 	}
-	return true, nil
+	return format, nil
 }
 
 // openFormat checks the data folder's format before anything in it is
@@ -68,11 +79,22 @@ func openFormat(data string) error {
 // openFormatFor is openFormat for a gateway run as cfg says, which may need
 // a newer format than the folder's.
 func openFormatFor(cfg Config) error {
-	if err := openFormat(cfg.Data); err != nil || cfg.SignIn != signInOIDC {
+	if err := openFormat(cfg.Data); err != nil {
 		return err
 	}
-	// Known by now, and oidcFormat the newest there is.
-	return writeFormat(cfg.Data, oidcFormat)
+	needed := baseFormat
+	if cfg.SignIn == signInOIDC {
+		needed = oidcFormat
+	}
+	if cfg.Sharing {
+		needed = sharingFormat
+	}
+	format, err := readFormat(cfg.Data)
+	if err != nil || format >= needed {
+		// Never back to an older one: what the newer one was for may be there.
+		return err
+	}
+	return writeFormat(cfg.Data, needed)
 }
 
 func writeFormat(data string, format int) error {

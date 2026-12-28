@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 )
 
@@ -38,6 +39,9 @@ type Background struct {
 	data string
 	keys *Keys
 	mu   sync.Mutex
+	// shared gives the secret of a shared mailbox user is in, which is kept
+	// with the mailbox and not here (mailboxes.go); errNotShared for others.
+	shared func(user, account string) (json.RawMessage, error)
 }
 
 func newBackground(data string, keys *Keys) *Background {
@@ -173,6 +177,7 @@ func (b *Background) refresh(ctx context.Context, user string, accounts []MailAc
 	// Asked outside the lock: the first ask of a session derives its vault
 	// key, which is slow on purpose.
 	given := map[string]json.RawMessage{}
+	accounts = slices.DeleteFunc(slices.Clone(accounts), func(account MailAccount) bool { return account.Shared != nil })
 	for _, account := range accounts {
 		secret, err := creds.Secrets(ctx, account.ID)
 		if errors.Is(err, errNoSecret) {
@@ -320,6 +325,13 @@ type backgroundCredentials struct {
 }
 
 func (c backgroundCredentials) Secrets(_ context.Context, account string) (json.RawMessage, error) {
+	// With none kept, no work goes on for the user, on a shared mailbox
+	// either.
+	if c.b.shared != nil && c.b.has(c.user) {
+		if secret, err := c.b.shared(c.user, account); !errors.Is(err, errNotShared) {
+			return secret, err
+		}
+	}
 	return c.b.secret(c.user, account)
 }
 

@@ -101,6 +101,7 @@ var gatewayAnswers = map[string]func(cfg Config) any{
 			"accounts_locked":          true,
 			"mailboxes_addable":        true,
 			"mailbox_hosts":            cfg.MailboxHosts,
+			"sharing":                  cfg.Sharing,
 		}
 	},
 }
@@ -155,6 +156,8 @@ type Server struct {
 	// for it; lifecycles order each user's background work's changes.
 	syncEnds   waits
 	lifecycles [64]sync.Mutex
+	// news is what the others in shared mailboxes are about to be told.
+	news othersNews
 }
 
 func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events *Hub) *Server {
@@ -190,6 +193,7 @@ func newServer(cfg Config, sessions *Sessions, users *Users, pool *Pool, events 
 	srv.watchers.accessToken = srv.accessToken
 	pool.onSecrets = srv.keepRenewed
 	pool.latest = srv.latestSecret
+	pool.onEvent = srv.sharedEvent
 	srv.watchers.rejected = srv.passwordRefused
 	srv.watchers.changed = srv.mailChanged
 	return srv
@@ -265,6 +269,7 @@ func (s *Server) routes() http.Handler {
 		mux.HandleFunc("GET "+oidcStartPath, s.oidcStart)
 		mux.HandleFunc("GET "+oidcCallbackPath, s.oidcCallback)
 	}
+	mux.HandleFunc("GET "+joinPath+"{token}", s.joinPage)
 	mux.HandleFunc("POST /sign-out", s.signOut)
 	mux.HandleFunc("GET /api/info", s.info)
 	mux.HandleFunc("POST /api/sign-in", s.deviceSignIn)
@@ -632,7 +637,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	if len(request.Params) == 0 {
 		request.Params = json.RawMessage("{}")
 	}
-	if accountCommands[request.Method] || (s.cfg.MailboxHosts == mailboxHostsAny && oauthCommands[request.Method]) {
+	if accountCommands[request.Method] || sharedCommands[request.Method] || (s.cfg.MailboxHosts == mailboxHostsAny && oauthCommands[request.Method]) {
 		s.accountCommand(w, r, session, request.Method, request.Params)
 		return
 	}
@@ -700,6 +705,10 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	// Handed over, not kept: the worker call drops it once sent.
 	params := request.Params
 	request.Params = nil
+	var asked json.RawMessage
+	if changesMail[request.Method] {
+		asked = params
+	}
 	var pref prefWrite
 	if request.Method == "app.prefsSet" {
 		_ = json.Unmarshal(params, &pref)
@@ -715,6 +724,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 				s.announcePref(session.User, written, pref.Session)
 			}
 		}
+		s.tellOthers(session.User, request.Method, asked, result)
 		writeJSON(w, http.StatusOK, map[string]json.RawMessage{"result": result})
 	case errors.As(err, &coreErr):
 		apiError(w, http.StatusUnprocessableEntity, coreErr.Message)
@@ -882,6 +892,9 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "signed out", http.StatusUnauthorized)
 		}
+		return
+	}
+	if s.openedInvitation(w, r) {
 		return
 	}
 	if s.cfg.Static == "" {

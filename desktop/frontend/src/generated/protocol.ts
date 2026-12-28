@@ -83,6 +83,8 @@ export type Account = {
    * again. Set by `account.list`, for mail accounts.
    */
   needs_reconnect?: boolean
+  /** How it is shared with other users of a multi-user server, if it is. */
+  shared?: SharedAccount
 }
 
 /** `account.autodiscover`: the servers an address suggests. */
@@ -1858,6 +1860,14 @@ export type SenderImage = {
    * found.
    */
   kind: string
+}
+
+/** How a mailbox is shared, for the user whose store this is. */
+export type SharedAccount = {
+  /** Someone else's mailbox, not the user's own that they share. */
+  member: boolean
+  /** Whether its members may delete mail for good. */
+  permanent_delete: boolean
 }
 
 export type SignatureMode = 'global' | 'none' | 'custom'

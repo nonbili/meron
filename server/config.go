@@ -114,6 +114,10 @@ type Config struct {
 	// MaxMailboxes bounds how many mailboxes a user may have, the one they
 	// sign in with among them.
 	MaxMailboxes int
+	// Sharing lets users share mailboxes they added with other users
+	// (mailboxes.go). Off, none can be shared or joined; those that are
+	// stay so.
+	Sharing bool
 	// AllowPrivateHosts lets a mailbox a user adds be on a private network
 	// (the machine itself, its LAN): for testing, or a mail server of one's
 	// own beside the gateway. Off, the gateway connects to none for a user.
@@ -193,6 +197,13 @@ func configFromEnv(getenv func(string) string) (Config, error) {
 	case "off":
 	default:
 		return cfg, fmt.Errorf("MERON_SERVER_BACKGROUND: %q, want on or off", getenv("MERON_SERVER_BACKGROUND"))
+	}
+	switch getenv("MERON_SERVER_SHARING") {
+	case "", "off":
+	case "on":
+		cfg.Sharing = true
+	default:
+		return cfg, fmt.Errorf("MERON_SERVER_SHARING: %q, want on or off", getenv("MERON_SERVER_SHARING"))
 	}
 	if cfg.PushContact != "" && !strings.HasPrefix(cfg.PushContact, "mailto:") && !strings.HasPrefix(cfg.PushContact, "https://") {
 		return cfg, fmt.Errorf("MERON_SERVER_PUSH_CONTACT: %q, want a mailto: or https: URL", cfg.PushContact)

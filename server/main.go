@@ -63,6 +63,10 @@ func main() {
 	maxOutgoing, maxAllOutgoing = cfg.MediaCap, cfg.CacheCap/2
 	users := newUsers(cfg.Data, keys)
 	users.maxMailboxes = cfg.MaxMailboxes
+	if err := users.reconcileShared(cfg); err != nil {
+		removeCache(cfg, cache)
+		log.Fatal(err)
+	}
 	sessions := newSessions(sessionIdle, newSessionStore(cfg.Data, keys), func(email, user string) (*User, error) {
 		return users.find(cfg, email, user)
 	})

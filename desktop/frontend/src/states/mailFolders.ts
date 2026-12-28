@@ -3,6 +3,7 @@ import { invoke } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { confirmAction, promptText, ui$, showToast } from './ui'
 import { isLocalAccountId, unifiedAccounts } from './accounts'
+import { isMemberAccountId, keepsTrash } from './sharing'
 import {
   closeCurrentConversation,
   forgetDeletedMailViewFolder,
@@ -155,7 +156,7 @@ function looksLikeJunkName(value: string): boolean {
 // caller's reactive folder list) and returns the role plus display name for the
 // menu label and confirm wording, or null when the folder is not emptiable.
 export function emptiableFolder(folder?: Folder | null): { role: 'trash' | 'junk'; name: string } | null {
-  if (!folder) return null
+  if (!folder || keepsTrash(folder.account_id)) return null
   const name = folder.name || folder.id
   if (folder.role === 'junk' || looksLikeJunkName(folder.id) || looksLikeJunkName(folder.name)) {
     return { role: 'junk', name }
@@ -215,7 +216,7 @@ export function deletableFolder(
   folder: Folder | undefined | null,
   folders: Folder[],
 ): { name: string; nested: number } | null {
-  if (!folder || !folder.id || folder.account_id === 'unified') return null
+  if (!folder || !folder.id || folder.account_id === 'unified' || isMemberAccountId(folder.account_id)) return null
   if (folder.role && folder.role !== 'folder') return null
   // A feed folder holds no other: its name's "/" nests nothing.
   if (folder.account_id?.startsWith('rss-')) return { name: folder.name || folder.id, nested: 0 }

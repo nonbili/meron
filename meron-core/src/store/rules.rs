@@ -498,6 +498,15 @@ impl Rule {
     }
 }
 
+/// The rules that may run on `account`: none on a mailbox someone else shares
+/// with the user, where the owner's own run, once.
+fn rules_on(conn: &Connection, account: &str) -> Result<Vec<Rule>> {
+    if super::is_member_account(conn, account)? {
+        return Ok(Vec::new());
+    }
+    rules(conn)
+}
+
 pub fn rules(conn: &Connection) -> Result<Vec<Rule>> {
     Ok(decode_rules(rule_data(conn)?).unwrap_or_default())
 }
@@ -1411,7 +1420,7 @@ pub fn apply_rules(
             params![account, folder, uid, super::now_unix()],
         )?;
     }
-    let rules = rules(&tx)?;
+    let rules = rules_on(&tx, account)?;
     if rules.is_empty() {
         tx.commit()?;
         return Ok(());
@@ -1441,7 +1450,7 @@ pub fn apply_sent_rules(
         return Ok(());
     }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
-    let rules = rules(&tx)?;
+    let rules = rules_on(&tx, account)?;
     run_immediate_rules(&tx, account, folder, uidvalidity, uids, rules, true)?;
     tx.commit()?;
     Ok(())
@@ -1449,7 +1458,7 @@ pub fn apply_sent_rules(
 
 /// Whether any rule for sent mail would run on `account`.
 pub fn has_sent_rules(conn: &Connection, account: &str) -> Result<bool> {
-    Ok(rules(conn)?.iter().any(|rule| {
+    Ok(rules_on(conn, account)?.iter().any(|rule| {
         rule.sent
             && !rule.disabled
             && (rule.accounts.is_empty() || rule.accounts.iter().any(|item| item == account))
@@ -1464,7 +1473,7 @@ pub fn has_arrival_rules(conn: &Connection, account: &str, folder: &str) -> Resu
         "drafts" | "trash" | "junk" => return Ok(false),
         _ => {}
     }
-    Ok(rules(conn)?.iter().any(|rule| {
+    Ok(rules_on(conn, account)?.iter().any(|rule| {
         !rule.sent
             && !rule.disabled
             && rule.trigger != RuleTrigger::Age
@@ -1643,7 +1652,7 @@ pub fn rule_body_waiting_uids(
     arrivals: bool,
 ) -> Result<Vec<u32>> {
     let mut waiting = BTreeSet::new();
-    let rules = rules(conn)?;
+    let rules = rules_on(conn, account)?;
     let held = arrivals_held(&rules, account);
     for rule in rules {
         if rule.waits_for_body(held)
@@ -1675,11 +1684,11 @@ pub fn apply_due_rules(
     uidvalidity: u32,
     now: i64,
 ) -> Result<()> {
-    let held = arrivals_held(&rules(conn)?, account);
+    let held = arrivals_held(&rules_on(conn, account)?, account);
     let applies = |rule: &Rule| due_rule_applies(rule, account, folder, held);
     // Runs after every folder sync: don't take the write lock without a
     // delayed rule. The rules are read again under the lock below.
-    if !rules(conn)?.iter().any(applies) {
+    if !rules_on(conn, account)?.iter().any(applies) {
         return Ok(());
     }
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
@@ -1688,7 +1697,7 @@ pub fn apply_due_rules(
         return Ok(());
     }
     let mut actions = BTreeMap::new();
-    for rule in rules(&tx)? {
+    for rule in rules_on(&tx, account)? {
         if !applies(&rule) {
             continue;
         }
@@ -1770,7 +1779,7 @@ pub fn next_rule_due(
     folder: &str,
     now: i64,
 ) -> Result<Option<i64>> {
-    let rules = rules(conn)?;
+    let rules = rules_on(conn, account)?;
     let held = arrivals_held(&rules, account);
     let delayed: Vec<Rule> = rules
         .into_iter()
@@ -2138,9 +2147,11 @@ pub fn saved_rule_folder(conn: &Connection, id: &str, account: &str) -> Result<O
 
 /// The accounts `rule` can run on: its own, or every account with a server.
 pub(crate) fn rule_accounts(conn: &Connection, rule: &Rule) -> Result<Vec<String>> {
+    let shared = super::shared_accounts(conn)?;
     Ok(mail_rule_account_ids(conn)?
         .into_iter()
         .filter(|id| rule.accounts.is_empty() || rule.accounts.contains(id))
+        .filter(|id| shared.get(id).is_none_or(|shared| !shared.member))
         .collect())
 }
 

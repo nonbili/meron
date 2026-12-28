@@ -51,7 +51,10 @@ type Watchers struct {
 	// grace is watchGrace; renew is idleRenew. Shorter in tests.
 	grace, renew time.Duration
 	byUser       map[string]*watch
-	publish      func(user string, line []byte)
+	// sharedBy is the watch that has the connection to each shared mailbox:
+	// one is enough for everyone in it, who are all told of its changes.
+	sharedBy map[string]*watch
+	publish  func(user string, line []byte)
 	// rejected is told of a session whose password the mail server turned
 	// down, to end it: the mailbox's password changed, or it was closed.
 	rejected func(s *Session)
@@ -117,10 +120,13 @@ type watch struct {
 
 func newWatchers(max int, publish func(user string, line []byte)) *Watchers {
 	return &Watchers{
-		max:     max,
-		grace:   watchGrace,
-		renew:   idleRenew,
-		byUser:  map[string]*watch{},
+		max:    max,
+		grace:  watchGrace,
+		renew:  idleRenew,
+		byUser: map[string]*watch{},
+
+		sharedBy: map[string]*watch{},
+
 		publish: publish,
 		dial: func(ctx context.Context, server Endpoint, user string, secret imapSecret) (imapConn, error) {
 			return dialIMAP(ctx, nil, server, user, secret)
@@ -222,6 +228,33 @@ func (ws *Watchers) end(w *watch) {
 	}
 	delete(ws.byUser, w.user)
 	ws.running -= w.accounts
+	if ws.release(w) {
+		ws.offer(w)
+	}
+}
+
+// release gives up the shared mailboxes w has the connection to, and
+// reports whether there were any: offer then has the others in them take
+// those up. Called with ws.mu held.
+func (ws *Watchers) release(w *watch) bool {
+	left := false
+	for id, holder := range ws.sharedBy {
+		if holder == w {
+			delete(ws.sharedBy, id)
+			left = true
+		}
+	}
+	return left
+}
+
+// offer has every watch but w take up the shared mailboxes nobody has the
+// connection to. Called with ws.mu held.
+func (ws *Watchers) offer(w *watch) {
+	for _, other := range ws.byUser {
+		if other != w {
+			ws.fill(other, nil)
+		}
+	}
 }
 
 // start starts a watch of s's user, with a connection for each of their
@@ -282,7 +315,12 @@ func (ws *Watchers) reload(user string) {
 	w.cancel()
 	ws.running -= w.accounts
 	w.accounts = 0
+	released := ws.release(w)
 	ws.connect(w, nil)
+	if released {
+		// Those it is no longer in; the others it has again.
+		ws.offer(w)
+	}
 }
 
 // connect starts a new generation of w's connections, one for each of its
@@ -325,6 +363,10 @@ func (ws *Watchers) fill(w *watch, fallback []MailAccount) {
 		if w.live[account.ID] || w.gaveUp[account.ID] {
 			continue
 		}
+		shared := account.Shared != nil
+		if shared && ws.sharedBy[account.ID] != nil {
+			continue
+		}
 		if w.accounts == maxAccountWatches {
 			if !w.limited {
 				w.limited = true
@@ -339,6 +381,9 @@ func (ws *Watchers) fill(w *watch, fallback []MailAccount) {
 		ws.running++
 		w.accounts++
 		w.live[account.ID] = true
+		if shared {
+			ws.sharedBy[account.ID] = w
+		}
 		ws.all.Add(1)
 		go func() {
 			defer ws.all.Done()
@@ -408,7 +453,11 @@ func (ws *Watchers) uncovered() map[string][]string {
 		}
 		ws.mu.Lock()
 		for _, account := range accounts {
-			if !w.live[account.ID] && !w.refused[account.ID] {
+			live := w.live[account.ID]
+			if holder := ws.sharedBy[account.ID]; holder != nil {
+				live = holder.live[account.ID]
+			}
+			if !live && !w.refused[account.ID] {
 				out[w.user] = append(out[w.user], account.ID)
 			}
 		}

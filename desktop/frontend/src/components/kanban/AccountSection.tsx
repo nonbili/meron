@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import { ChevronRight, CornerDownRight, Loader2, Plus, X } from 'lucide-react'
+import { useValue } from '@legendapp/state/react'
+import { isMemberAccountId } from '../../states/sharing'
 import { useTranslation } from '../../lib/i18n'
 import type { Folder } from '../../types'
 import { kanbanColumnKey } from '../../states/kanban'
@@ -18,7 +20,7 @@ export function AccountSection({
   group,
   selected,
   onToggle,
-  onCreateFolder,
+  onCreateFolder: createIn,
 }: {
   group: AccountGroup & { tree: TreeNode[] }
   selected: Set<string>
@@ -26,6 +28,8 @@ export function AccountSection({
   onCreateFolder?: (accountId: string, name: string) => Promise<Folder>
 }) {
   const { t } = useTranslation()
+  const theirs = useValue(() => isMemberAccountId(group.accountId))
+  const onCreateFolder = theirs ? undefined : createIn
   const [expanded, setExpanded] = useState(true)
   const [createOpen, setCreateOpen] = useState(false)
   const [name, setName] = useState('')

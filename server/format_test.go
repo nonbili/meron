@@ -17,7 +17,7 @@ import (
 // mailbox, and bob, a user of the gateway's own. Each has a mailbox they
 // added, a browser's session and a device's; ada's phone is registered for
 // push. From format 2, also carol, who signs in at a provider, with a
-// mailbox she added.
+// mailbox they added; from format 3, a second one, shared with bob.
 const (
 	fixtureAda         = "ada@example.com"
 	fixtureAdaPassword = "ada mailbox password"
@@ -26,6 +26,7 @@ const (
 	fixtureIssuer      = "https://id.example.com"
 	fixtureCarol       = "carol@example.com"
 	fixtureAdded       = "added mailbox password"
+	fixtureShared      = "shared@example.com"
 	fixtureEndpoint    = "https://push.example.com/ada"
 )
 
@@ -58,7 +59,7 @@ func TestWriteFormatFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	must(openFormatFor(Config{Data: data, SignIn: signInOIDC}))
+	must(openFormatFor(Config{Data: data, SignIn: signInOIDC, Sharing: true}))
 	keys, err := loadKeys(filepath.Join(data, "master.key"))
 	must(err)
 	users := newUsers(data, keys)
@@ -71,6 +72,13 @@ func TestWriteFormatFixture(t *testing.T) {
 	ada, err := users.signIn(fixtureConfig(data, signInIMAP), fixtureAda)
 	must(err)
 	bob, err := users.createLocal(fixtureBob, fixtureBobPassword)
+	must(err)
+	shared, err := users.addAccount(carol.ID, carolKey, MailAccount{Email: fixtureShared, Name: "Shared"}, passwordSecret(fixtureAdded))
+	must(err)
+	must(users.share(carol.ID, fixtureCarol, carolKey, shared.ID))
+	token, _, err := users.invite(carol.ID, shared.ID)
+	must(err)
+	_, err = users.join(bob.ID, fixtureBob, token)
 	must(err)
 	background := newBackground(data, keys)
 	for _, user := range []struct {
@@ -139,6 +147,9 @@ func TestReadsEarlierFormats(t *testing.T) {
 			if format >= oidcFormat {
 				readsCarol(t, data)
 			}
+			if format >= sharingFormat {
+				readsShared(t, data)
+			}
 		})
 	}
 	// Folders from before the format was written down are of format 1.
@@ -168,6 +179,27 @@ func readsCarol(t *testing.T, data string) {
 	secret, err := users.credentials(carol.ID, "").Secrets(context.Background(), carol.Accounts[0].ID)
 	if err != nil || !strings.Contains(string(secret), fixtureAdded) {
 		t.Fatalf("carol's added mailbox: %s %v", secret, err)
+	}
+}
+
+func readsShared(t *testing.T, data string) {
+	t.Helper()
+	keys, err := loadKeys(filepath.Join(data, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := newUsers(data, keys)
+	bob, err := users.signInLocal(fixtureBob, fixtureBobPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accounts, err := users.accountsOf(bob.ID)
+	if err != nil || len(accounts) != 2 || accounts[1].Email != fixtureShared || !accounts[1].ofAnother() || accounts[1].Shared.PermanentDelete {
+		t.Fatalf("bob's mailboxes: %+v %v", accounts, err)
+	}
+	secret, err := users.credentials(bob.ID, fixtureBobPassword).Secrets(context.Background(), accounts[1].ID)
+	if err != nil || !strings.Contains(string(secret), fixtureAdded) {
+		t.Fatalf("the mailbox shared with bob: %s %v", secret, err)
 	}
 }
 

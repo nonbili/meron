@@ -207,7 +207,11 @@ fn guarded_setting(key: &str) -> bool {
     key == meron_core::proxy::SETTING_KEY
         || matches!(
             key,
-            "rules" | "sync_scope" | "forwarding_device" | "files_backfill"
+            "rules"
+                | "sync_scope"
+                | "forwarding_device"
+                | "files_backfill"
+                | store::SHARED_ACCOUNTS_KEY
         )
         || key.starts_with("openpgp_")
 }
@@ -285,6 +289,9 @@ struct ProvidedAccount {
     /// `outlook_oauth`.
     #[serde(default)]
     auth: Option<String>,
+    /// How the mailbox is shared with other users, if it is.
+    #[serde(default)]
+    shared: Option<store::SharedAccount>,
     imap: Endpoint,
     smtp: Endpoint,
 }
@@ -424,6 +431,13 @@ fn provide_accounts(
             meron_core::parse::remove_account_media(&meron_core::parse::secure_media_root(), &id);
         }
     }
+    store::set_shared_accounts(
+        conn,
+        &accounts
+            .iter()
+            .filter_map(|account| Some((account.id.clone(), account.shared?)))
+            .collect(),
+    )?;
     for account in accounts {
         account.write(conn, expires.get(&account.id).copied().unwrap_or(0))?;
         // Mail leaves through the server's SMTP only: an alias given its own

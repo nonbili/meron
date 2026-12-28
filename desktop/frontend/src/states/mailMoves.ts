@@ -3,6 +3,7 @@ import { forgetStandaloneRecoveryDraft } from '../lib/composeWindow'
 import type { Folder, Message } from '../types'
 import { rememberThreadTransfer } from './recentThreadTransfers'
 import { accounts$, isLocalAccountId } from './accounts'
+import { keepsTrash } from './sharing'
 import { compose$ } from './composeState'
 import { accountLabel } from '../lib/kanbanData'
 import { invoke } from '../lib/bridge'
@@ -753,10 +754,16 @@ export async function bulkDeleteSelected(items: BulkSelectionItem[]) {
 }
 
 async function deleteBulkTargets(items: BulkSelectionItem[]) {
-  const targets = uniqueThreadItems(items)
+  const all = uniqueThreadItems(items)
+  // Left in the Trash of a mailbox whose owner alone empties it.
+  const targets = all.filter(
+    (item) => !(keepsTrash(item.accountId) && (item.trash || deletesForever(item.accountId, item.folderId))),
+  )
+  if (targets.length < all.length) showToast(t('sharing.trashOnly'), 'error')
   if (targets.length === 0) return
   const permanentTargets = targets.filter(
-    (item) => item.draft || item.trash || deletesForever(item.accountId, item.folderId),
+    (item) =>
+      !keepsTrash(item.accountId) && (item.draft || item.trash || deletesForever(item.accountId, item.folderId)),
   )
   if (permanentTargets.length > 0) {
     const confirmed = await confirmAction({
@@ -920,8 +927,14 @@ export async function deleteThread(threadId: string, options: { permanent?: bool
   const isTrash =
     sourceThread?.folder_role === 'trash' ||
     (!sourceThread?.folder_role && isTrashFolderId(sourceThread?.account_id ?? '', sourceFolder))
-  const permanent = options.permanent ?? (isDraft || isTrash || isLocalAccountId(sourceThread?.account_id))
-  if (isDraft || permanent) {
+  const toTrashOnly = keepsTrash(sourceThread?.account_id)
+  if (toTrashOnly && isTrash) {
+    showToast(t('sharing.trashOnly'), 'error')
+    return
+  }
+  const permanent =
+    !toTrashOnly && (options.permanent ?? (isDraft || isTrash || isLocalAccountId(sourceThread?.account_id)))
+  if ((isDraft && !toTrashOnly) || permanent) {
     if (
       !(await confirmAction({
         title: isDraft ? 'Discard draft?' : 'Delete thread forever?',
@@ -1156,7 +1169,12 @@ export async function deleteMessage(message: Message): Promise<boolean> {
     return true
   }
 
-  const isDraft = isDraftFolder(message.folder_id, message.account_id)
+  const toTrashOnly = keepsTrash(message.account_id)
+  if (toTrashOnly && deletesForever(message.account_id, message.folder_id)) {
+    showToast(t('sharing.trashOnly'), 'error')
+    return false
+  }
+  const isDraft = !toTrashOnly && isDraftFolder(message.folder_id, message.account_id)
   const forever = !isDraft && deletesForever(message.account_id, message.folder_id)
   const confirmMessage = isDraft
     ? "Discard this draft? This can't be undone."
