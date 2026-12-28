@@ -7,7 +7,7 @@ import { accounts$ } from '../../states/accounts'
 import { chats$, chatsUnread } from '../../states/chats'
 import { chatOnScreen, closeChat, openChatBeside } from '../../states/chatTabs'
 import { compose$ } from '../../states/composeState'
-import { getKanbanColumns, kanban$, markBoardAllRead } from '../../states/kanban'
+import { getKanbanColumns, kanban$, kanbanBoardColumnKey, markBoardAllRead } from '../../states/kanban'
 import { closeMessageTab, openMessageTab, showPickedThread } from '../../states/messageTabs'
 import { settings$ } from '../../states/settings'
 import { ui$ } from '../../states/ui'
@@ -69,6 +69,8 @@ afterEach(() => {
 it('lists an account or a space, and opens a chat beside the board', async () => {
   const view = render(<KanbanView boardId="b" />)
   const whole = within(view.getByRole('region', { name: 'Matrix · Ada' }))
+  // The mark on the avatar tells the service.
+  expect(whole.getByRole('heading').textContent).toBe('Ada')
   expect(whole.getByText('Grace')).toBeTruthy()
   expect(whole.getByText('Hike')).toBeTruthy()
   expect(whole.queryByText('Elsewhere')).toBeNull()
@@ -92,6 +94,15 @@ it('narrows with the board search, and goes when hidden', () => {
   expect(whole.queryByText('Hike')).toBeNull()
   fireEvent.click(whole.getByRole('button', { name: 'Hide column' }))
   expect(getKanbanColumns('b')).toEqual([space])
+})
+
+it('says its service by the avatar, minimized too', () => {
+  settings$.kanbanMinimizedColumns.set({ [kanbanBoardColumnKey('b', all)]: true })
+  const view = render(<KanbanView boardId="b" />)
+  expect(view.queryByRole('region', { name: 'Matrix · Ada' })).toBeNull()
+  const marks = view.getAllByRole('img', { name: 'Matrix' })
+  expect(marks.map((mark) => mark.title)).toEqual(['Matrix · Ada', 'Matrix · Ada'])
+  settings$.kanbanMinimizedColumns.set({})
 })
 
 it('takes no mail', () => {

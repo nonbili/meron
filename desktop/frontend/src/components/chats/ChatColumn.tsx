@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import { chatAccountOf, chatsIn } from '../../lib/chatSources'
 import {
   accountLabel,
+  chatColumnTitle,
   columnDropTargetClass,
   columnSearchActive,
   columnSearchHighlightClass,
@@ -24,7 +25,7 @@ import type { ColumnWrapper } from '../kanban/KanbanBoardColumn'
 import { KanbanColumnMinimized } from '../kanban/KanbanColumnMinimized'
 import { MoveColumnButton } from '../kanban/MoveColumnMenu'
 import { ChatRow } from './ChatsList'
-import { useChatLabels } from './labels'
+import { serviceName, useChatLabels } from './labels'
 import { ServiceIcon } from './ServiceIcon'
 
 /** Whose chats a column lists. */
@@ -84,9 +85,27 @@ export function ChatColumn({
       (!unreadOnly || chat.unread > 0 || chat.invited || chatKey(chat) === selected) &&
       (!searching || titleOf(label, chat).toLowerCase().includes(words)),
   )
-  const avatar = <ChatSourceAvatar accountId={column.accountId} size={26} />
+  const heading = useValue(() => chatColumnTitle(column))
+  const service = accounts.find(({ id }) => id === chatAccountOf(column.accountId))?.service
+  // The heading leaves the service to the avatar, which so has to say it.
+  const avatar = (
+    <span
+      className="flex shrink-0"
+      title={accountLabel(column.accountId, [])}
+      {...(service ? { role: 'img', 'aria-label': serviceName(service) } : {})}
+    >
+      <ChatSourceAvatar accountId={column.accountId} size={26} />
+    </span>
+  )
   if (minimized)
-    return <KanbanColumnMinimized boardId={boardId} column={column} wrapper={wrapper} chats={{ avatar, unread }} />
+    return (
+      <KanbanColumnMinimized
+        boardId={boardId}
+        column={column}
+        wrapper={wrapper}
+        chats={{ avatar, title: heading, unread }}
+      />
+    )
 
   const title = folderLabel(column, [], [], t)
   const gone = accounts.every(({ id }) => id !== chatAccountOf(column.accountId))
@@ -119,7 +138,7 @@ export function ChatColumn({
       >
         {avatar}
         <h3 className="min-w-0 truncate text-xs font-bold text-primary" title={accountLabel(column.accountId, [])}>
-          {title}
+          {heading}
         </h3>
         {unread > 0 && (
           <span className="flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-unread-bg px-1.5 text-[0.625rem] leading-none font-semibold text-unread-text">

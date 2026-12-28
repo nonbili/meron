@@ -44,6 +44,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -163,7 +165,8 @@ internal fun ListUnarchivedChats(chats: ChatsState) {
 /** A chat account by its service and name. */
 internal fun chatAccountLabel(account: ChatAccount): String = "${serviceName(account.service)} · ${account.name}"
 
-/** What a source of chats is called: a space, or the account it is all of. */
+/** What a source of chats is called: a space, or the account it is all of,
+ *  whose service the mark on its avatar tells. */
 @Composable
 internal fun chatSourceTitle(
     accountId: String,
@@ -172,7 +175,7 @@ internal fun chatSourceTitle(
     val chats = LocalChats.current
     val id = chatAccountOf(accountId)
     val space = chats?.folders?.firstOrNull { it.accountId == id && spaceSource(it) == folderId }
-    return space?.title?.ifBlank { null } ?: chats?.account(id)?.let(::chatAccountLabel) ?: chatText("title")
+    return space?.title?.ifBlank { null } ?: chats?.account(id)?.name ?: chatText("title")
 }
 
 /** Whose folder, or whose chats, a column lists. */
@@ -190,7 +193,10 @@ internal fun ColumnAvatar(
     if (account == null) {
         Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size))
     } else {
-        ServiceBadgedAvatar(account, size, badge = size / 2)
+        // The title leaves the service to the avatar, which so has to say it.
+        Box(Modifier.clearAndSetSemantics { contentDescription = serviceName(account.service) }) {
+            ServiceBadgedAvatar(account, size, badge = size / 2)
+        }
     }
 }
 
