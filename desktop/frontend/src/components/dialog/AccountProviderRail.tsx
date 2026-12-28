@@ -7,7 +7,9 @@ import { serviceName } from '../chats/labels'
 import { ServiceIcon } from '../chats/ServiceIcon'
 import type { ProviderDef } from './providerIcons'
 
-const RAIL = 'w-44 shrink-0 border-r border-border/70 p-3 flex flex-col gap-1 bg-raised overflow-y-auto'
+// Above the form in a narrow dialog.
+const RAIL =
+  'w-44 shrink-0 border-r border-border/70 p-3 flex flex-col gap-1 bg-raised overflow-y-auto @max-[30rem]:w-full @max-[30rem]:border-r-0 @max-[30rem]:border-b'
 
 // The mail tab's provider picker: a vertical rail (mirrors the Settings
 // dialog nav). Selecting one swaps the form shown in the panel to its right, so
