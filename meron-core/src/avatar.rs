@@ -328,22 +328,25 @@ fn image_data_url(status: u16, data: &[u8]) -> Option<String> {
     // Android's BitmapFactory does not decode ICO. Normalize it here so all
     // clients can display the same favicon; leave other formats untouched.
     if mime == "image/x-icon" {
-        let mut reader =
-            image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::Ico);
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(1024);
-        limits.max_image_height = Some(1024);
-        limits.max_alloc = Some(16 * 1024 * 1024);
-        reader.limits(limits);
-        let bitmap = reader.decode().ok()?;
-        let mut png = std::io::Cursor::new(Vec::new());
-        bitmap.write_to(&mut png, image::ImageFormat::Png).ok()?;
-        return Some(format!(
-            "data:image/png;base64,{}",
-            STANDARD.encode(png.into_inner())
-        ));
+        let png = ico_to_png(data)?;
+        return Some(format!("data:image/png;base64,{}", STANDARD.encode(png)));
     }
     Some(format!("data:{mime};base64,{}", STANDARD.encode(data)))
+}
+
+/// The largest picture of an `.ico` file, as a PNG.
+pub(crate) fn ico_to_png(data: &[u8]) -> Option<Vec<u8>> {
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::Ico);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(1024);
+    limits.max_image_height = Some(1024);
+    limits.max_alloc = Some(16 * 1024 * 1024);
+    reader.limits(limits);
+    let bitmap = reader.decode().ok()?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    bitmap.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(png.into_inner())
 }
 
 fn sha256_hex(data: &[u8]) -> String {

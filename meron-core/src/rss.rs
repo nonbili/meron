@@ -43,10 +43,11 @@ mod parse;
 #[cfg(test)]
 use parse::{clean_feed_text, extract_image_urls, extract_video_urls, parse_item};
 use parse::{image_filename, image_mime, parse_items, text_content, video_mime};
+mod icon;
 mod media;
 #[cfg(test)]
 use media::sniff_image_ext;
-use media::{cache_feed_icon, cache_feed_images, keeps_images, key_is_image, prune_feed_media};
+use media::{cache_feed_images, keeps_images, key_is_image, prune_feed_media};
 
 const RSS_FOLDER_ID: &str = "inbox";
 const DEFAULT_RSS_ACCOUNT_TITLE: &str = "RSS";
@@ -348,28 +349,16 @@ struct FetchedParsed {
     resolved_url: String,
     feed_title: String,
     site_url: String,
-    /// Feed-supplied icon/logo URL (favicon preferred over banner logo), empty
-    /// when the feed declared neither. Stored in the subscription `json`.
-    icon_url: String,
+    /// The icon and logo the feed declares. Stored in the subscription `json`.
+    declared: icon::Declared,
     items: Vec<ParsedItem>,
 }
 
-/// The best icon URL a feed declares for itself: prefer `<icon>` (a square
-/// favicon, what an avatar wants) over `<logo>` (a wide banner), empty when
-/// neither is present.
-fn feed_icon_url(feed: &feed_rs::model::Feed) -> String {
-    feed.icon
-        .as_ref()
-        .or(feed.logo.as_ref())
-        .map(|img| img.uri.trim().to_string())
-        .unwrap_or_default()
-}
-
-/// Serialize a subscription's `json` extras column: the feed-declared icon URL
-/// and, once downloaded, its cached media key. New per-feed metadata can be
-/// added as fields here without a schema migration.
-fn subscription_json(icon_url: &str, icon_key: &str) -> String {
-    json!({ "icon_url": icon_url, "icon_key": icon_key }).to_string()
+/// Serialize a new subscription's `json` extras column: the pictures the feed
+/// declares, none of them downloaded yet. New per-feed metadata can be added as
+/// fields here without a schema migration.
+fn subscription_json(declared: &icon::Declared) -> String {
+    json!({ "icon_url": declared.icon, "logo_url": declared.logo, "icon_key": "" }).to_string()
 }
 
 fn fetch_parsed(feed_url: &str) -> Result<FetchedParsed> {
@@ -387,18 +376,14 @@ fn fetch_parsed(feed_url: &str) -> Result<FetchedParsed> {
             t.trim().to_string()
         }
     };
-    let site_url = feed
-        .links
-        .first()
-        .map(|l| l.href.clone())
-        .unwrap_or_default();
-    let icon_url = feed_icon_url(&feed);
+    let site_url = icon::site_link(&feed);
+    let declared = icon::Declared::of(&feed);
     let items = parse_items(&feed, now_unix());
     Ok(FetchedParsed {
         resolved_url: resolved,
         feed_title,
         site_url,
-        icon_url,
+        declared,
         items,
     })
 }
@@ -423,7 +408,7 @@ fn store_parsed_feed(
                         THEN excluded.title ELSE subscriptions.title END,
            site_url = excluded.site_url,
            feed_title = excluded.feed_title,
-           json = json_set(subscriptions.json, '$.icon_url', ?9),
+           json = json_set(subscriptions.json, '$.icon_url', ?9, '$.logo_url', ?10),
            enabled = 1,
            updated_at = excluded.updated_at,
            last_sync_at = excluded.last_sync_at",
@@ -434,9 +419,10 @@ fn store_parsed_feed(
             parsed.feed_title,
             parsed.site_url,
             parsed.feed_title,
-            subscription_json(&parsed.icon_url, ""),
+            subscription_json(&parsed.declared),
             now,
-            parsed.icon_url,
+            parsed.declared.icon,
+            parsed.declared.logo,
         ],
     )?;
     let previous =
@@ -648,25 +634,40 @@ fn db_load_remote_images(db: &Mutex<Connection>, account: &str) -> bool {
     store::load_remote_images(&conn, account).unwrap_or(false)
 }
 
-/// Fetch a feed's icon again if the media dir lost it (pruned, or a server's
-/// cache emptied), which an unchanged feed would otherwise never bring back.
-fn restore_feed_icon(db: &Mutex<Connection>, sub: &Subscription) {
-    let Ok(Some(metadata)) = read_metadata(&db.lock().unwrap(), &sub.account, &sub.id) else {
+/// Look for the picture of a feed that has none, or whose media dir lost it
+/// (pruned, or a server's cache emptied), which an unchanged feed would
+/// otherwise never bring.
+fn restore_feed_icon(db: &Mutex<Connection>, sub: &Subscription, now: i64) {
+    let row = db.lock().unwrap().query_row(
+        "SELECT json, site_url FROM subscriptions WHERE id = ?1 AND account = ?2",
+        params![sub.id, sub.account],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    );
+    let Ok((metadata, site_url)) = row else {
         return;
     };
     let metadata: Value = serde_json::from_str(&metadata).unwrap_or_default();
-    // One that never could be fetched isn't asked for each time.
     let had = metadata["icon_key"].as_str().unwrap_or_default();
-    if had.is_empty() || crate::parse::media_root().join(had).exists() {
+    // One that never could be found isn't asked for each time.
+    if had.is_empty() && !icon::is_due(&metadata, now)
+        || !had.is_empty() && crate::parse::media_root().join(had).exists()
+    {
         return;
     }
-    let icon_url = metadata["icon_url"].as_str().unwrap_or_default();
-    let Some(key) = cache_feed_icon(&sub.account, &sub.id, icon_url) else {
-        return;
-    };
+    let (key, site_icon) = icon::find(
+        &sub.account,
+        &sub.id,
+        &icon::Declared::of_metadata(&metadata),
+        (&sub.url, &site_url),
+        &metadata,
+        now,
+    );
+    // A lost one keeps its key, to be asked for again.
+    let key = if key.is_empty() { had } else { &key };
     let _ = db.lock().unwrap().execute(
-        "UPDATE subscriptions SET json = json_set(json, '$.icon_key', ?3) WHERE id = ?1 AND account = ?2",
-        params![sub.id, sub.account, key],
+        "UPDATE subscriptions SET json = json_set(json, '$.icon_key', ?3, '$.site_icon', json(?4))
+         WHERE id = ?1 AND account = ?2",
+        params![sub.id, sub.account, key, site_icon.to_string()],
     );
 }
 
@@ -675,7 +676,7 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
     let fetched = fetch_feed(&sub.url, &sub.etag, &sub.last_modified)?;
     if fetched.not_modified {
         article::cache_articles(db, &sub.account, &sub.id, &sub.url);
-        restore_feed_icon(db, sub);
+        restore_feed_icon(db, sub, now);
         let conn = crate::log::timed_db_lock(db, "rss.sync.not_modified");
         conn.execute(
             "UPDATE subscriptions SET last_sync_at = ?2, last_error = '', updated_at = ?2 WHERE id = ?1 AND account = ?3",
@@ -687,14 +688,15 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
         .feed
         .ok_or_else(|| anyhow!("feed returned no content"))?;
     let mut items = parse_items(&feed, now);
-    let (settings, retention) = {
+    let (settings, retention, known) = {
         let conn = db.lock().unwrap();
         let Some(metadata) = read_metadata(&conn, &sub.account, &sub.id)? else {
             return Ok(Vec::new());
         };
         let settings = FeedSettings::from_metadata(&metadata);
         let retention = settings.retention(account_retention_limit(&conn, &sub.account)?);
-        (settings, retention)
+        let known: Value = serde_json::from_str(&metadata).unwrap_or_default();
+        (settings, retention, known)
     };
     settings.filter(&mut items);
     // Download inline images (off the DB lock) for image-enabled accounts so they
@@ -708,16 +710,19 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
         "" => feed_host_label(&fetched.resolved_url),
         t => t.to_string(),
     };
-    let site_url = feed
-        .links
-        .first()
-        .map(|l| l.href.clone())
-        .unwrap_or_default();
-    let icon_url = feed_icon_url(&feed);
-    // Cache the feed's own icon to disk (off the DB lock) so the avatar renders
+    let site_url = icon::site_link(&feed);
+    let declared = icon::Declared::of(&feed);
+    // Cache the feed's picture to disk (off the DB lock) so the avatar renders
     // from /media with no remote fetch. Unconditional: it's first-party branding,
     // not the third-party content the remote-images gate is meant to hold back.
-    let icon_key = cache_feed_icon(&sub.account, &sub.id, &icon_url).unwrap_or_default();
+    let (icon_key, site_icon) = icon::find(
+        &sub.account,
+        &sub.id,
+        &declared,
+        (&fetched.resolved_url, &site_url),
+        &known,
+        now,
+    );
     let conn = crate::log::timed_db_lock(db, "rss.sync.persist_items");
     let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
     // A concurrent settings edit clears validators. Leave them cleared and
@@ -741,7 +746,8 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
             "UPDATE subscriptions
          SET title = CASE WHEN title = '' THEN ?2 ELSE title END, url = ?3, site_url = ?4,
              feed_title = ?2, json = json_set(json_remove(json, '$.settings_backfill_at'),
-                                             '$.icon_url', ?5, '$.icon_key', ?9),
+                                             '$.icon_url', ?5, '$.icon_key', ?9,
+                                             '$.logo_url', ?11, '$.site_icon', json(?12)),
              etag = ?6, last_modified = ?7, last_sync_at = ?8,
              last_error = '', updated_at = ?8
          WHERE id = ?1 AND account = ?10
@@ -751,12 +757,14 @@ fn sync_subscription(db: &Mutex<Connection>, sub: &Subscription) -> Result<Vec<N
                 feed_title,
                 fetched.resolved_url,
                 site_url,
-                icon_url,
+                declared.icon,
                 fetched.etag,
                 fetched.last_modified,
                 now,
                 icon_key,
                 sub.account,
+                declared.logo,
+                site_icon.to_string(),
             ],
             |row| row.get(0),
         )
