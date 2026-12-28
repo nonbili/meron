@@ -83,12 +83,15 @@ type updater struct {
 	pubDate      string
 	errMessage   string
 	installError string // Restored helper failure; checks must not erase it.
-	downloaded   int64
-	total        int64
-	asset        updateAsset
-	stagedPath   string
-	busy         bool
-	lastEmit     time.Time
+	// The error state is a failed download of asset, which can be restarted.
+	downloadFailed bool
+	downloads      int // Counts downloads started; one outdates a running check.
+	downloaded     int64
+	total          int64
+	asset          updateAsset
+	stagedPath     string
+	busy           bool
+	lastEmit       time.Time
 }
 
 func newUpdater(app *App) *updater {
@@ -116,6 +119,7 @@ type updateStatusPayload struct {
 	Total          int64  `json:"total"`
 	Error          string `json:"error"`
 	InstallError   string `json:"installError,omitempty"`
+	DownloadFailed bool   `json:"downloadFailed"`
 	ReleasesURL    string `json:"releasesUrl"`
 }
 
@@ -134,6 +138,7 @@ func (u *updater) statusLocked() updateStatusPayload {
 		Total:          u.total,
 		Error:          u.errMessage,
 		InstallError:   u.installError,
+		DownloadFailed: u.downloadFailed,
 		ReleasesURL:    releasesURLFor(u.latest),
 	}
 }
@@ -210,12 +215,14 @@ func (u *updater) check() (any, error) {
 		u.mu.Unlock()
 		return status, nil
 	}
-	// A staged payload for a still-current version survives a re-check.
-	if u.state != updateStateReady {
+	// A staged payload for a still-current version survives a re-check, and so
+	// does a failed download that can be retried.
+	if u.state != updateStateReady && !u.downloadFailed {
 		u.state = updateStateChecking
 		u.errMessage = ""
 	}
 	u.busy = true
+	downloads := u.downloads
 	u.emitLocked(true)
 	u.mu.Unlock()
 
@@ -223,12 +230,21 @@ func (u *updater) check() (any, error) {
 
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.downloads != downloads {
+		// The user retried the download meanwhile. That asks for the manifest
+		// itself, so this one is older; busy is the download's by now.
+		return u.statusLocked(), nil
+	}
 	u.busy = false
+	if u.state == updateStateInstalling {
+		return u.statusLocked(), nil
+	}
 	if err != nil {
 		u.app.logf("update: check failed: %v", err)
-		if u.state == updateStateReady {
+		if u.state == updateStateReady || u.downloadFailed {
 			// A background re-check failing (offline, GitHub hiccup) must not
-			// throw away a payload the user already downloaded.
+			// throw away a payload the user already downloaded, nor the retry
+			// of a download that failed.
 			u.emitLocked(true)
 			return u.statusLocked(), nil
 		}
@@ -242,6 +258,7 @@ func (u *updater) check() (any, error) {
 		u.latest = manifest.Version
 		u.pubDate = manifest.PubDate
 		u.errMessage = ""
+		u.downloadFailed = false
 		u.app.logf("update: manifest %s has no %s asset for %s-%s", manifest.Version, channel.Kind, runtime.GOOS, runtime.GOARCH)
 		u.emitLocked(true)
 		return u.statusLocked(), nil
@@ -249,8 +266,15 @@ func (u *updater) check() (any, error) {
 
 	u.latest = manifest.Version
 	u.pubDate = manifest.PubDate
+	newer := compareVersions(manifest.Version, appVersion()) > 0
+	if newer && u.downloadFailed && u.asset == asset {
+		// Still the same download to retry, so keep saying why it failed.
+		u.emitLocked(true)
+		return u.statusLocked(), nil
+	}
 	u.errMessage = ""
-	if compareVersions(manifest.Version, appVersion()) <= 0 {
+	u.downloadFailed = false
+	if !newer {
 		u.state = updateStateIdle
 		u.installError = ""
 		u.asset = updateAsset{}
@@ -331,22 +355,59 @@ func (u *updater) startDownload() (any, error) {
 	if u.state == updateStateReady || u.state == updateStateDownloading {
 		return u.statusLocked(), nil
 	}
-	if u.state != updateStateAvailable || u.asset.URL == "" {
+	if (u.state != updateStateAvailable && !u.downloadFailed) || u.asset.URL == "" {
 		return u.statusLocked(), errors.New("no update available to download")
 	}
 	asset := u.asset
+	retry := u.downloadFailed
+	u.downloads++
 	u.installError = ""
+	u.downloadFailed = false
 	u.state = updateStateDownloading
 	u.errMessage = ""
 	u.downloaded = 0
 	u.total = asset.Size
 	u.busy = true
 	u.emitLocked(true)
-	go u.download(asset)
+	go u.download(asset, retry)
 	return u.statusLocked(), nil
 }
 
-func (u *updater) download(asset updateAsset) {
+// refreshAsset looks for what the release offers now, as the asset that failed
+// to download may have been replaced or withdrawn. Without an answer the known
+// one is tried again. It reports false when there is nothing left to download.
+func (u *updater) refreshAsset(asset updateAsset) (updateAsset, bool) {
+	manifest, err := fetchUpdateManifest(updateManifestSource())
+	if err != nil {
+		u.app.logf("update: check before retry failed: %v", err)
+		return asset, true
+	}
+	current, ok := manifest.assetFor(runtime.GOOS, runtime.GOARCH, u.app.updateChannel().Kind)
+	ok = ok && compareVersions(manifest.Version, appVersion()) > 0
+
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.latest = manifest.Version
+	u.pubDate = manifest.PubDate
+	if !ok {
+		u.state = updateStateIdle
+		u.asset = updateAsset{}
+		u.busy = false
+	} else {
+		u.asset = current
+		u.total = current.Size
+	}
+	u.emitLocked(true)
+	return current, ok
+}
+
+func (u *updater) download(asset updateAsset, retry bool) {
+	if retry {
+		var ok bool
+		if asset, ok = u.refreshAsset(asset); !ok {
+			return
+		}
+	}
 	path, err := u.downloadTo(asset)
 
 	u.mu.Lock()
@@ -354,6 +415,7 @@ func (u *updater) download(asset updateAsset) {
 	u.busy = false
 	if err != nil {
 		u.app.logf("update: download failed: %v", err)
+		u.downloadFailed = true
 		u.setErrorLocked(err)
 		return
 	}
