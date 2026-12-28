@@ -2423,6 +2423,8 @@
   "profiles.edit": "Redigera server",
   "profiles.passwordAgain": "Ange ditt lösenord för att logga in igen.",
   "profiles.passwordKeep": "Lämna tomt för att förbli inloggad.",
+  "profiles.browserSignIn": "På den här servern loggar du in via webbläsaren.",
+  "profiles.browserWaiting": "Slutför inloggningen i webbläsaren och kom sedan tillbaka hit.",
   "profiles.signedOutRow": "Utloggad. Tryck för att logga in igen.",
   "profiles.signedOutLabel": "Utloggad",
   "profiles.push": "Serveraviseringar",

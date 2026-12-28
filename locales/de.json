@@ -2423,6 +2423,8 @@
   "profiles.edit": "Server bearbeiten",
   "profiles.passwordAgain": "Gib dein Passwort ein, um dich erneut anzumelden.",
   "profiles.passwordKeep": "Leer lassen, um angemeldet zu bleiben.",
+  "profiles.browserSignIn": "Bei diesem Server meldest du dich über deinen Browser an.",
+  "profiles.browserWaiting": "Schließe die Anmeldung in deinem Browser ab und kehre dann hierher zurück.",
   "profiles.signedOutRow": "Abgemeldet. Tippe, um dich erneut anzumelden.",
   "profiles.signedOutLabel": "Abgemeldet",
   "profiles.push": "Server-Benachrichtigungen",

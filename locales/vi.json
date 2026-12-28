@@ -2423,6 +2423,8 @@
   "profiles.edit": "Sửa máy chủ",
   "profiles.passwordAgain": "Nhập mật khẩu để đăng nhập lại.",
   "profiles.passwordKeep": "Để trống để vẫn đăng nhập.",
+  "profiles.browserSignIn": "Bạn đăng nhập vào máy chủ này qua trình duyệt.",
+  "profiles.browserWaiting": "Hoàn tất đăng nhập trong trình duyệt, rồi quay lại đây.",
   "profiles.signedOutRow": "Đã đăng xuất. Chạm để đăng nhập lại.",
   "profiles.signedOutLabel": "Đã đăng xuất",
   "profiles.push": "Thông báo từ máy chủ",

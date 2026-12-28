@@ -2423,6 +2423,8 @@
   "profiles.edit": "Sunucuyu düzenle",
   "profiles.passwordAgain": "Yeniden oturum açmak için parolanızı girin.",
   "profiles.passwordKeep": "Oturumunuzun açık kalması için boş bırakın.",
+  "profiles.browserSignIn": "Bu sunucuda oturum tarayıcınız üzerinden açılır.",
+  "profiles.browserWaiting": "Tarayıcınızda oturum açmayı tamamlayın, ardından buraya dönün.",
   "profiles.signedOutRow": "Oturum kapatıldı. Yeniden açmak için dokunun.",
   "profiles.signedOutLabel": "Oturum kapatıldı",
   "profiles.push": "Sunucu bildirimleri",

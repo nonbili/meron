@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"mime"
 	"net/http"
 	"strings"
@@ -57,30 +56,36 @@ type deviceSignInRequest struct {
 	Device string `json:"device"`
 }
 
+// isJSON reports whether r says it carries JSON: a form on another site
+// can't send that without asking.
+func isJSON(r *http.Request) bool {
+	kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	return err == nil && kind == "application/json"
+}
+
+// parseDeviceName is the name an app gave its device, or false for one no
+// device has.
+func parseDeviceName(name string) (string, bool) {
+	name = strings.TrimSpace(name)
+	if len(name) > 100 || strings.ContainsFunc(name, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+		return "", false
+	}
+	return or(name, "Unnamed device"), true
+}
+
 func (s *Server) deviceSignIn(w http.ResponseWriter, r *http.Request) {
 	if s.devices == nil {
 		apiError(w, http.StatusNotFound, "not available")
 		return
 	}
-	// JSON only: a form on another site can't send it without asking.
-	if kind, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || kind != "application/json" {
-		apiError(w, http.StatusUnsupportedMediaType, "send JSON")
-		return
-	}
-	readBodyBefore(w, bodyTimeout)
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	var request deviceSignInRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		apiError(w, http.StatusBadRequest, "bad request")
+	if !readSignInJSON(w, r, &request) {
 		return
 	}
-	device := strings.TrimSpace(request.Device)
-	if len(device) > 100 || strings.ContainsFunc(device, func(c rune) bool { return c < ' ' || c == 0x7f }) {
+	device, ok := parseDeviceName(request.Device)
+	if !ok {
 		apiError(w, http.StatusBadRequest, "a device name is up to 100 characters")
 		return
-	}
-	if device == "" {
-		device = "Unnamed device"
 	}
 	user, name, status, message := s.checkSignIn(r, strings.TrimSpace(request.Name), request.Password)
 	if user == nil {

@@ -58,6 +58,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.ServerInfo
 import jp.nonbili.meron.shared.normalizeServerUrl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 
@@ -112,6 +114,16 @@ interface ProfileHost {
         url: String,
         user: String,
         password: String,
+        name: String,
+        into: String? = null,
+    ): AppProfile
+
+    /** Signs this device in to the server at [url] through the browser, where
+     *  its users sign in there ([ServerInfo.signsInWithBrowser]), and returns
+     *  its profile as [addServer] does: [into] only if the same user signed
+     *  in. Waits for the browser; cancelled, the sign-in ends. */
+    suspend fun addServerInBrowser(
+        url: String,
         name: String,
         into: String? = null,
     ): AppProfile
@@ -311,31 +323,52 @@ private fun EditServerDialog(
     var info by remember { mutableStateOf<ServerInfo?>(null) }
     LaunchedEffect(profile.id) { info = runCatching { host.serverInfo(profile.server) }.getOrNull() }
     val withUserName = info?.signsInWithUserName ?: !profile.signedInAs.contains('@')
+    val inBrowser = info?.signsInWithBrowser == true
+    var waiting by remember { mutableStateOf<Job?>(null) }
     val active = profile.id == host.activeProfileId
     val signInChanged =
         runCatching { normalizeServerUrl(url) }.getOrDefault(url) != profile.server || user.trim() != profile.signedInAs
     val needsPassword = profile.signedOut || signInChanged
+    val signsIn = password.isNotEmpty() || (inBrowser && needsPassword)
     val failed = tr("profiles.failed")
 
     fun save() {
         if (busy) return
-        if (password.isEmpty()) {
+        if (!signsIn) {
             host.renameServer(profile.id, name.trim())
             onDismiss()
             return
         }
         busy = true
         error = ""
-        scope.launch {
-            runCatching { host.addServer(url, user.trim(), password, name.trim(), into = profile.id) }
-                .onSuccess {
+        val job =
+            scope.launch {
+                try {
+                    val added =
+                        if (inBrowser) {
+                            host.addServerInBrowser(url, name.trim(), into = profile.id)
+                        } else {
+                            host.addServer(url, user.trim(), password, name.trim(), into = profile.id)
+                        }
                     onDismiss()
                     // Open what was open on its new token, and what the user
                     // came to sign in to again.
-                    if (active || profile.signedOut) host.switchTo(profile.id)
-                }.onFailure { error = it.message ?: failed }
-            busy = false
-        }
+                    if (active || profile.signedOut) host.switchTo(added.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: failed
+                } finally {
+                    busy = false
+                    waiting = null
+                }
+            }
+        if (inBrowser && job.isActive) waiting = job
+    }
+
+    fun dismiss() {
+        waiting?.cancel()
+        if (!busy || waiting != null) onDismiss()
     }
     MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -365,33 +398,37 @@ private fun EditServerDialog(
                     keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = {
-                        user = it
-                        error = ""
-                    },
-                    label = { Text(if (withUserName) tr("profiles.userName") else tr("profiles.email")) },
-                    singleLine = true,
-                    enabled = !busy,
-                    keyboardOptions =
-                        nativeTextKeyboardOptions.copy(keyboardType = if (withUserName) KeyboardType.Text else KeyboardType.Email),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        error = ""
-                    },
-                    label = { Text(tr("profiles.password")) },
-                    supportingText = { Text(if (needsPassword) tr("profiles.passwordAgain") else tr("profiles.passwordKeep")) },
-                    singleLine = true,
-                    enabled = !busy,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                if (inBrowser) {
+                    BrowserSignInNote(waiting = waiting != null)
+                } else {
+                    OutlinedTextField(
+                        value = user,
+                        onValueChange = {
+                            user = it
+                            error = ""
+                        },
+                        label = { Text(if (withUserName) tr("profiles.userName") else tr("profiles.email")) },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions =
+                            nativeTextKeyboardOptions.copy(keyboardType = if (withUserName) KeyboardType.Text else KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = {
+                            password = it
+                            error = ""
+                        },
+                        label = { Text(tr("profiles.password")) },
+                        supportingText = { Text(if (needsPassword) tr("profiles.passwordAgain") else tr("profiles.passwordKeep")) },
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 if (error.isNotEmpty()) {
                     Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
@@ -412,10 +449,10 @@ private fun EditServerDialog(
         confirmButton = {
             TextButton(
                 onClick = ::save,
-                enabled = !busy && url.isNotBlank() && user.isNotBlank() && (password.isNotEmpty() || !needsPassword),
-            ) { Text(if (password.isEmpty()) tr("buttons.save") else tr("profiles.signIn")) }
+                enabled = !busy && url.isNotBlank() && (inBrowser || (user.isNotBlank() && (password.isNotEmpty() || !needsPassword))),
+            ) { Text(if (signsIn) tr("profiles.signIn") else tr("buttons.save")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("buttons.cancel")) } },
+        dismissButton = { TextButton(onClick = ::dismiss, enabled = !busy || waiting != null) { Text(tr("buttons.cancel")) } },
     )
 }
 
@@ -435,23 +472,38 @@ private fun AddServerDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val serverInfo = info
+    val inBrowser = serverInfo?.signsInWithBrowser == true
+    var waiting by remember { mutableStateOf<Job?>(null) }
     val failed = tr("profiles.failed")
 
     fun submit() {
         if (busy) return
         busy = true
         error = ""
-        scope.launch {
-            runCatching {
-                if (serverInfo == null) {
-                    info = host.serverInfo(url)
-                } else {
-                    val profile = host.addServer(url, user.trim(), password, name.trim())
-                    host.switchTo(profile.id)
+        val job =
+            scope.launch {
+                try {
+                    if (serverInfo == null) {
+                        info = host.serverInfo(url)
+                    } else {
+                        val profile =
+                            if (inBrowser) {
+                                host.addServerInBrowser(url, name.trim())
+                            } else {
+                                host.addServer(url, user.trim(), password, name.trim())
+                            }
+                        host.switchTo(profile.id)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: failed
+                } finally {
+                    busy = false
+                    waiting = null
                 }
-            }.onFailure { error = it.message ?: failed }
-            busy = false
-        }
+            }
+        if (inBrowser && job.isActive) waiting = job
     }
     MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -474,34 +526,38 @@ private fun AddServerDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (serverInfo != null) {
-                    OutlinedTextField(
-                        value = user,
-                        onValueChange = {
-                            user = it
-                            error = ""
-                        },
-                        label = { Text(if (serverInfo.signsInWithUserName) tr("profiles.userName") else tr("profiles.email")) },
-                        singleLine = true,
-                        enabled = !busy,
-                        keyboardOptions =
-                            nativeTextKeyboardOptions.copy(
-                                keyboardType = if (serverInfo.signsInWithUserName) KeyboardType.Text else KeyboardType.Email,
-                            ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = {
-                            password = it
-                            error = ""
-                        },
-                        label = { Text(tr("profiles.password")) },
-                        singleLine = true,
-                        enabled = !busy,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (inBrowser) {
+                        BrowserSignInNote(waiting = waiting != null)
+                    } else {
+                        OutlinedTextField(
+                            value = user,
+                            onValueChange = {
+                                user = it
+                                error = ""
+                            },
+                            label = { Text(if (serverInfo.signsInWithUserName) tr("profiles.userName") else tr("profiles.email")) },
+                            singleLine = true,
+                            enabled = !busy,
+                            keyboardOptions =
+                                nativeTextKeyboardOptions.copy(
+                                    keyboardType = if (serverInfo.signsInWithUserName) KeyboardType.Text else KeyboardType.Email,
+                                ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = {
+                                password = it
+                                error = ""
+                            },
+                            label = { Text(tr("profiles.password")) },
+                            singleLine = true,
+                            enabled = !busy,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = nativeTextKeyboardOptions.copy(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     OutlinedTextField(
                         value = name,
                         onValueChange = { name = it.take(MAX_PROFILE_NAME) },
@@ -522,10 +578,29 @@ private fun AddServerDialog(
         confirmButton = {
             TextButton(
                 onClick = ::submit,
-                enabled = !busy && url.isNotBlank() && (serverInfo == null || (user.isNotBlank() && password.isNotEmpty())),
+                enabled = !busy && url.isNotBlank() && (serverInfo == null || inBrowser || (user.isNotBlank() && password.isNotEmpty())),
             ) { Text(if (serverInfo == null) tr("profiles.continue") else tr("profiles.signIn")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text(tr("buttons.cancel")) } },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    waiting?.cancel()
+                    onDismiss()
+                },
+                enabled = !busy || waiting != null,
+            ) { Text(tr("buttons.cancel")) }
+        },
+    )
+}
+
+/** Under a server's address, where its users sign in through the browser:
+ *  that they do, or, [waiting] for them, to finish there. */
+@Composable
+private fun BrowserSignInNote(waiting: Boolean) {
+    Text(
+        if (waiting) tr("profiles.browserWaiting") else tr("profiles.browserSignIn"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 

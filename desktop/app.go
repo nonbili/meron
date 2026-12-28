@@ -45,8 +45,12 @@ type App struct {
 	trayStop      func()
 	appIcon       appIconState
 	// servers are the meron-servers the app signed in to (server_profiles.go).
-	servers      *serverProfiles
-	trayStopOnce sync.Once
+	servers *serverProfiles
+	// browserSignIn ends the server sign-in waiting for the browser
+	// (server_browser_signin.go), nil when none is.
+	browserSignInMu sync.Mutex
+	browserSignIn   context.CancelCauseFunc
+	trayStopOnce    sync.Once
 	// closeToTray is pushed by the frontend. Tray style is restored from
 	// native storage before publication.
 	closeToTray atomic.Bool
@@ -629,7 +633,7 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.consumePendingMailto(), nil
 	case "notification.consumePendingClicks":
 		return a.consumePendingNotificationClicks(), nil
-	case "profile.list", "profile.serverInfo", "profile.addServer", "profile.rename", "profile.switch", "profile.remove":
+	case "profile.list", "profile.serverInfo", "profile.addServer", "profile.cancelSignIn", "profile.rename", "profile.switch", "profile.remove":
 		return a.profileCommand(ctx, command, payload)
 	case "core.status":
 		status := map[string]any{"migrating": a.sidecar != nil && a.sidecar.Migrating()}

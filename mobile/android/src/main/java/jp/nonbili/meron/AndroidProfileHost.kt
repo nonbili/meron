@@ -1,22 +1,32 @@
 package jp.nonbili.meron
 
+import android.net.Uri
 import android.os.Build
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import jp.nonbili.meron.shared.ServerApi
 import jp.nonbili.meron.shared.ServerInfo
+import jp.nonbili.meron.shared.ServerSignIn
 import jp.nonbili.meron.shared.ServerTransport
 import jp.nonbili.meron.ui.AppProfile
 import jp.nonbili.meron.ui.LOCAL_PROFILE_ID
 import jp.nonbili.meron.ui.ProfileHost
 import jp.nonbili.meron.ui.ServerPushStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** The activity's profiles: switching one opens the activity again on it. */
@@ -56,7 +66,73 @@ class AndroidProfileHost(
     ): AppProfile {
         val api = ServerApi(url, transport)
         val info = api.info()
-        val signIn = api.signIn(user, password, deviceName())
+        return keep(api, info, api.signIn(user, password, deviceName()), name, into)
+    }
+
+    override suspend fun addServerInBrowser(
+        url: String,
+        name: String,
+        into: String?,
+    ): AppProfile {
+        val api = ServerApi(url, transport)
+        val info = api.info()
+        val verifier = randomSecret()
+        val redirect = browserRedirect(api, verifier)
+        val code = redirect.getQueryParameter("code") ?: error(string("mobile.status.oauthExchangeFailed"))
+        // Not cancelled halfway: a token the server made is kept, or it would
+        // list a device no one is signed in on.
+        return withContext(NonCancellable) {
+            val signIn = api.signInWithCode(code, verifier)
+            // The browser may have signed in someone else, whose mail isn't
+            // to open in this user's profile, over their drafts.
+            val same = into?.takeIf { id -> profileList.any { it.id == id && it.signedInAs == signIn.name } }
+            keep(api, info, signIn, if (into == null || same != null) name else "", same)
+        }
+    }
+
+    /** Has the user sign in to [api]'s server in the browser, and returns the
+     *  address on this device it came back to. */
+    private suspend fun browserRedirect(
+        api: ServerApi,
+        verifier: String,
+    ): Uri {
+        val state = randomSecret()
+        val returned = CompletableDeferred<String>()
+        val listening =
+            OAuthRedirectListener.listen { returned.complete(it) } ?: error(string("mobile.android.oauthBrowserLaunchFailed"))
+        listening.expect(state)
+        try {
+            val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())
+            val page = Uri.parse(api.browserSignInUrl(listening.address, state, base64Url(digest), deviceName()))
+            runCatching {
+                CustomTabsIntent
+                    .Builder()
+                    .setShowTitle(true)
+                    .build()
+                    .launchUrl(activity, page)
+            }.onFailure { error(string("mobile.android.oauthBrowserLaunchFailed")) }
+            val address = withTimeoutOrNull(BROWSER_SIGN_IN_MILLIS) { returned.await() }
+            return Uri.parse(address ?: error(string("mobile.status.oauthExchangeFailed")))
+        } finally {
+            listening.stop()
+        }
+    }
+
+    private fun string(key: String): String = generatedIcuString(activity.resourceLanguageTag(), key, emptyMap())
+
+    private fun randomSecret(): String = base64Url(ByteArray(32).also { SecureRandom().nextBytes(it) })
+
+    private fun base64Url(bytes: ByteArray): String = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+
+    /** Keeps [signIn] at [api]'s server as a profile, in place of what it
+     *  replaces. */
+    private fun keep(
+        api: ServerApi,
+        info: ServerInfo,
+        signIn: ServerSignIn,
+        name: String,
+        into: String?,
+    ): AppProfile {
         val before = into?.let { ServerProfiles.identity(activity, it) }
         val added =
             ServerProfiles.add(activity, api.baseUrl, signIn.name, signIn.token, name, info.name.trim().take(MAX_SERVER_NAME), into)
@@ -168,6 +244,9 @@ class AndroidProfileHost(
 
         /** The longest server name kept: a label, not a description. */
         const val MAX_SERVER_NAME = 60
+
+        /** How long the server lets a sign-in in the browser take. */
+        const val BROWSER_SIGN_IN_MILLIS = 10 * 60 * 1000L
     }
 
     private fun deviceName(): String {

@@ -2423,6 +2423,8 @@
   "profiles.edit": "Edytuj serwer",
   "profiles.passwordAgain": "Wpisz hasło, aby zalogować się ponownie.",
   "profiles.passwordKeep": "Pozostaw puste, aby pozostać zalogowanym.",
+  "profiles.browserSignIn": "Logowanie do tego serwera odbywa się w przeglądarce.",
+  "profiles.browserWaiting": "Dokończ logowanie w przeglądarce, a potem wróć tutaj.",
   "profiles.signedOutRow": "Wylogowano. Dotknij, aby zalogować się ponownie.",
   "profiles.signedOutLabel": "Wylogowano",
   "profiles.push": "Powiadomienia z serwera",

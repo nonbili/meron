@@ -2423,6 +2423,8 @@
   "profiles.edit": "Edit server",
   "profiles.passwordAgain": "Enter your password to sign in again.",
   "profiles.passwordKeep": "Leave empty to stay signed in.",
+  "profiles.browserSignIn": "This server signs you in through your browser.",
+  "profiles.browserWaiting": "Finish signing in using your browser, then return here.",
   "profiles.signedOutRow": "Signed out. Tap to sign in again.",
   "profiles.signedOutLabel": "Signed out",
   "profiles.push": "Server notifications",

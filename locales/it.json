@@ -2423,6 +2423,8 @@
   "profiles.edit": "Modifica server",
   "profiles.passwordAgain": "Inserisci la password per accedere di nuovo.",
   "profiles.passwordKeep": "Lascia vuoto per restare connesso.",
+  "profiles.browserSignIn": "A questo server si accede tramite il browser.",
+  "profiles.browserWaiting": "Completa l'accesso nel browser, poi torna qui.",
   "profiles.signedOutRow": "Disconnesso. Tocca per accedere di nuovo.",
   "profiles.signedOutLabel": "Disconnesso",
   "profiles.push": "Notifiche del server",

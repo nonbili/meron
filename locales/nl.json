@@ -2423,6 +2423,8 @@
   "profiles.edit": "Server bewerken",
   "profiles.passwordAgain": "Voer je wachtwoord in om opnieuw in te loggen.",
   "profiles.passwordKeep": "Laat leeg om ingelogd te blijven.",
+  "profiles.browserSignIn": "Bij deze server log je in via je browser.",
+  "profiles.browserWaiting": "Rond het inloggen af in je browser en kom dan hier terug.",
   "profiles.signedOutRow": "Uitgelogd. Tik om opnieuw in te loggen.",
   "profiles.signedOutLabel": "Uitgelogd",
   "profiles.push": "Servermeldingen",

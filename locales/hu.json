@@ -2423,6 +2423,8 @@
   "profiles.edit": "Kiszolgáló szerkesztése",
   "profiles.passwordAgain": "Adja meg a jelszavát az újbóli bejelentkezéshez.",
   "profiles.passwordKeep": "Hagyja üresen, hogy bejelentkezve maradjon.",
+  "profiles.browserSignIn": "Erre a kiszolgálóra a böngészőn keresztül lehet bejelentkezni.",
+  "profiles.browserWaiting": "Fejezze be a bejelentkezést a böngészőben, majd térjen vissza ide.",
   "profiles.signedOutRow": "Kijelentkezve. Koppintson az újbóli bejelentkezéshez.",
   "profiles.signedOutLabel": "Kijelentkezve",
   "profiles.push": "Kiszolgálói értesítések",

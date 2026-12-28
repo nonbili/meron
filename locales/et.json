@@ -2423,6 +2423,8 @@
   "profiles.edit": "Muuda serverit",
   "profiles.passwordAgain": "Sisesta parool, et uuesti sisse logida.",
   "profiles.passwordKeep": "Jäta tühjaks, et sisse logituks jääda.",
+  "profiles.browserSignIn": "Sellesse serverisse logid sisse brauseri kaudu.",
+  "profiles.browserWaiting": "Lõpeta sisselogimine brauseris ja tule siis siia tagasi.",
   "profiles.signedOutRow": "Välja logitud. Puuduta, et uuesti sisse logida.",
   "profiles.signedOutLabel": "Välja logitud",
   "profiles.push": "Serveri teavitused",

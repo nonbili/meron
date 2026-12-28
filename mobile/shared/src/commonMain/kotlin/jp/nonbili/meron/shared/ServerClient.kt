@@ -66,7 +66,8 @@ class ServerFile(
 data class ServerInfo(
     val server: String = "",
     val api: Int = 0,
-    /** "imap": sign in with a mailbox's address; "local": with a user name. */
+    /** "imap": sign in with a mailbox's address; "local": with a user name;
+     *  "oidc": in the browser, at a provider of the server's. */
     @SerialName("sign_in") val signIn: String = "imap",
     /** "configured": mailboxes on the server's own mail server only;
      *  "any": on whatever servers the user names. */
@@ -79,6 +80,7 @@ data class ServerInfo(
     val push: ServerPush? = null,
 ) {
     val signsInWithUserName: Boolean get() = signIn == "local"
+    val signsInWithBrowser: Boolean get() = signIn == "oidc"
     val mailboxesAnywhere: Boolean get() = mailboxHosts == "any"
 }
 
@@ -152,7 +154,41 @@ class ServerApi(
                 put("password", password)
                 put("device", device)
             }.toString()
-        val reply = transport.post("$baseUrl/api/sign-in", body, null)
+        return signedIn(transport.post("$baseUrl/api/sign-in", body, null), name)
+    }
+
+    /** The server's page that signs this device in through the browser: it
+     *  sends the browser to [redirectUri], an address the app listens on, with
+     *  [state] and a code. [challenge] is the SHA-256 of a secret the app
+     *  keeps, base64url, unpadded. */
+    fun browserSignInUrl(
+        redirectUri: String,
+        state: String,
+        challenge: String,
+        device: String,
+    ): String =
+        "$baseUrl/sign-in/app?" +
+            listOf("redirect_uri" to redirectUri, "state" to state, "code_challenge" to challenge, "device" to device)
+                .joinToString("&") { (key, value) -> "$key=${percentEncode(value)}" }
+
+    /** Swaps the code the browser came back with for the device's token,
+     *  with the secret its challenge was made of. */
+    suspend fun signInWithCode(
+        code: String,
+        verifier: String,
+    ): ServerSignIn {
+        val body =
+            buildJsonObject {
+                put("code", code)
+                put("code_verifier", verifier)
+            }.toString()
+        return signedIn(transport.post("$baseUrl/api/sign-in/code", body, null), "")
+    }
+
+    private fun signedIn(
+        reply: ServerReply,
+        name: String,
+    ): ServerSignIn {
         if (reply.status != 200) throw ServerException(reply.status, errorMessage(reply))
         val fields = runCatching { serverJson.parseToJsonElement(reply.body) as JsonObject }.getOrNull()
         val token = fields?.get("token")?.stringOrNull()
@@ -285,17 +321,17 @@ class RemoteMeronCore(
 }
 
 /** [key] as a URL path: each segment percent-encoded, its slashes kept. */
-internal fun encodeMediaKey(key: String): String =
-    key.split('/').joinToString("/") { segment ->
-        buildString {
-            for (byte in segment.encodeToByteArray()) {
-                val char = byte.toInt().toChar()
-                if (byte >= 0 && (char.isLetterOrDigit() || char in "-._~")) {
-                    append(char)
-                } else {
-                    append('%')
-                    append(((byte.toInt() and 0xff) or 0x100).toString(16).substring(1).uppercase())
-                }
+internal fun encodeMediaKey(key: String): String = key.split('/').joinToString("/", transform = ::percentEncode)
+
+private fun percentEncode(value: String): String =
+    buildString {
+        for (byte in value.encodeToByteArray()) {
+            val char = byte.toInt().toChar()
+            if (byte >= 0 && (char.isLetterOrDigit() || char in "-._~")) {
+                append(char)
+            } else {
+                append('%')
+                append(((byte.toInt() and 0xff) or 0x100).toString(16).substring(1).uppercase())
             }
         }
     }

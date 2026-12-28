@@ -60,6 +60,9 @@ func (a *App) profileCommand(ctx context.Context, command string, payload map[st
 			url: str("url"), user: str("user"), password: password, name: str("name"), into: str("into"),
 			plainHTTP: plain, force: force(),
 		})
+	case "profile.cancelSignIn":
+		a.cancelBrowserSignIn()
+		return map[string]any{"ok": true}, nil
 	case "profile.rename":
 		if err := a.servers.rename(str("id"), str("name")); err != nil {
 			return nil, err
@@ -171,9 +174,6 @@ func readableOnTheWay(base string) bool {
 // their servers.
 func (a *App) addServerProfile(ctx context.Context, request addServerRequest) (any, error) {
 	user, password, name, into := request.user, request.password, request.name, request.into
-	if user == "" || password == "" {
-		return nil, errors.New("a name and password are needed")
-	}
 	base, err := normalizeServerURL(request.url)
 	if err != nil {
 		return nil, err
@@ -186,13 +186,22 @@ func (a *App) addServerProfile(ctx context.Context, request addServerRequest) (a
 	if !request.force && a.hasDocumentWindows() && a.wouldReopen(base, user, into) {
 		return windowsOpen, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	quick, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	info, err := newServerClient(base, "").info(ctx)
+	info, err := newServerClient(base, "").info(quick)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", base, err)
 	}
-	token, signedInAs, err := signInToServer(ctx, base, user, password, deviceName())
+	var token, signedInAs string
+	switch {
+	case info.SignIn == signInWithBrowser:
+		// Whoever signs in there: the server names them.
+		token, signedInAs, err = a.signInInBrowser(ctx, base, deviceName())
+	case user == "" || password == "":
+		err = errors.New("a name and password are needed")
+	default:
+		token, signedInAs, err = signInToServer(quick, base, user, password, deviceName())
+	}
 	if err != nil {
 		return nil, err
 	}

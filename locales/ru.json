@@ -2423,6 +2423,8 @@
   "profiles.edit": "Изменить сервер",
   "profiles.passwordAgain": "Введите пароль, чтобы войти снова.",
   "profiles.passwordKeep": "Оставьте пустым, чтобы не выходить.",
+  "profiles.browserSignIn": "Вход на этот сервер выполняется через браузер.",
+  "profiles.browserWaiting": "Завершите вход в браузере и вернитесь сюда.",
   "profiles.signedOutRow": "Выполнен выход. Нажмите, чтобы войти снова.",
   "profiles.signedOutLabel": "Выполнен выход",
   "profiles.push": "Уведомления сервера",

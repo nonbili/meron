@@ -2423,6 +2423,8 @@
   "profiles.edit": "Editar servidor",
   "profiles.passwordAgain": "Introduza a palavra-passe para iniciar sessão novamente.",
   "profiles.passwordKeep": "Deixe vazio para manter a sessão.",
+  "profiles.browserSignIn": "O início de sessão neste servidor é feito no navegador.",
+  "profiles.browserWaiting": "Conclua o início de sessão no navegador e volte aqui.",
   "profiles.signedOutRow": "Sessão terminada. Toque para iniciar sessão novamente.",
   "profiles.signedOutLabel": "Sessão terminada",
   "profiles.push": "Notificações do servidor",

@@ -93,6 +93,26 @@ class ServerClientTest {
     }
 
     @Test
+    fun signsInThroughTheBrowser() {
+        val transport = FakeTransport()
+        val api = ServerApi("https://example.org", transport)
+        transport.replies["https://example.org/api/info"] = ServerReply(200, """{"server":"meron","api":1,"sign_in":"oidc"}""")
+        assertTrue(runServer { api.info() }.signsInWithBrowser)
+        assertEquals(
+            "https://example.org/sign-in/app?redirect_uri=http%3A%2F%2F127.0.0.1%3A4567&state=st-1&code_challenge=c_h&device=Ada%27s%20%26%20phone",
+            api.browserSignInUrl("http://127.0.0.1:4567", "st-1", "c_h", "Ada's & phone"),
+        )
+
+        transport.replies["https://example.org/api/sign-in/code"] = ServerReply(200, """{"token":"t0k","name":"ada@example.org"}""")
+        assertEquals(ServerSignIn("t0k", "ada@example.org"), runServer { api.signInWithCode("c0de", "secret") })
+        assertEquals("""{"code":"c0de","code_verifier":"secret"}""", transport.posts.last().second)
+
+        transport.replies["https://example.org/api/sign-in/code"] = ServerReply(400, """{"error":"This sign-in expired. Try again."}""")
+        val refused = assertFailsWith<ServerException> { runServer { api.signInWithCode("c0de", "secret") } }
+        assertEquals("This sign-in expired. Try again.", refused.message)
+    }
+
+    @Test
     fun remoteCoreAnswersAsTheLocalCore() {
         val transport = FakeTransport()
         var signedOut = 0

@@ -131,32 +131,8 @@ func (c *serverClient) info(ctx context.Context) (serverInfo, error) {
 // signInToServer signs in at base as name, for this device, and returns the
 // device's token and the name the server signed it in as.
 func signInToServer(ctx context.Context, base, name, password, device string) (token, signedInAs string, err error) {
-	c := newServerClient(base, "")
 	body, _ := json.Marshal(map[string]string{"name": name, "password": password, "device": device})
-	req, err := c.request(ctx, http.MethodPost, "/api/sign-in", nil, bytes.NewReader(body))
-	if err != nil {
-		return "", "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusUnauthorized {
-			return "", "", errors.New("wrong name or password")
-		}
-		return "", "", serverError(resp)
-	}
-	var answer struct {
-		Token string `json:"token"`
-		Name  string `json:"name"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer); err != nil || answer.Token == "" {
-		return "", "", errors.New("the server gave no token")
-	}
-	return answer.Token, answer.Name, nil
+	return postSignIn(ctx, base, "/api/sign-in", body)
 }
 
 // call runs a command on the server, as the page's invoke does.

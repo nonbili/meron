@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight, Check, LogIn, LogOut, Pencil, Plus } from 'lucide-react'
 import { invoke } from '../../lib/bridge'
 import { t, useTranslation } from '../../lib/i18n'
@@ -21,13 +21,39 @@ import { SettingRow, SettingsGroup } from './AccountSettingsRows'
 export const MERON_SERVER_DOCS_URL = 'https://meron.im/docs/meron-server'
 
 export type { ProfileEntry, ProfileList }
-type ServerInfo = { url: string; name?: string; sign_in: string; mailbox_hosts: string }
+type ServerInfo = {
+  url: string
+  name?: string
+  sign_in: string
+  mailbox_hosts: string
+}
 
 /** What the add/sign-in form is at: the address, then the account there. */
 type Editor =
   | { step: 'address'; url: string; into?: ProfileEntry }
-  | { step: 'account'; info: ServerInfo; user: string; password: string; name: string; into?: ProfileEntry }
-  | { step: 'edit'; profile: ProfileEntry; url: string; user: string; password: string; name: string }
+  | {
+      step: 'account'
+      info: ServerInfo
+      user: string
+      password: string
+      name: string
+      into?: ProfileEntry
+    }
+  | {
+      step: 'edit'
+      profile: ProfileEntry
+      url: string
+      user: string
+      password: string
+      name: string
+      /** Its server signs users in through the browser: no user or password
+       *  to give here. */
+      browser?: boolean
+    }
+
+/** How a server says its users sign in through the browser, at a provider of
+ *  its own. */
+const BROWSER_SIGN_IN = 'oidc'
 
 /** The address as Go keeps it (normalizeServerURL), to tell a new one:
  *  both sides read alike, the browser dropping a default port (:443) that
@@ -66,7 +92,11 @@ export function editNeedsPassword(form: Extract<Editor, { step: 'edit' }>) {
 export async function closingWindows<T>(command: string, payload: Record<string, unknown>, confirmLabel: string) {
   const answer = await invoke<T | { windows_open: true }>(command, payload)
   if (!answer || !(answer as { windows_open?: boolean }).windows_open) return answer as T
-  const sure = await confirmAction({ message: t('profiles.switchClosesWindows'), confirmLabel, tone: 'danger' })
+  const sure = await confirmAction({
+    message: t('profiles.switchClosesWindows'),
+    confirmLabel,
+    tone: 'danger',
+  })
   return sure ? invoke<T>(command, { ...payload, force: true }) : null
 }
 
@@ -122,6 +152,58 @@ export function ProfilesSettingsPanel() {
   const [editor, setEditor] = useState<Editor | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // A sign-in in the browser under way: this page waits for it, and ends it
+  // when the user cancels or leaves.
+  const [waiting, setWaiting] = useState(false)
+  const inBrowser = useRef(false)
+
+  const cancelBrowser = () => {
+    if (!inBrowser.current) return
+    inBrowser.current = false
+    void invoke('profile.cancelSignIn', {}).catch(() => {})
+  }
+  useEffect(() => cancelBrowser, [])
+
+  /** Signs in with profile.addServer, in the browser where the server has
+   *  users sign in there. Null when the user gave it up. */
+  const addServer = async (payload: Record<string, unknown>, browser: boolean) => {
+    inBrowser.current = browser
+    setWaiting(browser)
+    try {
+      const added = await closingWindows<{ id: string; label: string }>(
+        'profile.addServer',
+        payload,
+        t('profiles.signIn'),
+      )
+      return browser && !inBrowser.current ? null : added
+    } catch (err) {
+      if (browser && !inBrowser.current) return null
+      throw err
+    } finally {
+      inBrowser.current = false
+      setWaiting(false)
+    }
+  }
+
+  const openEdit = (profile: ProfileEntry) => {
+    setEditor({
+      step: 'edit',
+      profile,
+      url: profile.url,
+      user: profile.signed_in_as,
+      password: '',
+      name: profile.name,
+    })
+    // Unanswered, it is edited as one with passwords.
+    void invoke<ServerInfo>('profile.serverInfo', { url: profile.url })
+      .then((info) => {
+        if (info.sign_in !== BROWSER_SIGN_IN) return
+        setEditor((open) =>
+          open?.step === 'edit' && open.profile.id === profile.id ? { ...open, browser: true } : open,
+        )
+      })
+      .catch(() => {})
+  }
 
   useEffect(() => {
     void loadProfiles().catch((err) => setError(String(err)))
@@ -168,14 +250,25 @@ export function ProfilesSettingsPanel() {
   const lookUp = (url: string, into?: ProfileEntry) =>
     run(async () => {
       const info = await invoke<ServerInfo>('profile.serverInfo', { url })
-      setEditor({ step: 'account', info, user: into?.signed_in_as ?? '', password: '', name: into?.name ?? '', into })
+      setEditor({
+        step: 'account',
+        info,
+        user: into?.signed_in_as ?? '',
+        password: '',
+        name: into?.name ?? '',
+        into,
+      })
     })
 
   const signIn = async (form: Extract<Editor, { step: 'account' }>) => {
     const plain = readableOnTheWay(form.info.url)
     if (
       plain &&
-      !(await confirmAction({ message: t('profiles.plainHttp'), confirmLabel: t('profiles.signIn'), tone: 'danger' }))
+      !(await confirmAction({
+        message: t('profiles.plainHttp'),
+        confirmLabel: t('profiles.signIn'),
+        tone: 'danger',
+      }))
     ) {
       return
     }
@@ -184,8 +277,7 @@ export function ProfilesSettingsPanel() {
     const open = openProfile()
     if (open !== null && open !== 'local' && !(await draftsSaved())) return
     await run(async () => {
-      const added = await closingWindows<{ id: string; label: string }>(
-        'profile.addServer',
+      const added = await addServer(
         {
           url: form.info.url,
           user: form.user,
@@ -194,7 +286,7 @@ export function ProfilesSettingsPanel() {
           into: form.into?.id ?? '',
           plain_http: plain,
         },
-        t('profiles.signIn'),
+        form.info.sign_in === BROWSER_SIGN_IN,
       )
       if (!added) return
       setEditor(null)
@@ -211,7 +303,12 @@ export function ProfilesSettingsPanel() {
   const saveEdit = async (form: Extract<Editor, { step: 'edit' }>) => {
     if (!form.password && !editNeedsPassword(form)) {
       await run(async () => {
-        setList(await invoke<ProfileList>('profile.rename', { id: form.profile.id, name: form.name }))
+        setList(
+          await invoke<ProfileList>('profile.rename', {
+            id: form.profile.id,
+            name: form.name,
+          }),
+        )
         setEditor(null)
       })
       return
@@ -219,7 +316,11 @@ export function ProfilesSettingsPanel() {
     const plain = readableOnTheWay(form.url.trim())
     if (
       plain &&
-      !(await confirmAction({ message: t('profiles.plainHttp'), confirmLabel: t('profiles.signIn'), tone: 'danger' }))
+      !(await confirmAction({
+        message: t('profiles.plainHttp'),
+        confirmLabel: t('profiles.signIn'),
+        tone: 'danger',
+      }))
     ) {
       return
     }
@@ -227,8 +328,7 @@ export function ProfilesSettingsPanel() {
     // The open one loads again, on the new sign-in.
     if (form.profile.id === openProfile() && !(await draftsSaved())) return
     await run(async () => {
-      const added = await closingWindows<{ id: string; label: string }>(
-        'profile.addServer',
+      const added = await addServer(
         {
           url: form.url.trim(),
           user: form.user.trim(),
@@ -237,7 +337,7 @@ export function ProfilesSettingsPanel() {
           into: form.profile.id,
           plain_http: plain,
         },
-        t('profiles.signIn'),
+        !!form.browser,
       )
       if (!added) return
       setEditor(null)
@@ -296,16 +396,7 @@ export function ProfilesSettingsPanel() {
               aria-label={t('profiles.edit')}
               title={t('profiles.edit')}
               disabled={busy}
-              onClick={() =>
-                setEditor({
-                  step: 'edit',
-                  profile,
-                  url: profile.url,
-                  user: profile.signed_in_as,
-                  password: '',
-                  name: profile.name,
-                })
-              }
+              onClick={() => openEdit(profile)}
             >
               <Pencil size={14} />
             </button>
@@ -336,11 +427,15 @@ export function ProfilesSettingsPanel() {
           <ServerForm
             editor={editor}
             busy={busy}
+            waiting={waiting}
             onChange={setEditor}
             onLookUp={(url) => void lookUp(url, editor.step === 'edit' ? undefined : editor.into)}
             onSignIn={(form) => void signIn(form)}
             onSaveEdit={(form) => void saveEdit(form)}
-            onCancel={() => setEditor(null)}
+            onCancel={() => {
+              cancelBrowser()
+              setEditor(null)
+            }}
           />
         </SettingsGroup>
       ) : (
@@ -409,6 +504,7 @@ function ProfileRow({
 function ServerForm({
   editor,
   busy,
+  waiting,
   onChange,
   onLookUp,
   onSignIn,
@@ -417,6 +513,8 @@ function ServerForm({
 }: {
   editor: Editor
   busy: boolean
+  /** For the user to finish signing in in the browser. */
+  waiting: boolean
   onChange: (editor: Editor) => void
   onLookUp: (url: string) => void
   onSignIn: (form: Extract<Editor, { step: 'account' }>) => void
@@ -426,14 +524,20 @@ function ServerForm({
   const { t } = useTranslation()
   const actions = (submit: string) => (
     <div className="flex justify-end gap-2">
-      {/* A sign-in under way can't be called back: it ends as it ends. */}
-      <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={onCancel}>
+      {/* A sign-in under way can't be called back, but one in the browser:
+          it ends as it ends. */}
+      <Button type="button" size="sm" variant="secondary" disabled={busy && !waiting} onClick={onCancel}>
         {t('buttons.cancel')}
       </Button>
       <Button type="submit" size="sm" disabled={busy}>
         {submit}
       </Button>
     </div>
+  )
+  const browserNote = (
+    <p role="status" className="text-xs text-secondary">
+      {waiting ? t('profiles.browserWaiting') : t('profiles.browserSignIn')}
+    </p>
   )
   if (editor.step === 'address') {
     return (
@@ -501,32 +605,36 @@ function ServerForm({
           />,
         )}
         {readableOnTheWay(editor.url.trim()) && <p className="text-xs text-rose-500">{t('profiles.plainHttp')}</p>}
-        {field(
-          byEmail ? t('profiles.email') : t('profiles.userName'),
-          <TextInput
-            required
-            autoComplete="username"
-            spellCheck={false}
-            value={editor.user}
-            onChange={(event) => onChange({ ...editor, user: event.target.value })}
-          />,
-        )}
-        {field(
-          t('profiles.password'),
-          <TextInput
-            required={needsPassword}
-            type="password"
-            autoComplete="current-password"
-            value={editor.password}
-            onChange={(event) => onChange({ ...editor, password: event.target.value })}
-          />,
-          needsPassword ? t('profiles.passwordAgain') : t('profiles.passwordKeep'),
-        )}
-        {actions(editor.password ? t('profiles.signIn') : t('buttons.save'))}
+        {editor.browser && browserNote}
+        {!editor.browser &&
+          field(
+            byEmail ? t('profiles.email') : t('profiles.userName'),
+            <TextInput
+              required
+              autoComplete="username"
+              spellCheck={false}
+              value={editor.user}
+              onChange={(event) => onChange({ ...editor, user: event.target.value })}
+            />,
+          )}
+        {!editor.browser &&
+          field(
+            t('profiles.password'),
+            <TextInput
+              required={needsPassword}
+              type="password"
+              autoComplete="current-password"
+              value={editor.password}
+              onChange={(event) => onChange({ ...editor, password: event.target.value })}
+            />,
+            needsPassword ? t('profiles.passwordAgain') : t('profiles.passwordKeep'),
+          )}
+        {actions(editor.password || (editor.browser && needsPassword) ? t('profiles.signIn') : t('buttons.save'))}
       </Form>
     )
   }
   const withUserName = editor.info.sign_in === 'local'
+  const browser = editor.info.sign_in === BROWSER_SIGN_IN
   return (
     <Form
       className="flex flex-col gap-3 px-3.5 py-3"
@@ -539,27 +647,32 @@ function ServerForm({
         {editor.info.name ? `${editor.info.name} · ${editor.info.url}` : editor.info.url}
       </p>
       {readableOnTheWay(editor.info.url) && <p className="text-xs text-rose-500">{t('profiles.plainHttp')}</p>}
-      <TextInput
-        required
-        autoFocus={!editor.into}
-        autoComplete="username"
-        spellCheck={false}
-        aria-label={withUserName ? t('profiles.userName') : t('profiles.email')}
-        placeholder={withUserName ? t('profiles.userName') : t('profiles.email')}
-        type={withUserName ? 'text' : 'email'}
-        value={editor.user}
-        onChange={(event) => onChange({ ...editor, user: event.target.value })}
-      />
-      <TextInput
-        required
-        autoFocus={!!editor.into}
-        type="password"
-        autoComplete="current-password"
-        aria-label={t('profiles.password')}
-        placeholder={t('profiles.password')}
-        value={editor.password}
-        onChange={(event) => onChange({ ...editor, password: event.target.value })}
-      />
+      {browser && browserNote}
+      {!browser && (
+        <>
+          <TextInput
+            required
+            autoFocus={!editor.into}
+            autoComplete="username"
+            spellCheck={false}
+            aria-label={withUserName ? t('profiles.userName') : t('profiles.email')}
+            placeholder={withUserName ? t('profiles.userName') : t('profiles.email')}
+            type={withUserName ? 'text' : 'email'}
+            value={editor.user}
+            onChange={(event) => onChange({ ...editor, user: event.target.value })}
+          />
+          <TextInput
+            required
+            autoFocus={!!editor.into}
+            type="password"
+            autoComplete="current-password"
+            aria-label={t('profiles.password')}
+            placeholder={t('profiles.password')}
+            value={editor.password}
+            onChange={(event) => onChange({ ...editor, password: event.target.value })}
+          />
+        </>
+      )}
       {!editor.into && (
         <TextInput
           maxLength={80}

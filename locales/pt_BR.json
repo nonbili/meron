@@ -2423,6 +2423,8 @@
   "profiles.edit": "Editar servidor",
   "profiles.passwordAgain": "Digite sua senha para entrar novamente.",
   "profiles.passwordKeep": "Deixe vazio para continuar conectado.",
+  "profiles.browserSignIn": "A entrada neste servidor é feita pelo navegador.",
+  "profiles.browserWaiting": "Conclua a entrada no navegador e volte aqui.",
   "profiles.signedOutRow": "Desconectado. Toque para entrar novamente.",
   "profiles.signedOutLabel": "Desconectado",
   "profiles.push": "Notificações do servidor",

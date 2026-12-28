@@ -363,6 +363,8 @@ type oidcFlow struct {
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
 	Expires  int64  `json:"expires"`
+	// App is set where an app signs in, not the browser (oidcapp.go).
+	App *appSignIn `json:"app,omitempty"`
 }
 
 func (k *Keys) sealFlow(flow oidcFlow) (string, error) {
@@ -403,7 +405,7 @@ func (s *Server) setFlowCookie(w http.ResponseWriter, value string, maxAge int) 
 	http.SetCookie(w, &http.Cookie{
 		Name:     oidcFlowCookie,
 		Value:    value,
-		Path:     oidcStartPath,
+		Path:     "/sign-in",
 		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   !s.cfg.InsecureCookies,
@@ -415,7 +417,10 @@ func (s *Server) setFlowCookie(w http.ResponseWriter, value string, maxAge int) 
 const oidcUnavailable = "The sign-in service can't be reached. Try again later."
 
 // oidcStart sends a browser to the provider to sign in.
-func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) {
+func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) { s.startFlow(w, r, nil) }
+
+// startFlow sends a browser to the provider, to sign it in, or app.
+func (s *Server) startFlow(w http.ResponseWriter, r *http.Request, app *appSignIn) {
 	w.Header().Set("Cache-Control", "no-store")
 	_, client, err := s.oidc.discover()
 	if err != nil {
@@ -428,6 +433,7 @@ func (s *Server) oidcStart(w http.ResponseWriter, r *http.Request) {
 		Nonce:    randomURLToken(),
 		Verifier: oauth2.GenerateVerifier(),
 		Expires:  time.Now().Add(oidcFlowLife).Unix(),
+		App:      app,
 	}
 	sealed, err := s.users.keys.sealFlow(flow)
 	if err != nil {
@@ -493,6 +499,10 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("sign-in: %v", err)
 		s.renderSignIn(w, http.StatusInternalServerError, "", "Something went wrong. Try again later.")
+		return
+	}
+	if flow.App != nil {
+		s.confirmApp(w, flow.App, user, who.name)
 		return
 	}
 	id := s.sessions.createFor(user, who.name, "", "")

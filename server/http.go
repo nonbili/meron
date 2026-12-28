@@ -141,9 +141,11 @@ type Server struct {
 	// oauth are the OAuth sign-ins under way (oauth.go).
 	oauth oauthAttempts
 	// oidc is the provider users sign in at (signInOIDC), else nil.
-	oidc   *oidcProvider
-	pushes *Pushes
-	pusher *pusher
+	oidc *oidcProvider
+	// appCodes are the sign-ins there that apps have yet to take up.
+	appCodes appCodes
+	pushes   *Pushes
+	pusher   *pusher
 	// syncs are the background syncs under way; polled, when each mailbox
 	// no watch covers was last polled (pollUncovered).
 	syncs  coalesce
@@ -264,6 +266,8 @@ func (s *Server) routes() http.Handler {
 	if s.oidc != nil {
 		mux.HandleFunc("GET "+oidcStartPath, s.oidcStart)
 		mux.HandleFunc("GET "+oidcCallbackPath, s.oidcCallback)
+		mux.HandleFunc("GET "+appStartPath, s.appStart)
+		mux.HandleFunc("POST /api/sign-in/code", s.codeSignIn)
 	}
 	mux.HandleFunc("POST /sign-out", s.signOut)
 	mux.HandleFunc("GET /api/info", s.info)
@@ -350,20 +354,23 @@ func readBodyBefore(w http.ResponseWriter, timeout time.Duration) {
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(timeout))
 }
 
+// signInStyle is the look of the sign-in pages.
+const signInStyle = `
+body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f6f4;color:#222}
+form,main{display:grid;gap:12px;width:min(320px,90vw);padding:28px;background:#fff;border-radius:12px;box-shadow:0 1px 4px #0002}
+h1{font-size:20px;margin:0 0 4px}
+input,button,a{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid #ccc}
+button,a{background:#222;color:#fff;border:0;cursor:pointer;text-align:center;text-decoration:none}
+p{margin:0;color:#b00020}
+`
+
 var signInTemplate = template.Must(template.New("sign-in").Parse(`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Meron</title>
-<style>
-body{font:15px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#f6f6f4;color:#222}
-form{display:grid;gap:12px;width:min(320px,90vw);padding:28px;background:#fff;border-radius:12px;box-shadow:0 1px 4px #0002}
-h1{font-size:20px;margin:0 0 4px}
-input,button,a{font:inherit;padding:9px 10px;border-radius:8px;border:1px solid #ccc}
-button,a{background:#222;color:#fff;border:0;cursor:pointer;text-align:center;text-decoration:none}
-p{margin:0;color:#b00020}
-</style>
+<style>` + signInStyle + `</style>
 </head>
 <body>
 <form method="post" action="/sign-in">
@@ -381,10 +388,15 @@ func (s *Server) signInPage(w http.ResponseWriter, r *http.Request) {
 	s.renderSignIn(w, http.StatusOK, "", "")
 }
 
-func (s *Server) renderSignIn(w http.ResponseWriter, status int, email, message string) {
+// pageHeaders are those of the sign-in pages.
+func pageHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
+}
+
+func (s *Server) renderSignIn(w http.ResponseWriter, status int, email, message string) {
+	pageHeaders(w)
 	w.WriteHeader(status)
 	_ = signInTemplate.Execute(w, struct {
 		Email, Error string
@@ -432,7 +444,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, id string, expires time
 // status and message to answer with.
 func (s *Server) checkSignIn(r *http.Request, name, password string) (user *User, as string, status int, message string) {
 	if s.cfg.SignIn == signInOIDC {
-		return nil, "", http.StatusForbidden, "This server takes no passwords: sign in on its web page."
+		return nil, "", http.StatusForbidden, "This server signs in through the browser: update the app, or open the server's address in a browser."
 	}
 	if name == "" || password == "" || len(name) > 320 || len(password) > 1024 {
 		return nil, "", http.StatusBadRequest, s.signInPrompt()

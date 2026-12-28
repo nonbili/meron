@@ -2423,6 +2423,8 @@
   "profiles.edit": "서버 편집",
   "profiles.passwordAgain": "다시 로그인하려면 비밀번호를 입력하세요.",
   "profiles.passwordKeep": "로그인 상태를 유지하려면 비워 두세요.",
+  "profiles.browserSignIn": "이 서버는 브라우저를 통해 로그인합니다.",
+  "profiles.browserWaiting": "브라우저에서 로그인을 마친 다음 여기로 돌아오세요.",
   "profiles.signedOutRow": "로그아웃되었습니다. 탭하여 다시 로그인하세요.",
   "profiles.signedOutLabel": "로그아웃됨",
   "profiles.push": "서버 알림",

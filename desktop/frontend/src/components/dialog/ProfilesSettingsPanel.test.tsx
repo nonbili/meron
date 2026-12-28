@@ -9,6 +9,9 @@ let calls: { command: string; payload: any }[]
 let profiles: ProfileEntry[]
 let active: string
 let windowsOpen: boolean
+let signIn: string
+/** Settles the sign-in waiting for the browser. */
+let browser: { finish: () => void; fail: (err: Error) => void }
 
 const studio: ProfileEntry = {
   id: 'server-0123456789abcdef',
@@ -26,6 +29,7 @@ beforeEach(() => {
   profiles = []
   active = 'local'
   windowsOpen = false
+  signIn = 'local'
   ui$.confirm.set(null)
   ;(window as any).go = {
     main: {
@@ -35,7 +39,18 @@ beforeEach(() => {
           if (command === 'profile.serverInfo') {
             if (!payload.url.includes('example')) throw new Error('not a Meron server')
             const url = payload.url.startsWith('http://') ? payload.url : 'https://mail.example.com'
-            return { url, name: 'Studio mail', sign_in: 'local', mailbox_hosts: 'any' }
+            return {
+              url,
+              name: 'Studio mail',
+              sign_in: signIn,
+              mailbox_hosts: 'any',
+            }
+          }
+          if (command === 'profile.cancelSignIn') browser.fail(new Error('Sign-in was cancelled.'))
+          if (command === 'profile.addServer' && signIn === 'oidc') {
+            await new Promise<void>((finish, fail) => (browser = { finish, fail }))
+            profiles = [studio]
+            return { id: studio.id, label: studio.label }
           }
           if (command === 'profile.addServer') {
             if (payload.password !== 'correct horse') throw new Error('wrong name or password')
@@ -60,19 +75,29 @@ const sent = (command: string) => calls.filter((call) => call.command === comman
 test('signs in to a server, by its address then its account, and opens it', async () => {
   const view = render(<ProfilesSettingsPanel />)
   fireEvent.click(await view.findByText('Sign in to a Meron server'))
-  fireEvent.change(view.getByLabelText('Server address'), { target: { value: 'nowhere' } })
+  fireEvent.change(view.getByLabelText('Server address'), {
+    target: { value: 'nowhere' },
+  })
   fireEvent.click(view.getByText('Continue'))
   await view.findByText('not a Meron server')
 
-  fireEvent.change(view.getByLabelText('Server address'), { target: { value: 'mail.example.com' } })
+  fireEvent.change(view.getByLabelText('Server address'), {
+    target: { value: 'mail.example.com' },
+  })
   fireEvent.click(view.getByText('Continue'))
   // The server signs in by user name.
-  fireEvent.change(await view.findByLabelText('User name'), { target: { value: 'ada' } })
-  fireEvent.change(view.getByLabelText('Password'), { target: { value: 'wrong' } })
+  fireEvent.change(await view.findByLabelText('User name'), {
+    target: { value: 'ada' },
+  })
+  fireEvent.change(view.getByLabelText('Password'), {
+    target: { value: 'wrong' },
+  })
   fireEvent.click(view.getByText('Sign in'))
   await view.findByText('wrong name or password')
 
-  fireEvent.change(view.getByLabelText('Password'), { target: { value: 'correct horse' } })
+  fireEvent.change(view.getByLabelText('Password'), {
+    target: { value: 'correct horse' },
+  })
   fireEvent.click(view.getByText('Sign in'))
   await waitFor(() => expect(sent('profile.switch')).toEqual([{ id: studio.id }]))
   expect(sent('profile.addServer').at(-1)).toEqual({
@@ -95,7 +120,9 @@ test('opens, renames and signs out of a server', async () => {
   await waitFor(() => expect(sent('profile.switch')).toEqual([{ id: studio.id }]))
 
   fireEvent.click(view.getByLabelText('Edit server'))
-  fireEvent.change(view.getByLabelText('Name (optional)'), { target: { value: 'Work' } })
+  fireEvent.change(view.getByLabelText('Name (optional)'), {
+    target: { value: 'Work' },
+  })
   fireEvent.click(view.getByText('Save'))
   await waitFor(() => expect(sent('profile.rename')).toEqual([{ id: studio.id, name: 'Work' }]))
 
@@ -122,7 +149,9 @@ test("edits a server's address and user, signing in again into its profile", asy
   expect(view.getByText('Leave empty to stay signed in.')).toBeTruthy()
   fireEvent.change(address, { target: { value: 'https://new.example.com' } })
   expect(view.getByText('Enter your password to sign in again.')).toBeTruthy()
-  fireEvent.change(view.getByLabelText('Password'), { target: { value: 'correct horse' } })
+  fireEvent.change(view.getByLabelText('Password'), {
+    target: { value: 'correct horse' },
+  })
   fireEvent.click(view.getByText('Sign in'))
   await waitFor(() =>
     expect(sent('profile.addServer')).toEqual([
@@ -169,10 +198,16 @@ test("saves the drafts before signing in again on a server's profile", async () 
     const view = render(<ProfilesSettingsPanel />)
     await view.findByText('Studio mail')
     fireEvent.click(view.getByText('Sign in to a Meron server'))
-    fireEvent.change(view.getByPlaceholderText('https://mail.example.com'), { target: { value: 'mail.example.com' } })
+    fireEvent.change(view.getByPlaceholderText('https://mail.example.com'), {
+      target: { value: 'mail.example.com' },
+    })
     fireEvent.click(view.getByText('Continue'))
-    fireEvent.change(await view.findByLabelText('User name'), { target: { value: 'ada' } })
-    fireEvent.change(view.getByLabelText('Password'), { target: { value: 'correct horse' } })
+    fireEvent.change(await view.findByLabelText('User name'), {
+      target: { value: 'ada' },
+    })
+    fireEvent.change(view.getByLabelText('Password'), {
+      target: { value: 'correct horse' },
+    })
     fireEvent.click(view.getByText('Sign in'))
     await waitFor(() => expect(order.slice(0, 2)).toEqual(['save', 'sign in']))
   } finally {
@@ -201,7 +236,9 @@ test('a server that signed this app out is signed in to again, into its profile'
   fireEvent.click(view.getByLabelText('Sign in'))
   const user = (await view.findByLabelText('User name')) as HTMLInputElement
   expect(user.value).toBe('ada')
-  fireEvent.change(view.getByLabelText('Password'), { target: { value: 'correct horse' } })
+  fireEvent.change(view.getByLabelText('Password'), {
+    target: { value: 'correct horse' },
+  })
   fireEvent.click(view.getByText('Sign in'))
   await waitFor(() => expect(sent('profile.addServer').at(-1)?.into).toBe(studio.id))
 })
@@ -217,7 +254,12 @@ test('asks first when switching closes open windows', async () => {
   fireEvent.click(view.getByText('Open'))
   await waitFor(() => expect(ui$.confirm.get()).not.toBeNull())
   settleConfirm(true)
-  await waitFor(() => expect(sent('profile.switch').at(-1)).toEqual({ id: studio.id, force: true }))
+  await waitFor(() =>
+    expect(sent('profile.switch').at(-1)).toEqual({
+      id: studio.id,
+      force: true,
+    }),
+  )
 })
 
 test('warns before signing in over plain HTTP off this computer', async () => {
@@ -229,10 +271,16 @@ test('warns before signing in over plain HTTP off this computer', async () => {
 
   const view = render(<ProfilesSettingsPanel />)
   fireEvent.click(await view.findByText('Sign in to a Meron server'))
-  fireEvent.change(view.getByLabelText('Server address'), { target: { value: 'http://mail.example.com' } })
+  fireEvent.change(view.getByLabelText('Server address'), {
+    target: { value: 'http://mail.example.com' },
+  })
   fireEvent.click(view.getByText('Continue'))
-  fireEvent.change(await view.findByLabelText('User name'), { target: { value: 'ada' } })
-  fireEvent.change(view.getByLabelText('Password'), { target: { value: 'correct horse' } })
+  fireEvent.change(await view.findByLabelText('User name'), {
+    target: { value: 'ada' },
+  })
+  fireEvent.change(view.getByLabelText('Password'), {
+    target: { value: 'correct horse' },
+  })
   fireEvent.click(view.getByText('Sign in'))
   await waitFor(() => expect(ui$.confirm.get()?.message).toContain('unencrypted'))
   settleConfirm(false)
@@ -257,4 +305,56 @@ test('asks before signing out of the open profile closes its windows', async () 
   await new Promise((resolve) => setTimeout(resolve, 20))
   expect(sent('profile.remove')).toEqual([{ id: studio.id }])
   expect(view.getByText('Studio mail')).toBeTruthy()
+})
+
+test('signs in through the browser where the server has users sign in there', async () => {
+  signIn = 'oidc'
+  const view = render(<ProfilesSettingsPanel />)
+  fireEvent.click(await view.findByText('Sign in to a Meron server'))
+  fireEvent.change(view.getByLabelText('Server address'), {
+    target: { value: 'mail.example.com' },
+  })
+  fireEvent.click(view.getByText('Continue'))
+  await view.findByText('This server signs you in through your browser.')
+  expect(view.queryByLabelText('Password')).toBeNull()
+  fireEvent.click(view.getByText('Sign in'))
+  await view.findByText('Finish signing in using your browser, then return here.')
+
+  // Given up: no error to tell, and nothing opened.
+  fireEvent.click(view.getByText('Cancel'))
+  await waitFor(() => expect(sent('profile.cancelSignIn')).toHaveLength(1))
+  await waitFor(() => expect((view.getByText('Sign in to a Meron server') as HTMLElement).isConnected).toBe(true))
+  expect(view.queryByRole('alert')).toBeNull()
+  expect(sent('profile.switch')).toEqual([])
+
+  fireEvent.click(view.getByText('Sign in to a Meron server'))
+  fireEvent.change(view.getByLabelText('Server address'), {
+    target: { value: 'mail.example.com' },
+  })
+  await waitFor(() => expect((view.getByText('Continue').closest('button') as HTMLButtonElement).disabled).toBe(false))
+  fireEvent.click(view.getByText('Continue'))
+  await view.findByText('This server signs you in through your browser.')
+  fireEvent.click(view.getByText('Sign in'))
+  await view.findByText('Finish signing in using your browser, then return here.')
+  browser.finish()
+  await waitFor(() => expect(sent('profile.switch')).toEqual([{ id: studio.id }]))
+})
+
+test('edits a server signed in to through the browser without a password', async () => {
+  signIn = 'oidc'
+  profiles = [{ ...studio, signed_out: true }]
+  const view = render(<ProfilesSettingsPanel />)
+  fireEvent.click(await view.findByLabelText('Edit server'))
+  await view.findByText('This server signs you in through your browser.')
+  expect(view.queryByText('Password')).toBeNull()
+  const submit = view.getAllByText('Sign in').at(-1)!
+  fireEvent.click(submit)
+  await view.findByText('Finish signing in using your browser, then return here.')
+  expect(sent('profile.addServer').at(-1)).toMatchObject({
+    into: studio.id,
+    password: '',
+  })
+  // Leaving the page ends it.
+  view.unmount()
+  await waitFor(() => expect(sent('profile.cancelSignIn')).toHaveLength(1))
 })

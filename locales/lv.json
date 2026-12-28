@@ -2423,6 +2423,8 @@
   "profiles.edit": "Rediģēt serveri",
   "profiles.passwordAgain": "Ievadi paroli, lai pierakstītos vēlreiz.",
   "profiles.passwordKeep": "Atstāj tukšu, lai paliktu pierakstījies.",
+  "profiles.browserSignIn": "Šajā serverī jāpierakstās pārlūkprogrammā.",
+  "profiles.browserWaiting": "Pabeidz pierakstīšanos pārlūkprogrammā un tad atgriezies šeit.",
   "profiles.signedOutRow": "Izrakstījies. Pieskaries, lai pierakstītos vēlreiz.",
   "profiles.signedOutLabel": "Izrakstījies",
   "profiles.push": "Servera paziņojumi",

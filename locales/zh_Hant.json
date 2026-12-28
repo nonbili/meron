@@ -2423,6 +2423,8 @@
   "profiles.edit": "編輯伺服器",
   "profiles.passwordAgain": "輸入密碼以重新登入。",
   "profiles.passwordKeep": "留空以保持登入。",
+  "profiles.browserSignIn": "此伺服器透過瀏覽器登入。",
+  "profiles.browserWaiting": "請在瀏覽器中完成登入，然後返回此處。",
   "profiles.signedOutRow": "已登出。輕觸以重新登入。",
   "profiles.signedOutLabel": "已登出",
   "profiles.push": "伺服器通知",

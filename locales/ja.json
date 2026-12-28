@@ -2423,6 +2423,8 @@
   "profiles.edit": "サーバーを編集",
   "profiles.passwordAgain": "もう一度サインインするにはパスワードを入力してください。",
   "profiles.passwordKeep": "サインインしたままにするには空欄のままにします。",
+  "profiles.browserSignIn": "このサーバーにはブラウザーでサインインします。",
+  "profiles.browserWaiting": "ブラウザーでサインインを完了してから、ここに戻ってください。",
   "profiles.signedOutRow": "サインアウトしました。タップしてもう一度サインインします。",
   "profiles.signedOutLabel": "サインアウト済み",
   "profiles.push": "サーバーからの通知",

@@ -2423,6 +2423,8 @@
   "profiles.edit": "تعديل الخادم",
   "profiles.passwordAgain": "أدخل كلمة المرور لتسجيل الدخول مجددًا.",
   "profiles.passwordKeep": "اتركها فارغة للبقاء مسجلًا الدخول.",
+  "profiles.browserSignIn": "يسجّل هذا الخادم دخولك عبر متصفحك.",
+  "profiles.browserWaiting": "أكمل تسجيل الدخول في متصفحك، ثم عد إلى هنا.",
   "profiles.signedOutRow": "تم تسجيل الخروج. انقر لتسجيل الدخول مجددًا.",
   "profiles.signedOutLabel": "تم تسجيل الخروج",
   "profiles.push": "إشعارات الخادم",

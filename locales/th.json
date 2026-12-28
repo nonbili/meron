@@ -2423,6 +2423,8 @@
   "profiles.edit": "แก้ไขเซิร์ฟเวอร์",
   "profiles.passwordAgain": "ป้อนรหัสผ่านเพื่อลงชื่อเข้าใช้อีกครั้ง",
   "profiles.passwordKeep": "เว้นว่างไว้เพื่อลงชื่อเข้าใช้ต่อไป",
+  "profiles.browserSignIn": "เซิร์ฟเวอร์นี้ให้ลงชื่อเข้าใช้ผ่านเบราว์เซอร์",
+  "profiles.browserWaiting": "ลงชื่อเข้าใช้ในเบราว์เซอร์ให้เสร็จ แล้วกลับมาที่นี่",
   "profiles.signedOutRow": "ออกจากระบบแล้ว แตะเพื่อลงชื่อเข้าใช้อีกครั้ง",
   "profiles.signedOutLabel": "ออกจากระบบแล้ว",
   "profiles.push": "การแจ้งเตือนจากเซิร์ฟเวอร์",
