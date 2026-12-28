@@ -1089,9 +1089,16 @@ async fn attachments_are_fetched_and_sent() {
         file["voice"] = json!(true);
         file["duration_ms"] = json!(1500);
     }
+    let before = f.messages(&chat).await;
     f.ask("chat.send", send("", json!(voices))).await;
-    let sent = f.messages(&chat).await;
-    let kinds = [&sent[1], &sent[0]].map(|message| message["media"][0]["kind"].clone());
+    // Once sent, they move from the end to before the message in the thread.
+    let mut sent = f.messages(&chat).await;
+    sent.retain(|message| before.iter().all(|old| old["id"] != message["id"]));
+    let kinds: Vec<_> = sent
+        .iter()
+        .rev()
+        .map(|message| message["media"][0]["kind"].as_str().unwrap())
+        .collect();
     assert_eq!(kinds, ["voice", "file"]);
     assert_eq!(sent[1]["media"][0]["duration_ms"], 1500);
 }
