@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Choisissez les dossiers à rechercher. Le dossier intelligent n’affiche que leurs e-mails correspondants.",
   "views.groupByPerson": "Regrouper par personne",
   "views.groupByPersonHint": "Affiche les personnes à qui vous écrivez et tous les e-mails échangés en tête-à-tête avec chacune dans une seule conversation.",
+  "views.separateAccounts": "Séparer les comptes",
+  "views.separateAccountsHint": "Affiche une personne une fois par compte, avec les e-mails de ce compte uniquement.",
   "views.peopleFoldersHint": "Choisissez les dossiers où trouver des personnes. Les conversations incluent aussi les réponses et les e-mails des autres dossiers de ces comptes.",
   "views.saveSearch": "Enregistrer comme dossier intelligent",
   "views.delete": "Supprimer le dossier intelligent",

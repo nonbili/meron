@@ -166,6 +166,18 @@
         "addr": " "
       },
       "result": null
+    },
+    {
+      "name": "only in another account",
+      "params": {
+        "account_id": "view:apart",
+        "addr": "linus@example.net",
+        "only_account": "ada@example.com"
+      },
+      "result": {
+        "accounts": [],
+        "messages": []
+      }
     }
   ],
   "command": "mail.personMessages"

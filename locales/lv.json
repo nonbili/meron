@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Izvēlieties mapes, kurās meklēt. Viedajā mapē ir tikai to atbilstošās vēstules.",
   "views.groupByPerson": "Grupēt pēc personas",
   "views.groupByPersonHint": "Rādīt cilvēkus, kuriem rakstāt, un visu divpusējo saraksti ar katru kā vienu sarunu.",
+  "views.separateAccounts": "Nodalīt kontus",
+  "views.separateAccountsHint": "Rādīt personu atsevišķi katram kontam, tikai ar šī konta vēstulēm.",
   "views.peopleFoldersHint": "Izvēlieties mapes, kurās meklēt cilvēkus. Sarunās ir arī atbildes un vēstules no citām šo kontu mapēm.",
   "views.saveSearch": "Saglabāt kā viedo mapi",
   "views.delete": "Dzēst viedo mapi",

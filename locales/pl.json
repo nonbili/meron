@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Wybierz foldery do przeszukania. Folder inteligentny pokazuje tylko pasujące z nich wiadomości.",
   "views.groupByPerson": "Grupuj według osób",
   "views.groupByPersonHint": "Pokazuje osoby, do których piszesz, i całą korespondencję tylko między wami jako jedną rozmowę.",
+  "views.separateAccounts": "Rozdziel konta",
+  "views.separateAccountsHint": "Pokazuje osobę osobno dla każdego konta, tylko z wiadomościami z tego konta.",
   "views.peopleFoldersHint": "Wybierz foldery, w których szukać osób. Rozmowy obejmują też odpowiedzi i wiadomości z innych folderów tych kont.",
   "views.saveSearch": "Zapisz jako folder inteligentny",
   "views.delete": "Usuń folder inteligentny",

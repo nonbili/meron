@@ -1044,6 +1044,8 @@
   "views.searchFoldersHint": "Válassza ki a keresendő mappákat. Az intelligens mappa csak a bennük lévő egyező leveleket jeleníti meg.",
   "views.groupByPerson": "Csoportosítás személyek szerint",
   "views.groupByPersonHint": "Megjeleníti azokat, akiknek ír, és a kettesben folytatott teljes levelezést mindenkivel egyetlen beszélgetésként.",
+  "views.separateAccounts": "Fiókok szétválasztása",
+  "views.separateAccountsHint": "Mindenkit fiókonként külön jelenít meg, csak az adott fiók leveleivel.",
   "views.peopleFoldersHint": "Válassza ki a mappákat, amelyekben személyeket keres. A beszélgetések a fiókok más mappáiban lévő válaszokat és leveleket is tartalmazzák.",
   "views.saveSearch": "Mentés intelligens mappaként",
   "views.delete": "Intelligens mappa törlése",

@@ -63,6 +63,28 @@
         "account_id": "grace@example.org"
       },
       "result": null
+    },
+    {
+      "name": "accounts kept apart",
+      "params": {
+        "account_id": "view:apart"
+      },
+      "result": {
+        "more": false,
+        "people": [
+          {
+            "account_id": "grace@example.org",
+            "addr": "linus@example.net",
+            "date": 1767240000,
+            "name": "Linus Field",
+            "outgoing": true,
+            "preview": "Would you like some of mine?",
+            "subject": "Tomato seedlings",
+            "unread": 0
+          }
+        ],
+        "unread": 0
+      }
     }
   ],
   "command": "mail.people"

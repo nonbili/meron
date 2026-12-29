@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "검색할 폴더를 선택하세요. 스마트 폴더에는 일치하는 메일만 표시됩니다.",
   "views.groupByPerson": "사람별로 묶기",
   "views.groupByPersonHint": "메일을 보낸 적이 있는 사람을 나열하고, 각 사람과 일대일로 주고받은 모든 메일을 하나의 대화로 표시합니다.",
+  "views.separateAccounts": "계정 분리",
+  "views.separateAccountsHint": "같은 사람을 계정마다 따로 나열하고 해당 계정의 메일만 표시합니다.",
   "views.peopleFoldersHint": "사람을 찾을 폴더를 선택하세요. 대화에는 답장과 해당 계정의 다른 폴더에 있는 메일도 포함됩니다.",
   "views.saveSearch": "스마트 폴더로 저장",
   "views.delete": "스마트 폴더 삭제",

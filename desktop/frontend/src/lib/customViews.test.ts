@@ -58,10 +58,11 @@ test('a view keeps how it is grouped, and lists people unless it is a saved sear
     { ...view, id: 'w', groupBy: 'newer' },
     { ...view, id: 'x', groupBy: 'person', query: 'from:ada' },
     { ...view, id: 'y', groupBy: 3 },
+    { ...view, id: 'z', groupBy: 'personAccount' },
   ]
   const views = sanitizeCustomViews(stored)!
-  expect(views.map((item) => item.groupBy)).toEqual(['person', 'newer', 'person', undefined])
-  expect(views.map(isPeopleView)).toEqual([true, false, false, false])
+  expect(views.map((item) => item.groupBy)).toEqual(['person', 'newer', 'person', undefined, 'personAccount'])
+  expect(views.map(isPeopleView)).toEqual([true, false, false, false, true])
 })
 
 test('unread counts add up only the folders in the view', () => {

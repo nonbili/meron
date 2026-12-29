@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Pilih folder yang akan dicari. Folder pintar hanya menampilkan email yang cocok dari folder tersebut.",
   "views.groupByPerson": "Kelompokkan menurut orang",
   "views.groupByPersonHint": "Tampilkan orang yang Anda kirimi email, dan semua email empat mata dengan masing-masing sebagai satu percakapan.",
+  "views.separateAccounts": "Pisahkan akun",
+  "views.separateAccountsHint": "Tampilkan seseorang satu kali untuk setiap akun, hanya dengan email di akun tersebut.",
   "views.peopleFoldersHint": "Pilih folder untuk mencari orang. Percakapan juga menyertakan balasan dan email dari folder lain di akun tersebut.",
   "views.saveSearch": "Simpan sebagai folder pintar",
   "views.delete": "Hapus folder pintar",

@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Aranacak klasörleri seçin. Akıllı klasör yalnızca bunlardaki eşleşen e-postaları listeler.",
   "views.groupByPerson": "Kişiye göre grupla",
   "views.groupByPersonHint": "Yazdığınız kişileri listeler ve her biriyle birebir yazıştığınız tüm e-postaları tek bir görüşme olarak gösterir.",
+  "views.separateAccounts": "Hesapları ayır",
+  "views.separateAccountsHint": "Bir kişiyi her hesap için ayrı listeler ve yalnızca o hesaptaki e-postaları gösterir.",
   "views.peopleFoldersHint": "Kişilerin aranacağı klasörleri seçin. Görüşmeler yanıtları ve bu hesapların diğer klasörlerindeki e-postaları da içerir.",
   "views.saveSearch": "Akıllı klasör olarak kaydet",
   "views.delete": "Akıllı klasörü sil",

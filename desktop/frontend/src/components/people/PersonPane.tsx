@@ -4,13 +4,12 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$ } from '../../states/accounts'
 import { openThreadTab } from '../../states/compose'
-import { loadOlderPersonMessages, loadPersonMessages, person$ } from '../../states/people'
+import { loadOlderPersonMessages, loadPersonMessages, person$, personKey, type OpenPerson } from '../../states/people'
 import { settings$ } from '../../states/settings'
 import { thread$ } from '../../states/thread'
 import { ui$ } from '../../states/ui'
 import type { Account, Message } from '../../types'
 import { AccountAvatar } from '../avatar/AccountAvatar'
-import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { buildGalleryItems } from '../chat/conversationMedia'
@@ -20,6 +19,7 @@ import { LinkHoverPreview } from '../chat/LinkHoverPreview'
 import { MessageBubble } from '../chat/MessageBubble'
 import { formatDateDivider } from '../chat/messageHelpers'
 import { EmptyState } from '../empty-state/EmptyState'
+import { PersonAvatar } from './PersonAvatar'
 
 /** How close to the oldest message, in pixels, to get the ones before it. */
 const NEAR_TOP = 400
@@ -39,7 +39,7 @@ export function PersonPane() {
     >
       <ConversationTabs />
       {person ? (
-        <OpenPerson key={person.addr} person={person} />
+        <OpenConversation key={personKey(person)} person={person} />
       ) : (
         <section className="min-h-0 flex-1 bg-chat">
           <EmptyState icon={Users} title={t('people.select')} text={t('people.selectText')} />
@@ -49,10 +49,11 @@ export function PersonPane() {
   )
 }
 
-function OpenPerson({ person }: { person: { addr: string; name: string } }) {
+function OpenConversation({ person }: { person: OpenPerson }) {
   const { t } = useTranslation()
   const { messages, accounts: mailAccounts, cursor, loading, loadingMore, error } = useValue(person$)
   const accounts = useValue(accounts$)
+  const account = accounts.find((item) => item.id === person.account_id)
   const revealedRemote = useValue(thread$.revealedRemote)
   const allowedSenders = useValue(settings$.remoteImageSenders)
   const galleryIndex = useValue(thread$.galleryIndex)
@@ -93,10 +94,16 @@ function OpenPerson({ person }: { person: { addr: string; name: string } }) {
           className="min-[769px]:hidden"
           onClick={() => ui$.mobilePane.set('threads')}
         />
-        <Avatar name={person.name || person.addr} email={person.addr} size={28} />
+        <PersonAvatar person={person} account={account} size={28} />
         <div className="min-w-0 select-text">
           <h2 className="truncate text-[0.8125rem] font-semibold text-primary">{person.name || person.addr}</h2>
-          {person.name && <p className="truncate text-[0.6875rem] text-secondary">{person.addr}</p>}
+          {(person.name || account) && (
+            <p className="truncate text-[0.6875rem] text-secondary">
+              {[person.name && person.addr, account && (account.display_name || account.email)]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
         </div>
       </header>
       {messages.length === 0 ? (

@@ -447,7 +447,7 @@ export function useAppEffects() {
       settings$.customViews
         .get()
         .filter(isPeopleView)
-        .map(({ id, folders }) => ({ id, folders })),
+        .map(({ id, folders, groupBy }) => ({ id, folders, groupBy })),
     ),
   )
   useEffect(() => {

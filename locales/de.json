@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Wähle die Ordner aus, die durchsucht werden sollen. Der intelligente Ordner zeigt nur passende E-Mails daraus.",
   "views.groupByPerson": "Nach Person gruppieren",
   "views.groupByPersonHint": "Zeigt die Personen, denen du schreibst, und alle E-Mails nur zwischen euch beiden als eine Unterhaltung.",
+  "views.separateAccounts": "Konten trennen",
+  "views.separateAccountsHint": "Zeigt eine Person für jedes Konto einzeln, nur mit den E-Mails dieses Kontos.",
   "views.peopleFoldersHint": "Wähle die Ordner aus, in denen Personen gesucht werden sollen. Unterhaltungen enthalten auch Antworten und E-Mails aus anderen Ordnern dieser Konten.",
   "views.saveSearch": "Als intelligenten Ordner speichern",
   "views.delete": "Intelligenten Ordner löschen",

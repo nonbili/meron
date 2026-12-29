@@ -4,7 +4,7 @@ import { invoke } from '../lib/bridge'
 import type { Message } from '../types'
 import { chatOnScreen } from './chatTabs'
 import { compose$ } from './composeState'
-import { isPeopleAccount } from './customViews'
+import { isPeopleAccount, listsPeopleOf } from './customViews'
 import { kanban$ } from './kanban'
 import { ui$ } from './ui'
 
@@ -40,10 +40,17 @@ const NO_MESSAGES = {
   error: false,
 }
 
+/** Whom a conversation is with; in one account only, if it has `account_id`. */
+export type OpenPerson = Pick<Correspondent, 'addr' | 'name' | 'account_id'>
+
+/** What tells a row of the list from the others: someone can have several. */
+export const personKey = ({ addr, account_id = '' }: Pick<Correspondent, 'addr' | 'account_id'>) =>
+  `${addr}\n${account_id}`
+
 export const person$ = observable({
   /** The smart folder the open person was picked in, and who that is. */
   account: '',
-  open: null as Pick<Correspondent, 'addr' | 'name'> | null,
+  open: null as OpenPerson | null,
   ...NO_MESSAGES,
 })
 
@@ -84,7 +91,14 @@ export const peopleListed = () => people$.key.get() === listKey(ui$.selectedAcco
  *  selected or searched, rather than for new mail; then its folders are synced
  *  too, which is heard of as any sync is. */
 export async function loadPeopleView(accountId: string, query: string, opened: boolean) {
+  const open = person$.open.peek()
   if (person$.account.peek() !== accountId) closePerson()
+  else if (open && !listsPeopleOf(accountId, open.account_id)) {
+    // The smart folder was edited, and lists no such row anymore. In a narrow
+    // window its list comes back, as the pane has nothing to go back from.
+    if (personPaneShown()) ui$.mobilePane.set('threads')
+    closePerson()
+  }
   // One that listed threads until now: theirs doesn't stay.
   if (!people$.key.peek().startsWith(`${accountId}\n`)) leaveCurrentThread()
   if (people$.key.peek() !== listKey(accountId, query)) limit = PEOPLE_PAGE
@@ -157,9 +171,10 @@ export async function countPeopleUnread(accountId: string) {
 }
 
 /** Open the conversation with a person picked in the list. */
-export function openPerson(person: Pick<Correspondent, 'addr' | 'name'>) {
+export function openPerson(person: OpenPerson) {
   const accountId = ui$.selectedAccount.peek()
-  const same = person$.account.peek() === accountId && person$.open.peek()?.addr === person.addr
+  const open = person$.open.peek()
+  const same = person$.account.peek() === accountId && !!open && personKey(open) === personKey(person)
   batch(() => {
     // Current makes way: first the tab, so that it forgets its thread as well.
     ui$.chatBeside.set(false)
@@ -171,7 +186,7 @@ export function openPerson(person: Pick<Correspondent, 'addr' | 'name'>) {
       person$.assign({
         ...NO_MESSAGES,
         account: accountId,
-        open: { addr: person.addr, name: person.name },
+        open: { addr: person.addr, name: person.name, account_id: person.account_id },
       })
   })
   void loadPersonMessages()
@@ -188,6 +203,7 @@ function readMessages(size: number, cursor = '') {
   return invoke<MessagePage>('mail.personMessages', {
     account_id: person$.account.peek(),
     addr: person$.open.peek()?.addr,
+    only_account: person$.open.peek()?.account_id,
     limit: size,
     ...(cursor ? { before_cursor: cursor } : {}),
   })

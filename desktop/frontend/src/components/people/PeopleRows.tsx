@@ -13,32 +13,45 @@ import {
   people$,
   peopleListed,
   person$,
+  personKey,
   personPaneShown,
   reloadPeople,
 } from '../../states/people'
+import { accounts$ } from '../../states/accounts'
 import { ui$ } from '../../states/ui'
-import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { ChatRow } from '../chats/ChatsList'
 import { serviceName } from '../chats/labels'
 import { EmptyState } from '../empty-state/EmptyState'
+import { PersonAvatar } from './PersonAvatar'
 
 function PersonRow({ person, active }: { person: Correspondent; active: boolean }) {
   const { t } = useTranslation()
+  // As in lists of threads: a coloured account is a bar, any other its avatar.
+  const account = useValue(() => accounts$.get().find((item) => item.id === person.account_id))
+  const accountName = account && (account.display_name || account.email)
   const text = person.preview || person.subject || t('threads.noSubject')
   return (
     <button
       type="button"
       aria-current={active ? 'true' : undefined}
       onClick={() => openPerson(person)}
-      title={person.name ? `${person.name}\n${person.addr}` : person.addr}
+      title={[person.name, person.addr, accountName].filter(Boolean).join('\n')}
       className={clsx(
-        'flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left text-primary transition-colors duration-150 select-none',
+        'relative flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left text-primary transition-colors duration-150 select-none',
         'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent/50',
         active ? 'bg-accent/[0.13] dark:bg-accent/20' : 'hover:bg-hover',
       )}
     >
-      <Avatar name={person.name || person.addr} email={person.addr} size={38} />
+      {account?.color && (
+        <span
+          data-account-color
+          aria-hidden="true"
+          className="absolute top-2 bottom-2 left-0.5 w-[3px] rounded-full"
+          style={{ backgroundColor: account.color }}
+        />
+      )}
+      <PersonAvatar person={person} account={account?.color ? undefined : account} size={38} />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className={clsx('min-w-0 truncate text-[0.8125rem]', person.unread ? 'font-semibold' : 'font-medium')}>
@@ -67,7 +80,10 @@ export function PeopleRows({ chats, openChatKey }: { chats: Chat[]; openChatKey:
   const { list, more, loading, error } = useValue(people$)
   const listed = useValue(peopleListed)
   const searching = !!useValue(ui$.query).trim()
-  const open = useValue(() => (personPaneShown() ? person$.open.get()?.addr : undefined))
+  const open = useValue(() => {
+    const person = personPaneShown() && person$.open.get()
+    return person ? personKey(person) : undefined
+  })
   const rows = mixChats(listed ? list : [], chats, listed && more)
 
   if (rows.length === 0) {
@@ -101,8 +117,8 @@ export function PeopleRows({ chats, openChatKey }: { chats: Chat[]; openChatKey:
     <>
       {rows.map((row) =>
         'addr' in row ? (
-          <div key={`person:${row.addr}`} className="border-b border-border/40">
-            <PersonRow person={row} active={row.addr === open} />
+          <div key={`person:${personKey(row)}`} className="border-b border-border/40">
+            <PersonRow person={row} active={personKey(row) === open} />
           </div>
         ) : (
           <div key={chatKey(row)} className="border-b border-border/40">

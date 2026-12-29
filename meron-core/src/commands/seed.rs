@@ -919,6 +919,8 @@ fn seed_people(engine: &meron_core::engine::Engine) {
     )
     .unwrap();
     let views = serde_json::json!([{ "id": "people", "name": "People", "groupBy": "person",
+        "folders": [{ "accountId": account, "folderId": "inbox" }] },
+        { "id": "apart", "name": "By account", "groupBy": "personAccount",
         "folders": [{ "accountId": account, "folderId": "inbox" }] }]);
     store::setting_set(&db, store::CUSTOM_VIEWS_KEY, &views).unwrap();
 }

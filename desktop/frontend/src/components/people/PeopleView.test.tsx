@@ -191,6 +191,49 @@ it('leaves no thread of another list under the tab in front', () => {
   expect(personPaneShown()).toBe(true)
 })
 
+it('lists someone once for each account when those are kept apart', async () => {
+  accounts$.set([
+    { id: 'acc-1', email: 'ada@example.com', display_name: 'Home', provider: 'imap' } as Account,
+    { id: 'acc-2', email: 'ada@example.org', display_name: 'Studio', provider: 'imap', color: '#3366cc' } as Account,
+  ])
+  const folders = [{ accountId: 'acc-1', folderId: 'INBOX' }]
+  const both = [...folders, { accountId: 'acc-2', folderId: 'INBOX' }]
+  settings$.customViews.set([{ id: 'v', name: 'People', groupBy: 'personAccount', folders: both }])
+  const messages = answer
+  const people = ['acc-1', 'acc-2'].map((account_id) => ({ ...person('Grace', 300), account_id }))
+  answer = (call) => (call.command === 'mail.people' ? { people, unread: 0, more: false } : messages(call))
+  const view = render(
+    <>
+      <ThreadList />
+      <PersonPane />
+    </>,
+  )
+  await act(async () => void (await loadThreads(false)))
+  const rows = view.getAllByTitle(/^Grace/)
+  expect(rows.map((row) => row.title.split('\n')[2])).toEqual(['Home', 'Studio'])
+  // A coloured account is told by a bar.
+  expect(rows.map((row) => !!row.querySelector('[data-account-color]'))).toEqual([false, true])
+  await act(async () => void fireEvent.click(rows[1]))
+  await settle()
+  expect(sent('mail.personMessages')[0].only_account).toBe('acc-2')
+  expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([null, 'true'])
+  expect(view.getByText('grace@example.com · Studio')).toBeTruthy()
+
+  // Nor does it stay once its account isn't in the smart folder, or accounts
+  // are put together again.
+  expect(ui$.mobilePane.peek()).toBe('conversation')
+  settings$.customViews.set([{ id: 'v', name: 'People', groupBy: 'personAccount', folders }])
+  await act(async () => void (await loadThreads(false)))
+  expect(person$.open.peek()).toBeNull()
+  expect(ui$.mobilePane.peek()).toBe('threads')
+  await act(async () => void fireEvent.click(view.getAllByTitle(/^Grace/)[0]))
+  await act(async () => {
+    settings$.customViews.set([{ id: 'v', name: 'People', groupBy: 'person', folders }])
+    await loadThreads(false)
+  })
+  expect(person$.open.peek()).toBeNull()
+})
+
 it('ignores what comes for a person no longer open', async () => {
   let finish = (_: unknown) => {}
   answer = () => new Promise((done) => (finish = done))

@@ -70,7 +70,10 @@ pub(super) async fn people(engine: &Arc<Engine>, p: MailPeopleParams) -> anyhow:
     let limit = p.limit.unwrap_or(200).clamp(1, 2000) as usize;
     let list = run_db(&engine.db, "mail.people", move |db| {
         let folders = view_folders(db, &p.account_id)?;
-        store::people(db, &folders, &p.query, limit)
+        let apart = store::custom_views(db)?.iter().any(|view| {
+            store::view_id(&p.account_id) == Some(&view.id) && view.keeps_accounts_apart()
+        });
+        store::people(db, &folders, &p.query, limit, apart)
     })
     .await?;
     Ok(json!(list))
@@ -86,7 +89,10 @@ pub(super) async fn person_messages(
     anyhow::ensure!(!p.addr.trim().is_empty(), "addr is required");
     let limit = p.limit.unwrap_or(20).clamp(1, 200) as usize;
     let (mail, next_cursor, accounts) = run_db(&engine.db, "mail.personMessages", move |db| {
-        let folders = view_folders(db, &p.account_id)?;
+        let mut folders = view_folders(db, &p.account_id)?;
+        if let Some(only) = &p.only_account {
+            folders.retain(|(account, _)| account == only);
+        }
         store::person_mail_page(db, &folders, &p.addr, p.before_cursor.as_deref(), limit)
     })
     .await?;

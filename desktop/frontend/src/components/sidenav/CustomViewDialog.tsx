@@ -129,7 +129,8 @@ export function CustomViewDialog({
   const [name, setName] = useState(view?.name ?? initial?.name ?? t('views.defaultName'))
   const [query, setQuery] = useState(view?.query ?? initial?.query ?? '')
   const [groupBy, setGroupBy] = useState(view?.groupBy ?? '')
-  const byPerson = groupBy === 'person'
+  const apart = groupBy === 'personAccount'
+  const byPerson = groupBy === 'person' || apart
   const [avatarUrl, setAvatarUrl] = useState(view?.avatarUrl ?? '')
   const queryRef = useRef<HTMLDivElement | null>(null)
   const queryInputRef = useRef<HTMLInputElement | null>(null)
@@ -284,6 +285,23 @@ export function CustomViewDialog({
               </span>
             </label>
           )}
+          {!query.trim() &&
+            byPerson &&
+            (groups.filter(({ accountId }) => !isLocalAccountId(accountId)).length > 1 || apart) && (
+              <label className="mt-2 ml-6 flex cursor-pointer items-start gap-2 text-xs text-primary">
+                <Checkbox
+                  className="mt-0.5"
+                  checked={apart}
+                  onChange={(event) => setGroupBy(event.target.checked ? 'personAccount' : 'person')}
+                />
+                <span>
+                  <span className="block font-medium">{t('views.separateAccounts')}</span>
+                  <span className="mt-0.5 block text-[0.6875rem] text-secondary">
+                    {t('views.separateAccountsHint')}
+                  </span>
+                </span>
+              </label>
+            )}
           <p className="pt-3 text-[0.6875rem] font-medium text-secondary">
             {t(query.trim() ? 'views.searchFoldersHint' : byPerson ? 'views.peopleFoldersHint' : 'views.foldersHint')}
           </p>

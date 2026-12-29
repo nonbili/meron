@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Elige las carpetas en las que buscar. La carpeta inteligente muestra solo sus correos coincidentes.",
   "views.groupByPerson": "Agrupar por persona",
   "views.groupByPersonHint": "Muestra las personas a las que escribes y todos los correos solo entre cada una y tú como una única conversación.",
+  "views.separateAccounts": "Separar cuentas",
+  "views.separateAccountsHint": "Muestra a cada persona una vez por cuenta, solo con los correos de esa cuenta.",
   "views.peopleFoldersHint": "Elige las carpetas en las que buscar personas. Las conversaciones también incluyen respuestas y correos de otras carpetas de esas cuentas.",
   "views.saveSearch": "Guardar como carpeta inteligente",
   "views.delete": "Eliminar carpeta inteligente",

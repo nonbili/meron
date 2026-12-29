@@ -1688,6 +1688,12 @@ data class Correspondent(
     /** The display name, empty when no message gave one. */
     val name: String = "",
     val addr: String = "",
+    /**
+     * The account this is the mail in, where the smart folder keeps accounts
+     * apart; absent where one conversation spans them.
+     */
+    @SerialName("account_id")
+    val accountId: String? = null,
     /** When the newest message was written, in epoch seconds. */
     val date: Long = 0L,
     val subject: String = "",
@@ -2301,6 +2307,9 @@ data class MailPersonMessagesParams(
     @SerialName("account_id")
     val accountId: String,
     val addr: String,
+    /** Only the mail in this account; none is in all of the smart folder's. */
+    @SerialName("only_account")
+    val onlyAccount: String? = null,
     /** How many; none is 20, and at most 200. */
     val limit: Long? = null,
     @SerialName("before_cursor")

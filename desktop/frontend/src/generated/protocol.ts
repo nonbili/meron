@@ -1384,6 +1384,11 @@ export type Correspondent = {
   /** The display name, empty when no message gave one. */
   name: string
   addr: string
+  /**
+   * The account this is the mail in, where the smart folder keeps accounts
+   * apart; absent where one conversation spans them.
+   */
+  account_id?: string
   /** When the newest message was written, in epoch seconds. */
   date: number
   subject: string
@@ -1853,6 +1858,8 @@ export type MailPersonMessagesParams = {
   /** The smart folder, as `view:<id>`. */
   account_id: string
   addr: string
+  /** Only the mail in this account; none is in all of the smart folder's. */
+  only_account?: string | null
   /** How many; none is 20, and at most 200. */
   limit?: number | null
   before_cursor?: string | null

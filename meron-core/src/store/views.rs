@@ -30,7 +30,8 @@ pub struct CustomView {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub query: String,
     /// `person`: the view lists the people written to, each with all the mail
-    /// exchanged with them, rather than threads. Empty lists threads. Any other
+    /// exchanged with them, rather than threads. `personAccount` lists them once
+    /// for each account, with the mail in it. Empty lists threads. Any other
     /// value is a newer version's, kept so an edit by the core doesn't drop it.
     #[serde(default, rename = "groupBy", skip_serializing_if = "String::is_empty")]
     pub group_by: String,
@@ -42,6 +43,13 @@ pub struct CustomView {
         skip_serializing_if = "String::is_empty"
     )]
     pub avatar_url: String,
+}
+
+impl CustomView {
+    /// Whether it lists someone once for each account.
+    pub fn keeps_accounts_apart(&self) -> bool {
+        self.group_by == "personAccount"
+    }
 }
 
 /// The view id an account id addresses, or `None` for anything else.

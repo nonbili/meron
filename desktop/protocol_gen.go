@@ -1212,6 +1212,9 @@ type Correspondent struct {
 	// The display name, empty when no message gave one.
 	Name string `json:"name"`
 	Addr string `json:"addr"`
+	// The account this is the mail in, where the smart folder keeps accounts
+	// apart; absent where one conversation spans them.
+	AccountID *string `json:"account_id,omitempty"`
 	// When the newest message was written, in epoch seconds.
 	Date    int64  `json:"date"`
 	Subject string `json:"subject"`
@@ -1636,6 +1639,8 @@ type MailPersonMessagesParams struct {
 	// The smart folder, as `view:<id>`.
 	AccountID string `json:"account_id"`
 	Addr      string `json:"addr"`
+	// Only the mail in this account; none is in all of the smart folder's.
+	OnlyAccount *string `json:"only_account,omitempty"`
 	// How many; none is 20, and at most 200.
 	Limit        *uint32 `json:"limit,omitempty"`
 	BeforeCursor *string `json:"before_cursor,omitempty"`

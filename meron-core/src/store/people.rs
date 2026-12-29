@@ -21,6 +21,10 @@ pub struct Correspondent {
     /// The display name, empty when no message gave one.
     pub name: String,
     pub addr: String,
+    /// The account this is the mail in, where the smart folder keeps accounts
+    /// apart; absent where one conversation spans them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
     /// When the newest message was written, in epoch seconds.
     pub date: i64,
     pub subject: String,
@@ -99,10 +103,10 @@ fn conversation_folders(conn: &Connection, all: &AccountFolders, account: &str) 
 /// and subject, and only across folders: two in one folder are two messages.
 /// The unread copy stands for the others, as in a thread. `with` tells whom a
 /// message was exchanged with: alike ones sent to two people are no copies.
-fn load<'a>(
+fn load<K: Eq + std::hash::Hash>(
     conn: &Connection,
     ids: &[i64],
-    with: impl Fn(i64) -> &'a str,
+    with: impl Fn(i64) -> K,
 ) -> Result<Vec<(i64, PersonMail)>> {
     let mut stmt = conn.prepare_cached(
         "SELECT m.id, m.account, m.folder, m.uid, m.subject, m.from_name, m.from_addr, m.date,
@@ -134,8 +138,8 @@ fn load<'a>(
             },
         ))
     })?;
-    type Alike<'a> = (&'a str, String, i64, String);
-    let mut seen: HashMap<Alike, HashMap<(String, String), usize>> = HashMap::new();
+    let mut seen: HashMap<(K, String, i64, String), HashMap<(String, String), usize>> =
+        HashMap::new();
     let mut messages = Vec::new();
     for row in rows {
         let (id, mail) = row?;
@@ -162,11 +166,13 @@ fn load<'a>(
 
 /// The people the user exchanges mail with, of whom `folders` hold some, whose
 /// name or address has `query` in it: the `limit` with the newest mail.
+/// With `apart`, someone is listed once for each account, for the mail in it.
 pub fn people(
     conn: &Connection,
     folders: &[(String, String)],
     query: &str,
     limit: usize,
+    apart: bool,
 ) -> Result<PeopleList> {
     let all = account_folders(conn)?;
     let own = own_addresses(conn)?;
@@ -177,8 +183,10 @@ pub fn people(
         .map(|(account, folder)| (account.as_str(), crate::mail_model::canon_folder(folder)))
         .collect();
 
-    let mut listed: HashSet<String> = HashSet::new();
-    let mut mail: HashMap<i64, String> = HashMap::new();
+    // Whom a message is with, and in which account if those are kept apart.
+    type With = (String, Option<String>);
+    let mut listed: HashSet<With> = HashSet::new();
+    let mut mail: HashMap<i64, With> = HashMap::new();
     for account in accounts_of(folders) {
         let mut stmt = conn.prepare_cached(
             "SELECT message_id, min(folder), min(addr_key) FROM contact_participants
@@ -207,27 +215,28 @@ pub fn people(
             if own.contains(&key) || !written.contains(&key) {
                 continue;
             }
+            let with = (key, apart.then(|| account.to_string()));
             if picked.contains(&(account, crate::mail_model::canon_folder(&folder))) {
-                listed.insert(key.clone());
+                listed.insert(with.clone());
             }
-            mail.insert(id, key);
+            mail.insert(id, with);
         }
     }
-    mail.retain(|_, key| listed.contains(key));
+    mail.retain(|_, with| listed.contains(with));
 
     struct Tally {
         newest: PersonMail,
         unread: u32,
     }
     let ids: Vec<i64> = mail.keys().copied().collect();
-    let mut tallies: HashMap<&str, Tally> = HashMap::new();
+    let mut tallies: HashMap<&With, Tally> = HashMap::new();
     let is_outgoing = |mail: &PersonMail| {
         own.contains(&mail.header.from_addr.trim().to_lowercase())
             || role_of(&all, &mail.account, &mail.header.folder) == "sent"
     };
-    for (id, message) in load(conn, &ids, |id| mail[&id].as_str())? {
+    for (id, message) in load(conn, &ids, |id| &mail[&id])? {
         let unread = u32::from(!message.header.seen && !is_outgoing(&message));
-        match tallies.entry(mail[&id].as_str()) {
+        match tallies.entry(&mail[&id]) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(Tally {
                     newest: message,
@@ -247,33 +256,34 @@ pub fn people(
     let unread = tallies.values().map(|tally| tally.unread).sum();
 
     // The names the directory gives them: an address book's, or the most used.
-    let mut names: HashMap<String, super::Contact> =
+    let names: HashMap<String, super::Contact> =
         super::list_contacts(conn, "", "", u32::MAX, super::ContactSort::Frequent, false)?
             .into_iter()
             .map(|contact| (contact.addr.to_lowercase(), contact))
             .collect();
     let query = query.trim().to_lowercase();
-    let mut found: Vec<(super::Contact, Tally)> = tallies
+    let mut found: Vec<(super::Contact, Option<String>, Tally)> = tallies
         .into_iter()
-        .map(|(key, tally)| {
-            let contact = names.remove(key).unwrap_or_else(|| super::Contact {
-                name: String::new(),
-                addr: key.to_string(),
-            });
-            (contact, tally)
+        .map(|((key, account), tally)| {
+            let known = names.get(key);
+            let contact = super::Contact {
+                name: known.map(|known| known.name.clone()).unwrap_or_default(),
+                addr: known.map_or(key, |known| &known.addr).clone(),
+            };
+            (contact, account.clone(), tally)
         })
-        .filter(|(contact, _)| {
+        .filter(|(contact, _, _)| {
             contact.name.to_lowercase().contains(&query)
                 || contact.addr.to_lowercase().contains(&query)
         })
         .collect();
-    found.sort_by(|(_, a), (_, b)| b.newest.position().cmp(&a.newest.position()));
+    found.sort_by(|(_, _, a), (_, _, b)| b.newest.position().cmp(&a.newest.position()));
     let more = found.len() > limit;
     found.truncate(limit);
 
     let people = found
         .into_iter()
-        .map(|(contact, tally)| {
+        .map(|(contact, account_id, tally)| {
             let newest = tally.newest;
             let uid = newest.header.uid;
             let preview =
@@ -283,6 +293,7 @@ pub fn people(
             Ok(Correspondent {
                 name: contact.name,
                 addr: contact.addr,
+                account_id,
                 date: newest.header.date,
                 preview,
                 outgoing: is_outgoing(&newest),
@@ -347,7 +358,7 @@ pub fn person_mail_page(
             ids.push(id?);
         }
     }
-    let mut mail: Vec<PersonMail> = load(conn, &ids, |_| key.as_str())?
+    let mut mail: Vec<PersonMail> = load(conn, &ids, |_| ())?
         .into_iter()
         .map(|(_, mail)| mail)
         .collect();

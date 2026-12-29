@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "検索するフォルダーを選択してください。一致するメールのみがスマートフォルダーに表示されます。",
   "views.groupByPerson": "相手ごとにまとめる",
   "views.groupByPersonHint": "メールを送ったことのある相手を一覧にし、それぞれとの一対一のメールをすべて 1 つの会話として表示します。",
+  "views.separateAccounts": "アカウントを分ける",
+  "views.separateAccountsHint": "同じ相手をアカウントごとに分けて表示し、それぞれのアカウントのメールだけをまとめます。",
   "views.peopleFoldersHint": "相手を探すフォルダーを選択してください。会話には、返信や、同じアカウントの他のフォルダーのメールも含まれます。",
   "views.saveSearch": "スマートフォルダーとして保存",
   "views.delete": "スマートフォルダーを削除",

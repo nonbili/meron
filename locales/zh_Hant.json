@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "選擇要搜尋的資料夾。智慧型資料夾僅顯示其中符合的郵件。",
   "views.groupByPerson": "依聯絡人分組",
   "views.groupByPersonHint": "列出您寫過信的人，並將與每個人的所有一對一郵件顯示為一個對話。",
+  "views.separateAccounts": "區分帳戶",
+  "views.separateAccountsHint": "同一個人依帳戶分別列出，僅包含該帳戶中的郵件。",
   "views.peopleFoldersHint": "選擇要從中尋找聯絡人的資料夾。對話也包含回覆，以及這些帳戶其他資料夾中的郵件。",
   "views.saveSearch": "儲存為智慧型資料夾",
   "views.delete": "刪除智慧型資料夾",

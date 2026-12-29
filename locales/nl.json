@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Kies de mappen om te doorzoeken. De slimme map toont alleen de overeenkomende e-mail daaruit.",
   "views.groupByPerson": "Groeperen op persoon",
   "views.groupByPersonHint": "Toon de mensen aan wie je schrijft, en alle e-mail tussen jullie tweeën als één gesprek.",
+  "views.separateAccounts": "Accounts scheiden",
+  "views.separateAccountsHint": "Toon iemand één keer per account, met alleen de e-mail in dat account.",
   "views.peopleFoldersHint": "Kies de mappen om mensen in te vinden. Gesprekken bevatten ook antwoorden en e-mail uit andere mappen van die accounts.",
   "views.saveSearch": "Opslaan als slimme map",
   "views.delete": "Slimme map verwijderen",

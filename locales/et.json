@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Vali kaustad, kust otsida. Nutikas kaust näitab ainult neist sobivaid kirju.",
   "views.groupByPerson": "Rühmita inimese järgi",
   "views.groupByPersonHint": "Kuva inimesed, kellele kirjutad, ja kogu kahepoolne kirjavahetus igaühega ühe vestlusena.",
+  "views.separateAccounts": "Hoia kontod eraldi",
+  "views.separateAccountsHint": "Kuva inimene iga konto kohta eraldi, ainult selle konto kirjadega.",
   "views.peopleFoldersHint": "Vali kaustad, kust inimesi otsida. Vestlused sisaldavad ka vastuseid ja kirju nende kontode teistest kaustadest.",
   "views.saveSearch": "Salvesta nutika kaustana",
   "views.delete": "Kustuta nutikas kaust",

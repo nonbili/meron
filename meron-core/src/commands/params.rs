@@ -481,6 +481,8 @@ pub struct MailPersonMessagesParams {
     /// The smart folder, as `view:<id>`.
     pub account_id: String,
     pub addr: String,
+    /// Only the mail in this account; none is in all of the smart folder's.
+    pub only_account: Option<String>,
     /// How many; none is 20, and at most 200.
     pub limit: Option<u32>,
     pub before_cursor: Option<String>,

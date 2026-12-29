@@ -11,7 +11,8 @@ export type CustomView = {
   folders: CustomViewFolder[]
   query?: string
   /** `person`: list the people written to, each with all the mail exchanged with
-   *  them, rather than threads. Another value is a newer version's, and kept. */
+   *  them, rather than threads. `personAccount`: list them once for each account,
+   *  with the mail in it. Another value is a newer version's, and kept. */
   groupBy?: string
   /** Its own image on the rail, an upload under /media/avatars/, as a board's. */
   avatarUrl?: string
@@ -88,7 +89,12 @@ export function isSavedSearch(view: CustomView | undefined): boolean {
 /** Whether the view lists people rather than threads. A saved search lists the
  *  mail that matches, whatever else is set. */
 export function isPeopleView(view: CustomView | undefined): boolean {
-  return view?.groupBy === 'person' && !isSavedSearch(view)
+  return (view?.groupBy === 'person' || keepsAccountsApart(view)) && !isSavedSearch(view!)
+}
+
+/** Whether a view that lists people lists them once for each account. */
+export function keepsAccountsApart(view: CustomView | undefined): boolean {
+  return view?.groupBy === 'personAccount'
 }
 
 /** Unread mail across a view's folders, from the cached folder counts. A saved

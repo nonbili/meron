@@ -1052,6 +1052,8 @@
   "views.searchFoldersHint": "Scegli le cartelle in cui cercare. La cartella smart mostra solo le loro email corrispondenti.",
   "views.groupByPerson": "Raggruppa per persona",
   "views.groupByPersonHint": "Mostra le persone a cui scrivi e tutte le email scambiate solo con ciascuna come un’unica conversazione.",
+  "views.separateAccounts": "Separa gli account",
+  "views.separateAccountsHint": "Mostra una persona una volta per ogni account, solo con le email di quell’account.",
   "views.peopleFoldersHint": "Scegli le cartelle in cui trovare le persone. Le conversazioni includono anche le risposte e le email di altre cartelle di quegli account.",
   "views.saveSearch": "Salva come cartella smart",
   "views.delete": "Elimina cartella smart",
