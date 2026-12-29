@@ -1848,6 +1848,8 @@
   "settings.sideNav.showAllChats": "Показывать все чаты",
   "settings.sideNav.showCalendar": "Показывать календарь",
   "settings.sideNav.showUnifiedInbox": "Показывать общие входящие",
+  "settings.startScreen.label": "Начальный экран",
+  "settings.startScreen.lastUsed": "Последний открытый",
   "settings.signature.accountHint": "Используйте подпись приложения, отключите её или создайте отдельную для этого аккаунта.",
   "settings.signature.accountSignatures": "Подписи",
   "settings.signature.accountSignaturesHint": "Храните несколько подписей для разных языков или ролей и выбирайте нужную в редакторе.",

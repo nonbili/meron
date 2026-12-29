@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Exibir todas as conversas",
   "settings.sideNav.showCalendar": "Exibir calendário",
   "settings.sideNav.showUnifiedInbox": "Exibir caixa de entrada unificada",
+  "settings.startScreen.label": "Tela inicial",
+  "settings.startScreen.lastUsed": "Última usada",
   "settings.signature.accountHint": "Use a assinatura do app, não envie nenhuma ou escreva uma só para esta conta.",
   "settings.signature.accountSignatures": "Assinaturas",
   "settings.signature.accountSignaturesHint": "Mantenha várias, para outros idiomas ou funções, e escolha uma no editor.",

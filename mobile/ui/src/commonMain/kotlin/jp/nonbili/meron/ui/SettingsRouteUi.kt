@@ -215,6 +215,8 @@ internal fun SettingsRouteContent(
                 showUnreadBadges = !showUnreadBadges
                 saveAppBoolean(prefs, SHOW_UNREAD_BADGES_PREF, showUnreadBadges)
             },
+            startScreenLabel = startupTargetLabel(),
+            onOpenStartScreen = { showStartupTargetDialog = true },
             showUnifiedInboxNav = showUnifiedInboxNav,
             onToggleUnifiedInboxNav = {
                 showUnifiedInboxNav = !showUnifiedInboxNav

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -483,6 +485,9 @@ private fun MeronMobileScreenContent(
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Two screens cross-fading are both see-through: without this
+                    // the window's own white flashes between them in a dark theme.
+                    .background(MaterialTheme.colorScheme.background)
                     .focusProperties { onEnter = { if (showScheduledMail) cancelFocusChange() } }
                     // A group of its own, so the guard above has an entry to stop.
                     .focusGroup()

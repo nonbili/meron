@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -225,6 +226,8 @@ internal fun SettingsScreen(
     onConversationToolbarChange: (List<ConversationToolbarAction>) -> Unit,
     showUnreadBadges: Boolean,
     onToggleUnreadBadges: () -> Unit,
+    startScreenLabel: String,
+    onOpenStartScreen: () -> Unit,
     showUnifiedInboxNav: Boolean,
     onToggleUnifiedInboxNav: () -> Unit,
     sendShortcutMode: SendShortcutMode,
@@ -473,6 +476,8 @@ internal fun SettingsScreen(
                     onToggleThreadPreviewLine = onToggleThreadPreviewLine,
                     showUnreadBadges = showUnreadBadges,
                     onToggleUnreadBadges = onToggleUnreadBadges,
+                    startScreenLabel = startScreenLabel,
+                    onOpenStartScreen = onOpenStartScreen,
                     showUnifiedInboxNav = showUnifiedInboxNav,
                     onToggleUnifiedInboxNav = onToggleUnifiedInboxNav,
                     kanbanColumnWidth = kanbanColumnWidth,
@@ -1120,6 +1125,8 @@ internal fun SettingsGeneralPage(
     onToggleThreadPreviewLine: () -> Unit,
     showUnreadBadges: Boolean,
     onToggleUnreadBadges: () -> Unit,
+    startScreenLabel: String,
+    onOpenStartScreen: () -> Unit,
     showUnifiedInboxNav: Boolean,
     onToggleUnifiedInboxNav: () -> Unit,
     kanbanColumnWidth: Int,
@@ -1202,6 +1209,22 @@ internal fun SettingsGeneralPage(
                             appLanguageDisplayName(appLanguageTag)
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+        }
+        item {
+            SettingsRow(
+                icon = Icons.Filled.Home,
+                title = tr("settings.startScreen.label"),
+                onClick = onOpenStartScreen,
+                trailing = {
+                    Text(
+                        startScreenLabel,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 180.dp),
                     )
                 },
             )

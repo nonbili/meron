@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Alle chats tonen",
   "settings.sideNav.showCalendar": "Agenda tonen",
   "settings.sideNav.showUnifiedInbox": "Gezamenlijk Postvak IN tonen",
+  "settings.startScreen.label": "Startscherm",
+  "settings.startScreen.lastUsed": "Laatst gebruikt",
   "settings.signature.accountHint": "Gebruik de app-handtekening, verstuur zonder handtekening of schrijf er een speciaal voor dit account.",
   "settings.signature.accountSignatures": "Handtekeningen",
   "settings.signature.accountSignaturesHint": "Bewaar er meerdere, voor andere talen of rollen, en kies er een in de editor.",

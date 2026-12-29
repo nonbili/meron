@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Rādīt visas tērzēšanas",
   "settings.sideNav.showCalendar": "Rādīt kalendāru",
   "settings.sideNav.showUnifiedInbox": "Rādīt apvienoto iesūtni",
+  "settings.startScreen.label": "Sākuma ekrāns",
+  "settings.startScreen.lastUsed": "Pēdējais lietotais",
   "settings.signature.accountHint": "Izmantojiet lietotnes parakstu, nesūtiet nevienu vai izveidojiet parakstu tikai šim kontam.",
   "settings.signature.accountSignatures": "Paraksti",
   "settings.signature.accountSignaturesHint": "Glabājiet vairākus citām valodām vai lomām un izvēlieties vienu redaktorā.",

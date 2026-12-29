@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Afficher toutes les discussions",
   "settings.sideNav.showCalendar": "Afficher le calendrier",
   "settings.sideNav.showUnifiedInbox": "Afficher la boîte de réception unifiée",
+  "settings.startScreen.label": "Écran de démarrage",
+  "settings.startScreen.lastUsed": "Dernier utilisé",
   "settings.signature.accountHint": "Utiliser la signature de l'application, n'en envoyer aucune ou en écrire une propre à ce compte.",
   "settings.signature.accountSignatures": "Signatures",
   "settings.signature.accountSignaturesHint": "Gardez-en plusieurs, pour d’autres langues ou rôles, et choisissez-en une dans l’éditeur.",

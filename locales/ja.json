@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "すべてのチャットを表示",
   "settings.sideNav.showCalendar": "カレンダーを表示",
   "settings.sideNav.showUnifiedInbox": "統合受信トレイを表示",
+  "settings.startScreen.label": "起動時の画面",
+  "settings.startScreen.lastUsed": "最後に使用した画面",
   "settings.signature.accountHint": "アプリの署名を使う、署名なし、またはこのアカウント専用の署名を作成します。",
   "settings.signature.accountSignatures": "署名",
   "settings.signature.accountSignaturesHint": "言語や役割ごとに複数の署名を用意し、作成画面で選べます。",

@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Εμφάνιση όλων των συνομιλιών",
   "settings.sideNav.showCalendar": "Εμφάνιση ημερολογίου",
   "settings.sideNav.showUnifiedInbox": "Εμφάνιση ενοποιημένων εισερχομένων",
+  "settings.startScreen.label": "Οθόνη έναρξης",
+  "settings.startScreen.lastUsed": "Τελευταία χρήση",
   "settings.signature.accountHint": "Χρησιμοποιήστε την υπογραφή της εφαρμογής, καμία υπογραφή ή γράψτε μία μόνο για αυτόν τον λογαριασμό.",
   "settings.signature.accountSignatures": "Υπογραφές",
   "settings.signature.accountSignaturesHint": "Κρατήστε πολλές, για άλλες γλώσσες ή ρόλους, και επιλέξτε μία στον επεξεργαστή.",

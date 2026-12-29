@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "顯示所有聊天",
   "settings.sideNav.showCalendar": "顯示行事曆",
   "settings.sideNav.showUnifiedInbox": "顯示統一收件匣",
+  "settings.startScreen.label": "啟動畫面",
+  "settings.startScreen.lastUsed": "上次使用的畫面",
   "settings.signature.accountHint": "使用應用程式簽名檔、不使用簽名檔，或為此帳戶單獨撰寫。",
   "settings.signature.accountSignatures": "簽名",
   "settings.signature.accountSignaturesHint": "為不同語言或角色保存多個簽名，並在撰寫時選擇。",

@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Показувати всі чати",
   "settings.sideNav.showCalendar": "Показувати календар у навігації",
   "settings.sideNav.showUnifiedInbox": "Показувати об'єднані вхідні",
+  "settings.startScreen.label": "Початковий екран",
+  "settings.startScreen.lastUsed": "Останній відкритий",
   "settings.signature.accountHint": "Налаштувати персональний підпис для цього облікового запису",
   "settings.signature.accountSignatures": "Підписи",
   "settings.signature.accountSignaturesHint": "Зберігайте кілька підписів для різних мов або ролей і вибирайте потрібний у редакторі.",

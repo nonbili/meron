@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Hiển thị tất cả cuộc trò chuyện",
   "settings.sideNav.showCalendar": "Hiển thị lịch",
   "settings.sideNav.showUnifiedInbox": "Hiển thị Hộp thư đến chung",
+  "settings.startScreen.label": "Màn hình khởi động",
+  "settings.startScreen.lastUsed": "Dùng gần nhất",
   "settings.signature.accountHint": "Dùng chữ ký của ứng dụng, không dùng chữ ký nào, hoặc viết riêng cho tài khoản này.",
   "settings.signature.accountSignatures": "Chữ ký",
   "settings.signature.accountSignaturesHint": "Lưu nhiều chữ ký cho các ngôn ngữ hoặc vai trò khác nhau và chọn một trong trình soạn thảo.",

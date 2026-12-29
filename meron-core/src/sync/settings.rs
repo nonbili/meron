@@ -110,6 +110,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "mobile.app.send_shortcut_v1",
     "mobile.app.show_unified_inbox_v1",
     "mobile.app.show_unread_badges_v1",
+    "mobile.app.startup_target_v1",
     "mobile.app.suggest_contacts_from_v1",
     // The system grants contacts access per device.
     "mobile.app.suggest_device_contacts_v1",

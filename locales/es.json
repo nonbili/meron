@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Mostrar todos los chats",
   "settings.sideNav.showCalendar": "Mostrar calendario",
   "settings.sideNav.showUnifiedInbox": "Mostrar bandeja de entrada unificada",
+  "settings.startScreen.label": "Pantalla de inicio",
+  "settings.startScreen.lastUsed": "Última usada",
   "settings.signature.accountHint": "Usa la firma de la aplicación, no envíes ninguna o escribe una solo para esta cuenta.",
   "settings.signature.accountSignatures": "Firmas",
   "settings.signature.accountSignaturesHint": "Guarda varias, para otros idiomas o funciones, y elige una en el editor.",

@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Tampilkan semua obrolan",
   "settings.sideNav.showCalendar": "Tampilkan kalender",
   "settings.sideNav.showUnifiedInbox": "Tampilkan kotak masuk terpadu",
+  "settings.startScreen.label": "Layar awal",
+  "settings.startScreen.lastUsed": "Terakhir digunakan",
   "settings.signature.accountHint": "Gunakan tanda tangan aplikasi, jangan kirim, atau tulis tanda tangan khusus untuk akun ini.",
   "settings.signature.accountSignatures": "Tanda tangan",
   "settings.signature.accountSignaturesHint": "Simpan beberapa, untuk bahasa atau peran lain, lalu pilih salah satunya di penyusun.",

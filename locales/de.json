@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Alle Chats anzeigen",
   "settings.sideNav.showCalendar": "Kalender anzeigen",
   "settings.sideNav.showUnifiedInbox": "Gemeinsamen Posteingang anzeigen",
+  "settings.startScreen.label": "Startbildschirm",
+  "settings.startScreen.lastUsed": "Zuletzt verwendet",
   "settings.signature.accountHint": "App-Signatur verwenden, keine senden oder eine eigene für dieses Konto schreiben.",
   "settings.signature.accountSignatures": "Signaturen",
   "settings.signature.accountSignaturesHint": "Mehrere Signaturen für andere Sprachen oder Rollen anlegen und im Editor eine auswählen.",

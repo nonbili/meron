@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "모든 채팅 표시",
   "settings.sideNav.showCalendar": "캘린더 표시",
   "settings.sideNav.showUnifiedInbox": "통합 받은 편지함 표시",
+  "settings.startScreen.label": "시작 화면",
+  "settings.startScreen.lastUsed": "마지막으로 사용한 화면",
   "settings.signature.accountHint": "앱 서명을 사용하거나, 서명을 넣지 않거나, 이 계정 전용 서명을 작성합니다.",
   "settings.signature.accountSignatures": "서명",
   "settings.signature.accountSignaturesHint": "다른 언어나 역할에 맞게 여러 서명을 두고 작성 화면에서 선택하세요.",

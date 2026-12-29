@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Pokaż wszystkie czaty",
   "settings.sideNav.showCalendar": "Pokaż kalendarz",
   "settings.sideNav.showUnifiedInbox": "Pokaż wspólną skrzynkę odbiorczą",
+  "settings.startScreen.label": "Ekran startowy",
+  "settings.startScreen.lastUsed": "Ostatnio używany",
   "settings.signature.accountHint": "Użyj podpisu aplikacji, nie wysyłaj żadnego albo napisz podpis tylko dla tego konta.",
   "settings.signature.accountSignatures": "Podpisy",
   "settings.signature.accountSignaturesHint": "Przechowuj kilka, dla innych języków lub ról, i wybieraj jeden w edytorze.",

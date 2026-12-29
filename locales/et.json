@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Näita kõiki vestlusi",
   "settings.sideNav.showCalendar": "Näita kalendrit",
   "settings.sideNav.showUnifiedInbox": "Näita ühendatud postkasti",
+  "settings.startScreen.label": "Avakuva",
+  "settings.startScreen.lastUsed": "Viimati kasutatud",
   "settings.signature.accountHint": "Kasuta rakenduse allkirja, ära saada ühtegi või kirjuta ainult sellele kontole oma allkiri.",
   "settings.signature.accountSignatures": "Allkirjad",
   "settings.signature.accountSignaturesHint": "Hoia mitut allkirja eri keelte või rollide jaoks ja vali üks koostajas.",

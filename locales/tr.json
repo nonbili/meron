@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Tüm Sohbetleri Göster",
   "settings.sideNav.showCalendar": "Takvimi göster",
   "settings.sideNav.showUnifiedInbox": "Birleşik Gelen Kutusu'nu Göster",
+  "settings.startScreen.label": "Başlangıç ekranı",
+  "settings.startScreen.lastUsed": "Son kullanılan",
   "settings.signature.accountHint": "Uygulama imzasını kullanın, hiç imza göndermeyin ya da yalnızca bu hesap için bir imza yazın.",
   "settings.signature.accountSignatures": "İmzalar",
   "settings.signature.accountSignaturesHint": "Farklı diller veya roller için birden fazla imza tutun ve düzenleyicide birini seçin.",

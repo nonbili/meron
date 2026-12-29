@@ -127,9 +127,12 @@ internal fun MeronMobileState.applyAccounts(
     // initialAccountsLoaded=false.
     initialAccountsLoaded = true
     accountsLoading = false
+    settleStartupTarget()
     val previousAccountId = selectedCoreAccountId
     selectedCoreAccountId = preferEmail?.let { wanted -> parsed.firstOrNull { it.email == wanted }?.id }
         ?: selectedCoreAccountId.takeIf(::mailSelectionExists)
+        // A start screen this device no longer has gives way to the last used one.
+        ?: loadLastMailAccountId(prefs).takeIf(::mailSelectionExists)
         ?: UNIFIED_ACCOUNT_ID
     if (selectedCoreAccountId != previousAccountId) {
         selectedCoreFolder = loadMailFolderForAccount(prefs, selectedCoreAccountId)

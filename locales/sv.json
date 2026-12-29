@@ -2056,6 +2056,8 @@
   "settings.sideNav.showAllChats": "Visa alla chattar",
   "settings.sideNav.showCalendar": "Visa kalender",
   "settings.sideNav.showUnifiedInbox": "Visa samlad inkorg",
+  "settings.startScreen.label": "Startskärm",
+  "settings.startScreen.lastUsed": "Senast använd",
   "settings.signature.accountHint": "Använd appens signatur, skicka ingen alls eller skriv en bara för det här kontot.",
   "settings.signature.accountSignatures": "Signaturer",
   "settings.signature.accountSignaturesHint": "Spara flera, för andra språk eller roller, och välj en i redigeraren.",
