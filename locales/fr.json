@@ -392,6 +392,7 @@
   "people.selectText": "Choisissez quelqu’un dans la liste pour lire vos échanges.",
   "people.openThread": "Ouvrir ce fil",
   "people.loadFailed": "Impossible de charger les personnes",
+  "people.moveConfirm": "Les e-mails échangés avec {name} dans les dossiers de ce dossier intelligent seront déplacés. Messages : {count}.",
   "chat.closeTab": "Fermer l'onglet",
   "chat.closeTabsToLeft": "Fermer les onglets à gauche",
   "chat.closeTabsToRight": "Fermer les onglets à droite",

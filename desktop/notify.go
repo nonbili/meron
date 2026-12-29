@@ -592,7 +592,7 @@ func forgetNotification(handle string) {
 var notifyReconcileCommands = map[string]bool{
 	"mail.sync": true, "mail.markRead": true, "mail.markAllRead": true,
 	"mail.markPeopleRead": true, "mail.archive": true, "mail.delete": true,
-	"mail.move": true, "mail.emptyFolder": true, "mail.folderDelete": true,
+	"mail.move": true, "mail.movePerson": true, "mail.emptyFolder": true, "mail.folderDelete": true,
 	"mail.runRule": true, "account.remove": true, "rss.removeFeed": true,
 }
 

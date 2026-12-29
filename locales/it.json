@@ -392,6 +392,7 @@
   "people.selectText": "Scegli qualcuno dall’elenco per leggere le vostre email.",
   "people.openThread": "Apri questo thread",
   "people.loadFailed": "Impossibile caricare le persone",
+  "people.moveConfirm": "Le email con {name} nelle cartelle di questa cartella smart verranno spostate. Messaggi: {count}.",
   "chat.closeTab": "Chiudi scheda",
   "chat.closeTabsToLeft": "Chiudi le schede a sinistra",
   "chat.closeTabsToRight": "Chiudi le schede a destra",

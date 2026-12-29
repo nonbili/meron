@@ -392,6 +392,7 @@
   "people.selectText": "Kies iemand uit de lijst om jullie e-mail te lezen.",
   "people.openThread": "Deze thread openen",
   "people.loadFailed": "Kan mensen niet laden",
+  "people.moveConfirm": "E-mail met {name} in de mappen van deze slimme map wordt verplaatst. Berichten: {count}.",
   "chat.closeTab": "Tabblad sluiten",
   "chat.closeTabsToLeft": "Tabbladen links sluiten",
   "chat.closeTabsToRight": "Tabbladen rechts sluiten",

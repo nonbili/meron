@@ -114,6 +114,7 @@ var manifestCommands = []string{
 	"mail.suggestContacts",
 	"mail.contactThreads",
 	"mail.markPeopleRead",
+	"mail.movePerson",
 	"mail.people",
 	"mail.personMessages",
 	"contacts.noteGet",

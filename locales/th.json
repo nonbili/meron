@@ -384,6 +384,7 @@
   "people.selectText": "เลือกใครสักคนจากรายการเพื่ออ่านอีเมลระหว่างคุณกับเขา",
   "people.openThread": "เปิดเธรดนี้",
   "people.loadFailed": "โหลดรายชื่อบุคคลไม่ได้",
+  "people.moveConfirm": "อีเมลกับ {name} ในโฟลเดอร์ของโฟลเดอร์อัจฉริยะนี้จะถูกย้าย ข้อความ: {count}",
   "chat.closeTab": "ปิดแท็บ",
   "chat.closeTabsToLeft": "ปิดแท็บทางซ้าย",
   "chat.closeTabsToRight": "ปิดแท็บทางขวา",

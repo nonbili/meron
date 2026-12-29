@@ -392,6 +392,7 @@
   "people.selectText": "Escolha alguém da lista para ler os e-mails entre vocês.",
   "people.openThread": "Abrir esta sequência de e-mails",
   "people.loadFailed": "Não foi possível carregar as pessoas",
+  "people.moveConfirm": "Os e-mails com {name} nas pastas desta pasta inteligente serão movidos. Mensagens: {count}.",
   "chat.closeTab": "Fechar aba",
   "chat.closeTabsToLeft": "Fechar abas à esquerda",
   "chat.closeTabsToRight": "Fechar abas à direita",

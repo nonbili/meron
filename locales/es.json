@@ -392,6 +392,7 @@
   "people.selectText": "Elige a alguien de la lista para leer vuestros correos.",
   "people.openThread": "Abrir este hilo",
   "people.loadFailed": "No se pudieron cargar las personas",
+  "people.moveConfirm": "Se moverán los correos con {name} que están en las carpetas de esta carpeta inteligente. Mensajes: {count}.",
   "chat.closeTab": "Cerrar pestaña",
   "chat.closeTabsToLeft": "Cerrar pestañas a la izquierda",
   "chat.closeTabsToRight": "Cerrar pestañas a la derecha",

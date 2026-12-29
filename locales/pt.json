@@ -392,6 +392,7 @@
   "people.selectText": "Escolha alguém da lista para ler os vossos e-mails.",
   "people.openThread": "Abrir este tópico",
   "people.loadFailed": "Não foi possível carregar as pessoas",
+  "people.moveConfirm": "Os e-mails com {name} nas pastas desta pasta inteligente serão movidos. Mensagens: {count}.",
   "chat.closeTab": "Fechar separador",
   "chat.closeTabsToLeft": "Fechar separadores à esquerda",
   "chat.closeTabsToRight": "Fechar separadores à direita",

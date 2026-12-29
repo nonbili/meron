@@ -392,6 +392,7 @@
   "people.selectText": "اختر شخصًا من القائمة لقراءة البريد المتبادل معه.",
   "people.openThread": "فتح سلسلة الرسائل هذه",
   "people.loadFailed": "تعذر تحميل الأشخاص",
+  "people.moveConfirm": "سيُنقل البريد المتبادل مع {name} الموجود في مجلدات هذا المجلد الذكي. عدد الرسائل: {count}.",
   "chat.closeTab": "إغلاق علامة التبويب",
   "chat.closeTabsToLeft": "إغلاق علامات التبويب على اليسار",
   "chat.closeTabsToRight": "إغلاق علامات التبويب على اليمين",

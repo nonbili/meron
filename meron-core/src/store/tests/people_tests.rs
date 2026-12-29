@@ -433,3 +433,61 @@ fn one_persons_or_one_messages_unread_mail_is_told_apart() {
     put(&conn, "acct", "[Gmail]/All Mail", &[alike(81), alike(82)]);
     assert_eq!(unread(false, None, Some(("INBOX", 12))), [12, 82]);
 }
+
+#[test]
+fn moving_a_person_takes_their_mail_in_the_picked_folders() {
+    let conn = people_conn();
+    put(
+        &conn,
+        "acct",
+        "INBOX",
+        &[
+            mail(1, ALICE, ME, 10),
+            mail(2, ALICE, ME, 20),
+            // Group mail is no part of it.
+            mail(3, ALICE, &format!("{ME} bob@example.net"), 30),
+        ],
+    );
+    put(&conn, "acct", "Archive", &[mail(4, ALICE, ME, 5)]);
+    put(&conn, "acct", "Sent", &[mail(5, ME, ALICE, 40)]);
+    put(
+        &conn,
+        "other",
+        "INBOX",
+        &[mail(6, ALICE, "me@example.org", 50)],
+    );
+    let place = |account: &str, folder: &str| (account.to_string(), folder.to_string());
+    // Sent is picked too, and stays all the same.
+    let folders = picked(&[("acct", "inbox"), ("acct", "Sent"), ("other", "INBOX")]);
+    let all = person_placed(&conn, &folders, false, "Alice@example.net", None).unwrap();
+    assert_eq!(
+        all.into_iter().collect::<Vec<_>>(),
+        [
+            (place("acct", "INBOX"), vec![1, 2]),
+            (place("other", "INBOX"), vec![6])
+        ]
+    );
+    let one = person_placed(&conn, &folders, true, ALICE, Some("other")).unwrap();
+    assert_eq!(
+        one.into_iter().collect::<Vec<_>>(),
+        [(place("other", "INBOX"), vec![6])]
+    );
+    let placed = |apart| -> Vec<u32> {
+        let list = listing(&conn, &folders, "", 10, apart).unwrap();
+        list.people.iter().map(|p| p.placed).collect()
+    };
+    assert_eq!((placed(false), placed(true)), (vec![3], vec![1, 2]));
+    // As many as before, but not the same: the user hasn't seen it.
+    let key = || {
+        let list = listing(&conn, &folders, "", 10, false).unwrap();
+        list.people[0].placed_key.clone()
+    };
+    let seen = key();
+    assert_eq!(
+        placed_key(&person_placed(&conn, &folders, false, ALICE, None).unwrap()),
+        seen
+    );
+    delete_messages_by_uid(&conn, "acct", "INBOX", &[2]).unwrap();
+    put(&conn, "acct", "INBOX", &[mail(7, ALICE, ME, 60)]);
+    assert_eq!((placed(false), key() == seen), (vec![3], false));
+}

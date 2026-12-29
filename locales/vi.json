@@ -392,6 +392,7 @@
   "people.selectText": "Chọn một người trong danh sách để đọc thư giữa hai người.",
   "people.openThread": "Mở chuỗi thư này",
   "people.loadFailed": "Không thể tải danh sách người",
+  "people.moveConfirm": "Thư với {name} trong các thư mục của thư mục thông minh này sẽ được chuyển đi. Số thư: {count}.",
   "chat.closeTab": "Đóng tab",
   "chat.closeTabsToLeft": "Đóng các tab bên trái",
   "chat.closeTabsToRight": "Đóng các tab bên phải",

@@ -1398,6 +1398,16 @@ export type Correspondent = {
   outgoing: boolean
   /** Unread messages from them. */
   unread: number
+  /**
+   * Messages in the smart folder's own folders: those archiving, reporting
+   * or trashing this person's mail takes.
+   */
+  placed: number
+  /**
+   * Tells those messages from any other: moving them takes it, so that mail
+   * that came in since is not moved along unseen.
+   */
+  placed_key: string
 }
 
 /** What went wrong, for the problem strip. `None` on a good message. */
@@ -1851,6 +1861,25 @@ export type MailMoveParams = {
   target_account_id?: string
   /** Ids of its messages, to move or copy only those. */
   message_ids?: string[]
+}
+
+/**
+ * `mail.movePerson`: take someone out of a smart folder grouped by person, by
+ * moving their mail out of its folders.
+ */
+export type MailMovePersonParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  addr: string
+  /** The account the mail is in, where accounts are kept apart. */
+  only_account?: string | null
+  /** Where to, by role: `archive`, `junk` or `trash`. */
+  target_role: string
+  /**
+   * The `placed_key` of the person as the user saw them: if it is other mail by
+   * now, none is moved.
+   */
+  placed_key: string
 }
 
 /** `mail.parseRule`: a shared rule, read back. */

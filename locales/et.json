@@ -392,6 +392,7 @@
   "people.selectText": "Vali loendist keegi, et lugeda teie kirjavahetust.",
   "people.openThread": "Ava see lõim",
   "people.loadFailed": "Inimesi ei saanud laadida",
+  "people.moveConfirm": "Kirjavahetus kontaktiga {name} selle nutika kausta kaustades teisaldatakse. Kirju: {count}.",
   "chat.closeTab": "Sulge vahekaart",
   "chat.closeTabsToLeft": "Sulge vasakpoolsed vahekaardid",
   "chat.closeTabsToRight": "Sulge parempoolsed vahekaardid",

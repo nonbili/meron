@@ -86,7 +86,7 @@ export function refreshFeedCards(accountId: string) {
 }
 
 // Re-read the open board's columns that `affected` picks from the store.
-function reloadBoardColumns(affected: (column: KanbanColumn) => boolean) {
+export function reloadBoardColumns(affected: (column: KanbanColumn) => boolean) {
   const query = kanban$.searchQuery.peek().trim()
   const scope = kanban$.searchScope.peek()
   for (const column of getKanbanColumns(kanban$.activeBoardId.peek())) {

@@ -1224,6 +1224,12 @@ type Correspondent struct {
 	Outgoing bool `json:"outgoing"`
 	// Unread messages from them.
 	Unread uint32 `json:"unread"`
+	// Messages in the smart folder's own folders: those archiving, reporting
+	// or trashing this person's mail takes.
+	Placed uint32 `json:"placed"`
+	// Tells those messages from any other: moving them takes it, so that mail
+	// that came in since is not moved along unseen.
+	PlacedKey string `json:"placed_key"`
 }
 
 // What went wrong, for the problem strip. `None` on a good message.
@@ -1630,6 +1636,21 @@ type MailMoveParams struct {
 	TargetAccountID *string `json:"target_account_id,omitempty"`
 	// Ids of its messages, to move or copy only those.
 	MessageIds []string `json:"message_ids,omitempty"`
+}
+
+// `mail.movePerson`: take someone out of a smart folder grouped by person, by
+// moving their mail out of its folders.
+type MailMovePersonParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	Addr      string `json:"addr"`
+	// The account the mail is in, where accounts are kept apart.
+	OnlyAccount *string `json:"only_account,omitempty"`
+	// Where to, by role: `archive`, `junk` or `trash`.
+	TargetRole string `json:"target_role"`
+	// The `placed_key` of the person as the user saw them: if it is other mail by
+	// now, none is moved.
+	PlacedKey string `json:"placed_key"`
 }
 
 // `mail.parseRule`: a shared rule, read back.

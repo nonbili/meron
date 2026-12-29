@@ -241,6 +241,8 @@ object CoreCommands {
         CoreCommand("mail.contactThreads", remote = true, MailContactThreadsParams.serializer(), JsonElement.serializer())
     val mailMarkPeopleRead =
         CoreCommand("mail.markPeopleRead", remote = true, MailMarkPeopleReadParams.serializer(), JsonElement.serializer())
+    val mailMovePerson =
+        CoreCommand("mail.movePerson", remote = true, MailMovePersonParams.serializer(), JsonElement.serializer())
     val mailPeople =
         CoreCommand("mail.people", remote = true, MailPeopleParams.serializer(), PeopleList.serializer())
     val mailPersonMessages =
@@ -397,6 +399,7 @@ object CoreCommands {
             mailSuggestContacts,
             mailContactThreads,
             mailMarkPeopleRead,
+            mailMovePerson,
             mailPeople,
             mailPersonMessages,
             contactsNoteGet,

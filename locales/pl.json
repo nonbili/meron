@@ -392,6 +392,7 @@
   "people.selectText": "Wybierz kogoś z listy, aby przeczytać waszą korespondencję.",
   "people.openThread": "Otwórz ten wątek",
   "people.loadFailed": "Nie udało się wczytać osób",
+  "people.moveConfirm": "Korespondencja z {name} w folderach tego inteligentnego folderu zostanie przeniesiona. Wiadomości: {count}.",
   "chat.closeTab": "Zamknij kartę",
   "chat.closeTabsToLeft": "Zamknij karty po lewej",
   "chat.closeTabsToRight": "Zamknij karty po prawej",

@@ -384,6 +384,7 @@
   "people.selectText": "Choose someone from the list to read your mail with them.",
   "people.openThread": "Open this thread",
   "people.loadFailed": "Couldn't load people",
+  "people.moveConfirm": "Mail with {name} in this smart folder's folders will be moved. Messages: {count}.",
   "chat.closeTab": "Close tab",
   "chat.closeTabsToLeft": "Close tabs to the left",
   "chat.closeTabsToRight": "Close tabs to the right",

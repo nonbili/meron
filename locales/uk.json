@@ -392,6 +392,7 @@
   "people.selectText": "Виберіть когось зі списку, щоб прочитати ваше листування.",
   "people.openThread": "Відкрити цей ланцюжок",
   "people.loadFailed": "Не вдалося завантажити список людей",
+  "people.moveConfirm": "Листування з {name} у папках цієї розумної папки буде переміщено. Повідомлень: {count}.",
   "chat.closeTab": "Закрити вкладку",
   "chat.closeTabsToLeft": "Закрити вкладки ліворуч",
   "chat.closeTabsToRight": "Закрити вкладки праворуч",

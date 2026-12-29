@@ -392,6 +392,7 @@
   "people.selectText": "Pilih seseorang dari daftar untuk membaca email Anda dengannya.",
   "people.openThread": "Buka utas ini",
   "people.loadFailed": "Tidak dapat memuat daftar orang",
+  "people.moveConfirm": "Email dengan {name} di folder-folder milik folder pintar ini akan dipindahkan. Pesan: {count}.",
   "chat.closeTab": "Tutup tab",
   "chat.closeTabsToLeft": "Tutup tab di sebelah kiri",
   "chat.closeTabsToRight": "Tutup tab di sebelah kanan",

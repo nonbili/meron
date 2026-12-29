@@ -392,6 +392,7 @@
   "people.selectText": "Izvēlieties kādu no saraksta, lai lasītu savu saraksti.",
   "people.openThread": "Atvērt šo pavedienu",
   "people.loadFailed": "Neizdevās ielādēt cilvēkus",
+  "people.moveConfirm": "Sarakste ar {name} šīs viedās mapes mapēs tiks pārvietota. Ziņojumi: {count}.",
   "chat.closeTab": "Aizvērt cilni",
   "chat.closeTabsToLeft": "Aizvērt cilnes pa kreisi",
   "chat.closeTabsToRight": "Aizvērt cilnes pa labi",

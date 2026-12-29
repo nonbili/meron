@@ -392,6 +392,7 @@
   "people.selectText": "Wähle jemanden aus der Liste, um eure E-Mails zu lesen.",
   "people.openThread": "Diesen Thread öffnen",
   "people.loadFailed": "Personen konnten nicht geladen werden",
+  "people.moveConfirm": "Die E-Mails mit {name} in den Ordnern dieses intelligenten Ordners werden verschoben. Nachrichten: {count}.",
   "chat.closeTab": "Tab schließen",
   "chat.closeTabsToLeft": "Tabs links schließen",
   "chat.closeTabsToRight": "Tabs rechts schließen",

@@ -1,7 +1,7 @@
 //! Contacts: the correspondents the frontend suggests and lists
 //! (`mail.suggestContacts`), the threads with one (`mail.contactThreads`),
 //! the people of a smart folder grouped by person (`mail.people`,
-//! `mail.markPeopleRead`) and the mail exchanged with one
+//! `mail.markPeopleRead`, `mail.movePerson`) and the mail exchanged with one
 //! (`mail.personMessages`), and the user's notes on them
 //! (`contacts.noteGet`, `contacts.noteSet`), kept as settings under `contact_note:<address>`.
 
@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use super::{
     AppPrefsGetParams, AppPrefsSetParams, CommandHost, ContactsNoteGetParams,
-    ContactsNoteSetParams, MailContactThreadsParams, MailMarkPeopleReadParams, MailPeopleParams,
-    MailPersonMessagesParams, MailSuggestContactsParams, parse, prefs,
+    ContactsNoteSetParams, MailContactThreadsParams, MailMarkPeopleReadParams,
+    MailMovePersonParams, MailPeopleParams, MailPersonMessagesParams, MailSuggestContactsParams,
+    parse, placement, prefs,
 };
 use crate::engine::{Engine, run_db};
 use crate::{mail_model, store, thread_read};
@@ -90,6 +91,14 @@ pub(super) async fn people(engine: &Arc<Engine>, p: MailPeopleParams) -> anyhow:
     Ok(json!(list))
 }
 
+fn ensure_lists_people(db: &rusqlite::Connection, account_id: &str) -> anyhow::Result<()> {
+    let lists_people = store::custom_views(db)?
+        .iter()
+        .any(|view| store::view_id(account_id) == Some(&view.id) && view.lists_people());
+    anyhow::ensure!(lists_people, "This smart folder isn't grouped by person");
+    Ok(())
+}
+
 /// Mark read the mail [`people`] counts as unread, or that of one person or one
 /// message of it, and no other in the smart folder: `{ ok, updated, failures }` with the folders' counts, an account
 /// that failed listed in `failures` while the rest go on.
@@ -114,12 +123,7 @@ pub(super) async fn mark_people_read(
     let unread = run_db(&engine.db, "mail.markPeopleRead", move |db| {
         let folders = view_folders(db, &p.account_id)?;
         // One that lists threads or matches shows other mail than this counts.
-        let lists_people = store::custom_views(db)?
-            .iter()
-            .any(|view| store::view_id(&p.account_id) == Some(&view.id) && view.lists_people());
-        if !lists_people {
-            anyhow::bail!("This smart folder isn't grouped by person");
-        }
+        ensure_lists_people(db, &p.account_id)?;
         let apart = keeps_accounts_apart(db, &p.account_id)?;
         store::people_unread(db, &folders, apart, &only)
     })
@@ -149,6 +153,108 @@ pub(super) async fn mark_people_read(
     let mut result = json!({ "ok": failures.is_empty(), "updated": updated, "failures": failures });
     counts.write(&mut result);
     Ok(result)
+}
+
+/// Archive, report as spam or move to Trash the mail with one person that lies
+/// in the folders of a smart folder: `{ ok, moved, moves, failures }` with the
+/// folders' counts. Each of `moves` tells where mail was and is, so that it can
+/// be moved back; an account that failed is in `failures` while the rest go on.
+pub(super) async fn move_person(
+    engine: &Arc<Engine>,
+    p: MailMovePersonParams,
+) -> anyhow::Result<Value> {
+    anyhow::ensure!(!p.addr.trim().is_empty(), "addr is required");
+    let role = p.target_role;
+    anyhow::ensure!(
+        matches!(role.as_str(), "archive" | "junk" | "trash"),
+        "not a place to move a person's mail to: {role}"
+    );
+    let placed = run_db(&engine.db, "mail.movePerson", move |db| {
+        ensure_lists_people(db, &p.account_id)?;
+        let folders = view_folders(db, &p.account_id)?;
+        let apart = keeps_accounts_apart(db, &p.account_id)?;
+        store::person_placed(db, &folders, apart, &p.addr, p.only_account.as_deref())
+    })
+    .await?;
+    anyhow::ensure!(
+        placed.is_empty() || store::placed_key(&placed) == p.placed_key,
+        "This person's mail changed meanwhile. Nothing was moved."
+    );
+    let mut moved = 0;
+    let mut moves: Vec<Value> = Vec::new();
+    let mut failures: Vec<Value> = Vec::new();
+    let mut counts = mail_model::UnreadCounts::default();
+    for ((account, folder), uids) in placed {
+        // Its other folders would only wait for the same server.
+        if failures
+            .iter()
+            .any(|failed| failed["account_id"] == account.as_str())
+        {
+            continue;
+        }
+        match move_placed(engine, &account, &folder, &uids, &role).await {
+            // It lies there already.
+            Ok(None) => {}
+            Ok(Some(result)) => {
+                moved += uids.len();
+                counts.absorb(mail_model::UnreadCounts::of(&result));
+                moves.push(json!({
+                    "account_id": account,
+                    "folder_id": folder,
+                    "target_folder_id": result["target_folder"],
+                    "target_uids": result["target_uids"],
+                }));
+            }
+            Err(err) => {
+                failures.push(json!({ "account_id": account, "message": format!("{err:#}") }))
+            }
+        }
+    }
+    let mut result =
+        json!({ "ok": failures.is_empty(), "moved": moved, "moves": moves, "failures": failures });
+    counts.write(&mut result);
+    Ok(result)
+}
+
+/// Move `uids` of `folder` to the account's folder of `role`; None if that is
+/// where they are. Never deletes for good, as deleting does in the folder the
+/// server takes for Trash.
+async fn move_placed(
+    engine: &Arc<Engine>,
+    account: &str,
+    folder: &str,
+    uids: &[u32],
+    role: &str,
+) -> anyhow::Result<Option<Value>> {
+    let target = match role {
+        "archive" => crate::engine::archive_folder(engine, account)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("Archive folder not found for this account"))?,
+        // As deleting finds it.
+        "trash" => engine
+            .with_read_session(account, |session| {
+                Box::pin(async move { crate::imap::find_trash_folder(session).await })
+            })
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("Trash folder not found for this account"))?,
+        _ => {
+            let folders = store::get_folders(&engine.db.lock().unwrap(), account)?;
+            // The one the server flags, over one that is only named so.
+            folders
+                .iter()
+                .find(|folder| folder.special_use.as_deref() == Some(role))
+                .or_else(|| folders.iter().find(|folder| folder.role == role))
+                .map(|folder| folder.name.clone())
+                .ok_or_else(|| anyhow::anyhow!("Spam folder not found for this account"))?
+        }
+    };
+    if mail_model::canon_folder(&target) == mail_model::canon_folder(folder) {
+        return Ok(None);
+    }
+    let request = json!({
+        "account": account, "folder": folder, "uids": uids, "target_folder": target,
+    });
+    placement::move_messages(engine, &request).await.map(Some)
 }
 
 /// A page of the mail exchanged with one person, oldest first, in the accounts

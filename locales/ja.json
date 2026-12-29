@@ -392,6 +392,7 @@
   "people.selectText": "リストから相手を選ぶと、やり取りしたメールを読めます。",
   "people.openThread": "このスレッドを開く",
   "people.loadFailed": "相手を読み込めませんでした",
+  "people.moveConfirm": "このスマートフォルダーの対象フォルダーにある {name} とのメールを移動します。メッセージ数: {count}。",
   "chat.closeTab": "タブを閉じる",
   "chat.closeTabsToLeft": "左側のタブを閉じる",
   "chat.closeTabsToRight": "右側のタブを閉じる",

@@ -384,6 +384,7 @@
   "people.selectText": "Válasszon valakit a listából a levelezésük olvasásához.",
   "people.openThread": "Üzenetszál megnyitása",
   "people.loadFailed": "Nem sikerült betölteni a személyeket",
+  "people.moveConfirm": "A(z) {name} partnerrel folytatott levelezés áthelyezésre kerül az intelligens mappa mappáiból. Üzenetek: {count}.",
   "chat.closeTab": "Lap bezárása",
   "chat.closeTabsToLeft": "Balra lévő lapok bezárása",
   "chat.closeTabsToRight": "Jobbra lévő lapok bezárása",

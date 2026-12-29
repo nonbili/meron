@@ -34,6 +34,12 @@ pub struct Correspondent {
     pub outgoing: bool,
     /// Unread messages from them.
     pub unread: u32,
+    /// Messages in the smart folder's own folders: those archiving, reporting
+    /// or trashing this person's mail takes.
+    pub placed: u32,
+    /// Tells those messages from any other: moving them takes it, so that mail
+    /// that came in since is not moved along unseen.
+    pub placed_key: String,
 }
 
 /// People, newest message first.
@@ -177,6 +183,8 @@ struct PeopleMail {
     own: HashSet<String>,
     /// By message, copies included.
     with: HashMap<i64, With>,
+    /// Those in the picked folders, by account and folder; not in Sent.
+    placed: HashMap<i64, (String, String)>,
     /// Those people as the directory has them, by address in lower case: named
     /// by an address book, or by the most used name.
     known: HashMap<String, super::Contact>,
@@ -224,6 +232,7 @@ fn people_mail(
 
     let mut listed: HashSet<With> = HashSet::new();
     let mut mail: HashMap<i64, With> = HashMap::new();
+    let mut placed: HashMap<i64, (String, String)> = HashMap::new();
     for account in accounts_of(folders) {
         let mut stmt = conn.prepare_cached(
             "SELECT message_id, min(folder), min(addr_key) FROM contact_participants
@@ -255,6 +264,9 @@ fn people_mail(
             let with = (key, apart.then(|| account.to_string()));
             if picked.contains(&(account, crate::mail_model::canon_folder(&folder))) {
                 listed.insert(with.clone());
+                if role_of(&all, account, &folder) != "sent" {
+                    placed.insert(id, (account.to_string(), folder));
+                }
             }
             mail.insert(id, with);
         }
@@ -270,6 +282,7 @@ fn people_mail(
         all,
         own,
         with: mail,
+        placed,
         known,
     })
 }
@@ -325,6 +338,7 @@ pub fn people(
     }
 
     let unread = tallies.values().map(|tally| tally.unread).sum();
+    let placed = placed_mail(conn, &gathered)?;
 
     let query = filter.query.trim().to_lowercase();
     let keep = filter
@@ -349,7 +363,8 @@ pub fn people(
 
     let people = found
         .into_iter()
-        .map(|((key, account_id), tally)| {
+        .map(|(with, tally)| {
+            let (key, account_id) = with;
             let contact = gathered.contact(key);
             let newest = tally.newest;
             let uid = newest.header.uid;
@@ -366,6 +381,11 @@ pub fn people(
                 outgoing: gathered.outgoing(&newest),
                 subject: newest.header.subject,
                 unread: tally.unread,
+                placed: placed
+                    .get(with)
+                    .map_or(0, |placed| placed.values().map(Vec::len).sum::<usize>())
+                    as u32,
+                placed_key: placed.get(with).map(placed_key).unwrap_or_default(),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -446,6 +466,59 @@ pub fn people_unread(
         }
     }
     Ok(unread)
+}
+
+/// Messages by account and folder, their uids in order.
+pub type Placed = BTreeMap<(String, String), Vec<u32>>;
+
+/// What tells these messages from any other selection.
+pub fn placed_key(placed: &Placed) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{placed:?}").as_bytes());
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// The mail in the picked folders, by whom it is with.
+fn placed_mail<'a>(
+    conn: &Connection,
+    gathered: &'a PeopleMail,
+) -> Result<HashMap<&'a With, Placed>> {
+    let ids: Vec<i64> = gathered.placed.keys().copied().collect();
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, uid FROM messages WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY uid",
+    )?;
+    let mut rows = stmt.query([serde_json::to_string(&ids)?])?;
+    let mut placed: HashMap<&With, Placed> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        placed
+            .entry(&gathered.with[&id])
+            .or_default()
+            .entry(gathered.placed[&id].clone())
+            .or_default()
+            .push(row.get(1)?);
+    }
+    Ok(placed)
+}
+
+/// The mail exchanged with `addr`, in `account` if those are kept apart, that
+/// lies in `folders`: what taking someone out of the list moves. Replies in
+/// Sent stay where they are.
+pub fn person_placed(
+    conn: &Connection,
+    folders: &[(String, String)],
+    apart: bool,
+    addr: &str,
+    account: Option<&str>,
+) -> Result<Placed> {
+    let gathered = people_mail(conn, folders, apart, false)?;
+    let person = (addr.trim().to_lowercase(), account.map(str::to_string));
+    Ok(placed_mail(conn, &gathered)?
+        .remove(&person)
+        .unwrap_or_default())
 }
 
 /// The newest `limit` messages exchanged with `addr` in the accounts of

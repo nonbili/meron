@@ -401,6 +401,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"mail.contactThreads":  waitsForCore,
 	"mail.people":          waitsForCore,
 	"mail.markPeopleRead":  waitsForCore,
+	"mail.movePerson":      waitsForCore,
 	"mail.personMessages":  waitsForCore,
 	"contacts.noteGet":     waitsForCore,
 	"contacts.noteSet":     waitsForCore,

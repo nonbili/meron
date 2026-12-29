@@ -5,10 +5,18 @@ import { viewAccountId } from '../../lib/customViews'
 import { accounts$ } from '../../states/accounts'
 import { compose$ } from '../../states/composeState'
 import { loadThreads, mail$ } from '../../states/mail'
-import { closePerson, loadPersonMessages, people$, person$, personPaneShown } from '../../states/people'
+import {
+  closePerson,
+  countPeopleUnread,
+  loadPeopleView,
+  loadPersonMessages,
+  people$,
+  person$,
+  personPaneShown,
+} from '../../states/people'
 import { activateConversationTab } from '../../states/messageTabs'
 import { settings$ } from '../../states/settings'
-import { ui$ } from '../../states/ui'
+import { runToastUndo, settleConfirm, ui$ } from '../../states/ui'
 import type { Account, Message, MessageTab } from '../../types'
 import { ThreadList } from '../threads/ThreadList'
 import { PersonPane } from './PersonPane'
@@ -22,6 +30,8 @@ const person = (name: string, date: number, unread = 0): Correspondent => ({
   preview: `${name}'s words`,
   outgoing: unread === 0,
   unread,
+  placed: Math.max(1, unread),
+  placed_key: `${name} ${unread}`,
 })
 const mail = (uid: number, thread: string, outgoing = false) =>
   ({
@@ -417,9 +427,8 @@ it('marks the mail of one person read from the list', async () => {
       ? new Promise((resolve) => (done = () => resolve({ ok: true, updated: 2, failures: [] })))
       : before(call)
   fireEvent.contextMenu(view.getByText('Linus'))
-  // Nothing of theirs is unread, and nothing here reaches further than that.
+  // Nothing of theirs is unread.
   expect(view.queryByText('Mark as read')).toBeNull()
-  expect(view.queryByText('Move to trash')).toBeNull()
   fireEvent.keyDown(document.body, { key: 'Escape' })
   fireEvent.contextMenu(view.getByText('Grace', { selector: '[aria-current] *' }))
   await act(async () => void fireEvent.click(view.getByText('Mark as read')))
@@ -431,4 +440,121 @@ it('marks the mail of one person read from the list', async () => {
   expect(sent('mail.markPeopleRead')[0].message_ids).toBeUndefined()
   await act(async () => done())
   await settle()
+})
+
+it('takes someone out of the list by moving their mail, and puts it back', async () => {
+  const view = await openGrace()
+  let done!: () => void
+  const before = answer
+  let moved = false
+  const move = { account_id: 'acc-1', folder_id: 'INBOX', target_folder_id: 'Trash', target_uids: [41, 42] }
+  answer = (call) => {
+    if (call.command === 'mail.movePerson')
+      return new Promise(
+        (resolve) =>
+          (done = () => {
+            moved = true
+            resolve({ ok: true, moved: 2, moves: [move], failures: [] })
+          }),
+      )
+    if (call.command === 'mail.move') moved = false
+    if (call.command === 'mail.people' && moved) return { people: [person('Linus', 200)], unread: 0, more: false }
+    return before(call)
+  }
+  const listed = () => people$.list.peek().map((item) => item.name)
+  const trash = async () => {
+    fireEvent.contextMenu(view.container.querySelector('[aria-current]')!)
+    await act(async () => void fireEvent.click(view.getByText('Move to Trash')))
+  }
+  // More than one message is asked about first.
+  await trash()
+  expect(ui$.confirm.peek()!.message).toContain('Messages: 2')
+  await act(async () => settleConfirm(false))
+  expect(sent('mail.movePerson')).toEqual([])
+  expect(listed()).toEqual(['Grace', 'Linus'])
+
+  await trash()
+  await act(async () => settleConfirm(true))
+  await settle()
+  expect(sent('mail.movePerson')).toMatchObject([
+    { account_id: account, addr: 'grace@example.com', target_role: 'trash', placed_key: 'Grace 2' },
+  ])
+  // At once, conversation included, though a sync reads the list meanwhile.
+  await act(async () => void (await loadThreads(false)))
+  expect(listed()).toEqual(['Linus'])
+  expect(people$.unread[account].peek()).toBe(0)
+  await act(async () => void (await countPeopleUnread(account)))
+  expect(people$.unread[account].peek()).toBe(0)
+  expect(person$.open.peek()).toBeNull()
+  await act(async () => done())
+  await settle()
+  expect(listed()).toEqual(['Linus'])
+  expect(ui$.toast.peek()).toBe('Moved to Trash')
+
+  await act(async () => runToastUndo())
+  await settle()
+  expect(sent('mail.move')).toMatchObject([
+    { thread_id: 'acc-1#Trash#41', target_folder_id: 'INBOX', message_ids: ['41', '42'] },
+  ])
+  expect(listed()).toEqual(['Grace', 'Linus'])
+})
+
+it('lists someone again whose mail could not be moved', async () => {
+  const view = await openGrace()
+  const before = answer
+  answer = (call) =>
+    call.command === 'mail.movePerson'
+      ? { ok: false, moved: 0, moves: [], failures: [{ account_id: 'acc-1', message: 'offline' }] }
+      : before(call)
+  // One message goes without asking.
+  fireEvent.contextMenu(view.getByText('Linus'))
+  await act(async () => void fireEvent.click(view.getByText('Mark as spam')))
+  await settle()
+  expect(ui$.confirm.peek()).toBeNull()
+  expect(sent('mail.movePerson')[0].target_role).toBe('junk')
+  expect(people$.list.peek().map((item) => item.name)).toEqual(['Grace', 'Linus'])
+  expect(ui$.toastTone.peek()).toBe('error')
+  // Whoever is open stays so.
+  expect(person$.open.peek()?.name).toBe('Grace')
+})
+
+it('undoes what did move where one account failed, each account on its own', async () => {
+  const view = await openGrace()
+  const before = answer
+  const move = (id: string) => ({ account_id: id, folder_id: 'INBOX', target_folder_id: 'Junk', target_uids: [7] })
+  answer = (call) => {
+    if (call.command === 'mail.movePerson')
+      return {
+        ok: false,
+        moved: 2,
+        moves: [move('acc-1'), move('acc-2')],
+        failures: [{ account_id: 'acc-3', message: 'offline' }],
+      }
+    if (call.command === 'mail.move' && call.params.thread_id.startsWith('acc-1')) throw new Error('offline')
+    return before(call)
+  }
+  fireEvent.contextMenu(view.getByText('Linus'))
+  await act(async () => void fireEvent.click(view.getByText('Mark as spam')))
+  await settle()
+  expect(ui$.toast.peek()).toContain('Moved to Junk. ')
+  await act(async () => runToastUndo())
+  await settle()
+  expect(sent('mail.move').map((params) => params.thread_id)).toEqual(['acc-1#Junk#7', 'acc-2#Junk#7'])
+  expect(ui$.toastTone.peek()).toBe('error')
+})
+
+it('counts the unread mail of a smart folder left before its list came', async () => {
+  const before = answer
+  const held: Array<() => void> = []
+  answer = (call) =>
+    call.command === 'mail.people' && call.params.account_id === account
+      ? new Promise((resolve) => held.push(() => resolve(before(call))))
+      : before(call)
+  const reads = [countPeopleUnread(account), loadPeopleView(account, '', false)]
+  await act(async () => void (await loadPeopleView(viewAccountId('w'), '', false)))
+  await act(async () => {
+    held.forEach((answered) => answered())
+    await Promise.all(reads)
+  })
+  expect(people$.unread[account].peek()).toBe(2)
 })

@@ -61,6 +61,30 @@ export const unreadPeopleOnly = () => ui$.filterMode.get() === 'unread'
 const listKey = (accountId: string, query: string) =>
   `${accountId}\n${unreadPeopleOnly() ? 'unread' : ''}\n${query.trim()}`
 let listRequest = 0
+/** People whose mail is being moved out, by smart folder and row: a read of the
+ *  list meanwhile may still have them. */
+const leaving = new Set<{ accountId: string; row: string; unread: number }>()
+
+/** Keep someone out of the list, and their unread mail out of the badge, until
+ *  the function this gives is called. */
+export function hidePerson(accountId: string, person: Correspondent) {
+  const gone = { accountId, row: personKey(person), unread: person.unread }
+  leaving.add(gone)
+  return () => void leaving.delete(gone)
+}
+
+const unreadReads: Record<string, number> = {}
+
+/** For a read of a smart folder's unread count: gives what shows it, unless a
+ *  later read was begun. */
+function readUnread(accountId: string) {
+  const read = (unreadReads[accountId] = (unreadReads[accountId] ?? 0) + 1)
+  return (unread: number) => {
+    if (read !== unreadReads[accountId]) return
+    for (const gone of leaving) if (gone.accountId === accountId) unread -= gone.unread
+    people$.unread[accountId].set(Math.max(0, unread))
+  }
+}
 let limit = PEOPLE_PAGE
 
 /** Whether the person's conversation, or the room for one, is in the pane: not
@@ -127,6 +151,7 @@ async function loadPeople(accountId: string, query: string) {
   const request = ++listRequest
   const key = listKey(accountId, query)
   const unreadOnly = unreadPeopleOnly()
+  const showUnread = readUnread(accountId)
   // The open one stays, though their mail may be read by now.
   const open = unreadOnly && person$.account.peek() === accountId ? person$.open.peek() : null
   people$.loading.set(true)
@@ -138,15 +163,18 @@ async function loadPeople(accountId: string, query: string) {
       ...(unreadOnly ? { unread_only: true } : {}),
       ...(open ? { keep_addr: open.addr, keep_account: open.account_id } : {}),
     })
+    // Of this smart folder still, if another is on screen by now.
+    showUnread(page.unread)
     if (request !== listRequest) return
+    const hidden = new Set([...leaving].filter((gone) => gone.accountId === accountId).map((gone) => gone.row))
+    const list = page.people.filter((person) => !hidden.has(personKey(person)))
     batch(() => {
       people$.assign({
         key,
-        list: page.people,
+        list,
         more: page.more && limit < PEOPLE_MAX,
         error: false,
       })
-      people$.unread[accountId].set(page.unread)
     })
   } catch (error) {
     if (request !== listRequest) return
@@ -169,12 +197,13 @@ export async function loadMorePeople() {
 
 /** Count the unread mail of a smart folder for its badge. */
 export async function countPeopleUnread(accountId: string) {
+  const showUnread = readUnread(accountId)
   try {
     const page = await invoke<PeopleList>('mail.people', {
       account_id: accountId,
       limit: 1,
     })
-    people$.unread[accountId].set(page.unread)
+    showUnread(page.unread)
   } catch (error) {
     console.error('Failed to count unread mail:', error)
   }

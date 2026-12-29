@@ -1703,6 +1703,17 @@ data class Correspondent(
     val outgoing: Boolean = false,
     /** Unread messages from them. */
     val unread: Long = 0L,
+    /**
+     * Messages in the smart folder's own folders: those archiving, reporting
+     * or trashing this person's mail takes.
+     */
+    val placed: Long = 0L,
+    /**
+     * Tells those messages from any other: moving them takes it, so that mail
+     * that came in since is not moved along unseen.
+     */
+    @SerialName("placed_key")
+    val placedKey: String = "",
 )
 
 /** What went wrong, for the problem strip. `None` on a good message. */
@@ -2299,6 +2310,30 @@ data class MailMoveParams(
     /** Ids of its messages, to move or copy only those. */
     @SerialName("message_ids")
     val messageIds: List<String> = emptyList(),
+)
+
+/**
+ * `mail.movePerson`: take someone out of a smart folder grouped by person, by
+ * moving their mail out of its folders.
+ */
+@Serializable
+data class MailMovePersonParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    val addr: String,
+    /** The account the mail is in, where accounts are kept apart. */
+    @SerialName("only_account")
+    val onlyAccount: String? = null,
+    /** Where to, by role: `archive`, `junk` or `trash`. */
+    @SerialName("target_role")
+    val targetRole: String,
+    /**
+     * The `placed_key` of the person as the user saw them: if it is other mail by
+     * now, none is moved.
+     */
+    @SerialName("placed_key")
+    val placedKey: String,
 )
 
 /** `mail.parseRule`: a shared rule, read back. */

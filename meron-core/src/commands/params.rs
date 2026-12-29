@@ -130,6 +130,7 @@ lenient!(
     MailContactThreadsParams,
     MailPeopleParams,
     MailMarkPeopleReadParams,
+    MailMovePersonParams,
     MailPersonMessagesParams,
     SearchParseParams,
     SearchBuildParams,
@@ -495,6 +496,23 @@ pub struct MailMarkPeopleReadParams {
     pub only_account: Option<String>,
     /// Only the messages of these ids, and their copies; ones the user wrote too.
     pub message_ids: Option<Vec<String>>,
+}
+
+/// `mail.movePerson`: take someone out of a smart folder grouped by person, by
+/// moving their mail out of its folders.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMovePersonParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    pub addr: String,
+    /// The account the mail is in, where accounts are kept apart.
+    pub only_account: Option<String>,
+    /// Where to, by role: `archive`, `junk` or `trash`.
+    pub target_role: String,
+    /// The `placed_key` of the person as the user saw them: if it is other mail by
+    /// now, none is moved.
+    pub placed_key: String,
 }
 
 /// `mail.personMessages`: a page of the mail exchanged with one person.

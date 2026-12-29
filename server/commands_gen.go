@@ -80,6 +80,7 @@ var workerCommands = map[string]bool{
 	"mail.suggestContacts":        true,
 	"mail.contactThreads":         true,
 	"mail.markPeopleRead":         true,
+	"mail.movePerson":             true,
 	"mail.people":                 true,
 	"mail.personMessages":         true,
 	"contacts.noteGet":            true,

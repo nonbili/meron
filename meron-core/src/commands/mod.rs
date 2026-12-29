@@ -220,6 +220,7 @@ pub async fn dispatch(
         "mail.suggestContacts" => contacts::suggest(engine, parse(command, params)?),
         "mail.contactThreads" => contacts::contact_threads(engine, params),
         "mail.markPeopleRead" => contacts::mark_people_read(engine, parse(command, params)?).await,
+        "mail.movePerson" => contacts::move_person(engine, parse(command, params)?).await,
         "mail.people" => contacts::people(engine, parse(command, params)?).await,
         "mail.personMessages" => {
             contacts::person_messages(engine, host, parse(command, params)?).await

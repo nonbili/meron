@@ -263,7 +263,12 @@ async fn commands_answer_as_the_contracts_record() {
 }
 
 /// The commands whose effect on the store is recorded too (`state`).
-const MUTATIONS: &[&str] = &["mail.markRead", "mail.markStarred", "mail.markPeopleRead"];
+const MUTATIONS: &[&str] = &[
+    "mail.markRead",
+    "mail.markStarred",
+    "mail.markPeopleRead",
+    "mail.movePerson",
+];
 
 /// The commands that go online, whose servers the seed takes offline.
 const ONLINE: &[&str] = &[
@@ -339,7 +344,12 @@ const NOTES: &[&str] = &["contacts.noteGet", "contacts.noteSet"];
 
 /// The commands of a smart folder grouped by person, run with one and a letter
 /// sent.
-const PEOPLE: &[&str] = &["mail.people", "mail.markPeopleRead", "mail.personMessages"];
+const PEOPLE: &[&str] = &[
+    "mail.people",
+    "mail.markPeopleRead",
+    "mail.movePerson",
+    "mail.personMessages",
+];
 
 /// The feed commands, run with a second feed account and the garden feed in a
 /// folder, whose feeds after each are recorded (`state`).

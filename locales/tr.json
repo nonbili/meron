@@ -392,6 +392,7 @@
   "people.selectText": "Yazışmalarınızı okumak için listeden birini seçin.",
   "people.openThread": "Bu ileti dizisini aç",
   "people.loadFailed": "Kişiler yüklenemedi",
+  "people.moveConfirm": "Bu akıllı klasörün klasörlerindeki {name} ile olan e-postalar taşınacak. İleti sayısı: {count}.",
   "chat.closeTab": "Sekmeyi kapat",
   "chat.closeTabsToLeft": "Soldaki sekmeleri kapat",
   "chat.closeTabsToRight": "Sağdaki sekmeleri kapat",

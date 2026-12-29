@@ -392,6 +392,7 @@
   "people.selectText": "Välj någon i listan för att läsa er e-post.",
   "people.openThread": "Öppna den här tråden",
   "people.loadFailed": "Det gick inte att läsa in personer",
+  "people.moveConfirm": "E-post med {name} i den smarta mappens mappar flyttas. Meddelanden: {count}.",
   "chat.closeTab": "Stäng flik",
   "chat.closeTabsToLeft": "Stäng flikar till vänster",
   "chat.closeTabsToRight": "Stäng flikar till höger",

@@ -392,6 +392,7 @@
   "people.selectText": "Выберите кого-нибудь из списка, чтобы прочитать переписку.",
   "people.openThread": "Открыть эту цепочку",
   "people.loadFailed": "Не удалось загрузить список людей",
+  "people.moveConfirm": "Переписка с {name} из папок этой смарт-папки будет перемещена. Сообщений: {count}.",
   "chat.closeTab": "Закрыть вкладку",
   "chat.closeTabsToLeft": "Закрыть вкладки слева",
   "chat.closeTabsToRight": "Закрыть вкладки справа",

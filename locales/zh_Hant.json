@@ -392,6 +392,7 @@
   "people.selectText": "從清單中選擇一個人，閱讀你們之間的郵件。",
   "people.openThread": "開啟此討論串",
   "people.loadFailed": "無法載入聯絡人",
+  "people.moveConfirm": "此智慧型資料夾所含資料夾中與 {name} 的郵件將被移動。郵件數：{count}。",
   "chat.closeTab": "關閉分頁",
   "chat.closeTabsToLeft": "關閉左側分頁",
   "chat.closeTabsToRight": "關閉右側分頁",

@@ -392,6 +392,7 @@
   "people.selectText": "从列表中选择一个人，阅读你们之间的邮件。",
   "people.openThread": "打开此邮件会话",
   "people.loadFailed": "无法加载联系人",
+  "people.moveConfirm": "此智能文件夹所含文件夹中与 {name} 的邮件将被移动。邮件数：{count}。",
   "chat.closeTab": "关闭标签页",
   "chat.closeTabsToLeft": "关闭左侧标签页",
   "chat.closeTabsToRight": "关闭右侧标签页",
