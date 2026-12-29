@@ -12,6 +12,7 @@ import {
   openPerson,
   people$,
   peopleListed,
+  unreadPeopleOnly,
   person$,
   personKey,
   personPaneShown,
@@ -79,12 +80,19 @@ export function PeopleRows({ chats, openChatKey }: { chats: Chat[]; openChatKey:
   const { t } = useTranslation()
   const { list, more, loading, error } = useValue(people$)
   const listed = useValue(peopleListed)
-  const searching = !!useValue(ui$.query).trim()
+  const unreadOnly = useValue(unreadPeopleOnly)
+  const narrowed = !!useValue(ui$.query).trim() || unreadOnly
   const open = useValue(() => {
     const person = personPaneShown() && person$.open.get()
     return person ? personKey(person) : undefined
   })
-  const rows = mixChats(listed ? list : [], chats, listed && more)
+  const kept = useValue(() => {
+    const person = person$.account.get() === ui$.selectedAccount.get() && person$.open.get()
+    return person ? personKey(person) : undefined
+  })
+  // One read by now is listed only for as long as their conversation is open.
+  const people = unreadOnly ? list.filter((person) => person.unread > 0 || personKey(person) === kept) : list
+  const rows = mixChats(listed ? people : [], chats, listed && more)
 
   if (rows.length === 0) {
     if (!listed || (loading && error))
@@ -108,8 +116,8 @@ export function PeopleRows({ chats, openChatKey }: { chats: Chat[]; openChatKey:
     return (
       <EmptyState
         icon={Users}
-        title={t(searching ? 'people.noMatch' : 'people.empty')}
-        text={searching ? undefined : t('people.emptyText')}
+        title={t(narrowed ? 'people.noMatch' : 'people.empty')}
+        text={t(narrowed ? 'empty.adjustSearchFilter' : 'people.emptyText')}
       />
     )
   }

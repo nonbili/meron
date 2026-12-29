@@ -228,6 +228,7 @@ manifest! {
     // Contacts: correspondents from the user's own mail, and notes on them.
     "mail.suggestContacts" => Allowed, MailSuggestContactsParams -> ContactList;
     "mail.contactThreads" => Allowed, MailContactThreadsParams -> _;
+    "mail.markPeopleRead" => Allowed, MailMarkPeopleReadParams -> _;
     "mail.people" => Allowed, MailPeopleParams -> PeopleList;
     "mail.personMessages" => Allowed, MailPersonMessagesParams -> PersonPage;
     "contacts.noteGet" => Allowed, ContactsNoteGetParams -> _;

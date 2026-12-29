@@ -1791,6 +1791,15 @@ export type MailFolderSetNotifyParams = {
 }
 
 /**
+ * `mail.markPeopleRead`: mark read what a smart folder grouped by person
+ * counts as unread.
+ */
+export type MailMarkPeopleReadParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+}
+
+/**
  * `mail.markRead`: mark a thread, some of its messages, or feed items read
  * or unread.
  */
@@ -1851,6 +1860,14 @@ export type MailPeopleParams = {
   query?: string
   /** How many; none is 200, and at most 2000. */
   limit?: number | null
+  /** Only people with unread mail. */
+  unread_only?: boolean
+  /**
+   * With `unread_only`, the address of someone listed regardless, as their
+   * conversation is open; and its account, where those are kept apart.
+   */
+  keep_addr?: string | null
+  keep_account?: string | null
 }
 
 /** `mail.personMessages`: a page of the mail exchanged with one person. */

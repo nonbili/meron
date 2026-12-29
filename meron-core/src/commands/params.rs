@@ -129,6 +129,7 @@ lenient!(
     MailSuggestContactsParams,
     MailContactThreadsParams,
     MailPeopleParams,
+    MailMarkPeopleReadParams,
     MailPersonMessagesParams,
     SearchParseParams,
     SearchBuildParams,
@@ -472,6 +473,22 @@ pub struct MailPeopleParams {
     pub query: String,
     /// How many; none is 200, and at most 2000.
     pub limit: Option<u32>,
+    /// Only people with unread mail.
+    #[serde(default)]
+    pub unread_only: bool,
+    /// With `unread_only`, the address of someone listed regardless, as their
+    /// conversation is open; and its account, where those are kept apart.
+    pub keep_addr: Option<String>,
+    pub keep_account: Option<String>,
+}
+
+/// `mail.markPeopleRead`: mark read what a smart folder grouped by person
+/// counts as unread.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMarkPeopleReadParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
 }
 
 /// `mail.personMessages`: a page of the mail exchanged with one person.

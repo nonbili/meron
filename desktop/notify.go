@@ -590,8 +590,9 @@ func forgetNotification(handle string) {
 // there: a sync that brought in another device's changes, or the user's own
 // read, move and delete writes. Matches the mobile clients' lists.
 var notifyReconcileCommands = map[string]bool{
-	"mail.sync": true, "mail.markRead": true, "mail.markAllRead": true, "mail.archive": true,
-	"mail.delete": true, "mail.move": true, "mail.emptyFolder": true, "mail.folderDelete": true,
+	"mail.sync": true, "mail.markRead": true, "mail.markAllRead": true,
+	"mail.markPeopleRead": true, "mail.archive": true, "mail.delete": true,
+	"mail.move": true, "mail.emptyFolder": true, "mail.folderDelete": true,
 	"mail.runRule": true, "account.remove": true, "rss.removeFeed": true,
 }
 

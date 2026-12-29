@@ -46,6 +46,12 @@ pub struct CustomView {
 }
 
 impl CustomView {
+    /// Whether it lists people rather than threads. A saved search lists the
+    /// mail that matches, whatever else is set.
+    pub fn lists_people(&self) -> bool {
+        (self.group_by == "person" || self.keeps_accounts_apart()) && self.query.trim().is_empty()
+    }
+
     /// Whether it lists someone once for each account.
     pub fn keeps_accounts_apart(&self) -> bool {
         self.group_by == "personAccount"

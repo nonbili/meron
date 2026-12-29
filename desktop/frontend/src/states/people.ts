@@ -20,7 +20,7 @@ const MESSAGES_PAGE = 20
 type MessagePage = { messages: Message[]; accounts: string[]; next_cursor?: string }
 
 export const people$ = observable({
-  /** The smart folder and search `list` is of. */
+  /** The smart folder, search and filter `list` is of. */
   key: '',
   list: [] as Correspondent[],
   more: false,
@@ -54,7 +54,12 @@ export const person$ = observable({
   ...NO_MESSAGES,
 })
 
-const listKey = (accountId: string, query: string) => `${accountId}\n${query.trim()}`
+/** Whether only people with unread mail are asked for. The other filters are
+ *  for threads, and can be left on from a list of those. */
+export const unreadPeopleOnly = () => ui$.filterMode.get() === 'unread'
+
+const listKey = (accountId: string, query: string) =>
+  `${accountId}\n${unreadPeopleOnly() ? 'unread' : ''}\n${query.trim()}`
 let listRequest = 0
 let limit = PEOPLE_PAGE
 
@@ -121,12 +126,17 @@ export async function loadPeopleView(accountId: string, query: string, opened: b
 async function loadPeople(accountId: string, query: string) {
   const request = ++listRequest
   const key = listKey(accountId, query)
+  const unreadOnly = unreadPeopleOnly()
+  // The open one stays, though their mail may be read by now.
+  const open = unreadOnly && person$.account.peek() === accountId ? person$.open.peek() : null
   people$.loading.set(true)
   try {
     const page = await invoke<PeopleList>('mail.people', {
       account_id: accountId,
       query: query.trim(),
       limit,
+      ...(unreadOnly ? { unread_only: true } : {}),
+      ...(open ? { keep_addr: open.addr, keep_account: open.account_id } : {}),
     })
     if (request !== listRequest) return
     batch(() => {

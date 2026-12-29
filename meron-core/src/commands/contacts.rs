@@ -1,19 +1,20 @@
 //! Contacts: the correspondents the frontend suggests and lists
 //! (`mail.suggestContacts`), the threads with one (`mail.contactThreads`),
-//! the people of a smart folder grouped by person (`mail.people`) and the mail
-//! exchanged with one (`mail.personMessages`), and the user's notes on them (`contacts.noteGet`, `contacts.noteSet`),
-//! kept as settings under `contact_note:<address>`.
+//! the people of a smart folder grouped by person (`mail.people`,
+//! `mail.markPeopleRead`) and the mail exchanged with one
+//! (`mail.personMessages`), and the user's notes on them
+//! (`contacts.noteGet`, `contacts.noteSet`), kept as settings under `contact_note:<address>`.
 
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::{
     AppPrefsGetParams, AppPrefsSetParams, CommandHost, ContactsNoteGetParams,
-    ContactsNoteSetParams, MailContactThreadsParams, MailPeopleParams, MailPersonMessagesParams,
-    MailSuggestContactsParams, parse, prefs,
+    ContactsNoteSetParams, MailContactThreadsParams, MailMarkPeopleReadParams, MailPeopleParams,
+    MailPersonMessagesParams, MailSuggestContactsParams, parse, prefs,
 };
 use crate::engine::{Engine, run_db};
-use crate::{store, thread_read};
+use crate::{mail_model, store, thread_read};
 
 /// The settings prefix a contact note is kept under.
 const NOTE_PREFIX: &str = "contact_note:";
@@ -64,19 +65,76 @@ fn view_folders(
     store::view_folders(db, view)
 }
 
+/// Whether the smart folder `account_id` addresses keeps accounts apart.
+fn keeps_accounts_apart(db: &rusqlite::Connection, account_id: &str) -> anyhow::Result<bool> {
+    Ok(store::custom_views(db)?
+        .iter()
+        .any(|view| store::view_id(account_id) == Some(&view.id) && view.keeps_accounts_apart()))
+}
+
 /// The people the user exchanges mail with in a smart folder, whoever wrote or
 /// was written to last first (see [`store::people`]).
 pub(super) async fn people(engine: &Arc<Engine>, p: MailPeopleParams) -> anyhow::Result<Value> {
     let limit = p.limit.unwrap_or(200).clamp(1, 2000) as usize;
     let list = run_db(&engine.db, "mail.people", move |db| {
         let folders = view_folders(db, &p.account_id)?;
-        let apart = store::custom_views(db)?.iter().any(|view| {
-            store::view_id(&p.account_id) == Some(&view.id) && view.keeps_accounts_apart()
-        });
-        store::people(db, &folders, &p.query, limit, apart)
+        let filter = store::PeopleFilter {
+            query: p.query,
+            apart: keeps_accounts_apart(db, &p.account_id)?,
+            unread: p.unread_only,
+            keep: p.keep_addr.map(|addr| (addr, p.keep_account)),
+        };
+        store::people(db, &folders, &filter, limit)
     })
     .await?;
     Ok(json!(list))
+}
+
+/// Mark read the mail [`people`] counts as unread, and no other in the smart
+/// folder: `{ ok, updated, failures }` with the folders' counts, an account
+/// that failed listed in `failures` while the rest go on.
+pub(super) async fn mark_people_read(
+    engine: &Arc<Engine>,
+    p: MailMarkPeopleReadParams,
+) -> anyhow::Result<Value> {
+    let unread = run_db(&engine.db, "mail.markPeopleRead", move |db| {
+        let folders = view_folders(db, &p.account_id)?;
+        // One that lists threads or matches shows other mail than this counts.
+        let lists_people = store::custom_views(db)?
+            .iter()
+            .any(|view| store::view_id(&p.account_id) == Some(&view.id) && view.lists_people());
+        if !lists_people {
+            anyhow::bail!("This smart folder isn't grouped by person");
+        }
+        let apart = keeps_accounts_apart(db, &p.account_id)?;
+        store::people_unread(db, &folders, apart)
+    })
+    .await?;
+    let mut updated = 0;
+    let mut failures: Vec<Value> = Vec::new();
+    let mut counts = mail_model::UnreadCounts::default();
+    for ((account, folder), uids) in unread {
+        // Its other folders would only wait for the same server.
+        if failures
+            .iter()
+            .any(|failed| failed["account_id"] == account.as_str())
+        {
+            continue;
+        }
+        let request = json!({ "account": account, "folder": folder, "uids": uids, "seen": true });
+        match super::mark_read(engine, &request).await {
+            Ok(result) => {
+                updated += uids.len();
+                counts.absorb(mail_model::UnreadCounts::of(&result));
+            }
+            Err(err) => {
+                failures.push(json!({ "account_id": account, "message": format!("{err:#}") }))
+            }
+        }
+    }
+    let mut result = json!({ "ok": failures.is_empty(), "updated": updated, "failures": failures });
+    counts.write(&mut result);
+    Ok(result)
 }
 
 /// A page of the mail exchanged with one person, oldest first, in the accounts

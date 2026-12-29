@@ -1579,6 +1579,13 @@ type MailFolderSetNotifyParams struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// `mail.markPeopleRead`: mark read what a smart folder grouped by person
+// counts as unread.
+type MailMarkPeopleReadParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+}
+
 // `mail.markRead`: mark a thread, some of its messages, or feed items read
 // or unread.
 type MailMarkReadParams struct {
@@ -1632,6 +1639,12 @@ type MailPeopleParams struct {
 	Query *string `json:"query,omitempty"`
 	// How many; none is 200, and at most 2000.
 	Limit *uint32 `json:"limit,omitempty"`
+	// Only people with unread mail.
+	UnreadOnly *bool `json:"unread_only,omitempty"`
+	// With `unread_only`, the address of someone listed regardless, as their
+	// conversation is open; and its account, where those are kept apart.
+	KeepAddr    *string `json:"keep_addr,omitempty"`
+	KeepAccount *string `json:"keep_account,omitempty"`
 }
 
 // `mail.personMessages`: a page of the mail exchanged with one person.

@@ -6,7 +6,7 @@ import { ChatRow } from '../chats/ChatsList'
 import { serviceName, useChatLabels } from '../chats/labels'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, PointerEventHandler } from 'react'
-import { Plus, SquarePen, MoreHorizontal, Loader2, RefreshCw } from 'lucide-react'
+import { Plus, SquarePen, MoreHorizontal, Loader2 } from 'lucide-react'
 import { ChatsButton } from '../chats/ChatsButton'
 import { ScheduledMailButton } from '../scheduled/ScheduledMail'
 import { useValue } from '@legendapp/state/react'
@@ -42,7 +42,10 @@ import {
   listFilterKey,
 } from '../../states/mail'
 import { isPeopleAccount, isSavedSearchAccount } from '../../states/customViews'
+import { people$, unreadPeopleOnly } from '../../states/people'
+import { settings$ } from '../../states/settings'
 import { PeopleRows } from '../people/PeopleRows'
+import { CustomViewDialog } from '../sidenav/CustomViewDialog'
 import { markAllRead } from '../../states/mailFlags'
 import {
   isDraftFolder,
@@ -62,7 +65,7 @@ import { isRssAccount } from '../../lib/threadActions'
 import { isThreadListDeleteKey, isTyping } from '../../lib/shortcuts'
 import { accountLabel, folderLabel, foreignFolderLabel, useFoldersByAccount } from '../../lib/kanbanData'
 import { isUnifiedStarred } from '../../lib/unifiedFolders'
-import { isMergedAccount, isViewAccount } from '../../lib/customViews'
+import { isMergedAccount, isViewAccount, viewAccountId, type CustomView } from '../../lib/customViews'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { EmptyState } from '../empty-state/EmptyState'
 import { IconButton } from '../button/IconButton'
@@ -210,6 +213,12 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
   const viewChats = useValue(() => viewChatsOf(ui$.selectedAccount.get()))
   const listsPeople = useValue(() => isPeopleAccount(ui$.selectedAccount.get()))
+  const peopleUnreadOnly = useValue(unreadPeopleOnly)
+  const peopleUnread = useValue(() => people$.unread[ui$.selectedAccount.get()].get() ?? 0)
+  const view = useValue(() =>
+    settings$.customViews.get().find((candidate) => viewAccountId(candidate.id) === ui$.selectedAccount.get()),
+  )
+  const [editingView, setEditingView] = useState<CustomView | null>(null)
   const openChatKey = useValue(chatOnScreen)
   const canLoadMore = !!threadsCursor && (!!query.trim() || savedSearch || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -266,10 +275,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const words = query.trim().toLowerCase()
   const shownChats = viewChats.filter(
     (chat) =>
-      // People have no filters.
       (listsPeople || !attachmentsOnly) &&
-      (listsPeople ||
-        filterMode === 'all' ||
+      ((listsPeople ? !peopleUnreadOnly : filterMode === 'all') ||
         // The open one stays, though it is read by now.
         (filterMode === 'unread' && (chat.unread > 0 || chat.invited || chatKey(chat) === openChatKey))) &&
       titleOf(chatLabel, chat).toLowerCase().includes(words),
@@ -535,24 +542,14 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                 )}
                 {/* Filter + mark-all-read overflow menu (shared with kanban columns).
                 Hidden in the starred view, where the list is starred-only by definition. */}
-                {listsPeople && (
-                  <IconButton
-                    icon={RefreshCw}
-                    iconSize={15}
-                    label={busy ? t('threads.actions.syncing') : t('threads.actions.syncMailbox')}
-                    size="md"
-                    radius="lg"
-                    disabled={busy}
-                    onClick={syncMail}
-                  />
-                )}
-                {!isStarredView && !listsPeople && (
+                {!isStarredView && (
                   <ThreadActionsMenu
-                    filterMode={filterMode}
+                    filterMode={listsPeople ? (peopleUnreadOnly ? 'unread' : 'all') : filterMode}
                     onFilterChange={(mode) => ui$.filterMode.set(mode)}
-                    attachmentsOnly={attachmentsOnly}
-                    onAttachmentsOnlyChange={(on) => ui$.attachmentsOnly.set(on)}
-                    hasUnread={hasUnread}
+                    hideStarred={listsPeople}
+                    attachmentsOnly={!listsPeople && attachmentsOnly}
+                    onAttachmentsOnlyChange={listsPeople ? undefined : (on) => ui$.attachmentsOnly.set(on)}
+                    hasUnread={listsPeople ? peopleUnread > 0 || viewChats.some((chat) => chat.unread > 0) : hasUnread}
                     onMarkAllRead={() => markAllRead()}
                     onEmptyFolder={
                       emptiableTarget
@@ -602,6 +599,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                         : undefined
                     }
                     onSync={syncMail}
+                    onEditView={view ? () => setEditingView(view) : undefined}
                     syncing={busy}
                     allLabel={isRSSAccount ? t('filters.allFeeds') : t('filters.all')}
                     syncLabel={isRSSAccount ? t('feeds.actions.syncFeeds') : t('threads.actions.syncMailbox')}
@@ -636,6 +634,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
           onClose={() => setQuickMenu(null)}
         />
       )}
+
+      {editingView && <CustomViewDialog view={editingView} onClose={() => setEditingView(null)} />}
 
       {/* Thread List Items */}
       <div

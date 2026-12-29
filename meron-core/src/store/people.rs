@@ -12,7 +12,7 @@ use crate::imap::MessageHeader;
 use anyhow::Result;
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Someone the user exchanges mail with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -164,16 +164,46 @@ fn load<K: Eq + std::hash::Hash>(
     Ok(messages)
 }
 
-/// The people the user exchanges mail with, of whom `folders` hold some, whose
-/// name or address has `query` in it: the `limit` with the newest mail.
-/// With `apart`, someone is listed once for each account, for the mail in it.
-pub fn people(
-    conn: &Connection,
-    folders: &[(String, String)],
-    query: &str,
-    limit: usize,
-    apart: bool,
-) -> Result<PeopleList> {
+/// Whom a message is with, and in which account if those are kept apart.
+type With = (String, Option<String>);
+
+/// The one-to-one mail of the people a smart folder lists.
+struct PeopleMail {
+    all: AccountFolders,
+    own: HashSet<String>,
+    /// By message, copies included.
+    with: HashMap<i64, With>,
+    /// Those people as the directory has them, by address in lower case: named
+    /// by an address book, or by the most used name.
+    known: HashMap<String, super::Contact>,
+}
+
+impl PeopleMail {
+    /// Whether the user wrote it, so it is never unread.
+    fn outgoing(&self, mail: &PersonMail) -> bool {
+        self.own
+            .contains(&mail.header.from_addr.trim().to_lowercase())
+            || role_of(&self.all, &mail.account, &mail.header.folder) == "sent"
+    }
+
+    fn contact(&self, key: &str) -> super::Contact {
+        let known = self.known.get(key);
+        super::Contact {
+            name: known.map(|known| known.name.clone()).unwrap_or_default(),
+            addr: known.map_or(key, |known| &known.addr).to_string(),
+        }
+    }
+
+    /// Whether the name or address has `query`, in lower case, in it.
+    fn matches(&self, key: &str, query: &str) -> bool {
+        let contact = self.contact(key);
+        contact.name.to_lowercase().contains(query) || contact.addr.to_lowercase().contains(query)
+    }
+}
+
+/// The mail of everyone `folders` hold some of; with `apart`, of everyone in
+/// each account.
+fn people_mail(conn: &Connection, folders: &[(String, String)], apart: bool) -> Result<PeopleMail> {
     let all = account_folders(conn)?;
     let own = own_addresses(conn)?;
     let own_json = serde_json::to_string(&own)?;
@@ -183,8 +213,6 @@ pub fn people(
         .map(|(account, folder)| (account.as_str(), crate::mail_model::canon_folder(folder)))
         .collect();
 
-    // Whom a message is with, and in which account if those are kept apart.
-    type With = (String, Option<String>);
     let mut listed: HashSet<With> = HashSet::new();
     let mut mail: HashMap<i64, With> = HashMap::new();
     for account in accounts_of(folders) {
@@ -223,6 +251,42 @@ pub fn people(
         }
     }
     mail.retain(|_, with| listed.contains(with));
+    let known = super::list_contacts(conn, "", "", u32::MAX, super::ContactSort::Frequent, false)?
+        .into_iter()
+        .map(|contact| (contact.addr.to_lowercase(), contact))
+        .collect();
+    Ok(PeopleMail {
+        all,
+        own,
+        with: mail,
+        known,
+    })
+}
+
+/// Which people to list.
+#[derive(Debug, Clone, Default)]
+pub struct PeopleFilter {
+    /// Only those whose name or address holds this.
+    pub query: String,
+    /// List someone once for each account, for the mail in it.
+    pub apart: bool,
+    /// Only those with unread mail.
+    pub unread: bool,
+    /// Someone listed though they have none: their address, and the account if
+    /// those are kept apart.
+    pub keep: Option<(String, Option<String>)>,
+}
+
+/// The people the user exchanges mail with, of whom `folders` hold some: the
+/// `limit` with the newest mail.
+pub fn people(
+    conn: &Connection,
+    folders: &[(String, String)],
+    filter: &PeopleFilter,
+    limit: usize,
+) -> Result<PeopleList> {
+    let gathered = people_mail(conn, folders, filter.apart)?;
+    let mail = &gathered.with;
 
     struct Tally {
         newest: PersonMail,
@@ -230,12 +294,8 @@ pub fn people(
     }
     let ids: Vec<i64> = mail.keys().copied().collect();
     let mut tallies: HashMap<&With, Tally> = HashMap::new();
-    let is_outgoing = |mail: &PersonMail| {
-        own.contains(&mail.header.from_addr.trim().to_lowercase())
-            || role_of(&all, &mail.account, &mail.header.folder) == "sent"
-    };
     for (id, message) in load(conn, &ids, |id| &mail[&id])? {
-        let unread = u32::from(!message.header.seen && !is_outgoing(&message));
+        let unread = u32::from(!message.header.seen && !gathered.outgoing(&message));
         match tallies.entry(&mail[&id]) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(Tally {
@@ -255,35 +315,31 @@ pub fn people(
 
     let unread = tallies.values().map(|tally| tally.unread).sum();
 
-    // The names the directory gives them: an address book's, or the most used.
-    let names: HashMap<String, super::Contact> =
-        super::list_contacts(conn, "", "", u32::MAX, super::ContactSort::Frequent, false)?
-            .into_iter()
-            .map(|contact| (contact.addr.to_lowercase(), contact))
-            .collect();
-    let query = query.trim().to_lowercase();
-    let mut found: Vec<(super::Contact, Option<String>, Tally)> = tallies
+    let query = filter.query.trim().to_lowercase();
+    let keep = filter
+        .keep
+        .as_ref()
+        .map(|(addr, account)| (addr.trim().to_lowercase(), account.clone()));
+    let mut found: Vec<(&With, Tally)> = tallies
         .into_iter()
-        .map(|((key, account), tally)| {
-            let known = names.get(key);
-            let contact = super::Contact {
-                name: known.map(|known| known.name.clone()).unwrap_or_default(),
-                addr: known.map_or(key, |known| &known.addr).clone(),
-            };
-            (contact, account.clone(), tally)
+        .filter(|(with, tally)| {
+            !filter.unread || tally.unread > 0 || keep.as_ref().is_some_and(|keep| keep == *with)
         })
-        .filter(|(contact, _, _)| {
-            contact.name.to_lowercase().contains(&query)
-                || contact.addr.to_lowercase().contains(&query)
-        })
+        .filter(|((key, _), _)| gathered.matches(key, &query))
         .collect();
-    found.sort_by(|(_, _, a), (_, _, b)| b.newest.position().cmp(&a.newest.position()));
-    let more = found.len() > limit;
-    found.truncate(limit);
+    found.sort_by(|(_, a), (_, b)| b.newest.position().cmp(&a.newest.position()));
+    let rest = found.split_off(limit.min(found.len()));
+    // The one to keep is listed however old their mail is.
+    let (kept, rest): (Vec<_>, Vec<_>) = rest
+        .into_iter()
+        .partition(|(with, _)| filter.unread && keep.as_ref() == Some(*with));
+    found.extend(kept);
+    let more = !rest.is_empty();
 
     let people = found
         .into_iter()
-        .map(|(contact, account_id, tally)| {
+        .map(|((key, account_id), tally)| {
+            let contact = gathered.contact(key);
             let newest = tally.newest;
             let uid = newest.header.uid;
             let preview =
@@ -293,10 +349,10 @@ pub fn people(
             Ok(Correspondent {
                 name: contact.name,
                 addr: contact.addr,
-                account_id,
+                account_id: account_id.clone(),
                 date: newest.header.date,
                 preview,
-                outgoing: is_outgoing(&newest),
+                outgoing: gathered.outgoing(&newest),
                 subject: newest.header.subject,
                 unread: tally.unread,
             })
@@ -307,6 +363,29 @@ pub fn people(
         unread,
         more,
     })
+}
+
+/// The unread mail [`people`] counts, by account and folder. Every unread copy
+/// is in it, as one left unread would still count.
+pub fn people_unread(
+    conn: &Connection,
+    folders: &[(String, String)],
+    apart: bool,
+) -> Result<BTreeMap<(String, String), Vec<u32>>> {
+    let gathered = people_mail(conn, folders, apart)?;
+    let ids: Vec<i64> = gathered.with.keys().copied().collect();
+    let mut unread: BTreeMap<(String, String), Vec<u32>> = BTreeMap::new();
+    // Each is of its own, so that none is left out as a copy.
+    for (_, message) in load(conn, &ids, |id| id)? {
+        if !message.header.seen && !gathered.outgoing(&message) {
+            let PersonMail { account, header } = message;
+            unread
+                .entry((account, header.folder))
+                .or_default()
+                .push(header.uid);
+        }
+    }
+    Ok(unread)
 }
 
 /// The newest `limit` messages exchanged with `addr` in the accounts of

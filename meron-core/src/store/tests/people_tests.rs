@@ -46,6 +46,21 @@ fn picked(list: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
+fn listing(
+    conn: &Connection,
+    folders: &[(String, String)],
+    query: &str,
+    limit: usize,
+    apart: bool,
+) -> Result<PeopleList> {
+    let filter = PeopleFilter {
+        query: query.into(),
+        apart,
+        ..Default::default()
+    };
+    people(conn, folders, &filter, limit)
+}
+
 fn addrs(list: &PeopleList) -> Vec<&str> {
     list.people.iter().map(|p| p.addr.as_str()).collect()
 }
@@ -81,7 +96,7 @@ fn people_are_those_written_to_in_one_to_one_mail() {
         ],
     );
     let inbox = picked(&[("acct", "inbox")]);
-    let list = people(&conn, &inbox, "", 10, false).unwrap();
+    let list = listing(&conn, &inbox, "", 10, false).unwrap();
     assert_eq!(addrs(&list), [ALICE]);
     let alice = &list.people[0];
     assert_eq!(
@@ -98,12 +113,12 @@ fn people_are_those_written_to_in_one_to_one_mail() {
     assert_eq!((uids(&page), next), (vec![1, 4], None));
 
     let both = picked(&[("acct", "INBOX"), ("acct", "Sent")]);
-    let list = people(&conn, &both, "", 1, false).unwrap();
+    let list = listing(&conn, &both, "", 1, false).unwrap();
     assert_eq!((addrs(&list), list.more), (vec!["carol@example.net"], true));
     // Alice's, though she isn't on this page.
     assert_eq!(list.unread, 1);
     assert_eq!(
-        addrs(&people(&conn, &both, "Alic", 10, false).unwrap()),
+        addrs(&listing(&conn, &both, "Alic", 10, false).unwrap()),
         [ALICE]
     );
 }
@@ -136,7 +151,7 @@ fn a_conversation_spans_accounts_without_copies_junk_trash_or_drafts() {
     // The unread copy stands for the read one.
     assert!(uids(&page).contains(&71) && uids(&page).contains(&5));
     assert_eq!(
-        people(&conn, &folders, "", 10, false).unwrap().people[0].unread,
+        listing(&conn, &folders, "", 10, false).unwrap().people[0].unread,
         1
     );
     // Both accounts are told of, whichever a page has mail of.
@@ -173,7 +188,7 @@ fn accounts_kept_apart_list_someone_once_for_each() {
         &[mail(5, "me@example.org", "bob@example.net", 5)],
     );
     let folders = picked(&[("acct", "INBOX"), ("other", "INBOX")]);
-    let list = people(&conn, &folders, "", 10, true).unwrap();
+    let list = listing(&conn, &folders, "", 10, true).unwrap();
     let rows: Vec<_> = list
         .people
         .iter()
@@ -183,7 +198,7 @@ fn accounts_kept_apart_list_someone_once_for_each() {
         rows,
         [(ALICE, Some("other"), 30, 2), (ALICE, Some("acct"), 20, 1)]
     );
-    let together = people(&conn, &folders, "", 10, false).unwrap();
+    let together = listing(&conn, &folders, "", 10, false).unwrap();
     assert_eq!(together.people.len(), 1);
     assert_eq!(
         (together.people[0].account_id.as_deref(), together.unread),
@@ -209,7 +224,7 @@ fn alike_messages_to_two_people_are_no_copies() {
     );
     put(&conn, "other", "Sent", &[to(5, "carol@example.net")]);
     let folders = picked(&[("acct", "Sent"), ("other", "Sent")]);
-    let list = people(&conn, &folders, "", 10, false).unwrap();
+    let list = listing(&conn, &folders, "", 10, false).unwrap();
     let mut found = addrs(&list);
     found.sort();
     assert_eq!(found, [ALICE, bob, "carol@example.net"]);
@@ -254,7 +269,7 @@ fn people_match_capitals_sqlite_does_not_fold() {
         &[mail(2, ME, "élodie@example.net", 20)],
     );
     let inbox = picked(&[("acct", "INBOX")]);
-    let list = people(&conn, &inbox, "", 10, false).unwrap();
+    let list = listing(&conn, &inbox, "", 10, false).unwrap();
     assert_eq!(list.people.len(), 1);
     let (page, _, _) = person_mail_page(&conn, &inbox, &list.people[0].addr, None, 10).unwrap();
     assert_eq!(uids(&page), [1, 2]);
@@ -271,4 +286,73 @@ fn a_view_keeps_its_grouping_when_its_folder_is_renamed() {
     let view = &custom_views(&conn).unwrap()[0];
     assert_eq!(view.group_by, "person");
     assert_eq!(view.folders[0].folder_id, "New");
+}
+
+#[test]
+fn unread_people_are_listed_and_marked_with_every_copy() {
+    let conn = people_conn();
+    let bob = "bob@example.net";
+    put(
+        &conn,
+        "acct",
+        "INBOX",
+        &[
+            mail(1, ALICE, ME, 10),
+            MessageHeader {
+                seen: true,
+                ..mail(2, bob, ME, 20)
+            },
+            // Counted nowhere: never written to, and several recipients.
+            mail(3, "news@example.net", ME, 30),
+            mail(4, ALICE, &format!("{ME} {bob}"), 40),
+        ],
+    );
+    let copy = MessageHeader {
+        uid: 71,
+        ..mail(1, ALICE, ME, 10)
+    };
+    put(&conn, "acct", "[Gmail]/All Mail", &[copy]);
+    // What the user wrote is not unread, whatever the server says.
+    put(
+        &conn,
+        "acct",
+        "Sent",
+        &[mail(5, ME, ALICE, 50), mail(6, ME, bob, 5)],
+    );
+    put(
+        &conn,
+        "other",
+        "INBOX",
+        &[mail(7, ALICE, "me@example.org", 5)],
+    );
+    let inbox = picked(&[("acct", "INBOX")]);
+
+    let mut filter = PeopleFilter {
+        unread: true,
+        ..Default::default()
+    };
+    assert_eq!(addrs(&people(&conn, &inbox, &filter, 10).unwrap()), [ALICE]);
+    // Whose conversation is open stays.
+    filter.keep = Some(("Bob@example.net".into(), None));
+    let list = people(&conn, &inbox, &filter, 10).unwrap();
+    assert_eq!((addrs(&list), list.unread), (vec![ALICE, bob], 1));
+    // Older than the page reaches, too.
+    put(&conn, "acct", "INBOX", &[mail(8, ALICE, ME, 60)]);
+    let list = people(&conn, &inbox, &filter, 1).unwrap();
+    assert_eq!((addrs(&list), list.more), (vec![ALICE, bob], false));
+    update_message_seen(&conn, "acct", "INBOX", 8, true).unwrap();
+
+    let place = |folder: &str| ("acct".to_string(), folder.to_string());
+    let unread = people_unread(&conn, &inbox, false).unwrap();
+    let expected = [
+        (place("INBOX"), vec![1]),
+        (place("[Gmail]/All Mail"), vec![71]),
+    ];
+    assert_eq!(unread, expected.into());
+    for ((account, folder), uids) in unread {
+        for uid in uids {
+            update_message_seen(&conn, &account, &folder, uid, true).unwrap();
+        }
+    }
+    assert_eq!(listing(&conn, &inbox, "", 10, false).unwrap().unread, 0);
 }

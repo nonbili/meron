@@ -900,6 +900,29 @@ fn seed_people(engine: &meron_core::engine::Engine) {
         addr: linus.into(),
     }];
     store::upsert_messages(&db, account, "Sent", &[sent]).unwrap();
+    let mut asked = seed_message(14, "Spare pots", ("Linus Field", linus), 1_767_236_400);
+    asked.to = vec![meron_core::imap::Recipient {
+        name: "Grace Sample".into(),
+        addr: account.into(),
+    }];
+    store::upsert_messages(&db, account, "INBOX", &[asked]).unwrap();
+    store::save_cached_message(
+        &db,
+        account,
+        "INBOX",
+        14,
+        &meron_core::parse::Message {
+            subject: "Spare pots".into(),
+            from_name: "Linus Field".into(),
+            from_addr: linus.into(),
+            to: format!("Grace Sample <{account}>"),
+            message_id: "<m14@example.com>".into(),
+            body: "Do you have any pots left?".into(),
+            mailing_list: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     store::save_cached_message(
         &db,
         account,
@@ -920,6 +943,8 @@ fn seed_people(engine: &meron_core::engine::Engine) {
     .unwrap();
     let views = serde_json::json!([{ "id": "people", "name": "People", "groupBy": "person",
         "folders": [{ "accountId": account, "folderId": "inbox" }] },
+        { "id": "seeds", "name": "Seeds", "groupBy": "person", "query": "seeds",
+          "folders": [{ "accountId": account, "folderId": "INBOX" }] },
         { "id": "apart", "name": "By account", "groupBy": "personAccount",
         "folders": [{ "accountId": account, "folderId": "inbox" }] }]);
     store::setting_set(&db, store::CUSTOM_VIEWS_KEY, &views).unwrap();

@@ -2222,6 +2222,17 @@ data class MailFolderSetNotifyParams(
 )
 
 /**
+ * `mail.markPeopleRead`: mark read what a smart folder grouped by person
+ * counts as unread.
+ */
+@Serializable
+data class MailMarkPeopleReadParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+)
+
+/**
  * `mail.markRead`: mark a thread, some of its messages, or feed items read
  * or unread.
  */
@@ -2298,6 +2309,17 @@ data class MailPeopleParams(
     val query: String = "",
     /** How many; none is 200, and at most 2000. */
     val limit: Long? = null,
+    /** Only people with unread mail. */
+    @SerialName("unread_only")
+    val unreadOnly: Boolean = false,
+    /**
+     * With `unread_only`, the address of someone listed regardless, as their
+     * conversation is open; and its account, where those are kept apart.
+     */
+    @SerialName("keep_addr")
+    val keepAddr: String? = null,
+    @SerialName("keep_account")
+    val keepAccount: String? = null,
 )
 
 /** `mail.personMessages`: a page of the mail exchanged with one person. */

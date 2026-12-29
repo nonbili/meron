@@ -82,6 +82,27 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   })
   expect(people.map((person) => person.unread)).toEqual([1])
 
+  const menu = page.getByTitle('Thread actions', { exact: true })
+  await menu.click()
+  await page.screenshot({ path: test.info().outputPath('menu.png') })
+  await page.getByText('Mark all as read', { exact: true }).click()
+  await expect(async () => {
+    const read = await invoke<{ unread: number }>(page, 'mail.people', { account_id: await viewAccount(page) })
+    expect(read.unread).toBe(0)
+  }).toPass({ timeout: 20_000 })
+  // What isn't counted here is still unread on the server.
+  await withImap(imapPort, ALICE, async (imap) => {
+    expect(await imap.search('INBOX', 'UNSEEN SUBJECT "Club dinner"')).toHaveLength(1)
+    expect(await imap.search('INBOX', 'UNSEEN SUBJECT "Spring sale"')).toHaveLength(1)
+    expect(await imap.search('INBOX', 'UNSEEN SUBJECT "Sunday walk"')).toHaveLength(0)
+  })
+  // Whom the pane shows stays in the list of those with unread mail.
+  await menu.click()
+  await page.getByText('Unread', { exact: true }).click()
+  await expect(row).toBeVisible()
+  await menu.click()
+  await page.getByText('All', { exact: true }).click()
+
   await pane.getByTitle(/Open this thread/).first().click()
   await expect(pane).toHaveCount(0)
   await expect(page.getByText('Yes please!').first()).toBeVisible()

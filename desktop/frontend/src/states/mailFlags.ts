@@ -1,6 +1,7 @@
-import { isMergedAccount, isViewAccount } from '../lib/customViews'
+import { isMergedAccount, isViewAccount, viewAccountId } from '../lib/customViews'
+import { settings$ } from './settings'
 import { markChatsRead } from './chats'
-import { isSavedSearchAccount, viewFoldersOf, viewSourcesOf } from './customViews'
+import { isPeopleAccount, isSavedSearchAccount, viewFoldersOf, viewSourcesOf } from './customViews'
 import { batch } from '@legendapp/state'
 import type { Message } from '../types'
 import { invoke } from '../lib/bridge'
@@ -9,6 +10,7 @@ import { clearBulkSelection, ui$, showToast, showUndoToast, type BulkSelectionIt
 import { accounts$, isLocalAccountId, unifiedAccounts } from './accounts'
 import { getKanbanColumns, kanban$, kanbanColumnKey, type KanbanColumn } from './kanban'
 import { folderMatches as sameFolderId, isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
+import { countPeopleUnread, people$ } from './people'
 import { isAllFeedsThreadId, isRssAccount } from '../lib/threadActions'
 import {
   accountFolderForRole,
@@ -353,6 +355,7 @@ export async function bulkStarSelected(items: BulkSelectionItem[], starred: bool
 export function markAllRead() {
   const accountId = ui$.selectedAccount.peek()
   const folderId = ui$.selectedFolder.peek()
+  if (isPeopleAccount(accountId)) return markPeopleRead(accountId)
   if (isViewAccount(accountId)) return markViewRead(accountId)
   const accounts = accountId === 'unified' ? unifiedAccounts().map(({ id }) => id) : [accountId]
   const threads = mail$.threads.peek()
@@ -374,6 +377,51 @@ export function markViewRead(viewAccount: string) {
     await writeAllRead(viewAccount, 'inbox', [])
     // The rail offers this over an open board, whose columns can show the same mail.
     reloadBoardColumns((column) => column.accountId === 'unified' || accounts.includes(column.accountId))
+  })
+}
+
+/** Mark read the mail counted in a smart folder that lists people, and its
+ *  chats. The rest of the mail in its folders isn't shown there, and stays. */
+function markPeopleRead(viewAccount: string) {
+  void markChatsRead(viewSourcesOf(viewAccount))
+  // All of it: what is counted depends on the grouping as well as the folders.
+  const view = () =>
+    JSON.stringify([
+      viewFoldersOf(viewAccount),
+      isPeopleAccount(viewAccount),
+      settings$.customViews.peek().find((candidate) => viewAccountId(candidate.id) === viewAccount)?.groupBy,
+    ])
+  const asked = view()
+  // The mail counted can have copies in any folder, but not in another account.
+  const accounts = [...new Set(viewFoldersOf(viewAccount).map((folder) => folder.accountId))]
+  return afterPendingInboxReads(accounts, async () => {
+    // As in markViewRead: it can wait, and be edited meanwhile.
+    if (view() !== asked) return
+    batch(() => {
+      people$.unread[viewAccount].set(0)
+      if (people$.key.peek().startsWith(`${viewAccount}\n`))
+        people$.list.set(people$.list.peek().map((person) => ({ ...person, unread: 0 })))
+    })
+    try {
+      const result = await invoke<MutationResult & { failures?: Array<{ message: string }> }>('mail.markPeopleRead', {
+        account_id: viewAccount,
+      })
+      // Those of the accounts that didn't fail.
+      applyMutationFolderUnreads(result)
+      if (result?.failures?.length) throw new Error(result.failures.map((failure) => failure.message).join('; '))
+    } catch (error) {
+      console.error('markPeopleRead failed:', error)
+      showToast((error instanceof Error && error.message) || t('notification.markReadFailed'), 'error')
+    }
+    // What the server has by now, if it failed too.
+    await Promise.all(accounts.map((accountId) => refreshAccountFoldersCache(accountId, false)))
+    reloadBoardColumns((column) => column.accountId === 'unified' || accounts.includes(column.accountId))
+    const shown = ui$.selectedAccount.peek()
+    if (isMergedAccount(shown) || accounts.includes(shown)) await loadThreads(false)
+    // Only the core knows which of its messages were counted.
+    const thread = ui$.selectedThread.peek()
+    if (accounts.some((accountId) => thread.startsWith(`${accountId}#`))) await loadThread(thread)
+    if (shown !== viewAccount) await countPeopleUnread(viewAccount)
   })
 }
 

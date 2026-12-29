@@ -78,6 +78,7 @@ import type {
   MailFolderParams,
   MailFolderRenameParams,
   MailFolderSetNotifyParams,
+  MailMarkPeopleReadParams,
   MailMarkReadParams,
   MailMarkStarredParams,
   MailMoveParams,
@@ -252,6 +253,7 @@ export const coreCommands = [
   'app.prefsSet',
   'mail.suggestContacts',
   'mail.contactThreads',
+  'mail.markPeopleRead',
   'mail.people',
   'mail.personMessages',
   'contacts.noteGet',
@@ -353,6 +355,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'app.prefsSet',
   'mail.suggestContacts',
   'mail.contactThreads',
+  'mail.markPeopleRead',
   'mail.people',
   'mail.personMessages',
   'contacts.noteGet',
@@ -487,6 +490,7 @@ export type CoreCommandParams = {
   'app.prefsSet': AppPrefsSetParams
   'mail.suggestContacts': MailSuggestContactsParams
   'mail.contactThreads': MailContactThreadsParams
+  'mail.markPeopleRead': MailMarkPeopleReadParams
   'mail.people': MailPeopleParams
   'mail.personMessages': MailPersonMessagesParams
   'contacts.noteGet': ContactsNoteGetParams

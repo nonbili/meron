@@ -86,7 +86,7 @@ afterEach(() => {
   mail$.threads.set([])
   compose$.tabs.set([])
   compose$.activeTab.set('')
-  ui$.assign({ selectedAccount: '', selectedThread: '', query: '' })
+  ui$.assign({ selectedAccount: '', selectedThread: '', query: '', filterMode: 'all', attachmentsOnly: false })
   ;(window as any).go = previousGo
 })
 
@@ -255,3 +255,83 @@ it('offers another try when the people do not load', async () => {
   await act(async () => void fireEvent.click(view.getByText('Retry')))
   expect(view.getByText('Grace')).toBeTruthy()
 })
+
+const openMenu = (view: ReturnType<typeof render>) => fireEvent.click(view.getByTitle('Thread actions'))
+
+it('lists only people with unread mail, and whom the pane shows', async () => {
+  // Left on from a list of threads, neither is offered here nor narrows it.
+  ui$.assign({ filterMode: 'starred', attachmentsOnly: true })
+  const view = render(<ThreadList />)
+  await act(async () => void (await loadThreads(false)))
+  expect(sent('mail.people').at(-1).unread_only).toBeUndefined()
+  openMenu(view)
+  expect(view.queryByText('Starred')).toBeNull()
+  expect(view.queryByText('Has attachment')).toBeNull()
+
+  await act(async () => void fireEvent.click(view.getByText('Linus')))
+  if (!view.queryByText('Unread')) openMenu(view)
+  await act(async () => void fireEvent.click(view.getByText('Unread')))
+  // The list on hand is of everyone.
+  expect(view.queryByText('Grace')).toBeNull()
+  await act(async () => void (await loadThreads(false)))
+  expect(sent('mail.people').at(-1)).toMatchObject({ unread_only: true, keep_addr: 'linus@example.com' })
+  expect(view.getByText('Grace')).toBeTruthy()
+  expect(view.getByText('Linus')).toBeTruthy()
+  // Once another is open, nothing keeps one read.
+  await act(async () => void fireEvent.click(view.getByText('Grace')))
+  expect(view.queryByText('Linus')).toBeNull()
+
+  answer = () => ({ people: [], unread: 0, more: false })
+  await act(async () => void (await loadThreads(false)))
+  expect(view.getByText('No matching people')).toBeTruthy()
+})
+
+it('marks read what it counts, not the whole folders', async () => {
+  const view = render(<ThreadList />)
+  await act(async () => void (await loadThreads(false)))
+  const before = answer
+  answer = (call) =>
+    call.command === 'mail.people'
+      ? { people: [person('Grace', 300), person('Linus', 200)], unread: 0, more: false }
+      : call.command === 'mail.markPeopleRead'
+        ? { ok: true, updated: 2, failures: [] }
+        : before(call)
+  // Opened from someone's conversation.
+  ui$.selectedThread.set('acc-1#INBOX#seeds')
+  openMenu(view)
+  await act(async () => void fireEvent.click(view.getByText('Mark all as read')))
+  await settle()
+  expect(sent('mail.markPeopleRead')).toEqual([{ account_id: account }])
+  expect(sent('mail.threadRead').map((params) => params.thread_id)).toEqual(['acc-1#INBOX#seeds'])
+  expect(sent('mail.markAllRead')).toEqual([])
+  expect(people$.unread[account].peek()).toBe(0)
+  openMenu(view)
+  expect(view.getByText('Mark all as read').closest('button')!.disabled).toBe(true)
+})
+
+it('shows the mail unread again where marking it failed', async () => {
+  const view = render(<ThreadList />)
+  await act(async () => void (await loadThreads(false)))
+  const before = answer
+  answer = (call) =>
+    call.command === 'mail.markPeopleRead'
+      ? { ok: false, updated: 0, failures: [{ account_id: 'acc-1', message: 'offline' }] }
+      : before(call)
+  openMenu(view)
+  await act(async () => void fireEvent.click(view.getByText('Mark all as read')))
+  await settle()
+  expect(people$.unread[account].peek()).toBe(2)
+  expect(people$.list.peek()[0].unread).toBe(2)
+})
+
+it.each(['', 'person'] as const)(
+  'edits the smart folder from the menu of its list, grouped by "%s"',
+  async (groupBy) => {
+    settings$.customViews[0].groupBy.set(groupBy)
+    const view = render(<ThreadList />)
+    await act(async () => void (await loadThreads(false)))
+    openMenu(view)
+    fireEvent.click(view.getByText('Edit smart folder'))
+    expect((view.getByLabelText('Name') as HTMLInputElement).value).toBe('People')
+  },
+)

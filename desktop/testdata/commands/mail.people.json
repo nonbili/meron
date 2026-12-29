@@ -15,10 +15,10 @@
             "outgoing": true,
             "preview": "Would you like some of mine?",
             "subject": "Tomato seedlings",
-            "unread": 0
+            "unread": 1
           }
         ],
-        "unread": 0
+        "unread": 1
       }
     },
     {
@@ -38,10 +38,10 @@
             "outgoing": true,
             "preview": "Would you like some of mine?",
             "subject": "Tomato seedlings",
-            "unread": 0
+            "unread": 1
           }
         ],
-        "unread": 0
+        "unread": 1
       }
     },
     {
@@ -53,7 +53,7 @@
       "result": {
         "more": false,
         "people": [],
-        "unread": 0
+        "unread": 1
       }
     },
     {
@@ -80,10 +80,32 @@
             "outgoing": true,
             "preview": "Would you like some of mine?",
             "subject": "Tomato seedlings",
-            "unread": 0
+            "unread": 1
           }
         ],
-        "unread": 0
+        "unread": 1
+      }
+    },
+    {
+      "name": "only the unread",
+      "params": {
+        "account_id": "view:people",
+        "unread_only": true
+      },
+      "result": {
+        "more": false,
+        "people": [
+          {
+            "addr": "linus@example.net",
+            "date": 1767240000,
+            "name": "Linus Field",
+            "outgoing": true,
+            "preview": "Would you like some of mine?",
+            "subject": "Tomato seedlings",
+            "unread": 1
+          }
+        ],
+        "unread": 1
       }
     }
   ],

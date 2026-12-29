@@ -553,6 +553,15 @@ pub(super) fn written_to(
 ) -> Result<std::sync::Arc<std::collections::HashSet<String>>> {
     type Kept = Option<(String, std::sync::Arc<std::collections::HashSet<String>>)>;
     static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(None);
+    // Databases in memory have no path to tell them apart by.
+    let path = conn.path().unwrap_or_default();
+    if path.is_empty() {
+        return Ok(std::sync::Arc::new(read_written_to(
+            conn,
+            account,
+            account_folders,
+        )?));
+    }
     let (count, last): (i64, i64) = conn.query_row(
         "SELECT count(*), COALESCE(max(id), 0) FROM messages",
         [],
@@ -568,7 +577,7 @@ pub(super) fn written_to(
         .collect();
     let key = format!(
         "{}\n{account}\n{count}\n{last}\n{:?}\n{folders:?}",
-        conn.path().unwrap_or_default(),
+        path,
         own_addresses(conn)?
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>(),
