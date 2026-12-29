@@ -452,7 +452,7 @@ private fun FolderChips(
 }
 
 @Composable
-private fun UnreadBadge(
+internal fun UnreadBadge(
     count: Long,
     quiet: Boolean = false,
 ) {

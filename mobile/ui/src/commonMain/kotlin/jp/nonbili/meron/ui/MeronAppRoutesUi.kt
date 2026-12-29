@@ -723,7 +723,8 @@ internal fun MailRouteContent(
             if (
                 mailSearch.isNotBlank() ||
                 visibleMailboxKey?.query?.isNotBlank() == true ||
-                activeMailboxLoadKey?.query?.isNotBlank() == true
+                activeMailboxLoadKey?.query?.isNotBlank() == true ||
+                (showsPeople() && (people.listed?.query?.isNotBlank() == true || people.wanted?.query?.isNotBlank() == true))
             ) {
                 mailSearch = ""
                 syncCoreThreads(syncFirst = false)
@@ -755,8 +756,12 @@ internal fun MailRouteContent(
                     },
             )
         }
+        val peopleListed = people.listed?.takeIf { showsPeople() && it.viewAccount == selectedCoreAccountId }
         val mailListKey =
-            visibleMailboxKey
+            peopleListed?.let {
+                mailboxCacheKey(it.viewAccount, selectedCoreFolder, it.query, if (it.unreadOnly) FilterMode.Unread else FilterMode.All, false, mailSearchScope)
+            }
+                ?: visibleMailboxKey
                 ?: mailboxCacheKey(selectedCoreAccountId, selectedCoreFolder, mailSearch, mailFilter, mailAttachmentsOnly, mailSearchScope)
         val mailListPosition =
             remember(mailListKey) {
@@ -954,11 +959,11 @@ private fun MeronMobileState.MailRouteTitle(
     } else if (showMailSearch) {
         HeaderSearchField(
             search = mailSearch,
-            placeholder = if (selectedAccountIsRss) tr("threads.searchFeeds") else tr("mobile.mail.searchMail"),
+            placeholder = searchLabel(selectedAccountIsRss),
             onSearchChange = { mailSearch = it },
             onSearchSubmit = { syncCoreThreads(syncFirst = false) },
-            // Feed search is plain text; the operators are mail's.
-            onOpenOptions = if (selectedAccountIsRss) null else onOpenSearchOptions,
+            // Feeds and people are searched by plain text; the operators are mail's.
+            onOpenOptions = if (selectedAccountIsRss || showsPeople()) null else onOpenSearchOptions,
             focusRequester = mailSearchFocus,
         )
     } else {
@@ -1038,6 +1043,15 @@ private fun MeronMobileState.MailRouteTitle(
         }
     }
 }
+
+/** What a search of the list on screen looks for. */
+@Composable
+private fun MeronMobileState.searchLabel(selectedAccountIsRss: Boolean): String =
+    when {
+        selectedAccountIsRss -> tr("threads.searchFeeds")
+        showsPeople() -> tr("people.search")
+        else -> tr("mobile.mail.searchMail")
+    }
 
 /** The bar's leading button: clear the selection, leave the search, or open the drawer. */
 @Composable
@@ -1199,7 +1213,7 @@ private fun MeronMobileState.MailboxActions(
     IconButton(onClick = onOpenSearch) {
         Icon(
             Icons.Filled.Search,
-            contentDescription = if (selectedAccountIsRss) tr("threads.searchFeeds") else tr("mobile.mail.searchMail"),
+            contentDescription = searchLabel(selectedAccountIsRss),
         )
     }
     Box {
@@ -1250,7 +1264,9 @@ private fun MeronMobileState.MailboxMenuItems(
                 selectedCoreFolder,
             )
         }
-    val showMarkAllRead = folderUnreadTotal > 0 || loadedUnread
+    val listsPeople = customView?.listsPeople == true
+    // Marking the folders of a list of people would take newsletters it leaves out along.
+    val showMarkAllRead = !listsPeople && (folderUnreadTotal > 0 || loadedUnread)
     val showAccountActions = selectedAccount != null
     // Emptying is offered only in a per-account Trash or Junk
     // folder — never the unified inbox, which spans accounts.
@@ -1283,7 +1299,7 @@ private fun MeronMobileState.MailboxMenuItems(
         selectedAccount?.takeIf { selectedCoreAccountId != UNIFIED_ACCOUNT_ID }
     val showFolderActions = newFolderAccount != null || renamableMailboxFolder != null
     FilterModeSegmentedControl(
-        filter = mailFilter,
+        filter = if (listsPeople) peopleFilter(mailFilter) else mailFilter,
         onFilterChange = { mode ->
             mailFilter = mode
             syncCoreThreads(syncFirst = false)
@@ -1292,14 +1308,17 @@ private fun MeronMobileState.MailboxMenuItems(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
+        modes = if (listsPeople) listOf(FilterMode.All, FilterMode.Unread) else FilterMode.entries,
     )
-    AttachmentsOnlyMenuItem(
-        checked = mailAttachmentsOnly,
-        onCheckedChange = { on ->
-            mailAttachmentsOnly = on
-            syncCoreThreads(syncFirst = false)
-        },
-    )
+    if (!listsPeople) {
+        AttachmentsOnlyMenuItem(
+            checked = mailAttachmentsOnly,
+            onCheckedChange = { on ->
+                mailAttachmentsOnly = on
+                syncCoreThreads(syncFirst = false)
+            },
+        )
+    }
     if (showMarkAllRead || showAccountActions || customView != null) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
     }
@@ -1806,10 +1825,16 @@ private fun MeronMobileState.MailRouteList(
     ListedChatDialogs(this, chatDialog) { chatDialog = it }
     if (view != null && view.folders.any { isChatSource(it.accountId) }) ListUnarchivedChats(chats)
     val words = mailSearch.trim()
+    val listsPeople = view?.listsPeople == true
+    val filter = if (listsPeople) peopleFilter(mailFilter) else mailFilter
+    // Nothing was fetched yet, or the fetch failed, which shows as for any other mailbox.
+    val awaitsMail =
+        coreThreads.isEmpty() &&
+            (syncing || !initialThreadsLoaded || initialMailboxSyncFailed == mailboxSyncKey(selectedCoreAccountId, selectedCoreFolder))
     val listedChats =
         chats
             .listedIn(view)
-            .filter { chatPassesFilter(it, mailFilter, mailAttachmentsOnly) && chats.titleOf(it).contains(words, ignoreCase = true) }
+            .filter { chatPassesFilter(it, filter, mailAttachmentsOnly && !listsPeople) && chats.titleOf(it).contains(words, ignoreCase = true) }
     PullToRefreshBox(
         isRefreshing = syncing && !showingBlockingInboxLoad,
         onRefresh = { syncCoreThreads(scrollToTopOnSuccess = true) },
@@ -1832,6 +1857,16 @@ private fun MeronMobileState.MailRouteList(
                         resetPasswordAccountForm()
                         showAddAccount(AddAccountSection.Mail)
                     },
+                )
+            }
+
+            listsPeople && (listedPeople().isNotEmpty() || listedChats.isNotEmpty() || !awaitsMail) -> {
+                PeopleList(
+                    chats = listedChats,
+                    chatRow = { chat ->
+                        ChatRow(chats, chat, chats.titleOf(chat), showsAccount = true, onDialog = { chatDialog = it }) { openChatFromHere(chat.ref) }
+                    },
+                    position = mailListPosition,
                 )
             }
 

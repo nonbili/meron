@@ -1,6 +1,7 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -299,6 +300,7 @@ private fun MeronMobileScreenContent(
         androidx.compose.runtime.CompositionLocalProvider(
             LocalCryptoState provides state,
             LocalChats provides chats,
+            LocalPeople provides people,
             LocalShowMessageSource provides ::showMessageSource,
             LocalReactToMessage provides { message, emoji -> reactToMessage(message, emoji) },
             LocalShowEmojiPicker provides { message -> emojiPickerMessage = message },
@@ -584,6 +586,14 @@ private fun MeronMobileScreenContent(
                             drawerState = drawerState,
                             drawerFolders = drawerFolders,
                         )
+                    }
+
+                    composable(AppRoutes.Person) {
+                        // Its web views draw only once it has settled, as the conversation's below.
+                        val settled = transition.currentState == EnterExitState.Visible && transition.targetState == EnterExitState.Visible
+                        CompositionLocalProvider(LocalMailWebViewDrawable provides settled) {
+                            PersonRouteContent(state = state, popAppBack = popAppBack)
+                        }
                     }
 
                     composable(AppRoutes.Calendar) {

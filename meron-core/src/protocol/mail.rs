@@ -32,7 +32,8 @@ pub(crate) use thread_moves::{
     archive_mobile_thread, copy_mobile_thread, delete_mobile_thread, move_mobile_thread,
 };
 pub(crate) use threads::{
-    list_mobile_contact_threads, list_mobile_starred_items, list_mobile_threads, read_mobile_thread,
+    list_mobile_contact_threads, list_mobile_starred_items, list_mobile_threads,
+    read_mobile_people, read_mobile_thread,
 };
 
 pub(crate) fn cached_thread_uids(

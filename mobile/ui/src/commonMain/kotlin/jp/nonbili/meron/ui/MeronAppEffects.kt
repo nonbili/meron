@@ -108,6 +108,8 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, eventFolder)
                                     refreshKanbanColumnsForMailEvent(eventAccount, eventFolder)
                                     refreshOpenThreadFor(eventAccount)
+                                    refreshPersonFor(eventAccount)
+                                    recountPeopleFor(eventAccount)
                                     // An account not on screen keeps its unread
                                     // counts current too.
                                     refreshFolderCountsFor(eventAccount)
@@ -121,6 +123,8 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, eventFolder)
                                     refreshKanbanColumnsForMailEvent(eventAccount, eventFolder)
                                     refreshOpenThreadFor(eventAccount)
+                                    refreshPersonFor(eventAccount)
+                                    recountPeopleFor(eventAccount)
                                     // An account not on screen keeps its unread
                                     // counts current too.
                                     refreshFolderCountsFor(eventAccount)
@@ -138,6 +142,8 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, eventFolder)
                                     refreshKanbanColumnsForMailEvent(eventAccount, eventFolder)
                                     refreshOpenThreadFor(eventAccount)
+                                    refreshPersonFor(eventAccount)
+                                    recountPeopleFor(eventAccount)
                                     // An account not on screen keeps its unread
                                     // counts current too.
                                     refreshFolderCountsFor(eventAccount)
@@ -157,6 +163,8 @@ internal fun CoreEventSubscription(
                                     reloadVisibleMailboxFor(eventAccount, "")
                                     refreshKanbanColumnsForAccount(eventAccount)
                                     refreshOpenThreadFor(eventAccount)
+                                    refreshPersonFor(eventAccount)
+                                    recountPeopleFor(eventAccount)
                                 }
                             }
 
@@ -168,6 +176,9 @@ internal fun CoreEventSubscription(
                                 val eventAccount = event.detailJson.jsonStringValue("account")
                                 scope.launch {
                                     refreshOpenThreadFor(eventAccount)
+                                    refreshPersonFor(eventAccount)
+                                    recountPeopleFor(eventAccount)
+                                    refreshPeopleFor(eventAccount)
                                 }
                             }
 
@@ -295,6 +306,20 @@ internal fun CoreSyncEffects(
                     pollSyncServices(lastRun)
                     delay(60_000)
                 }
+            }
+        }
+        // The badges of the smart folders that list people, which the folders'
+        // own counts don't tell.
+        LaunchedEffect(coreLoaded, customViews, foldersByAccount) {
+            recountPeople()
+        }
+        // What was read or moved in a thread opened from a list of people, or
+        // from someone's conversation, shows on coming back to it.
+        LaunchedEffect(screen) {
+            when (screen) {
+                Screen.Mail -> reloadPeople()
+                Screen.Person -> people.loadMessages()
+                else -> Unit
             }
         }
         LaunchedEffect(liveMailPushEnabled) {

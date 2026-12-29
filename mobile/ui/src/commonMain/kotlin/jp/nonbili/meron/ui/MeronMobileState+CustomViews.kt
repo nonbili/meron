@@ -58,9 +58,10 @@ internal suspend fun MeronMobileState.reloadCustomViews() {
 private fun MeronMobileState.showCustomViews(views: List<CustomView>) {
     val changed =
         customViews
-            .filter { old -> views.none { it.id == old.id && it.folders == old.folders && it.query == old.query } }
+            .filter { old -> views.none { it.id == old.id && it.folders == old.folders && it.query == old.query && it.groupBy == old.groupBy } }
             .map { viewAccountId(it.id) }
     val removed = changed.filter { account -> views.none { viewAccountId(it.id) == account } }
+    val personView = people.open?.let { customViewFor(it.viewAccount) }
     customViews = views
     customViewsLoaded = true
     mailboxCache = mailboxCache.filterKeys { it.accountId !in changed }
@@ -70,6 +71,8 @@ private fun MeronMobileState.showCustomViews(views: List<CustomView>) {
         if (!editor.isNew && views.none { it.id == editor.view.id }) customViewEditor = null
     }
     removed.forEach { clearMailFolderForAccount(prefs, it) }
+    people.forgetList(changed)
+    closeUnlistedPerson(personView)
     // Before the accounts are in, applyAccounts settles the selection.
     if (coreAccounts.isEmpty()) return
     if (!mailSelectionExists(selectedCoreAccountId)) {
@@ -84,6 +87,9 @@ private fun MeronMobileState.showCustomViews(views: List<CustomView>) {
         mailboxCursor = ""
         visibleMailboxKey = null
         syncCoreThreads(syncFirst = false, syncUnfetched = true)
+    } else {
+        // The list may have been opened before its view was known.
+        loadPeople(onlyNew = true)
     }
 }
 

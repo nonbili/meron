@@ -23,6 +23,9 @@ internal const val CUSTOM_VIEWS_SETTING_KEY = "custom_views"
 /** What an account id starts with when it addresses a view; the core reads it too. */
 private const val VIEW_ACCOUNT_PREFIX = "view:"
 
+internal const val GROUP_BY_PERSON = "person"
+internal const val GROUP_BY_PERSON_ACCOUNT = "personAccount"
+
 /** One mailbox a custom view lists. */
 @Serializable
 internal data class CustomViewFolder(
@@ -41,12 +44,18 @@ internal data class CustomView(
     val name: String,
     val folders: List<CustomViewFolder> = emptyList(),
     val query: String = "",
-    /** `person` or `personAccount` when desktop lists the view's people, not its threads; kept so an edit here doesn't drop it. */
+    /** [GROUP_BY_PERSON] or [GROUP_BY_PERSON_ACCOUNT] when the view lists people, not threads. Set on desktop. */
     val groupBy: String = "",
     /** The view's image on desktop's side rail; kept so an edit here doesn't drop it. */
     val avatarUrl: String = "",
 ) {
     val isSavedSearch: Boolean get() = query.isNotBlank()
+
+    /** As the core tells it: a saved search lists the mail that matches. */
+    val listsPeople: Boolean get() = !isSavedSearch && (groupBy == GROUP_BY_PERSON || groupBy == GROUP_BY_PERSON_ACCOUNT)
+
+    /** Whether someone the user writes to from several accounts has a row for each. */
+    val keepsAccountsApart: Boolean get() = groupBy == GROUP_BY_PERSON_ACCOUNT
 }
 
 internal fun viewAccountId(viewId: String): String = VIEW_ACCOUNT_PREFIX + viewId
@@ -124,12 +133,13 @@ internal fun mergeCustomViewEdit(
 }
 
 /** Unread mail across a view's folders, from the cached folder counts. A saved
- *  search has none to tell: its folders' counts include mail it does not list. */
+ *  search has none to tell: its folders' counts include mail it does not list.
+ *  Nor has a list of people, whose count is [PeopleState.unread]. */
 internal fun viewUnread(
     view: CustomView,
     folders: List<FolderSummary>,
 ): Int {
-    if (view.isSavedSearch) return 0
+    if (view.isSavedSearch || view.listsPeople) return 0
     val byAccount = folders.groupBy { it.accountId }
     return view.folders.distinctBy(::customViewFolderKey).sumOf { folderUnread(byAccount[it.accountId], it.folderId) }
 }

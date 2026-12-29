@@ -554,7 +554,7 @@ fun parseThreadReadPage(responseJson: String): ThreadReadPage {
     )
 }
 
-private fun ThreadMessage.toBody(): MessageBody =
+fun ThreadMessage.toBody(): MessageBody =
     MessageBody(
         id = id,
         folderId = folderId,

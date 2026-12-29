@@ -6,7 +6,7 @@ import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.ThreadReadPage
 import jp.nonbili.meron.shared.ThreadSummary
 
-internal enum class Screen { Mail, Kanban, Tasks, Calendar, Contacts, Chats, Thread, Compose, AddAccount, Settings }
+internal enum class Screen { Mail, Kanban, Tasks, Calendar, Contacts, Chats, Person, Thread, Compose, AddAccount, Settings }
 
 internal object AppRoutes {
     const val Mail = "mail"
@@ -15,6 +15,7 @@ internal object AppRoutes {
     const val Calendar = "calendar"
     const val Contacts = "contacts"
     const val Chats = "chats"
+    const val Person = "person"
     const val Compose = "compose"
     const val AddAccount = "add-account"
     const val Settings = "settings"
@@ -30,6 +31,7 @@ internal fun Screen.route(): String =
         Screen.Calendar -> AppRoutes.Calendar
         Screen.Contacts -> AppRoutes.Contacts
         Screen.Chats -> AppRoutes.Chats
+        Screen.Person -> AppRoutes.Person
         Screen.Thread -> AppRoutes.Mail
         Screen.Compose -> AppRoutes.Compose
         Screen.AddAccount -> AppRoutes.AddAccount
@@ -44,6 +46,7 @@ internal fun appRouteToScreen(route: String?): Screen? =
         AppRoutes.Calendar -> Screen.Calendar
         AppRoutes.Contacts -> Screen.Contacts
         AppRoutes.Chats -> Screen.Chats
+        AppRoutes.Person -> Screen.Person
         AppRoutes.Compose -> Screen.Compose
         AppRoutes.AddAccount -> Screen.AddAccount
         AppRoutes.Settings -> Screen.Settings

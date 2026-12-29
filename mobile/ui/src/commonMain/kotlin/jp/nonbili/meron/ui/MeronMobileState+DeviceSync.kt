@@ -94,6 +94,7 @@ internal suspend fun MeronMobileState.reloadChangedAccounts(
     when (screen) {
         Screen.Mail -> syncCoreThreads(syncFirst = false)
         Screen.Kanban -> loadKanbanBoard(refresh = false)
+        Screen.Person -> people.loadMessages()
         else -> Unit
     }
 }

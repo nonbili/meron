@@ -288,6 +288,87 @@ class CustomViewsTest {
         }
 
     @Test
+    fun aViewOfPeopleReadsThemWithTheSearchAndFilterOnScreen() =
+        runBlocking {
+            val core = ViewsCore(encodeCustomViews(listOf(view.copy(groupBy = GROUP_BY_PERSON))))
+            val state = loaded(core, this)
+            state.mailSearch = " linus "
+            state.mailFilter = FilterMode.Unread
+            state.openCoreMailbox(account)
+            waitUntil { !state.syncing && !state.people.loading }
+            assertEquals(PeopleListKey(account, "linus", unreadOnly = true), state.people.listed)
+            assertEquals(listOf("linus@example.net"), state.listedPeople().map { it.addr })
+            // What is typed since is not searched for until it is submitted.
+            state.mailSearch = "linus fi"
+            state.reloadPeople()
+            waitUntil { !state.people.loading }
+            assertEquals("linus", state.people.listed?.query)
+            // Its folders are read for their mail, not for what the search matches.
+            assertEquals("", state.visibleMailboxKey?.query)
+            // The starred filter is one of threads.
+            assertEquals(FilterMode.All, peopleFilter(FilterMode.Starred))
+            // A reply in Sent is the last mail with someone.
+            assertTrue(state.mailEventAffectsVisibleMailbox("a", "Sent"))
+            assertFalse(state.mailEventAffectsVisibleMailbox("c", "INBOX"))
+        }
+
+    @Test
+    fun aViewThatNoLongerListsPeopleClosesTheOpenOne() =
+        runBlocking {
+            val people = view.copy(groupBy = GROUP_BY_PERSON)
+            val core = ViewsCore(encodeCustomViews(listOf(people)))
+            val state = loaded(core, this, selected = account)
+            state.loadPeople()
+            waitUntil { !state.people.loading }
+            state.openPerson(state.listedPeople().single())
+            assertEquals(Screen.Person, state.screen)
+            // Another name leaves the conversation open.
+            core.views = encodeCustomViews(listOf(people.copy(name = "Friends")))
+            state.reloadCustomViews()
+            assertEquals("linus@example.net", state.people.open?.addr)
+            assertEquals(0, state.people.conversation)
+            // Without one of its accounts, that one's mail is not to be seen.
+            core.views = encodeCustomViews(listOf(people.copy(folders = people.folders.filter { it.accountId == "a" })))
+            state.reloadCustomViews()
+            assertEquals("linus@example.net", state.people.open?.addr)
+            assertEquals(1, state.people.conversation)
+            core.views = encodeCustomViews(listOf(people.copy(groupBy = GROUP_BY_PERSON_ACCOUNT)))
+            state.reloadCustomViews()
+            assertNull(state.people.open)
+            waitUntil { !state.syncing && !state.people.loading }
+        }
+
+    @Test
+    fun aThreadOpenedFromAConversationGoesBackToIt() =
+        runBlocking {
+            val state = loaded(ViewsCore(encodeCustomViews(listOf(view.copy(groupBy = GROUP_BY_PERSON)))), this, selected = account)
+            state.loadPeople()
+            waitUntil { !state.people.loading }
+            state.openPerson(state.listedPeople().single())
+            state.people.loadMessages()
+            waitUntil { state.people.messagesRead }
+            state.coreThreads =
+                listOf(ThreadSummary(id = "a#INBOX#t.one", accountId = "a", folder = "INBOX", subject = "Pots", sender = "Linus", starred = true, tags = listOf("Garden"), unread = true, unreadCount = 3))
+            state.openPersonThread(state.people.messages.single())
+            assertEquals(true, state.selectedCoreThread?.starred)
+            assertEquals(listOf("Garden", "Later"), state.selectedCoreThread?.tags)
+            assertEquals(3, state.selectedCoreThread?.unreadCount)
+            assertEquals(Screen.Thread, state.screen)
+            assertEquals(Screen.Person, state.previousTopScreen)
+            assertEquals("a#Sent#t.one", state.selectedCoreThread?.id)
+            assertEquals("Sent", state.selectedCoreThread?.folder)
+        }
+
+    @Test
+    fun onlyAViewWithoutASearchListsPeople() {
+        assertFalse(view.listsPeople)
+        assertTrue(view.copy(groupBy = GROUP_BY_PERSON).listsPeople)
+        assertTrue(view.copy(groupBy = GROUP_BY_PERSON_ACCOUNT).listsPeople)
+        assertFalse(view.copy(groupBy = GROUP_BY_PERSON, query = "from:boss").listsPeople)
+        assertFalse(view.copy(groupBy = "something newer").listsPeople)
+    }
+
+    @Test
     fun aFailedSaveKeepsTheEditorAndTheViews() =
         runBlocking {
             val core = ViewsCore(encodeCustomViews(listOf(view))).apply { failWrite = true }
@@ -423,6 +504,14 @@ class CustomViewsTest {
                     listed += text("account_id")
                     if (text("before_cursor") == "older") holdPages?.await()
                     """{"threads":[{"id":"a#Orders#1","account_id":"a","folder_id":"Orders","subject":"One"}],"unsynced_folders":$unsynced}"""
+                }
+
+                "mail.people" -> {
+                    """{"people":[{"name":"Linus Field","addr":"linus@example.net","date":10,"unread":2}],"unread":2,"more":false}"""
+                }
+
+                "mail.personMessages" -> {
+                    """{"accounts":["a"],"messages":[{"id":"a#Sent#7","account_id":"a","thread_id":"a#Sent#t.one","folder_id":"Sent","subject":"Pots","date":10,"tags":["Later"]}]}"""
                 }
 
                 MobileCommand.Sync -> {

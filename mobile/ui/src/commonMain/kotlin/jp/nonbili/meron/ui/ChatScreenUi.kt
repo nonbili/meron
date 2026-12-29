@@ -490,7 +490,7 @@ private fun MissingMessages(
 }
 
 @Composable
-private fun DayLabel(date: Long) {
+internal fun DayLabel(date: Long) {
     val style = if (isSameLocalYear(date, currentTimeMillis())) DateStyle.WeekdayDate else DateStyle.MonthDayYear
     Box(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {

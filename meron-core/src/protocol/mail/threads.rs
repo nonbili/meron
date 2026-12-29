@@ -496,6 +496,19 @@ pub(crate) fn read_mobile_thread(data_dir: &str, params: &Value) -> Result<Value
     ))
 }
 
+/// The people a smart folder lists, or the mail with one of them, through the
+/// shared command: bodies not here yet are told of with `mail.tailSynced`, as
+/// for a thread.
+pub(crate) fn read_mobile_people(
+    data_dir: &str,
+    command: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    let engine = crate::ffi::engine_for(data_dir)?;
+    let host = MobileCommandHost::new(data_dir);
+    crate::ffi::engine_block_on(crate::commands::dispatch(&engine, &host, command, params))
+}
+
 /// The Starred view, through the shared
 /// [`starred_items`](crate::commands::starred_items): mobile has no local
 /// folders for it to read.

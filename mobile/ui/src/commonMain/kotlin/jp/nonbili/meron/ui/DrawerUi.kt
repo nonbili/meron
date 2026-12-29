@@ -252,6 +252,7 @@ private fun LazyListScope.customViewRows(
     items(views, key = { viewAccountId(it.id) }) { view ->
         val unread =
             viewUnread(view, folders) +
+                (if (view.listsPeople) LocalPeople.current?.unread?.get(viewAccountId(view.id)) ?: 0L else 0L) +
                 LocalChats.current
                     ?.listedIn(view)
                     .orEmpty()

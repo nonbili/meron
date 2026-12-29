@@ -280,6 +280,10 @@ internal class MailListPosition(
     val listState: LazyListState = LazyListState(),
 ) {
     var lastFirstThreadId: String? = null
+
+    /** The last request to scroll to the top that was followed, so that coming
+     *  back to the list isn't taken for another. */
+    var lastScrollRequest = 0L
 }
 
 /**
@@ -313,6 +317,43 @@ internal fun threadListShouldFollowNewThreads(
     if (previousFirstIndex <= 0) return false
     if (firstVisibleKey != null) return firstVisibleKey == previousFirstId && firstVisibleOffset == 0
     return savedFirstVisibleIndex == 0 && savedFirstVisibleScrollOffset == 0
+}
+
+/** Scrolls a list to its top when asked to, and along with what arrives there. */
+@Composable
+internal fun FollowNewRows(
+    position: MailListPosition,
+    rows: List<MixedRow>,
+    scrollToTopRequest: Long,
+) {
+    val listState = position.listState
+    LaunchedEffect(scrollToTopRequest) {
+        if (scrollToTopRequest == position.lastScrollRequest) return@LaunchedEffect
+        position.lastScrollRequest = scrollToTopRequest
+        listState.scrollToItem(0)
+    }
+    // Ride mail arriving at the top of a list the user is already sitting at the
+    // top of. Every refresh other than pull-to-refresh leaves the scroll
+    // position alone, so without this the new rows land above the viewport.
+    val firstThreadId = rows.firstOrNull()?.key
+    LaunchedEffect(position, firstThreadId) {
+        val previousId = position.lastFirstThreadId
+        position.lastFirstThreadId = firstThreadId
+        if (previousId == null || previousId == firstThreadId) return@LaunchedEffect
+        val firstVisible = listState.layoutInfo.visibleItemsInfo.firstOrNull()
+        if (
+            threadListShouldFollowNewThreads(
+                previousFirstId = previousId,
+                previousFirstIndex = rows.indexOfFirst { it.key == previousId },
+                firstVisibleKey = firstVisible?.key,
+                firstVisibleOffset = firstVisible?.offset ?: 0,
+                savedFirstVisibleIndex = listState.firstVisibleItemIndex,
+                savedFirstVisibleScrollOffset = listState.firstVisibleItemScrollOffset,
+            )
+        ) {
+            listState.scrollToItem(0)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -350,31 +391,7 @@ internal fun MailList(
 ) {
     val listState = position.listState
     val rows = remember(threads, chats, canLoadMore) { mixChats(threads, chats, canLoadMore) }
-    LaunchedEffect(scrollToTopRequest) {
-        if (scrollToTopRequest > 0) listState.scrollToItem(0)
-    }
-    // Ride mail arriving at the top of a list the user is already sitting at the
-    // top of. Every refresh other than pull-to-refresh leaves the scroll
-    // position alone, so without this the new rows land above the viewport.
-    val firstThreadId = rows.firstOrNull()?.key
-    LaunchedEffect(position, firstThreadId) {
-        val previousId = position.lastFirstThreadId
-        position.lastFirstThreadId = firstThreadId
-        if (previousId == null || previousId == firstThreadId) return@LaunchedEffect
-        val firstVisible = listState.layoutInfo.visibleItemsInfo.firstOrNull()
-        if (
-            threadListShouldFollowNewThreads(
-                previousFirstId = previousId,
-                previousFirstIndex = rows.indexOfFirst { it.key == previousId },
-                firstVisibleKey = firstVisible?.key,
-                firstVisibleOffset = firstVisible?.offset ?: 0,
-                savedFirstVisibleIndex = listState.firstVisibleItemIndex,
-                savedFirstVisibleScrollOffset = listState.firstVisibleItemScrollOffset,
-            )
-        ) {
-            listState.scrollToItem(0)
-        }
-    }
+    FollowNewRows(position, rows, scrollToTopRequest)
     var pendingFeedRemoval by remember { mutableStateOf<ThreadSummary?>(null) }
     val accountsById = remember(accounts) { accounts.associateBy { it.id } }
     val inboxLabel = tr("folders.roles.inbox")

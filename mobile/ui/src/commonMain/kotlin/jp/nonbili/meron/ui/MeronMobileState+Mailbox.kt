@@ -211,7 +211,8 @@ internal fun MeronMobileState.mailEventAffectsVisibleMailbox(
     if (isViewAccount(selectedCoreAccountId)) {
         return eventAccount.isBlank() ||
             viewFoldersOf(selectedCoreAccountId).any {
-                it.accountId == eventAccount && (eventFolder.isBlank() || it.folderId.equals(eventFolder, ignoreCase = true))
+                // Someone's row tells the last mail with them, a reply in Sent too.
+                it.accountId == eventAccount && (eventFolder.isBlank() || showsPeople() || it.folderId.equals(eventFolder, ignoreCase = true))
             }
     }
     return mailEventAffectsVisibleMailbox(
@@ -417,8 +418,9 @@ internal fun MeronMobileState.syncOtherAccountsInBackground(skipAccountId: Strin
 internal fun MeronMobileState.inboxListShowsArrivals(accountId: String): Boolean =
     screen == Screen.Mail &&
         mailSearch.isBlank() &&
-        // A saved search hides arrivals its query does not match.
-        customViewFor(selectedCoreAccountId)?.isSavedSearch != true &&
+        // A saved search hides arrivals its query does not match, and a list of
+        // people those that aren't between two people.
+        customViewFor(selectedCoreAccountId)?.let { it.isSavedSearch || it.listsPeople } != true &&
         mailFilter == FilterMode.All &&
         !mailAttachmentsOnly &&
         !isUnifiedStarredFolder(selectedCoreFolder) &&
@@ -460,10 +462,14 @@ internal fun MeronMobileState.syncCoreThreads(
     val requestedFolder = folderOverride ?: selectedCoreFolder.ifBlank { INBOX_FOLDER }
     val unifiedStarred = accountId == UNIFIED_ACCOUNT_ID && isUnifiedStarredFolder(requestedFolder)
     val isView = isViewAccount(accountId)
-    val query = mailSearch
+    // A list of people is searched and filtered by PeopleState; its folders
+    // are read here only to fetch their mail.
+    val listsPeople = showsPeople(accountId)
+    if (accountId == selectedCoreAccountId) loadPeople(onlyNew = true)
+    val query = if (listsPeople) "" else mailSearch
     val searchScope = mailSearchScope
-    val filter = mailFilter
-    val attachmentsOnly = mailAttachmentsOnly
+    val filter = if (listsPeople) FilterMode.All else mailFilter
+    val attachmentsOnly = !listsPeople && mailAttachmentsOnly
     val selectedAccounts = listedAccounts(accountId)
     // A fetch from the server for this list is a fetch for the user's other
     // accounts too, so their new mail doesn't wait until they are opened.
@@ -948,6 +954,7 @@ private fun MeronMobileState.finishMailboxLoad() {
     syncing = false
     syncingUnfetchedMailbox = false
     initialThreadsLoaded = true
+    reloadPeople()
 }
 
 // A reload that stepped aside for the load that just settled was asking about

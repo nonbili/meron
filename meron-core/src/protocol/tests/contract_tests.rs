@@ -44,6 +44,8 @@ const READS: &[&str] = &[
     "mail.contactThreads",
     "mail.starredItems",
 ];
+/// Run with a smart folder grouped by person, and a letter sent.
+const PEOPLE: &[&str] = &["mail.people", "mail.personMessages"];
 const FOLDERS: &[&str] = &[
     "mail.folderCreate",
     "mail.folderDelete",
@@ -106,6 +108,9 @@ fn check(command: &str) {
         }
         if command == "mail.react" {
             seed_recipients(&engine);
+        }
+        if PEOPLE.contains(&command) {
+            seed_people(&engine);
         }
         let inviting = INVITES.contains(&command);
         if inviting {
@@ -232,6 +237,13 @@ fn mobile_folder_commands_answer_as_pinned() {
 #[test]
 fn mobile_reads_answer_as_pinned() {
     for &command in READS {
+        check(command);
+    }
+}
+
+#[test]
+fn mobile_people_answer_as_pinned() {
+    for &command in PEOPLE {
         check(command);
     }
 }

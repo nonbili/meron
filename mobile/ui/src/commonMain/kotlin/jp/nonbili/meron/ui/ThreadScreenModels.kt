@@ -1,6 +1,7 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.ImageBitmap
@@ -322,18 +323,27 @@ internal fun rememberThreadMedia(
     remoteContentPolicy: RemoteContentPolicy,
     onAllowRemoteSender: (String) -> Unit,
     onOpenAttachment: (MessageAttachment) -> Unit,
+    // Messages whose own account loads remote content, where the conversation
+    // spans accounts and the policy can't tell.
+    allowedMessages: Set<String> = emptySet(),
 ): ThreadMedia {
     val services = LocalPlatformServices.current
     // The gallery and the shared-media panel follow the same policy the bodies
     // do, so a blocked image has no tile to open and no slide to land on.
     val remoteAllowed: (MessageBody) -> Boolean = { message ->
         message.crypto?.encrypted != true &&
-            (remoteContentPolicy.allows(message.fromAddr.ifBlank { message.from }) || message.id in ui.revealedRemote)
+            (remoteContentPolicy.allows(message.fromAddr.ifBlank { message.from }) || message.id in ui.revealedRemote || message.id in allowedMessages)
     }
     val galleryImages =
-        remember(messages, remoteContentPolicy, ui.revealedRemote) { buildThreadGalleryImages(messages, remoteAllowed) }
+        remember(messages, remoteContentPolicy, ui.revealedRemote, allowedMessages) { buildThreadGalleryImages(messages, remoteAllowed) }
+    // Messages loaded or gone meanwhile leave the image that is open on screen.
+    val galleryShown = remember { mutableStateOf(galleryImages) }
+    if (galleryShown.value !== galleryImages) {
+        ui.galleryIndex = ui.galleryIndex?.let { movedGalleryIndex(galleryShown.value, galleryImages, it) }
+        galleryShown.value = galleryImages
+    }
     val mediaItems =
-        remember(messages, remoteContentPolicy, ui.revealedRemote) { buildThreadMediaItems(messages, remoteAllowed) }
+        remember(messages, remoteContentPolicy, ui.revealedRemote, allowedMessages) { buildThreadMediaItems(messages, remoteAllowed) }
 
     fun remoteContentFor(message: MessageBody): MessageRemoteContent {
         if (message.crypto?.encrypted == true) return MessageRemoteContent(allowRemote = false)
@@ -393,6 +403,19 @@ internal fun rememberThreadMedia(
         openAttachment = ::openAttachment,
         openHtmlImage = ::openHtmlImage,
     )
+}
+
+/** Where the image at [index] of [before] is in [after]; null when it is gone. */
+internal fun movedGalleryIndex(
+    before: List<ThreadGalleryImage>,
+    after: List<ThreadGalleryImage>,
+    index: Int,
+): Int? {
+    // Past the end is one from a body, kept apart from the attachments.
+    val image = before.getOrNull(index) ?: return after.size
+    return after
+        .indexOfFirst { it.messageId == image.messageId && it.ref == image.ref && it.attachment.key == image.attachment.key }
+        .takeIf { it >= 0 }
 }
 
 /** The messages of the thread [ThreadScreen] shows that match its search. */

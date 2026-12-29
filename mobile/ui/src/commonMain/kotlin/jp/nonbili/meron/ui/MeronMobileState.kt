@@ -93,6 +93,8 @@ internal class MeronMobileState(
         }
     val chats = ChatsState(core, scope, text = { key, args -> trs(key, args) }, say = { scope.launch { snackbarHost.showSnackbar(it) } }, sounds = services.soundPlayer?.let { SoundPlayback(it, scope) { voiceNotes?.recording == true } })
 
+    val people = PeopleState(core, scope, signIn = { signInForPerson(it) })
+
     /** The service picked to sign in to for chats, or empty. */
     var chatSignInService by mutableStateOf("")
 

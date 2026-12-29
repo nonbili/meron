@@ -135,9 +135,11 @@ internal suspend fun MeronMobileState.removeInviteFromCalendar(message: MessageB
 
 /** Put an answered invitation back in the calendar — after its event was
  *  deleted — with the answer already given and nothing sent. */
-internal suspend fun MeronMobileState.addInviteToCalendar(message: MessageBody) {
+internal suspend fun MeronMobileState.addInviteToCalendar(
+    message: MessageBody,
+    threadId: String = selectedCoreThread?.backendThreadId().orEmpty(),
+) {
     if (message.invite == null) return
-    val threadId = selectedCoreThread?.backendThreadId().orEmpty()
     onCalendarCore { requireCoreOk(it.addInviteToCalendar(message.id, threadId)) }
         .onFailure { status = trsError("calendar.saveFailed", it) }
         .onSuccess { response ->
@@ -161,6 +163,7 @@ private fun MeronMobileState.updateInvite(
     message: MessageBody,
     change: (MessageInvite) -> MessageInvite,
 ) {
+    people.updateMessage(message.id) { shown -> shown.copy(invite = shown.invite?.let(change)) }
     val invite = message.invite ?: return
     messages =
         messages.map { loaded ->
@@ -181,6 +184,7 @@ private fun MeronMobileState.updateInvite(
 internal suspend fun MeronMobileState.respondToInvite(
     message: MessageBody,
     response: String,
+    threadId: String = selectedCoreThread?.backendThreadId().orEmpty(),
 ) {
     val invite = message.invite ?: return
     if (!coreLoaded) {
@@ -189,7 +193,6 @@ internal suspend fun MeronMobileState.respondToInvite(
     }
     val previous = invite.response
     updateInvite(message) { it.copy(response = response) }
-    val threadId = selectedCoreThread?.backendThreadId().orEmpty()
     onCalendarCore { requireCoreOk(it.respondToInvite(InviteRespondParams(message.id, response, threadId))) }
         .onSuccess { result ->
             // Filed in the calendar now, or (declined) taken out of it. A

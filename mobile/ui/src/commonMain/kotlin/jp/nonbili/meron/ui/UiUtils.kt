@@ -653,18 +653,19 @@ internal fun FilterModeSegmentedControl(
     filter: FilterMode,
     onFilterChange: (FilterMode) -> Unit,
     modifier: Modifier = Modifier,
+    modes: List<FilterMode> = FilterMode.entries,
 ) {
     SingleChoiceSegmentedButtonRow(
         modifier = modifier,
     ) {
-        FilterMode.values().forEachIndexed { index, mode ->
+        modes.forEachIndexed { index, mode ->
             SegmentedButton(
                 selected = filter == mode,
                 onClick = { onFilterChange(mode) },
                 shape =
                     SegmentedButtonDefaults.itemShape(
                         index = index,
-                        count = FilterMode.values().size,
+                        count = modes.size,
                     ),
                 icon = {},
                 // A label longer than its third of the menu, like Japanese スター付き,

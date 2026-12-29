@@ -56,6 +56,7 @@ import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.protocol.ChatAccount
 import jp.nonbili.meron.shared.protocol.ChatFolder
+import jp.nonbili.meron.shared.protocol.Correspondent
 
 // Chats in a place made for mail folders, a Kanban column or a smart folder:
 // the account is named `chat:<id>`, and the folder is all of its chats, a space
@@ -129,6 +130,12 @@ internal sealed interface MixedRow {
         override val key get() = thread.id
     }
 
+    data class OfPerson(
+        val person: Correspondent,
+    ) : MixedRow {
+        override val key get() = "person:${person.rowKey}"
+    }
+
     data class OfChat(
         val chat: Chat,
     ) : MixedRow {
@@ -142,14 +149,27 @@ internal fun mixChats(
     threads: List<ThreadSummary>,
     chats: List<Chat>,
     hasMore: Boolean,
+): List<MixedRow> = mixByDate(threads.map { it.dateEpochSeconds to MixedRow.Mail(it) }, chats, hasMore)
+
+/** The same for people, each by the last mail with them. */
+internal fun mixPeople(
+    people: List<Correspondent>,
+    chats: List<Chat>,
+    hasMore: Boolean,
+): List<MixedRow> = mixByDate(people.map { it.date to MixedRow.OfPerson(it) }, chats, hasMore)
+
+private fun mixByDate(
+    dated: List<Pair<Long, MixedRow>>,
+    chats: List<Chat>,
+    hasMore: Boolean,
 ): List<MixedRow> {
     val left = ArrayDeque(chats.sortedByDescending { it.lastDate })
     return buildList {
-        for (thread in threads) {
-            while (left.isNotEmpty() && left.first().lastDate / 1000 >= thread.dateEpochSeconds) add(MixedRow.OfChat(left.removeFirst()))
-            add(MixedRow.Mail(thread))
+        for ((date, row) in dated) {
+            while (left.isNotEmpty() && left.first().lastDate / 1000 >= date) add(MixedRow.OfChat(left.removeFirst()))
+            add(row)
         }
-        if (!hasMore || threads.isEmpty()) left.forEach { add(MixedRow.OfChat(it)) }
+        if (!hasMore || dated.isEmpty()) left.forEach { add(MixedRow.OfChat(it)) }
     }
 }
 

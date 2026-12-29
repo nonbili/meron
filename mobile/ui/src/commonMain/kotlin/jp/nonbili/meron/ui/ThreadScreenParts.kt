@@ -1787,6 +1787,8 @@ internal fun ThreadOverlays(
     accountEmail: String,
     preferHtml: Boolean,
     actions: ThreadMessageActions,
+    // Whether the reader answers, forwards and deletes its message.
+    mailActions: Boolean = !isRss,
 ) {
     val services = LocalPlatformServices.current
     if (ui.detailsOpen) {
@@ -1836,7 +1838,7 @@ internal fun ThreadOverlays(
                     message = reader,
                     preferHtml = preferHtml,
                     isRss = isRss,
-                    actionsEnabled = !isRss,
+                    actionsEnabled = mailActions,
                     remoteContent = actions.remoteContentFor(reader),
                     onBack = { ui.readerMessage = null },
                     onCopy = { label, value -> services.copyText(label, value) },

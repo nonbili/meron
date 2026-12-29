@@ -912,7 +912,7 @@ private fun BookCardList(
                             }
                         }
                         if (onCompose != null && addr.isNotBlank()) {
-                            IconButton(onClick = { onCompose(if (card.name.isBlank()) addr else "${card.name} <$addr>") }) {
+                            IconButton(onClick = { onCompose(formatContactSuggestion(ContactSuggestion(name = card.name, addr = addr))) }) {
                                 Icon(Icons.Outlined.Email, contentDescription = tr("composer.actions.newMessage"), modifier = Modifier.size(20.dp))
                             }
                         }
