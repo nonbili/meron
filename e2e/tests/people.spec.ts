@@ -79,7 +79,7 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   await page.getByText('Add smart folder', { exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add smart folder' })
   await dialog.getByLabel('Name', { exact: true }).fill('People')
-  await dialog.getByText('Group by person', { exact: true }).click()
+  await dialog.getByRole('button', { name: 'People', exact: true }).click()
   await dialog.getByText('Garden club', { exact: true }).click()
   await page.screenshot({ path: test.info().outputPath('dialog.png') })
   await dialog.getByRole('button', { name: 'Done' }).click()

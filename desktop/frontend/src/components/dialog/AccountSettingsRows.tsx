@@ -23,7 +23,7 @@ export function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={onChange}
-      className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:cursor-default disabled:opacity-50 ${
+      className={`relative inline-flex h-5.5 w-10 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-accent/50 focus-visible:outline-offset-2 disabled:cursor-default disabled:opacity-50 ${
         checked ? 'bg-accent' : 'bg-active'
       }`}
     >
@@ -116,6 +116,48 @@ export function ToggleRow({
   )
 }
 
+/** One of a few options, side by side. `fill` spreads them over the width. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  disabled,
+  fill = false,
+  label,
+}: {
+  value: T
+  options: { value: T; label: string; icon?: ReactNode; title?: string }[]
+  onChange: (value: T) => void
+  disabled?: boolean
+  fill?: boolean
+  label?: string
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex items-center gap-0.5 rounded-lg bg-active/70 p-0.5">
+      {options.map((opt) => (
+        <button
+          key={opt.value}
+          type="button"
+          title={opt.title}
+          aria-pressed={value === opt.value}
+          disabled={disabled}
+          onClick={() => onChange(opt.value)}
+          className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-accent/50 disabled:cursor-default disabled:opacity-50 ${
+            fill ? 'flex min-w-0 flex-1 items-center justify-center gap-1.5 py-1.5' : ''
+          } ${
+            value === opt.value
+              ? 'bg-chats text-accent shadow-sm dark:shadow-black/10'
+              : 'text-secondary hover:text-primary'
+          }`}
+        >
+          {opt.icon}
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export function SegmentedRow<T extends string>({
   icon,
   title,
@@ -138,25 +180,7 @@ export function SegmentedRow<T extends string>({
       icon={icon}
       title={title}
       hint={hint}
-      control={
-        <div className="flex items-center gap-0.5 rounded-lg bg-active/70 p-0.5">
-          {options.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              disabled={disabled}
-              onClick={() => onChange(opt.value)}
-              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default disabled:opacity-50 ${
-                value === opt.value
-                  ? 'bg-chats text-accent shadow-sm dark:shadow-black/10'
-                  : 'text-secondary hover:text-primary'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      }
+      control={<Segmented label={title} value={value} options={options} onChange={onChange} disabled={disabled} />}
     />
   )
 }

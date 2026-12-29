@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, Rows3, Search, Users, X } from 'lucide-react'
+import { Camera, Mail, Rows3, Search, Users, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { writeBoardAvatarFile } from '../../lib/boardMedia'
 import { useTranslation } from '../../lib/i18n'
@@ -17,10 +17,10 @@ import { showToast, ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { Segmented, ToggleRow } from '../dialog/AccountSettingsRows'
 import { AvatarCropDialog } from '../dialog/AvatarCropDialog'
 import { Dialog } from '../dialog/Dialog'
 import { RemoveImageBadge } from '../dialog/RemoveImageBadge'
-import { Checkbox } from '../field/Checkbox'
 import { TextInput } from '../field/Field'
 import { Form } from '../field/Form'
 import { useChatSourceGroups } from '../chats/useChatSourceGroups'
@@ -128,9 +128,13 @@ export function CustomViewDialog({
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState(view?.name ?? initial?.name ?? t('views.defaultName'))
   const [query, setQuery] = useState(view?.query ?? initial?.query ?? '')
-  const [groupBy, setGroupBy] = useState(view?.groupBy ?? '')
-  const apart = groupBy === 'personAccount'
-  const byPerson = groupBy === 'person' || apart
+  const grouping = view?.groupBy ?? ''
+  const grouped = grouping === 'person' || grouping === 'personAccount'
+  // A saved search lists the mail that matches, not people.
+  const [people, setPeople] = useState(grouped && !view?.query?.trim())
+  const [apart, setApart] = useState(grouping === 'personAccount')
+  // Kept while people are listed, for changing one's mind.
+  const search = people ? '' : query.trim()
   const [avatarUrl, setAvatarUrl] = useState(view?.avatarUrl ?? '')
   const queryRef = useRef<HTMLDivElement | null>(null)
   const queryInputRef = useRef<HTMLInputElement | null>(null)
@@ -192,9 +196,11 @@ export function CustomViewDialog({
     ]
     const picked = new Map(candidates.map((folder) => [kanbanColumnKey(folder), folder]))
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
+    // One this version doesn't know stays.
+    const groupBy = people ? (apart ? 'personAccount' : 'person') : grouped ? '' : grouping
     setSaving(true)
     try {
-      await saveCustomView({ id, name, folders, query, groupBy, avatarUrl })
+      await saveCustomView({ id, name, folders, query: search, groupBy, avatarUrl })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
       setSaving(false)
@@ -204,8 +210,9 @@ export function CustomViewDialog({
     // An edited view on screen reloads by itself (useAppEffects).
     if (!view) {
       // A search on screen would narrow a new saved search, often to nothing:
-      // it is the one just saved, or one the view now stands in for.
-      if (query.trim()) ui$.query.set('')
+      // it is the one just saved, or one the view now stands in for. Nor
+      // does one it was made from say anything of people.
+      if (people || query.trim() || initial?.query) ui$.query.set('')
       openMailAccount(viewAccountId(id))
     }
   }
@@ -236,8 +243,8 @@ export function CustomViewDialog({
               id={id}
               name={name}
               avatarUrl={avatarUrl}
-              savedSearch={!!query.trim()}
-              people={byPerson}
+              savedSearch={!!search}
+              people={people}
               onChange={setAvatarUrl}
             />
             <TextInput
@@ -251,64 +258,62 @@ export function CustomViewDialog({
               className="w-full font-semibold"
             />
           </div>
-          <div ref={queryRef} className="relative mt-2 flex items-center gap-1">
-            <Search size={14} className="pointer-events-none absolute left-2.5 text-secondary" />
-            <TextInput
-              ref={queryInputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('views.queryPlaceholder')}
-              aria-label={t('views.query')}
-              fieldSize="md"
-              surface="app"
-              className="w-full pl-8"
-            />
-            <SearchOptions
-              query={query}
-              anchorRef={queryRef}
-              onSearch={setQuery}
-              onDismiss={() => queryInputRef.current?.focus()}
-              submitLabel={t('buttons.done')}
+          <div className="mt-3">
+            <Segmented
+              fill
+              label={t('views.lists')}
+              value={people ? 'people' : 'messages'}
+              options={[
+                { value: 'messages', label: t('settings.sections.messages'), icon: <Mail size={13} /> },
+                {
+                  value: 'people',
+                  label: t('views.people'),
+                  icon: <Users size={13} />,
+                  title: t('views.peopleHint'),
+                },
+              ]}
+              onChange={(value) => setPeople(value === 'people')}
             />
           </div>
-          {/* A saved search lists the mail that matches, not people. */}
-          {!query.trim() && (
-            <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-primary">
-              <Checkbox
-                className="mt-0.5"
-                checked={byPerson}
-                onChange={(event) => setGroupBy(event.target.checked ? 'person' : '')}
+          {!people && (
+            <div ref={queryRef} className="relative mt-2 flex items-center gap-1">
+              <Search size={14} className="pointer-events-none absolute left-2.5 text-secondary" />
+              <TextInput
+                ref={queryInputRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('views.queryPlaceholder')}
+                aria-label={t('views.query')}
+                fieldSize="md"
+                surface="app"
+                className="w-full pl-8"
               />
-              <span>
-                <span className="block font-medium">{t('views.groupByPerson')}</span>
-                <span className="mt-0.5 block text-[0.6875rem] text-secondary">{t('views.groupByPersonHint')}</span>
-              </span>
-            </label>
+              <SearchOptions
+                query={query}
+                anchorRef={queryRef}
+                onSearch={setQuery}
+                onDismiss={() => queryInputRef.current?.focus()}
+                submitLabel={t('buttons.done')}
+              />
+            </div>
           )}
-          {!query.trim() &&
-            byPerson &&
-            (groups.filter(({ accountId }) => !isLocalAccountId(accountId)).length > 1 || apart) && (
-              <label className="mt-2 ml-6 flex cursor-pointer items-start gap-2 text-xs text-primary">
-                <Checkbox
-                  className="mt-0.5"
-                  checked={apart}
-                  onChange={(event) => setGroupBy(event.target.checked ? 'personAccount' : 'person')}
-                />
-                <span>
-                  <span className="block font-medium">{t('views.separateAccounts')}</span>
-                  <span className="mt-0.5 block text-[0.6875rem] text-secondary">
-                    {t('views.separateAccountsHint')}
-                  </span>
-                </span>
-              </label>
-            )}
+          {people && (apart || groups.filter(({ accountId }) => !isLocalAccountId(accountId)).length > 1) && (
+            <div className="-mx-3.5 mt-1">
+              <ToggleRow
+                title={t('views.separateAccounts')}
+                hint={t('views.separateAccountsHint')}
+                checked={apart}
+                onChange={() => setApart(!apart)}
+              />
+            </div>
+          )}
           <p className="pt-3 text-[0.6875rem] font-medium text-secondary">
-            {t(query.trim() ? 'views.searchFoldersHint' : byPerson ? 'views.peopleFoldersHint' : 'views.foldersHint')}
+            {t(search ? 'views.searchFoldersHint' : people ? 'views.peopleFoldersHint' : 'views.foldersHint')}
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {/* A saved search is one of mail. */}
-          {[...groups, ...(query.trim() ? [] : chatGroups)].map((group) => (
+          {[...groups, ...(search ? [] : chatGroups)].map((group) => (
             <AccountSection key={group.accountId} group={group} selected={selected} onToggle={toggle} />
           ))}
         </div>
