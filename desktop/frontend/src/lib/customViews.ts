@@ -10,8 +10,8 @@ export type CustomView = {
   name: string
   folders: CustomViewFolder[]
   query?: string
-  /** `person`: list the people written to, each with all the mail exchanged with
-   *  them, rather than threads. `personAccount`: list them once for each account,
+  /** `person`: list the people of one-to-one mail, each with all of it exchanged
+   *  with them, rather than threads. `personAccount`: list them once for each account,
    *  with the mail in it. Another value is a newer version's, and kept. */
   groupBy?: string
   /** Its own image on the rail, an upload under /media/avatars/, as a board's. */

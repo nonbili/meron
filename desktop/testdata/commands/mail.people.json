@@ -18,6 +18,17 @@
             "preview": "Would you like some of mine?",
             "subject": "Tomato seedlings",
             "unread": 1
+          },
+          {
+            "addr": "billing@garden.example",
+            "date": 1767232800,
+            "name": "Garden Supply",
+            "outgoing": false,
+            "placed": 1,
+            "placed_key": "c2c0ab71fd4d76d0",
+            "preview": "Your invoice for January is attached.",
+            "subject": "Invoice 2026-01",
+            "unread": 0
           }
         ],
         "unread": 1
@@ -87,6 +98,18 @@
             "preview": "Would you like some of mine?",
             "subject": "Tomato seedlings",
             "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "addr": "billing@garden.example",
+            "date": 1767232800,
+            "name": "Garden Supply",
+            "outgoing": false,
+            "placed": 1,
+            "placed_key": "c2c0ab71fd4d76d0",
+            "preview": "Your invoice for January is attached.",
+            "subject": "Invoice 2026-01",
+            "unread": 0
           }
         ],
         "unread": 1

@@ -2,12 +2,15 @@
 //! each: one conversation per person, across threads, folders and accounts.
 //!
 //! Only one-to-one mail counts, that whose From, To and Cc name one address
-//! besides the user's own, and only with people the user has written to: that
-//! leaves out group mail, newsletters and notifications. The folders picked for
-//! the smart folder decide who is listed; the conversation is all mail with
-//! them in those accounts, so replies in Sent and archived mail are in it.
+//! besides the user's own: that leaves out group mail. Someone the user never
+//! wrote to is listed for having written themselves, not for newsletters and
+//! notifications: see [`Senders`]. The folders picked for the smart folder decide
+//! who is listed; the conversation is all mail with them in those accounts, so
+//! replies in Sent and archived mail are in it.
 
-use super::contacts::{AccountFolders, account_folders, own_addresses, written_to};
+use super::contacts::{
+    AccountFolders, account_folders, is_automated_address, own_addresses, written_to,
+};
 use crate::imap::MessageHeader;
 use anyhow::Result;
 use rusqlite::{Connection, params};
@@ -174,6 +177,52 @@ fn load<K: Eq + std::hash::Hash>(
     Ok(messages)
 }
 
+/// What an account's mail tells of those the user never wrote to, by message.
+/// Mail synced before this was read is in neither until its body is downloaded.
+#[derive(Default)]
+struct Senders {
+    /// Came through a mailing list or a bulk sender: no part of a conversation,
+    /// unless the user wrote back.
+    bulk: HashSet<i64>,
+    /// Known not to have.
+    personal: HashSet<i64>,
+}
+
+impl Senders {
+    fn read(conn: &Connection, account: &str) -> Result<Self> {
+        let mut senders = Self::default();
+        let mut stmt = conn.prepare_cached(
+            "SELECT id, json_extract(json, '$.mailing_list')
+             FROM messages INDEXED BY messages_mailing_list_idx
+             WHERE account = ?1 AND json_extract(json, '$.mailing_list') IS NOT NULL",
+        )?;
+        let mut rows = stmt.query([account])?;
+        while let Some(row) = rows.next()? {
+            let kind = if row.get(1)? {
+                &mut senders.bulk
+            } else {
+                &mut senders.personal
+            };
+            kind.insert(row.get(0)?);
+        }
+        Ok(senders)
+    }
+}
+
+/// [`Senders::bulk`], of these messages only.
+fn bulk_among(conn: &Connection, account: &str, ids: &[i64]) -> Result<HashSet<i64>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM messages INDEXED BY messages_mailing_list_idx
+         WHERE account = ?1 AND json_extract(json, '$.mailing_list') = 1
+           AND json_extract(json, '$.mailing_list') IS NOT NULL
+           AND id IN (SELECT value FROM json_each(?2))",
+    )?;
+    let bulk = stmt.query_map(params![account, serde_json::to_string(ids)?], |row| {
+        row.get(0)
+    })?;
+    Ok(bulk.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Whom a message is with, and in which account if those are kept apart.
 type With = (String, Option<String>);
 
@@ -234,6 +283,7 @@ fn people_mail(
     let mut mail: HashMap<i64, With> = HashMap::new();
     let mut placed: HashMap<i64, (String, String)> = HashMap::new();
     for account in accounts_of(folders) {
+        let senders = Senders::read(conn, account)?;
         let mut stmt = conn.prepare_cached(
             "SELECT message_id, min(folder), min(addr_key) FROM contact_participants
              WHERE account = ?1 AND folder IN (SELECT value FROM json_each(?2))
@@ -258,12 +308,19 @@ fn people_mail(
             let (id, folder, key) = row?;
             // Folded again: SQLite's `lower()` leaves non-ASCII capitals alone.
             let key = key.to_lowercase();
-            if own.contains(&key) || !written.contains(&key) {
+            if own.contains(&key) {
                 continue;
             }
+            let stranger = !written.contains(&key);
+            if stranger && (is_automated_address(&key) || senders.bulk.contains(&id)) {
+                continue;
+            }
+            let lists = !stranger || senders.personal.contains(&id);
             let with = (key, apart.then(|| account.to_string()));
             if picked.contains(&(account, crate::mail_model::canon_folder(&folder))) {
-                listed.insert(with.clone());
+                if lists {
+                    listed.insert(with.clone());
+                }
                 if role_of(&all, account, &folder) != "sent" {
                     placed.insert(id, (account.to_string(), folder));
                 }
@@ -273,6 +330,7 @@ fn people_mail(
     }
     if !unlisted {
         mail.retain(|_, with| listed.contains(with));
+        placed.retain(|id, _| mail.contains_key(id));
     }
     let known = super::list_contacts(conn, "", "", u32::MAX, super::ContactSort::Frequent, false)?
         .into_iter()
@@ -301,8 +359,8 @@ pub struct PeopleFilter {
     pub keep: Option<(String, Option<String>)>,
 }
 
-/// The people the user exchanges mail with, of whom `folders` hold some: the
-/// `limit` with the newest mail.
+/// The people the user exchanges one-to-one mail with, of whom `folders` hold
+/// some: the `limit` with the newest mail.
 pub fn people(
     conn: &Connection,
     folders: &[(String, String)],
@@ -534,6 +592,7 @@ pub fn person_mail_page(
     let all = account_folders(conn)?;
     let own = serde_json::to_string(&own_addresses(conn)?)?;
     let key = addr.trim().to_lowercase();
+    let stranger = !written_to(conn, "", &all)?.contains(&key);
     let mut ids: Vec<i64> = Vec::new();
     for account in accounts_of(folders) {
         // As they are stored: SQLite folds only ASCII.
@@ -566,9 +625,12 @@ pub fn person_mail_page(
             ],
             |row| row.get(0),
         )?;
-        for id in rows {
-            ids.push(id?);
+        let mut found = rows.collect::<rusqlite::Result<Vec<i64>>>()?;
+        if stranger {
+            let bulk = bulk_among(conn, account, &found)?;
+            found.retain(|id| !bulk.contains(id));
         }
+        ids.extend(found);
     }
     let mut mail: Vec<PersonMail> = load(conn, &ids, |_| ())?
         .into_iter()

@@ -70,7 +70,7 @@ fn uids(page: &[PersonMail]) -> Vec<u32> {
 }
 
 #[test]
-fn people_are_those_written_to_in_one_to_one_mail() {
+fn people_are_those_of_one_to_one_mail() {
     let conn = people_conn();
     put(
         &conn,
@@ -78,7 +78,7 @@ fn people_are_those_written_to_in_one_to_one_mail() {
         "INBOX",
         &[
             mail(1, ALICE, ME, 10),
-            // Never written to.
+            // Never written to, and synced before mailing lists were told.
             mail(2, "news@example.net", ME, 20),
             // Group mail is not Bob's, though he was written to in it.
             mail(3, "bob@example.net", &format!("{ME} {ALICE}"), 30),
@@ -490,4 +490,49 @@ fn moving_a_person_takes_their_mail_in_the_picked_folders() {
     delete_messages_by_uid(&conn, "acct", "INBOX", &[2]).unwrap();
     put(&conn, "acct", "INBOX", &[mail(7, ALICE, ME, 60)]);
     assert_eq!((placed(false), key() == seen), (vec![3], false));
+}
+
+#[test]
+fn someone_who_writes_first_is_listed_but_no_newsletter_is() {
+    let conn = people_conn();
+    let sent = |uid, from: &str, list| MessageHeader {
+        mailing_list: Some(list),
+        ..mail(uid, from, ME, i64::from(uid))
+    };
+    let dana = "dana@example.net";
+    put(
+        &conn,
+        "acct",
+        "INBOX",
+        &[
+            sent(1, dana, false),
+            // Bulk mail of hers is no part of the conversation.
+            sent(2, dana, true),
+            sent(3, "news@example.net", true),
+            sent(4, "no-reply@example.net", false),
+            sent(5, ALICE, true),
+        ],
+    );
+    let inbox = picked(&[("acct", "INBOX")]);
+    let list = || listing(&conn, &inbox, "", 10, false).unwrap();
+    let conversation = |addr| uids(&person_mail_page(&conn, &inbox, addr, None, 10).unwrap().0);
+    let found = list();
+    assert_eq!(addrs(&found), [dana]);
+    assert_eq!(
+        (found.people[0].unread, found.people[0].placed, found.unread),
+        (1, 1, 1)
+    );
+    assert_eq!(conversation(dana), [1]);
+    let unread = people_unread(&conn, &inbox, false, &UnreadOnly::default()).unwrap();
+    assert_eq!(unread.into_values().collect::<Vec<_>>(), [[1]]);
+
+    // Once written to, someone's mail all counts, list or not.
+    put(
+        &conn,
+        "acct",
+        "Sent",
+        &[mail(20, ME, ALICE, 20), mail(21, ME, dana, 21)],
+    );
+    assert_eq!(addrs(&list()), [dana, ALICE]);
+    assert_eq!(conversation(dana), [1, 2, 21]);
 }

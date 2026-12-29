@@ -57,6 +57,9 @@ pub fn upsert_messages(
         if m.encrypted {
             extra.insert("encrypted".to_string(), json!(true));
         }
+        if let Some(mailing_list) = m.mailing_list {
+            extra.insert("mailing_list".to_string(), json!(mailing_list));
+        }
         let extra_json = Value::Object(extra).to_string();
         let mut thread_key = resolve_message_thread_key(&tx, account, &m.thread_key)?;
         let parent_id = m.in_reply_to.trim().to_lowercase();

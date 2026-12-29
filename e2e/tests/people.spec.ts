@@ -30,9 +30,16 @@ test('a smart folder grouped by person shows the mail with each as one conversat
     sent = folders.find((folder) => folder.role === 'sent')?.id ?? ''
     expect(sent).not.toBe('')
   }).toPass({ timeout: 20_000 })
+  // Not the inbox: everyone in it is listed, and marked read, and other tests
+  // have mail there.
+  const created = await invoke<{ folders: { id: string }[] }>(page, 'mail.folderCreate', {
+    account_id: ALICE,
+    name: 'Garden club',
+  })
+  const club = created.folders[0].id
   await withImap(imapPort, ALICE, async (imap) => {
     await imap.append(
-      'INBOX',
+      club,
       message({ ...incoming, subject: 'Sunflower seeds', text: 'Shall I keep some?', messageId: seeds, date: at(50) }),
       ['\\Seen'],
     )
@@ -41,21 +48,39 @@ test('a smart folder grouped by person shows the mail with each as one conversat
       message({ ...outgoing, subject: 'Re: Sunflower seeds', text: 'Yes please!', replyTo: [seeds], date: at(49) }),
       ['\\Seen'],
     )
-    await imap.append('INBOX', message({ ...incoming, subject: 'Sunday walk', text: 'By the lake?', date: at(2) }))
+    await imap.append(club, message({ ...incoming, subject: 'Sunday walk', text: 'By the lake?', date: at(2) }))
     await imap.append(
-      'INBOX',
+      club,
       message({ ...incoming, to: `${ALICE}, noor@example.net`, subject: 'Club dinner', text: 'Everyone is invited.' }),
     )
-    await imap.append('INBOX', message({ from: 'Offers <offers@example.net>', subject: 'Spring sale', text: 'Buy now' }))
+    await imap.append(
+      club,
+      message({
+        from: 'Offers <offers@example.net>',
+        subject: 'Spring sale',
+        text: 'Buy now',
+        headers: ['List-Unsubscribe: <https://example.net/out>'],
+      }),
+    )
+    // Someone she never wrote to, writing to her.
+    for (const [subject, hours] of [
+      ['Greenhouse visit', 30],
+      ['Greenhouse keys', 29],
+    ] as const)
+      await imap.append(
+        club,
+        message({ from: 'Dana Frost <dana@example.net>', subject, text: 'May I come by?', date: at(hours) }),
+      )
   })
-  for (const folder of ['INBOX', sent]) await invoke(page, 'mail.sync', { account_id: ALICE, folder })
+  for (const folder of [club, sent]) await invoke(page, 'mail.sync', { account_id: ALICE, folder })
+  await page.reload()
 
   await page.getByTitle('More', { exact: true }).click()
   await page.getByText('Add smart folder', { exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Add smart folder' })
   await dialog.getByLabel('Name', { exact: true }).fill('People')
   await dialog.getByText('Group by person', { exact: true }).click()
-  await dialog.getByText('Inbox', { exact: true }).first().click()
+  await dialog.getByText('Garden club', { exact: true }).click()
   await page.screenshot({ path: test.info().outputPath('dialog.png') })
   await dialog.getByRole('button', { name: 'Done' }).click()
 
@@ -63,7 +88,8 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   const row = page.locator('button:not([data-thread-row])', { hasText: 'Maya Field' })
   await expect(row).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Select a person')).toBeVisible()
-  // Nobody she hasn't written to.
+  const stranger = page.locator('button:not([data-thread-row])', { hasText: 'Dana Frost' })
+  await expect(stranger).toBeVisible()
   await expect(page.getByText('Offers')).toHaveCount(0)
 
   await row.click()
@@ -77,27 +103,52 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   await page.screenshot({ path: test.info().outputPath('timeline.png') })
 
   // Reading here marks nothing read.
-  const { people } = await invoke<{ people: { unread: number }[] }>(page, 'mail.people', {
-    account_id: await viewAccount(page),
-  })
-  expect(people.map((person) => person.unread)).toEqual([1])
+  type People = { people: { addr: string; unread: number }[]; unread: number }
+  const listed = async () => invoke<People>(page, 'mail.people', { account_id: await viewAccount(page) })
+  const unread = async (addr = maya) => (await listed()).people.find((person) => person.addr === addr)?.unread
+  expect(await unread()).toBe(1)
+  expect(await unread('dana@example.net')).toBe(2)
+  // A newsletter is nobody's.
+  expect(await unread('offers@example.net')).toBeUndefined()
 
   // Its menus: of a message, and of a person.
-  const unread = async () => {
-    const read = await invoke<{ unread: number }>(page, 'mail.people', { account_id: await viewAccount(page) })
-    return read.unread
-  }
   await pane.getByText('By the lake?').click({ button: 'right' })
   await page.screenshot({ path: test.info().outputPath('message-menu.png') })
   await page.getByText('Mark as read', { exact: true }).click()
-  await expect.poll(unread, { timeout: 20_000 }).toBe(0)
+  await expect.poll(() => unread(), { timeout: 20_000 }).toBe(0)
   await pane.getByText('By the lake?').click({ button: 'right' })
   await page.getByText('Mark as unread', { exact: true }).click()
-  await expect.poll(unread, { timeout: 20_000 }).toBe(1)
+  await expect.poll(() => unread(), { timeout: 20_000 }).toBe(1)
   await row.click({ button: 'right' })
   await expect(page.getByText('Mark as read', { exact: true })).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('person-menu.png') })
   await page.keyboard.press('Escape')
+
+  // Archiving, reporting and trashing someone's mail, and undoing it.
+  const inClub = (subject: string) =>
+    withImap(imapPort, ALICE, async (imap) => (await imap.search(club, `SUBJECT "${subject}"`)).length)
+  const act = async (action: string) => {
+    await stranger.click({ button: 'right' })
+    await page.getByText(action, { exact: true }).click()
+  }
+  for (const [action, asks] of [
+    ['Archive', false],
+    ['Mark as spam', true],
+    ['Move to Trash', true],
+  ] as const) {
+    await act(action)
+    if (asks) {
+      await expect(page.getByText(/Messages: 2\./)).toBeVisible()
+      if (action === 'Move to Trash') await page.screenshot({ path: test.info().outputPath('move-confirm.png') })
+      await page.getByRole('button', { name: action, exact: true }).click()
+    }
+    await expect(stranger).toHaveCount(0)
+    await expect.poll(() => inClub('Greenhouse'), { timeout: 20_000 }).toBe(0)
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(stranger).toBeVisible({ timeout: 20_000 })
+    await expect.poll(() => inClub('Greenhouse'), { timeout: 20_000 }).toBe(2)
+  }
+  await expect(row).toBeVisible()
 
   const menu = page.getByTitle('Thread actions', { exact: true })
   await menu.click()
@@ -109,9 +160,9 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   }).toPass({ timeout: 20_000 })
   // What isn't counted here is still unread on the server.
   await withImap(imapPort, ALICE, async (imap) => {
-    expect(await imap.search('INBOX', 'UNSEEN SUBJECT "Club dinner"')).toHaveLength(1)
-    expect(await imap.search('INBOX', 'UNSEEN SUBJECT "Spring sale"')).toHaveLength(1)
-    expect(await imap.search('INBOX', 'UNSEEN SUBJECT "Sunday walk"')).toHaveLength(0)
+    expect(await imap.search(club, 'UNSEEN SUBJECT "Club dinner"')).toHaveLength(1)
+    expect(await imap.search(club, 'UNSEEN SUBJECT "Spring sale"')).toHaveLength(1)
+    expect(await imap.search(club, 'UNSEEN SUBJECT "Sunday walk"')).toHaveLength(0)
   })
   // Whom the pane shows stays in the list of those with unread mail.
   await menu.click()

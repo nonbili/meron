@@ -29,8 +29,8 @@ pub struct CustomView {
     /// A saved search: the view lists only its folders' mail that matches.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub query: String,
-    /// `person`: the view lists the people written to, each with all the mail
-    /// exchanged with them, rather than threads. `personAccount` lists them once
+    /// `person`: the view lists the people of one-to-one mail, each with all
+    /// of it exchanged with them, rather than threads. `personAccount` lists them once
     /// for each account, with the mail in it. Empty lists threads. Any other
     /// value is a newer version's, kept so an edit by the core doesn't drop it.
     #[serde(default, rename = "groupBy", skip_serializing_if = "String::is_empty")]

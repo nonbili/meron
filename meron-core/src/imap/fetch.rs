@@ -73,6 +73,7 @@ pub async fn fetch_recent(session: &mut Session, folder: &str, limit: u32) -> Re
         out.push(MessageHeader {
             uid,
             encrypted: ef.encrypted,
+            mailing_list: ef.mailing_list,
             subject: ef.subject,
             from_name: ef.from_name,
             from_addr: ef.from_addr,
@@ -183,6 +184,7 @@ pub async fn fetch_by_message_ids(
                 header: MessageHeader {
                     uid,
                     encrypted: ef.encrypted,
+                    mailing_list: ef.mailing_list,
                     folder: folder.to_string(),
                     subject: ef.subject,
                     from_name: ef.from_name,
@@ -288,6 +290,7 @@ async fn fetch_headers_by_uid_with(
             out.push(MessageHeader {
                 uid,
                 encrypted: ef.encrypted,
+                mailing_list: ef.mailing_list,
                 subject: ef.subject,
                 from_name: ef.from_name,
                 from_addr: ef.from_addr,
@@ -328,6 +331,7 @@ pub fn header_from_raw(raw: &[u8], uid: u32, seen: bool, starred: bool) -> Messa
     MessageHeader {
         uid,
         encrypted: ef.encrypted,
+        mailing_list: ef.mailing_list,
         subject: ef.subject,
         from_name: ef.from_name,
         from_addr: ef.from_addr,
@@ -527,6 +531,8 @@ pub(super) struct HeaderFields {
     pub(super) cc: Vec<Recipient>,
     /// `Content-Type: multipart/encrypted` (PGP/MIME).
     pub(super) encrypted: bool,
+    /// See [`parse::from_mailing_list`]; `None` when there is no header.
+    pub(super) mailing_list: Option<bool>,
 }
 
 /// Everything the message list needs, parsed from `RFC822.HEADER`.
@@ -579,6 +585,7 @@ pub(super) fn header_fields(header: &[u8]) -> HeaderFields {
             .unwrap_or_default(),
         to: header_addrs(headers, "To"),
         cc: header_addrs(headers, "Cc"),
+        mailing_list: Some(parse::from_mailing_list(headers)),
         encrypted: headers
             .get_first_value("Content-Type")
             .is_some_and(|value| {

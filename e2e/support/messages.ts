@@ -19,6 +19,8 @@ interface MessageOptions {
   date?: Date
   html?: string
   text?: string
+  /** More header lines. */
+  headers?: string[]
 }
 
 export function newMessageId() {
@@ -35,6 +37,7 @@ export function message({
   date = new Date(),
   html,
   text,
+  headers: extra = [],
 }: MessageOptions) {
   const headers = [
     `From: ${from}`,
@@ -43,6 +46,7 @@ export function message({
     `Message-ID: ${messageId}`,
     `Date: ${date.toUTCString()}`,
     ...(replyTo.length > 0 ? [`In-Reply-To: ${replyTo.at(-1)}`, `References: ${replyTo.join(' ')}`] : []),
+    ...extra,
     'MIME-Version: 1.0',
     `Content-Type: text/${html === undefined ? 'plain' : 'html'}; charset=utf-8`,
   ]

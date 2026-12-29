@@ -100,8 +100,9 @@ fn ensure_lists_people(db: &rusqlite::Connection, account_id: &str) -> anyhow::R
 }
 
 /// Mark read the mail [`people`] counts as unread, or that of one person or one
-/// message of it, and no other in the smart folder: `{ ok, updated, failures }` with the folders' counts, an account
-/// that failed listed in `failures` while the rest go on.
+/// message of it, and no other in the smart folder: `{ ok, updated, failures }`
+/// with the folders' counts, an account that failed listed in `failures` while
+/// the rest go on.
 pub(super) async fn mark_people_read(
     engine: &Arc<Engine>,
     p: MailMarkPeopleReadParams,
