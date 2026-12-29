@@ -34,7 +34,7 @@ use crate::store::{
 #[cfg(feature = "schema")]
 use crate::tasks::{TaskLists, TaskPage};
 #[cfg(feature = "schema")]
-use crate::thread_read::ThreadPage;
+use crate::thread_read::PersonPage;
 #[cfg(feature = "schema")]
 use crate::tls::CertificateProbe;
 
@@ -229,7 +229,7 @@ manifest! {
     "mail.suggestContacts" => Allowed, MailSuggestContactsParams -> ContactList;
     "mail.contactThreads" => Allowed, MailContactThreadsParams -> _;
     "mail.people" => Allowed, MailPeopleParams -> PeopleList;
-    "mail.personMessages" => Allowed, MailPersonMessagesParams -> ThreadPage;
+    "mail.personMessages" => Allowed, MailPersonMessagesParams -> PersonPage;
     "contacts.noteGet" => Allowed, ContactsNoteGetParams -> _;
     "contacts.noteSet" => Allowed, ContactsNoteSetParams -> _;
     // The calendar and invitations in mail.

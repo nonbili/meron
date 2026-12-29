@@ -7,6 +7,9 @@
         "addr": "Linus@example.net"
       },
       "result": {
+        "accounts": [
+          "grace@example.org"
+        ],
         "messages": [
           {
             "account_id": "grace@example.org",
@@ -107,6 +110,9 @@
         "limit": 1
       },
       "result": {
+        "accounts": [
+          "grace@example.org"
+        ],
         "messages": [
           {
             "account_id": "grace@example.org",

@@ -299,14 +299,15 @@ pub fn people(
 }
 
 /// The newest `limit` messages exchanged with `addr` in the accounts of
-/// `folders`, oldest first, before `cursor`; and the cursor of the page before.
+/// `folders`, oldest first, before `cursor`; the cursor of the page before; and
+/// the accounts the whole conversation has mail in, on this page or not.
 pub fn person_mail_page(
     conn: &Connection,
     folders: &[(String, String)],
     addr: &str,
     cursor: Option<&str>,
     limit: usize,
-) -> Result<(Vec<PersonMail>, Option<String>)> {
+) -> Result<(Vec<PersonMail>, Option<String>, Vec<String>)> {
     let all = account_folders(conn)?;
     let own = serde_json::to_string(&own_addresses(conn)?)?;
     let key = addr.trim().to_lowercase();
@@ -351,6 +352,11 @@ pub fn person_mail_page(
         .map(|(_, mail)| mail)
         .collect();
     mail.sort_by(|a, b| a.position().cmp(&b.position()));
+    let accounts = accounts_of(folders)
+        .into_iter()
+        .filter(|account| mail.iter().any(|mail| mail.account == *account))
+        .map(str::to_string)
+        .collect();
     if let Some(cursor) = cursor.filter(|cursor| !cursor.is_empty()) {
         let (date, account, folder, uid): (i64, String, String, u32) =
             serde_json::from_str(cursor)?;
@@ -362,5 +368,5 @@ pub fn person_mail_page(
         Some(first) if start > 0 => Some(serde_json::to_string(&first.position())?),
         _ => None,
     };
-    Ok((page, next))
+    Ok((page, next, accounts))
 }

@@ -8,7 +8,8 @@ import { loadOlderPersonMessages, loadPersonMessages, person$ } from '../../stat
 import { settings$ } from '../../states/settings'
 import { thread$ } from '../../states/thread'
 import { ui$ } from '../../states/ui'
-import type { Message } from '../../types'
+import type { Account, Message } from '../../types'
+import { AccountAvatar } from '../avatar/AccountAvatar'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -50,7 +51,7 @@ export function PersonPane() {
 
 function OpenPerson({ person }: { person: { addr: string; name: string } }) {
   const { t } = useTranslation()
-  const { messages, cursor, loading, loadingMore, error } = useValue(person$)
+  const { messages, accounts: mailAccounts, cursor, loading, loadingMore, error } = useValue(person$)
   const accounts = useValue(accounts$)
   const revealedRemote = useValue(thread$.revealedRemote)
   const allowedSenders = useValue(settings$.remoteImageSenders)
@@ -142,6 +143,9 @@ function OpenPerson({ person }: { person: { addr: string; name: string } }) {
                 message={message}
                 previous={messages[index - 1]}
                 galleryOffset={offsets.get(message.id) ?? 0}
+                account={
+                  mailAccounts.length > 1 ? accounts.find((account) => account.id === message.account_id) : undefined
+                }
               />
             ))}
           </div>
@@ -170,15 +174,19 @@ function TimelineMessage({
   message,
   previous,
   galleryOffset,
+  account,
 }: {
   message: Message
   previous: Message | undefined
   galleryOffset: number
+  /** The message's account, where the conversation has mail in several. */
+  account?: Account
 }) {
   const { t } = useTranslation()
   const day = formatDateDivider(message.date)
   const newDay = !previous || formatDateDivider(previous.date) !== day
   const subject = message.subject || t('threads.noSubject')
+  const accountName = account && (account.display_name || account.email)
   return (
     <div data-message-id={message.id} className="stack-y-4">
       {newDay && (
@@ -190,11 +198,20 @@ function TimelineMessage({
         <div className={`flex ${message.outgoing ? 'justify-end' : 'justify-start'}`}>
           <button
             type="button"
-            title={`${subject}\n${t('people.openThread')}`}
+            title={[subject, accountName, t('people.openThread')].filter(Boolean).join('\n')}
             onClick={() => openThreadTab(message)}
             className="flex max-w-[70%] cursor-pointer items-center gap-1.5 rounded-full border border-border/40 bg-header px-2.5 py-1 text-[0.6875rem] font-medium text-secondary transition-colors hover:bg-hover hover:text-primary"
           >
-            <MessagesSquare size={12} className="shrink-0" aria-hidden="true" />
+            {account ? (
+              <AccountAvatar
+                accountId={account.id}
+                name={account.display_name || account.email}
+                src={account.avatar_url}
+                size={16}
+              />
+            ) : (
+              <MessagesSquare size={12} className="shrink-0" aria-hidden="true" />
+            )}
             <span className="truncate">{subject}</span>
           </button>
         </div>

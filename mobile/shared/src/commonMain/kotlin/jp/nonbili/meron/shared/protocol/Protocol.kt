@@ -2743,6 +2743,20 @@ data class Person(
     val addr: String = "",
 )
 
+/** A page of the mail exchanged with one person, oldest message first. */
+@Serializable
+data class PersonPage(
+    val messages: List<ThreadMessage> = emptyList(),
+    /** The accounts the whole conversation has mail in, on this page or not. */
+    val accounts: List<String> = emptyList(),
+    /**
+     * Pass back as `before_cursor` for the page of older messages; absent on
+     * the oldest page.
+     */
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
+)
+
 /** `tasks.restore` and `calendar.restore`: undo a delete. */
 @Serializable
 data class RestoreParams(

@@ -59,7 +59,8 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   await page.screenshot({ path: test.info().outputPath('dialog.png') })
   await dialog.getByRole('button', { name: 'Done' }).click()
 
-  const row = page.getByRole('button', { name: /Maya Field/ })
+  // Not the inbox's rows, which are there until the smart folder is.
+  const row = page.locator('button:not([data-thread-row])', { hasText: 'Maya Field' })
   await expect(row).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Select a person')).toBeVisible()
   // Nobody she hasn't written to.

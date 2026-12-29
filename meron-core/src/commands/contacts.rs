@@ -85,7 +85,7 @@ pub(super) async fn person_messages(
 ) -> anyhow::Result<Value> {
     anyhow::ensure!(!p.addr.trim().is_empty(), "addr is required");
     let limit = p.limit.unwrap_or(20).clamp(1, 200) as usize;
-    let (mail, next_cursor) = run_db(&engine.db, "mail.personMessages", move |db| {
+    let (mail, next_cursor, accounts) = run_db(&engine.db, "mail.personMessages", move |db| {
         let folders = view_folders(db, &p.account_id)?;
         store::person_mail_page(db, &folders, &p.addr, p.before_cursor.as_deref(), limit)
     })
@@ -95,11 +95,11 @@ pub(super) async fn person_messages(
             host.thread_bodies_fetched(account)
         })
         .await?;
-    Ok(thread_read::ThreadPage {
+    Ok(serde_json::to_value(thread_read::PersonPage {
         messages,
+        accounts,
         next_cursor,
-    }
-    .to_json())
+    })?)
 }
 
 /// Read or write contact notes: settings, but only those under

@@ -1962,6 +1962,16 @@ type Person struct {
 	Addr string `json:"addr"`
 }
 
+// A page of the mail exchanged with one person, oldest message first.
+type PersonPage struct {
+	Messages []ThreadMessage `json:"messages"`
+	// The accounts the whole conversation has mail in, on this page or not.
+	Accounts []string `json:"accounts"`
+	// Pass back as `before_cursor` for the page of older messages; absent on
+	// the oldest page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
 // `tasks.restore` and `calendar.restore`: undo a delete.
 type RestoreParams struct {
 	// The `restore` the delete answered, as it was.

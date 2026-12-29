@@ -101,6 +101,7 @@ import type {
   MailThreadReadParams,
   NoParams,
   PeopleList,
+  PersonPage,
   RestoreParams,
   RssAddFeedParams,
   RssFeedParams,
@@ -139,7 +140,6 @@ import type {
   TasksReorderParams,
   TasksSetDoneParams,
   TasksUpdateParams,
-  ThreadPage,
 } from './protocol'
 
 /** The commands the core answers itself (meron-core/src/commands/manifest.rs). */
@@ -547,7 +547,7 @@ export type CoreCommandResults = {
   'tasks.forThread': TaskPage
   'mail.suggestContacts': ContactList
   'mail.people': PeopleList
-  'mail.personMessages': ThreadPage
+  'mail.personMessages': PersonPage
   'calendar.events': CalendarItems
   'search.parse': SearchFields
   'search.build': BuiltSearch

@@ -2232,6 +2232,18 @@ export type Person = {
   addr: string
 }
 
+/** A page of the mail exchanged with one person, oldest message first. */
+export type PersonPage = {
+  messages: ThreadMessage[]
+  /** The accounts the whole conversation has mail in, on this page or not. */
+  accounts: string[]
+  /**
+   * Pass back as `before_cursor` for the page of older messages; absent on
+   * the oldest page.
+   */
+  next_cursor?: string
+}
+
 /** `tasks.restore` and `calendar.restore`: undo a delete. */
 export type RestoreParams = {
   /** The `restore` the delete answered, as it was. */

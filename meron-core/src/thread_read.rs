@@ -1105,6 +1105,19 @@ pub struct ThreadPage {
     pub next_cursor: Option<String>,
 }
 
+/// A page of the mail exchanged with one person, oldest message first.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PersonPage {
+    pub messages: Vec<ThreadMessage>,
+    /// The accounts the whole conversation has mail in, on this page or not.
+    pub accounts: Vec<String>,
+    /// Pass back as `before_cursor` for the page of older messages; absent on
+    /// the oldest page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
 impl ThreadPage {
     pub fn to_json(&self) -> Value {
         serde_json::to_value(self).unwrap_or_else(|_| json!({ "messages": [] }))

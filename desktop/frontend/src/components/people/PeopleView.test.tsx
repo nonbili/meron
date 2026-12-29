@@ -53,8 +53,12 @@ beforeEach(() => {
       return { people: [person('Grace', 300, 2), person('Linus', 200)], unread: 2, more: false }
     if (command === 'mail.personMessages')
       return params.before_cursor
-        ? { messages: [mail(1, 'seeds')] }
-        : { messages: [mail(2, 'seeds'), mail(3, 'seeds', true), mail(4, 'hike')], next_cursor: 'older' }
+        ? { accounts: ['acc-1'], messages: [mail(1, 'seeds')] }
+        : {
+            accounts: ['acc-1'],
+            messages: [mail(2, 'seeds'), mail(3, 'seeds', true), mail(4, 'hike')],
+            next_cursor: 'older',
+          }
     return { messages: [], threads: [] }
   }
   ;(window as any).go = {
@@ -132,6 +136,24 @@ it('shows the mail with a person as one conversation, unread as it was', async (
   expect(personPaneShown()).toBe(false)
 })
 
+it('marks threads with their account where the conversation has mail in several', async () => {
+  accounts$.set([
+    { id: 'acc-1', email: 'ada@example.com', display_name: 'Home', provider: 'imap' } as Account,
+    { id: 'acc-2', email: 'ada@example.org', display_name: 'Studio', provider: 'imap' } as Account,
+  ])
+  const chips = () =>
+    [...document.querySelectorAll('button[title*="Open this thread"]')].map((chip) => chip.getAttribute('title'))
+  // The other account's mail is on an older page, and yet told of.
+  answer = () => ({ messages: [mail(4, 'hike')], accounts: ['acc-1', 'acc-2'] })
+  person$.assign({ account, open: { addr: 'grace@example.com', name: 'Grace' } })
+  render(<PersonPane />)
+  await act(async () => void (await loadPersonMessages()))
+  expect(chips()).toEqual(['About hike\nHome\nOpen this thread'])
+  answer = () => ({ messages: [mail(4, 'hike')], accounts: ['acc-1'] })
+  await act(async () => void (await loadPersonMessages()))
+  expect(chips()).toEqual(['About hike\nOpen this thread'])
+})
+
 it('keeps older messages when the newest are read again', async () => {
   person$.assign({
     account,
@@ -139,7 +161,7 @@ it('keeps older messages when the newest are read again', async () => {
     messages: [mail(1, 'seeds'), mail(2, 'seeds')],
     cursor: 'oldest',
   })
-  answer = () => ({ messages: [mail(2, 'seeds'), mail(5, 'hike')], next_cursor: 'older' })
+  answer = () => ({ accounts: ['acc-1'], messages: [mail(2, 'seeds'), mail(5, 'hike')], next_cursor: 'older' })
   await loadPersonMessages()
   expect(person$.messages.peek().map((message) => message.body)).toEqual(['Body 1', 'Body 2', 'Body 5'])
   expect(person$.cursor.peek()).toBe('oldest')
@@ -153,7 +175,7 @@ it('keeps an older message of the same second as the first one read again', asyn
     messages: [mail(-9, 'seeds'), same(1), same(2)],
     cursor: 'oldest',
   })
-  answer = () => ({ messages: [same(2), mail(5, 'hike')], next_cursor: 'older' })
+  answer = () => ({ accounts: ['acc-1'], messages: [same(2), mail(5, 'hike')], next_cursor: 'older' })
   await loadPersonMessages()
   expect(person$.messages.peek().map((message) => message.body)).toEqual(['Body -9', 'Body 1', 'Body 2', 'Body 5'])
 })
@@ -175,7 +197,7 @@ it('ignores what comes for a person no longer open', async () => {
   person$.assign({ account, open: { addr: 'grace@example.com', name: 'Grace' } })
   const loading = loadPersonMessages()
   closePerson()
-  finish({ messages: [mail(1, 'seeds')] })
+  finish({ accounts: ['acc-1'], messages: [mail(1, 'seeds')] })
   await loading
   expect(person$.messages.peek()).toEqual([])
 })

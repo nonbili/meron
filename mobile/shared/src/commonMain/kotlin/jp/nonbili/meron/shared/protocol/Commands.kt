@@ -242,7 +242,7 @@ object CoreCommands {
     val mailPeople =
         CoreCommand("mail.people", remote = true, MailPeopleParams.serializer(), PeopleList.serializer())
     val mailPersonMessages =
-        CoreCommand("mail.personMessages", remote = true, MailPersonMessagesParams.serializer(), ThreadPage.serializer())
+        CoreCommand("mail.personMessages", remote = true, MailPersonMessagesParams.serializer(), PersonPage.serializer())
     val contactsNoteGet =
         CoreCommand("contacts.noteGet", remote = true, ContactsNoteGetParams.serializer(), JsonElement.serializer())
     val contactsNoteSet =

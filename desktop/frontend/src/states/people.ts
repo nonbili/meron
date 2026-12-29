@@ -17,7 +17,7 @@ const PEOPLE_MAX = 2000
 const MESSAGES_MAX = 200
 const MESSAGES_PAGE = 20
 
-type MessagePage = { messages: Message[]; next_cursor?: string }
+type MessagePage = { messages: Message[]; accounts: string[]; next_cursor?: string }
 
 export const people$ = observable({
   /** The smart folder and search `list` is of. */
@@ -32,6 +32,8 @@ export const people$ = observable({
 
 const NO_MESSAGES = {
   messages: [] as Message[],
+  /** The accounts the conversation has mail in, loaded or not. */
+  accounts: [] as string[],
   cursor: '',
   loading: false,
   loadingMore: false,
@@ -217,6 +219,7 @@ export async function loadPersonMessages() {
     person$.assign({
       messages: [...older, ...page.messages],
       cursor: older.length ? person$.cursor.peek() : (page.next_cursor ?? ''),
+      accounts: page.accounts,
       error: false,
     })
   } catch (error) {
@@ -241,6 +244,7 @@ export async function loadOlderPersonMessages() {
     person$.assign({
       messages: [...page.messages.filter((message) => !known.has(message.id)), ...shown],
       cursor: page.next_cursor ?? '',
+      accounts: page.accounts,
       error: false,
     })
   } catch (error) {

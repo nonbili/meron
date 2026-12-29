@@ -94,7 +94,7 @@ fn people_are_those_written_to_in_one_to_one_mail() {
         (40, "Subject 4", true, 1)
     );
     // The conversation has the reply in Sent, and no group mail.
-    let (page, next) = person_mail_page(&conn, &inbox, "ALICE@example.net", None, 10).unwrap();
+    let (page, next, _) = person_mail_page(&conn, &inbox, "ALICE@example.net", None, 10).unwrap();
     assert_eq!((uids(&page), next), (vec![1, 4], None));
 
     let both = picked(&[("acct", "INBOX"), ("acct", "Sent")]);
@@ -128,15 +128,21 @@ fn a_conversation_spans_accounts_without_copies_junk_trash_or_drafts() {
     );
 
     let folders = picked(&[("acct", "INBOX"), ("other", "INBOX")]);
-    let (page, _) = person_mail_page(&conn, &folders, ALICE, None, 10).unwrap();
+    let (page, _, _) = person_mail_page(&conn, &folders, ALICE, None, 10).unwrap();
     assert_eq!(page.len(), 3);
     // The unread copy stands for the read one.
     assert!(uids(&page).contains(&71) && uids(&page).contains(&5));
     assert_eq!(people(&conn, &folders, "", 10).unwrap().people[0].unread, 1);
+    // Both accounts are told of, whichever a page has mail of.
+    let (page, _, accounts) = person_mail_page(&conn, &folders, ALICE, None, 1).unwrap();
+    assert_eq!(
+        (uids(&page), accounts),
+        (vec![5], vec!["acct".into(), "other".into()])
+    );
     // An account the smart folder has no folder of stays out.
     let one = picked(&[("acct", "INBOX")]);
-    let (page, _) = person_mail_page(&conn, &one, ALICE, None, 10).unwrap();
-    assert_eq!(page.len(), 2);
+    let (page, _, accounts) = person_mail_page(&conn, &one, ALICE, None, 10).unwrap();
+    assert_eq!((page.len(), accounts), (2, vec!["acct".to_string()]));
 }
 
 #[test]
@@ -161,7 +167,7 @@ fn alike_messages_to_two_people_are_no_copies() {
     let mut found = addrs(&list);
     found.sort();
     assert_eq!(found, [ALICE, bob, "carol@example.net"]);
-    let (page, _) = person_mail_page(&conn, &folders, bob, None, 10).unwrap();
+    let (page, _, _) = person_mail_page(&conn, &folders, bob, None, 10).unwrap();
     assert_eq!(page.len(), 1);
 }
 
@@ -174,7 +180,7 @@ fn a_conversation_pages_back_past_mail_of_one_moment() {
     let mut pages = Vec::new();
     let mut cursor: Option<String> = None;
     loop {
-        let (page, next) = person_mail_page(&conn, &inbox, ALICE, cursor.as_deref(), 2).unwrap();
+        let (page, next, _) = person_mail_page(&conn, &inbox, ALICE, cursor.as_deref(), 2).unwrap();
         pages.push(uids(&page));
         // One that arrives meanwhile is on no older page.
         put(&conn, "acct", "INBOX", &[mail(9, ALICE, ME, 90)]);
@@ -204,7 +210,7 @@ fn people_match_capitals_sqlite_does_not_fold() {
     let inbox = picked(&[("acct", "INBOX")]);
     let list = people(&conn, &inbox, "", 10).unwrap();
     assert_eq!(list.people.len(), 1);
-    let (page, _) = person_mail_page(&conn, &inbox, &list.people[0].addr, None, 10).unwrap();
+    let (page, _, _) = person_mail_page(&conn, &inbox, &list.people[0].addr, None, 10).unwrap();
     assert_eq!(uids(&page), [1, 2]);
 }
 
