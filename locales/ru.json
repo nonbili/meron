@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Эта переписка была перемещена или удалена.",
   "chat.saveFile": "Сохранить {filename}",
   "chat.savedAttachment": "Сохранён файл {filename}",
+  "chat.scrollToLatest": "Прокрутить к последнему сообщению",
   "chat.searchThread": "Поиск по переписке",
   "chat.sharedFiles": "Общие файлы",
   "chat.showDetails": "Показать сведения",

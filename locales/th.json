@@ -489,6 +489,7 @@
   "chat.threadUnavailable": "การสนทนานี้ถูกย้ายหรือลบแล้ว",
   "chat.saveFile": "บันทึก {filename}",
   "chat.savedAttachment": "บันทึก {filename} แล้ว",
+  "chat.scrollToLatest": "เลื่อนไปยังข้อความล่าสุด",
   "chat.searchThread": "ค้นหาในชุดข้อความ",
   "chat.sharedFiles": "ไฟล์ที่แชร์",
   "chat.showDetails": "แสดงรายละเอียด",

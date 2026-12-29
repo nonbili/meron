@@ -489,6 +489,7 @@
   "chat.threadUnavailable": "This conversation was moved or deleted.",
   "chat.saveFile": "Save {filename}",
   "chat.savedAttachment": "Saved {filename}",
+  "chat.scrollToLatest": "Scroll to the latest message",
   "chat.searchThread": "Search thread",
   "chat.sharedFiles": "Shared files",
   "chat.showDetails": "Show details",

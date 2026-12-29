@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Šī saruna ir pārvietota vai izdzēsta.",
   "chat.saveFile": "Saglabāt {filename}",
   "chat.savedAttachment": "Saglabāts {filename}",
+  "chat.scrollToLatest": "Ritināt līdz jaunākajai ziņai",
   "chat.searchThread": "Meklēt pavedienā",
   "chat.sharedFiles": "Koplietotie faili",
   "chat.showDetails": "Rādīt informāciju",

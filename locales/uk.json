@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Цю розмову було переміщено або видалено.",
   "chat.saveFile": "Зберегти {filename}",
   "chat.savedAttachment": "Збережено файл {filename}",
+  "chat.scrollToLatest": "Прокрутити до останнього повідомлення",
   "chat.searchThread": "Шукати в розмові",
   "chat.sharedFiles": "Спільні файли",
   "chat.showDetails": "Показати відомості",

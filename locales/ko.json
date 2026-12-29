@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "이 대화는 이동되거나 삭제되었습니다.",
   "chat.saveFile": "{filename} 저장",
   "chat.savedAttachment": "{filename}를 저장했습니다.",
+  "chat.scrollToLatest": "최신 메시지로 스크롤",
   "chat.searchThread": "스레드 검색",
   "chat.sharedFiles": "공유된 파일",
   "chat.showDetails": "세부 정보 표시",

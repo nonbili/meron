@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Ta rozmowa została przeniesiona lub usunięta.",
   "chat.saveFile": "Zapisz {filename}",
   "chat.savedAttachment": "Zapisano plik {filename}",
+  "chat.scrollToLatest": "Przewiń do najnowszej wiadomości",
   "chat.searchThread": "Przeszukaj wątek",
   "chat.sharedFiles": "Udostępnione pliki",
   "chat.showDetails": "Pokaż szczegóły",

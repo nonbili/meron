@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "此對話已被移動或刪除。",
   "chat.saveFile": "儲存 {filename}",
   "chat.savedAttachment": "已儲存 {filename}",
+  "chat.scrollToLatest": "捲動到最新訊息",
   "chat.searchThread": "搜尋對話串",
   "chat.sharedFiles": "共享文件",
   "chat.showDetails": "顯示詳細資訊",

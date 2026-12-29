@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Bu görüşme taşındı veya silindi.",
   "chat.saveFile": "{filename} dosyasını kaydet",
   "chat.savedAttachment": "{filename} kaydedildi",
+  "chat.scrollToLatest": "En son iletiye kaydır",
   "chat.searchThread": "İleti dizisinde ara",
   "chat.sharedFiles": "Paylaşılan dosyalar",
   "chat.showDetails": "Detayları göster",

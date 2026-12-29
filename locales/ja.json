@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "この会話は移動または削除されました。",
   "chat.saveFile": "{filename} を保存",
   "chat.savedAttachment": "保存済み {filename}",
+  "chat.scrollToLatest": "最新のメッセージまでスクロール",
   "chat.searchThread": "スレッドを検索",
   "chat.sharedFiles": "共有ファイル",
   "chat.showDetails": "詳細を表示",

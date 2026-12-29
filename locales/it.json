@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Questa conversazione è stata spostata o eliminata.",
   "chat.saveFile": "Salva {filename}",
   "chat.savedAttachment": "Salvato {filename}",
+  "chat.scrollToLatest": "Vai al messaggio più recente",
   "chat.searchThread": "Cerca thread",
   "chat.sharedFiles": "File condivisi",
   "chat.showDetails": "Mostra dettagli",

@@ -489,6 +489,7 @@
   "chat.threadUnavailable": "Ez a beszélgetés átkerült vagy törölve lett.",
   "chat.saveFile": "{filename} mentése",
   "chat.savedAttachment": "{filename} mentve",
+  "chat.scrollToLatest": "Ugrás a legújabb üzenethez",
   "chat.searchThread": "Keresés a szálban",
   "chat.sharedFiles": "Megosztott fájlok",
   "chat.showDetails": "Részletek megjelenítése",

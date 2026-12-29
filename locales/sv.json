@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Den här konversationen har flyttats eller tagits bort.",
   "chat.saveFile": "Spara {filename}",
   "chat.savedAttachment": "Sparad {filename}",
+  "chat.scrollToLatest": "Rulla till det senaste meddelandet",
   "chat.searchThread": "Sök i tråd",
   "chat.sharedFiles": "Delade filer",
   "chat.showDetails": "Visa detaljer",

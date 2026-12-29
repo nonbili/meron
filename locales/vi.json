@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Cuộc hội thoại này đã được di chuyển hoặc xóa.",
   "chat.saveFile": "Lưu {filename}",
   "chat.savedAttachment": "Đã lưu {filename}",
+  "chat.scrollToLatest": "Cuộn đến tin nhắn mới nhất",
   "chat.searchThread": "Tìm kiếm trong luồng",
   "chat.sharedFiles": "Tệp được chia sẻ",
   "chat.showDetails": "Hiển thị chi tiết",

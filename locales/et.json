@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "See vestlus on teisaldatud või kustutatud.",
   "chat.saveFile": "Salvesta {filename}",
   "chat.savedAttachment": "Salvestatud {filename}",
+  "chat.scrollToLatest": "Keri uusima sõnumi juurde",
   "chat.searchThread": "Otsi lõimest",
   "chat.sharedFiles": "Jagatud failid",
   "chat.showDetails": "Näita üksikasju",

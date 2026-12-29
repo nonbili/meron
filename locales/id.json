@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Percakapan ini telah dipindahkan atau dihapus.",
   "chat.saveFile": "Simpan {filename}",
   "chat.savedAttachment": "{filename} disimpan",
+  "chat.scrollToLatest": "Gulir ke pesan terbaru",
   "chat.searchThread": "Cari utas",
   "chat.sharedFiles": "File bersama",
   "chat.showDetails": "Tampilkan detail",

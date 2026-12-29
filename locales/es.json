@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Esta conversación se ha movido o eliminado.",
   "chat.saveFile": "Guardar {filename}",
   "chat.savedAttachment": "Guardado {filename}",
+  "chat.scrollToLatest": "Ir al mensaje más reciente",
   "chat.searchThread": "Buscar en el hilo",
   "chat.sharedFiles": "Archivos compartidos",
   "chat.showDetails": "Mostrar detalles",

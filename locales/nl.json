@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "Dit gesprek is verplaatst of verwijderd.",
   "chat.saveFile": "{filename} opslaan",
   "chat.savedAttachment": "{filename} opgeslagen",
+  "chat.scrollToLatest": "Naar het nieuwste bericht scrollen",
   "chat.searchThread": "Gesprek doorzoeken",
   "chat.sharedFiles": "Gedeelde bestanden",
   "chat.showDetails": "Details weergeven",

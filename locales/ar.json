@@ -497,6 +497,7 @@
   "chat.threadUnavailable": "تم نقل هذه المحادثة أو حذفها.",
   "chat.saveFile": "حفظ {filename}",
   "chat.savedAttachment": "تم الحفظ {filename}",
+  "chat.scrollToLatest": "التمرير إلى أحدث رسالة",
   "chat.searchThread": "البحث في سلسلة الرسائل",
   "chat.sharedFiles": "الملفات المشتركة",
   "chat.showDetails": "إظهار التفاصيل",
