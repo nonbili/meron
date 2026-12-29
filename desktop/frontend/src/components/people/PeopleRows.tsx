@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Loader2, Users } from 'lucide-react'
 import type { Chat, Correspondent } from '../../generated/protocol'
@@ -25,8 +26,17 @@ import { ChatRow } from '../chats/ChatsList'
 import { serviceName } from '../chats/labels'
 import { EmptyState } from '../empty-state/EmptyState'
 import { PersonAvatar } from './PersonAvatar'
+import { PersonMenu, type PersonMenuAt } from './PersonMenu'
 
-function PersonRow({ person, active }: { person: Correspondent; active: boolean }) {
+function PersonRow({
+  person,
+  active,
+  onMenu,
+}: {
+  person: Correspondent
+  active: boolean
+  onMenu: (at: PersonMenuAt) => void
+}) {
   const { t } = useTranslation()
   // As in lists of threads: a coloured account is a bar, any other its avatar.
   const account = useValue(() => accounts$.get().find((item) => item.id === person.account_id))
@@ -37,6 +47,13 @@ function PersonRow({ person, active }: { person: Correspondent; active: boolean 
       type="button"
       aria-current={active ? 'true' : undefined}
       onClick={() => openPerson(person)}
+      onContextMenu={(event) => {
+        event.preventDefault()
+        // The menu key may come without a place.
+        const { left, bottom } = event.currentTarget.getBoundingClientRect()
+        const placed = event.clientX !== 0 || event.clientY !== 0
+        onMenu({ x: placed ? event.clientX : left, y: placed ? event.clientY : bottom, person })
+      }}
       title={[person.name, person.addr, accountName].filter(Boolean).join('\n')}
       className={clsx(
         'relative flex w-full cursor-pointer items-center gap-2.5 px-3 py-2.5 text-left text-primary transition-colors duration-150 select-none',
@@ -80,6 +97,7 @@ export function PeopleRows({ chats, openChatKey }: { chats: Chat[]; openChatKey:
   const { t } = useTranslation()
   const { list, more, loading, error } = useValue(people$)
   const listed = useValue(peopleListed)
+  const [menu, setMenu] = useState<PersonMenuAt | null>(null)
   const unreadOnly = useValue(unreadPeopleOnly)
   const narrowed = !!useValue(ui$.query).trim() || unreadOnly
   const open = useValue(() => {
@@ -123,10 +141,11 @@ export function PeopleRows({ chats, openChatKey }: { chats: Chat[]; openChatKey:
   }
   return (
     <>
+      {menu && <PersonMenu at={menu} onClose={() => setMenu(null)} />}
       {rows.map((row) =>
         'addr' in row ? (
           <div key={`person:${personKey(row)}`} className="border-b border-border/40">
-            <PersonRow person={row} active={personKey(row) === open} />
+            <PersonRow person={row} active={personKey(row) === open} onMenu={setMenu} />
           </div>
         ) : (
           <div key={chatKey(row)} className="border-b border-border/40">

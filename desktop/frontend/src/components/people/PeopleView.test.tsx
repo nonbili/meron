@@ -128,7 +128,6 @@ it('shows the mail with a person as one conversation, unread as it was', async (
     'About seeds',
     'About hike',
   ])
-  expect(pane.querySelector('[aria-label="More message actions"]')).toBeNull()
   expect(sent('mail.markRead')).toEqual([])
   expect(view.getByText('Grace', { selector: '[aria-current] *' })).toBeTruthy()
 
@@ -335,3 +334,101 @@ it.each(['', 'person'] as const)(
     expect((view.getByLabelText('Name') as HTMLInputElement).value).toBe('People')
   },
 )
+
+async function openGrace() {
+  const view = render(
+    <>
+      <ThreadList />
+      <PersonPane />
+    </>,
+  )
+  await act(async () => void (await loadThreads(false)))
+  await act(async () => void fireEvent.click(view.getByText('Grace')))
+  await settle()
+  return view
+}
+const messageAt = (uid: number) => document.querySelector(`[data-message-id="acc-1#INBOX#${uid}"]`)!
+const shownUnread = () => person$.messages.peek().flatMap((item) => (item.unread ? [item.id] : []))
+
+it('marks one message read from its menu, with its copies', async () => {
+  const view = await openGrace()
+  fireEvent.contextMenu(messageAt(4))
+  await act(async () => void fireEvent.click(view.getByText('Mark as read')))
+  await settle()
+  expect(sent('mail.markPeopleRead')).toEqual([
+    { account_id: account, addr: 'grace@example.com', only_account: undefined, message_ids: ['acc-1#INBOX#4'] },
+  ])
+  expect(sent('mail.markRead')).toEqual([])
+})
+
+it('marks the reactions on a message read with it', async () => {
+  const view = await openGrace()
+  const reaction = { id: 'acc-1#INBOX#8', folder_id: 'INBOX' }
+  act(() =>
+    person$.messages.set(
+      person$.messages
+        .peek()
+        .map((item) => (item.id.endsWith('#3') ? { ...item, unread: true, unread_mails: [reaction] } : item)),
+    ),
+  )
+  fireEvent.contextMenu(messageAt(3))
+  await act(async () => void fireEvent.click(view.getByText('Mark as read')))
+  await settle()
+  expect(sent('mail.markPeopleRead')[0].message_ids).toEqual(['acc-1#INBOX#8'])
+})
+
+it('marks an older message unread and stars it where it is shown', async () => {
+  const view = await openGrace()
+  // Page one is all that is read again.
+  act(() => person$.messages.set(person$.messages.peek().map((item) => ({ ...item, unread: false }))))
+  // Left from a thread that was open before.
+  mail$.messages.set([mail(1, 'seeds')])
+  fireEvent.contextMenu(messageAt(1))
+  await act(async () => void fireEvent.click(view.getByText('Mark as unread')))
+  await settle()
+  expect(sent('mail.markRead')).toMatchObject([{ message_ids: ['acc-1#INBOX#1'], folder: 'INBOX', seen: false }])
+  expect(shownUnread()).toContain('acc-1#INBOX#1')
+  fireEvent.contextMenu(messageAt(1))
+  await act(async () => void fireEvent.click(view.getByText('Star')))
+  await settle()
+  expect(person$.messages.peek().find((item) => item.id === 'acc-1#INBOX#1')!.starred).toBe(true)
+})
+
+it('replies to a message in a composer, and opens its thread at it', async () => {
+  const view = await openGrace()
+  fireEvent.contextMenu(messageAt(4))
+  await act(async () => void fireEvent.click(view.getByText('Open this thread')))
+  await settle()
+  expect(sent('mail.threadRead')[0].thread_id).toBe('acc-1#INBOX#hike')
+  fireEvent.contextMenu(messageAt(4))
+  await act(async () => void fireEvent.click(view.getByText('Reply')))
+  await settle()
+  const tab = compose$.tabs.peek().find((item) => item.kind === 'compose')!
+  expect(tab.compose?.to).toContain('grace@example.com')
+  expect(tab.threadId).toBe('acc-1#INBOX#hike')
+})
+
+it('marks the mail of one person read from the list', async () => {
+  const view = await openGrace()
+  let done!: () => void
+  const before = answer
+  answer = (call) =>
+    call.command === 'mail.markPeopleRead'
+      ? new Promise((resolve) => (done = () => resolve({ ok: true, updated: 2, failures: [] })))
+      : before(call)
+  fireEvent.contextMenu(view.getByText('Linus'))
+  // Nothing of theirs is unread, and nothing here reaches further than that.
+  expect(view.queryByText('Mark as read')).toBeNull()
+  expect(view.queryByText('Move to trash')).toBeNull()
+  fireEvent.keyDown(document.body, { key: 'Escape' })
+  fireEvent.contextMenu(view.getByText('Grace', { selector: '[aria-current] *' }))
+  await act(async () => void fireEvent.click(view.getByText('Mark as read')))
+  // At once, older messages included.
+  expect(people$.list.peek().map((item) => item.unread)).toEqual([0, 0])
+  expect(people$.unread[account].peek()).toBe(0)
+  expect(shownUnread()).toEqual([])
+  expect(sent('mail.markPeopleRead')[0]).toMatchObject({ account_id: account, addr: 'grace@example.com' })
+  expect(sent('mail.markPeopleRead')[0].message_ids).toBeUndefined()
+  await act(async () => done())
+  await settle()
+})

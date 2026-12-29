@@ -2230,6 +2230,14 @@ data class MailMarkPeopleReadParams(
     /** The smart folder, as `view:<id>`. */
     @SerialName("account_id")
     val accountId: String,
+    /** Only mail from this address; none is everyone's. */
+    val addr: String? = null,
+    /** With `addr`, the account it is in, where accounts are kept apart. */
+    @SerialName("only_account")
+    val onlyAccount: String? = null,
+    /** Only the messages of these ids, and their copies; ones the user wrote too. */
+    @SerialName("message_ids")
+    val messageIds: List<String>? = null,
 )
 
 /**

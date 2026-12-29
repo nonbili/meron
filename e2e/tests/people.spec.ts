@@ -82,6 +82,23 @@ test('a smart folder grouped by person shows the mail with each as one conversat
   })
   expect(people.map((person) => person.unread)).toEqual([1])
 
+  // Its menus: of a message, and of a person.
+  const unread = async () => {
+    const read = await invoke<{ unread: number }>(page, 'mail.people', { account_id: await viewAccount(page) })
+    return read.unread
+  }
+  await pane.getByText('By the lake?').click({ button: 'right' })
+  await page.screenshot({ path: test.info().outputPath('message-menu.png') })
+  await page.getByText('Mark as read', { exact: true }).click()
+  await expect.poll(unread, { timeout: 20_000 }).toBe(0)
+  await pane.getByText('By the lake?').click({ button: 'right' })
+  await page.getByText('Mark as unread', { exact: true }).click()
+  await expect.poll(unread, { timeout: 20_000 }).toBe(1)
+  await row.click({ button: 'right' })
+  await expect(page.getByText('Mark as read', { exact: true })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('person-menu.png') })
+  await page.keyboard.press('Escape')
+
   const menu = page.getByTitle('Thread actions', { exact: true })
   await menu.click()
   await page.screenshot({ path: test.info().outputPath('menu.png') })

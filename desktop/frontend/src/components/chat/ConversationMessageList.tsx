@@ -16,23 +16,14 @@ import { MessageBubble } from './MessageBubble'
 import { MessageRow } from './MessageRow'
 import { FrostedBand } from './FrostedBand'
 import { LIST_TOP_PADDING_PX, PINNED_HEADER_GAP_PX, TOOLBAR_CLEARANCE_PX } from './conversationScroll'
-import { contextLinkUrl, formatDateDivider, mediaFilename, imageSource, messageSelection } from './messageHelpers'
+import { formatDateDivider } from './messageHelpers'
+import { messageMenuAt } from './messageMenuAt'
 import { MESSAGE_PAGE_EVENT } from './messagePaging'
 import { senderGutters, type SenderGutter } from './senderGutters'
 import { ConversationScrollContext } from './useConversationScroll'
 import { isOutgoingMessage } from './useMessageView'
 
 const AUTO_LOAD_EARLIER_THRESHOLD_PX = 400
-
-function remoteContextImage(target: Element | null) {
-  if (!target?.closest?.('[data-media-src]')) return undefined
-  const img = target?.closest?.('img') as HTMLImageElement | null
-  return img ? (imageSource(img.currentSrc || img.src) ?? undefined) : undefined
-}
-
-function hasSelectedText(): boolean {
-  return !!window.getSelection()?.toString().trim()
-}
 
 // Subscribes on its own so hovering a link doesn't re-render the message list.
 function HoveredLinkPreview() {
@@ -374,34 +365,8 @@ export function ConversationMessageList({
                   data-unread={message.unread ? 'true' : undefined}
                   data-search-match-id={isSearchMatch ? message.id : undefined}
                   onContextMenu={(event) => {
-                    const linkUrl = contextLinkUrl(event)
-                    const selection = messageSelection(event, event.currentTarget)
-                    if (selection) {
-                      event.preventDefault()
-                      thread$.messageContextMenu.set({
-                        x: event.clientX,
-                        y: event.clientY,
-                        message,
-                        linkUrl,
-                        selection,
-                      })
-                      return
-                    }
-                    if (hasSelectedText()) return
-                    event.preventDefault()
-                    const target = event.target as Element | null
-                    const imageEl =
-                      target && typeof target.closest === 'function'
-                        ? (target.closest('[data-media-key]') as HTMLElement | null)
-                        : null
-                    // A picture inside the email's frame, forwarded by HtmlFrame.
-                    const frameImageKey: string | undefined = (event.nativeEvent as any)?.meronImageKey
-                    const image = imageEl
-                      ? { key: imageEl.dataset.mediaKey!, filename: imageEl.dataset.mediaFilename ?? '' }
-                      : frameImageKey
-                        ? { key: frameImageKey, filename: mediaFilename(frameImageKey, message.attachments) }
-                        : ((event.nativeEvent as any)?.meronImage ?? remoteContextImage(target))
-                    thread$.messageContextMenu.set({ x: event.clientX, y: event.clientY, message, linkUrl, image })
+                    const menu = messageMenuAt(event, message)
+                    if (menu) thread$.messageContextMenu.set(menu)
                   }}
                   className={`rounded-2xl transition-shadow ${traditional ? 'stack-y-2' : 'stack-y-4'} ${
                     activeSearchId === message.id || jumpMessageId === message.id

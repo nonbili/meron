@@ -11,6 +11,7 @@ import {
   Link2,
   Mail,
   MailOpen,
+  MessagesSquare,
   Reply,
   ReplyAll,
   Printer,
@@ -71,6 +72,8 @@ export function MessageContextMenu({
   onReply,
   onPrint,
   onDeleted,
+  onMarkRead,
+  onOpenThread,
   htmlView,
 }: {
   state: MessageContextMenuState
@@ -90,6 +93,11 @@ export function MessageContextMenu({
    * (a reader tab and the remote content it shows). */
   onPrint?: () => void
   onDeleted?: () => void
+  /** Marks it read in place of the default, for a list that counts its copies
+   * in other folders as well. */
+  onMarkRead?: () => void
+  /** Offers to open its thread, where the message is shown outside of it. */
+  onOpenThread?: () => void
   /** Whether the message is shown as HTML, for a caller with a view mode of
    * its own (a reader tab); otherwise the account's conversation mode. */
   htmlView?: boolean
@@ -238,6 +246,16 @@ export function MessageContextMenu({
                 }}
               />
             )}
+            {onOpenThread && (
+              <MenuItem
+                icon={<MessagesSquare size={13} className="text-accent" />}
+                label={t('people.openThread')}
+                onClick={() => {
+                  onClose()
+                  onOpenThread()
+                }}
+              />
+            )}
             {isRSS && state.message.link && (
               <>
                 <MenuItem
@@ -282,6 +300,7 @@ export function MessageContextMenu({
               onClick={() => {
                 const message = state.message
                 onClose()
+                if (message.unread && onMarkRead) return onMarkRead()
                 // Only once it took: a failed change is rolled back in the
                 // conversation, and a copy patched ahead would keep it.
                 void markMessageReadState(message, message.unread).then(() =>

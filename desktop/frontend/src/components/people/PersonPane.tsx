@@ -3,8 +3,16 @@ import { ChevronLeft, Loader2, MessagesSquare, Users } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$ } from '../../states/accounts'
-import { openThreadTab } from '../../states/compose'
-import { loadOlderPersonMessages, loadPersonMessages, person$, personKey, type OpenPerson } from '../../states/people'
+import { openThreadTab, openThreadTabById, replyToMessage } from '../../states/compose'
+import { markPeopleRead } from '../../states/mailFlags'
+import {
+  changePersonMessage,
+  loadOlderPersonMessages,
+  loadPersonMessages,
+  person$,
+  personKey,
+  type OpenPerson,
+} from '../../states/people'
 import { settings$ } from '../../states/settings'
 import { thread$ } from '../../states/thread'
 import { ui$ } from '../../states/ui'
@@ -17,6 +25,8 @@ import { ConversationTabs } from '../chat/ConversationTabs'
 import { Gallery } from '../chat/Gallery'
 import { LinkHoverPreview } from '../chat/LinkHoverPreview'
 import { MessageBubble } from '../chat/MessageBubble'
+import { MessageContextMenu } from '../chat/MessageContextMenu'
+import { messageMenuAt } from '../chat/messageMenuAt'
 import { formatDateDivider } from '../chat/messageHelpers'
 import { EmptyState } from '../empty-state/EmptyState'
 import { PersonAvatar } from './PersonAvatar'
@@ -69,6 +79,7 @@ function OpenConversation({ person }: { person: OpenPerson }) {
     const reset = () => {
       thread$.galleryIndex.set(null)
       thread$.hoveredLink.set(null)
+      thread$.messageContextMenu.set(null)
     }
     reset()
     return reset
@@ -158,6 +169,7 @@ function OpenConversation({ person }: { person: OpenPerson }) {
           </div>
         </div>
       )}
+      <TimelineMessageMenu />
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30">
         <LinkHoverPreview url={hoveredLink} />
       </div>
@@ -170,6 +182,28 @@ function OpenConversation({ person }: { person: OpenPerson }) {
         />
       )}
     </section>
+  )
+}
+
+/** The message's own menu, whose changes are to the copy shown here. */
+function TimelineMessageMenu() {
+  const menu = useValue(thread$.messageContextMenu)
+  if (!menu) return null
+  const { message } = menu
+  return (
+    <MessageContextMenu
+      state={menu}
+      isRSS={false}
+      onClose={() => thread$.messageContextMenu.set(null)}
+      onMessageChange={(patch) => changePersonMessage(message.id, patch)}
+      onMarkRead={() =>
+        void markPeopleRead(person$.account.peek(), { person: person$.open.peek() ?? undefined, message })
+      }
+      onOpenThread={() => void openThreadTabById(message.thread_id, undefined, message.id)}
+      // There is no reply box here.
+      onReply={() => replyToMessage(message)}
+      onDeleted={() => changePersonMessage(message.id, null)}
+    />
   )
 }
 
@@ -195,7 +229,14 @@ function TimelineMessage({
   const subject = message.subject || t('threads.noSubject')
   const accountName = account && (account.display_name || account.email)
   return (
-    <div data-message-id={message.id} className="stack-y-4">
+    <div
+      data-message-id={message.id}
+      className="stack-y-4"
+      onContextMenu={(event) => {
+        const menu = messageMenuAt(event, message)
+        if (menu) thread$.messageContextMenu.set(menu)
+      }}
+    >
       {newDay && (
         <div className="mx-auto w-max select-none rounded-full border border-border/30 bg-active px-3 py-1.2 text-center text-[0.6875rem] font-semibold uppercase tracking-wider text-secondary">
           {day}
@@ -223,7 +264,7 @@ function TimelineMessage({
           </button>
         </div>
       )}
-      <MessageBubble message={message} galleryOffset={galleryOffset} readOnly />
+      <MessageBubble message={message} galleryOffset={galleryOffset} />
     </div>
   )
 }

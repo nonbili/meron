@@ -1584,6 +1584,12 @@ type MailFolderSetNotifyParams struct {
 type MailMarkPeopleReadParams struct {
 	// The smart folder, as `view:<id>`.
 	AccountID string `json:"account_id"`
+	// Only mail from this address; none is everyone's.
+	Addr *string `json:"addr,omitempty"`
+	// With `addr`, the account it is in, where accounts are kept apart.
+	OnlyAccount *string `json:"only_account,omitempty"`
+	// Only the messages of these ids, and their copies; ones the user wrote too.
+	MessageIds *[]string `json:"message_ids,omitempty"`
 }
 
 // `mail.markRead`: mark a thread, some of its messages, or feed items read

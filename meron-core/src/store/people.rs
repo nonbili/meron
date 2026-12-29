@@ -54,7 +54,19 @@ pub struct PersonMail {
     pub header: MessageHeader,
 }
 
+/// What the copies of a message have in common: sender, date and subject.
+type Identity = (String, i64, String);
+
 impl PersonMail {
+    fn identity(&self) -> Identity {
+        let header = &self.header;
+        (
+            header.from_addr.trim().to_lowercase(),
+            header.date,
+            header.subject.clone(),
+        )
+    }
+
     /// Its place in the conversation.
     fn position(&self) -> (i64, &str, &str, u32) {
         let MessageHeader {
@@ -138,20 +150,12 @@ fn load<K: Eq + std::hash::Hash>(
             },
         ))
     })?;
-    let mut seen: HashMap<(K, String, i64, String), HashMap<(String, String), usize>> =
-        HashMap::new();
+    let mut seen: HashMap<(K, Identity), HashMap<(String, String), usize>> = HashMap::new();
     let mut messages = Vec::new();
     for row in rows {
         let (id, mail) = row?;
         let header = &mail.header;
-        let places = seen
-            .entry((
-                with(id),
-                header.from_addr.trim().to_lowercase(),
-                header.date,
-                header.subject.clone(),
-            ))
-            .or_default();
+        let places = seen.entry((with(id), mail.identity())).or_default();
         let place = (mail.account.clone(), header.folder.clone());
         let count = places.get(&place).copied().unwrap_or(0) + 1;
         // The nth of these in one folder is a copy of the nth in another.
@@ -202,8 +206,13 @@ impl PeopleMail {
 }
 
 /// The mail of everyone `folders` hold some of; with `apart`, of everyone in
-/// each account.
-fn people_mail(conn: &Connection, folders: &[(String, String)], apart: bool) -> Result<PeopleMail> {
+/// each account. `unlisted` takes in those without mail in `folders` as well.
+fn people_mail(
+    conn: &Connection,
+    folders: &[(String, String)],
+    apart: bool,
+    unlisted: bool,
+) -> Result<PeopleMail> {
     let all = account_folders(conn)?;
     let own = own_addresses(conn)?;
     let own_json = serde_json::to_string(&own)?;
@@ -250,7 +259,9 @@ fn people_mail(conn: &Connection, folders: &[(String, String)], apart: bool) -> 
             mail.insert(id, with);
         }
     }
-    mail.retain(|_, with| listed.contains(with));
+    if !unlisted {
+        mail.retain(|_, with| listed.contains(with));
+    }
     let known = super::list_contacts(conn, "", "", u32::MAX, super::ContactSort::Frequent, false)?
         .into_iter()
         .map(|contact| (contact.addr.to_lowercase(), contact))
@@ -285,7 +296,7 @@ pub fn people(
     filter: &PeopleFilter,
     limit: usize,
 ) -> Result<PeopleList> {
-    let gathered = people_mail(conn, folders, filter.apart)?;
+    let gathered = people_mail(conn, folders, filter.apart, false)?;
     let mail = &gathered.with;
 
     struct Tally {
@@ -365,19 +376,68 @@ pub fn people(
     })
 }
 
+/// Which of the unread mail to take; all of it by default.
+#[derive(Debug, Clone, Default)]
+pub struct UnreadOnly {
+    /// Of this address, and in this account if those are kept apart.
+    pub person: Option<(String, Option<String>)>,
+    /// These messages, by account, folder and uid; the user's own too, which
+    /// count as unread nowhere but can be marked so by hand.
+    pub messages: Option<Vec<(String, String, u32)>>,
+}
+
 /// The unread mail [`people`] counts, by account and folder. Every unread copy
 /// is in it, as one left unread would still count.
 pub fn people_unread(
     conn: &Connection,
     folders: &[(String, String)],
     apart: bool,
+    only: &UnreadOnly,
 ) -> Result<BTreeMap<(String, String), Vec<u32>>> {
-    let gathered = people_mail(conn, folders, apart)?;
-    let ids: Vec<i64> = gathered.with.keys().copied().collect();
+    // A conversation can stay open after its last message in `folders` is gone.
+    let gathered = people_mail(conn, folders, apart, only.messages.is_some())?;
+    let person = only
+        .person
+        .as_ref()
+        .map(|(addr, account)| (addr.trim().to_lowercase(), account.clone()));
+    let ids: Vec<i64> = gathered
+        .with
+        .iter()
+        .filter(|(_, with)| person.as_ref().is_none_or(|person| person == *with))
+        .map(|(id, _)| *id)
+        .collect();
     let mut unread: BTreeMap<(String, String), Vec<u32>> = BTreeMap::new();
     // Each is of its own, so that none is left out as a copy.
-    for (_, message) in load(conn, &ids, |id| id)? {
-        if !message.header.seen && !gathered.outgoing(&message) {
+    let mut mail = load(conn, &ids, |id| id)?;
+    if let Some(messages) = &only.messages {
+        // As in `load`: a copy of the nth alike in one folder is the nth in
+        // another, and the others are messages of their own.
+        let mut alike: HashMap<_, usize> = HashMap::new();
+        let nth: HashMap<i64, usize> = mail
+            .iter()
+            .map(|(id, mail)| {
+                let place = (mail.account.clone(), mail.header.folder.clone());
+                let count = alike
+                    .entry((&gathered.with[id], mail.identity(), place))
+                    .or_default();
+                *count += 1;
+                (*id, *count)
+            })
+            .collect();
+        let key = |id: &i64, mail: &PersonMail| (&gathered.with[id], mail.identity(), nth[id]);
+        let named: HashSet<_> = messages
+            .iter()
+            .filter_map(|(account, folder, uid)| {
+                mail.iter().find(|(_, mail)| {
+                    (&mail.account, &mail.header.folder, mail.header.uid) == (account, folder, *uid)
+                })
+            })
+            .map(|(id, mail)| key(id, mail))
+            .collect();
+        mail.retain(|(id, mail)| named.contains(&key(id, mail)));
+    }
+    for (_, message) in mail {
+        if !message.header.seen && (only.messages.is_some() || !gathered.outgoing(&message)) {
             let PersonMail { account, header } = message;
             unread
                 .entry((account, header.folder))

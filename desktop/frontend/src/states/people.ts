@@ -257,6 +257,18 @@ export async function loadPersonMessages() {
   }
 }
 
+/** Show a change made to a message here, then what the core has of it. */
+export function changePersonMessage(id: string, patch: Partial<Message> | null) {
+  const messages = person$.messages.peek()
+  person$.messages.set(
+    patch
+      ? messages.map((message) => (message.id === id ? { ...message, ...patch } : message))
+      : messages.filter((message) => message.id !== id),
+  )
+  if (isPeopleAccount(ui$.selectedAccount.peek())) void reloadPeople()
+  if (person$.open.peek()) void loadPersonMessages()
+}
+
 export async function loadOlderPersonMessages() {
   const cursor = person$.cursor.peek()
   if (!cursor || person$.loading.peek() || person$.loadingMore.peek()) return

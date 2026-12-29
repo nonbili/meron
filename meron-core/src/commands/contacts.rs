@@ -90,13 +90,27 @@ pub(super) async fn people(engine: &Arc<Engine>, p: MailPeopleParams) -> anyhow:
     Ok(json!(list))
 }
 
-/// Mark read the mail [`people`] counts as unread, and no other in the smart
-/// folder: `{ ok, updated, failures }` with the folders' counts, an account
+/// Mark read the mail [`people`] counts as unread, or that of one person or one
+/// message of it, and no other in the smart folder: `{ ok, updated, failures }` with the folders' counts, an account
 /// that failed listed in `failures` while the rest go on.
 pub(super) async fn mark_people_read(
     engine: &Arc<Engine>,
     p: MailMarkPeopleReadParams,
 ) -> anyhow::Result<Value> {
+    let place = |id: &String| {
+        let (place, uid) = id.rsplit_once('#')?;
+        let (account, folder) = place.split_once('#')?;
+        Some((account.to_string(), folder.to_string(), uid.parse().ok()?))
+    };
+    let messages = p
+        .message_ids
+        .map(|ids| ids.iter().map(place).collect::<Option<Vec<_>>>())
+        .map(|named| named.ok_or_else(|| anyhow::anyhow!("not a message id")))
+        .transpose()?;
+    let only = store::UnreadOnly {
+        person: p.addr.map(|addr| (addr, p.only_account)),
+        messages,
+    };
     let unread = run_db(&engine.db, "mail.markPeopleRead", move |db| {
         let folders = view_folders(db, &p.account_id)?;
         // One that lists threads or matches shows other mail than this counts.
@@ -107,7 +121,7 @@ pub(super) async fn mark_people_read(
             anyhow::bail!("This smart folder isn't grouped by person");
         }
         let apart = keeps_accounts_apart(db, &p.account_id)?;
-        store::people_unread(db, &folders, apart)
+        store::people_unread(db, &folders, apart, &only)
     })
     .await?;
     let mut updated = 0;

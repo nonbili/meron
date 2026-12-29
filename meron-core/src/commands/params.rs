@@ -489,6 +489,12 @@ pub struct MailPeopleParams {
 pub struct MailMarkPeopleReadParams {
     /// The smart folder, as `view:<id>`.
     pub account_id: String,
+    /// Only mail from this address; none is everyone's.
+    pub addr: Option<String>,
+    /// With `addr`, the account it is in, where accounts are kept apart.
+    pub only_account: Option<String>,
+    /// Only the messages of these ids, and their copies; ones the user wrote too.
+    pub message_ids: Option<Vec<String>>,
 }
 
 /// `mail.personMessages`: a page of the mail exchanged with one person.

@@ -1797,6 +1797,12 @@ export type MailFolderSetNotifyParams = {
 export type MailMarkPeopleReadParams = {
   /** The smart folder, as `view:<id>`. */
   account_id: string
+  /** Only mail from this address; none is everyone's. */
+  addr?: string | null
+  /** With `addr`, the account it is in, where accounts are kept apart. */
+  only_account?: string | null
+  /** Only the messages of these ids, and their copies; ones the user wrote too. */
+  message_ids?: string[] | null
 }
 
 /**

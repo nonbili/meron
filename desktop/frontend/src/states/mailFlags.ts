@@ -10,7 +10,7 @@ import { clearBulkSelection, ui$, showToast, showUndoToast, type BulkSelectionIt
 import { accounts$, isLocalAccountId, unifiedAccounts } from './accounts'
 import { getKanbanColumns, kanban$, kanbanColumnKey, type KanbanColumn } from './kanban'
 import { folderMatches as sameFolderId, isUnifiedStarredColumn, loadKanbanColumn } from '../lib/kanbanData'
-import { countPeopleUnread, people$ } from './people'
+import { countPeopleUnread, people$, person$, personKey, personPaneShown, type OpenPerson } from './people'
 import { isAllFeedsThreadId, isRssAccount } from '../lib/threadActions'
 import {
   accountFolderForRole,
@@ -381,9 +381,11 @@ export function markViewRead(viewAccount: string) {
 }
 
 /** Mark read the mail counted in a smart folder that lists people, and its
- *  chats. The rest of the mail in its folders isn't shown there, and stays. */
-function markPeopleRead(viewAccount: string) {
-  void markChatsRead(viewSourcesOf(viewAccount))
+ *  chats; or that of one of them, or one message with its copies. The rest of
+ *  the mail in its folders isn't shown there, and stays. */
+export function markPeopleRead(viewAccount: string, only: { person?: OpenPerson; message?: Message } = {}) {
+  const { person, message } = only
+  if (!person) void markChatsRead(viewSourcesOf(viewAccount))
   // All of it: what is counted depends on the grouping as well as the folders.
   const view = () =>
     JSON.stringify([
@@ -397,20 +399,55 @@ function markPeopleRead(viewAccount: string) {
   return afterPendingInboxReads(accounts, async () => {
     // As in markViewRead: it can wait, and be edited meanwhile.
     if (view() !== asked) return
+    const row = person && personKey(person)
+    const mails = message ? unreadMailsOf(message) : []
+    // What the user wrote isn't counted, though it can be marked unread.
+    const counted = message?.outgoing && !message.unread_mails?.length ? 0 : mails.length
+    const open = person$.account.peek() === viewAccount ? person$.open.peek() : null
+    // Older messages aren't read again below, so they are put right here.
+    const cleared = new Map(
+      open && (!row || personKey(open) === row)
+        ? person$.messages
+            .peek()
+            .filter((item) => item.unread && (!message || item.id === message.id))
+            .map((item) => [item.id, item.unread_mails])
+        : [],
+    )
+    const showUnread = (unread: boolean) =>
+      person$.messages.set(
+        person$.messages
+          .peek()
+          .map((item) =>
+            cleared.has(item.id) ? { ...item, unread, unread_mails: unread ? cleared.get(item.id) : undefined } : item,
+          ),
+      )
     batch(() => {
-      people$.unread[viewAccount].set(0)
-      if (people$.key.peek().startsWith(`${viewAccount}\n`))
-        people$.list.set(people$.list.peek().map((person) => ({ ...person, unread: 0 })))
+      showUnread(false)
+      if (!people$.key.peek().startsWith(`${viewAccount}\n`)) return
+      let read = 0
+      people$.list.set(
+        people$.list.peek().map((item) => {
+          if (row && personKey(item) !== row) return item
+          const unread = message ? Math.max(0, item.unread - counted) : 0
+          read += item.unread - unread
+          return { ...item, unread }
+        }),
+      )
+      people$.unread[viewAccount].set(row ? Math.max(0, (people$.unread[viewAccount].peek() ?? 0) - read) : 0)
     })
     try {
       const result = await invoke<MutationResult & { failures?: Array<{ message: string }> }>('mail.markPeopleRead', {
         account_id: viewAccount,
+        ...(person ? { addr: person.addr, only_account: person.account_id } : {}),
+        // The reactions shown on it are read with it.
+        ...(message ? { message_ids: mails.map((mail) => mail.id) } : {}),
       })
       // Those of the accounts that didn't fail.
       applyMutationFolderUnreads(result)
       if (result?.failures?.length) throw new Error(result.failures.map((failure) => failure.message).join('; '))
     } catch (error) {
       console.error('markPeopleRead failed:', error)
+      showUnread(true)
       showToast((error instanceof Error && error.message) || t('notification.markReadFailed'), 'error')
     }
     // What the server has by now, if it failed too.
@@ -1016,7 +1053,11 @@ async function writeMessagesRead(threadId: string, messageIds: string[]) {
 export async function markMessageReadState(message: Message, seen: boolean) {
   if (!message?.id || !message.thread_id) return
   return afterInboxRead(message.account_id, () =>
-    writeMessageReadState(mail$.messages.peek().find((item) => item.id === message.id) ?? message, seen),
+    writeMessageReadState(
+      // In a person's conversation, those are left from a thread open before.
+      (!personPaneShown() && mail$.messages.peek().find((item) => item.id === message.id)) || message,
+      seen,
+    ),
   )
 }
 

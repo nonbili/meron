@@ -343,7 +343,7 @@ fn unread_people_are_listed_and_marked_with_every_copy() {
     update_message_seen(&conn, "acct", "INBOX", 8, true).unwrap();
 
     let place = |folder: &str| ("acct".to_string(), folder.to_string());
-    let unread = people_unread(&conn, &inbox, false).unwrap();
+    let unread = people_unread(&conn, &inbox, false, &UnreadOnly::default()).unwrap();
     let expected = [
         (place("INBOX"), vec![1]),
         (place("[Gmail]/All Mail"), vec![71]),
@@ -355,4 +355,81 @@ fn unread_people_are_listed_and_marked_with_every_copy() {
         }
     }
     assert_eq!(listing(&conn, &inbox, "", 10, false).unwrap().unread, 0);
+}
+
+#[test]
+fn one_persons_or_one_messages_unread_mail_is_told_apart() {
+    let conn = people_conn();
+    let bob = "bob@example.net";
+    let inbox = [
+        mail(1, ALICE, ME, 10),
+        mail(2, ALICE, ME, 20),
+        mail(3, bob, ME, 30),
+    ];
+    put(&conn, "acct", "INBOX", &inbox);
+    let copy = MessageHeader {
+        uid: 71,
+        ..mail(1, ALICE, ME, 10)
+    };
+    put(&conn, "acct", "[Gmail]/All Mail", &[copy]);
+    put(
+        &conn,
+        "acct",
+        "Sent",
+        &[mail(5, ME, ALICE, 5), mail(6, ME, bob, 5)],
+    );
+    put(
+        &conn,
+        "other",
+        "INBOX",
+        &[mail(8, ALICE, "me@example.org", 40)],
+    );
+    let folders = picked(&[("acct", "INBOX"), ("other", "INBOX")]);
+
+    let unread = |apart, person: Option<(&str, Option<&str>)>, message: Option<(&str, u32)>| {
+        let only = UnreadOnly {
+            person: person.map(|(addr, account)| (addr.into(), account.map(str::to_string))),
+            messages: message.map(|(folder, uid)| vec![("acct".into(), folder.into(), uid)]),
+        };
+        let found = people_unread(&conn, &folders, apart, &only).unwrap();
+        let mut uids: Vec<u32> = found.into_values().flatten().collect();
+        uids.sort();
+        uids
+    };
+    assert_eq!(unread(false, Some((ALICE, None)), None), [1, 2, 8, 71]);
+    assert_eq!(unread(true, Some((ALICE, Some("other"))), None), [8]);
+    // Not of the grouping any more: nothing, rather than more than was asked.
+    assert_eq!(unread(true, Some((ALICE, None)), None), [0; 0]);
+    // With its copy, whichever of them is named.
+    assert_eq!(unread(false, None, Some(("INBOX", 1))), [1, 71]);
+    assert_eq!(unread(false, None, Some(("[Gmail]/All Mail", 71))), [1, 71]);
+    assert_eq!(unread(false, None, Some(("INBOX", 99))), [0; 0]);
+    // The user's own, marked unread by hand.
+    assert_eq!(unread(false, None, Some(("Sent", 5))), [5]);
+    // Whoever it is with, listed by then or not.
+    put(
+        &conn,
+        "acct",
+        "Archive",
+        &[mail(9, "carol@example.net", ME, 60)],
+    );
+    put(
+        &conn,
+        "acct",
+        "Sent",
+        &[mail(7, ME, "carol@example.net", 5)],
+    );
+    assert_eq!(unread(false, None, Some(("Archive", 9))), [9]);
+    assert_eq!(
+        unread(false, Some(("carol@example.net", None)), None),
+        [0; 0]
+    );
+    // Two alike in one folder are two messages, each with a copy of its own.
+    let alike = |uid| MessageHeader {
+        subject: "Away".into(),
+        ..mail(uid, ALICE, ME, 50)
+    };
+    put(&conn, "acct", "INBOX", &[alike(11), alike(12)]);
+    put(&conn, "acct", "[Gmail]/All Mail", &[alike(81), alike(82)]);
+    assert_eq!(unread(false, None, Some(("INBOX", 12))), [12, 82]);
 }
