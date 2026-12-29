@@ -414,6 +414,11 @@ pub struct MessageHeader {
     /// protected-headers placeholder rather than a real subject.
     #[serde(skip)]
     pub encrypted: bool,
+    /// Whether it came through a mailing list or bulk sender
+    /// ([`crate::parse::from_mailing_list`]); `None` where the headers that
+    /// tell were not read.
+    #[serde(skip)]
+    pub mailing_list: Option<bool>,
     /// IMAP folder this UID lives in. Populated only by cross-folder queries
     /// (thread views that merge Inbox + Sent); single-folder paths leave it
     /// empty and the caller supplies the folder out-of-band.

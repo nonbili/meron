@@ -33,12 +33,14 @@ internal const val TASKS_ENABLED_PREF = "tasks_enabled_v1"
 
 // Which buttons a new-mail notification carries, as the settings screen stores
 // it: same key and ids as the shared UI's NOTIFICATION_ACTIONS_PREF (mobile/ui
-// AppModels.kt). Unset means all of them.
+// AppModels.kt). Unset means the default three; Move is opt-in, since Android
+// shows three buttons at most.
 internal const val NOTIFICATION_ACTIONS_PREF = "notification_actions_v1"
 internal const val NOTIFICATION_ACTION_ARCHIVE = "archive"
 internal const val NOTIFICATION_ACTION_MARK_READ = "mark_read"
+internal const val NOTIFICATION_ACTION_MOVE = "move"
 internal const val NOTIFICATION_ACTION_DELETE = "delete"
-internal val allNotificationActions =
+internal val defaultNotificationActions =
     setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MARK_READ, NOTIFICATION_ACTION_DELETE)
 
 internal fun loadNotificationActions(
@@ -50,7 +52,7 @@ internal fun loadNotificationActions(
         .getSharedPreferences(ServerProfiles.prefsName(APP_PREFS, profileId), Context.MODE_PRIVATE)
         .getStringSet(NOTIFICATION_ACTIONS_PREF, null)
         ?.toSet()
-        ?: allNotificationActions
+        ?: defaultNotificationActions
 
 private val supportedAppLanguageTags =
     setOf("ar", "de", "el", "en", "es", "et", "fr", "hu", "id", "it", "ja", "ko", "lv", "nl", "pl", "pt", "pt-BR", "ru", "sv", "th", "tr", "uk", "vi", "zh-Hans", "zh-Hant")

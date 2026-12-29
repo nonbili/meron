@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -43,6 +44,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -162,7 +165,8 @@ internal fun ListUnarchivedChats(chats: ChatsState) {
 /** A chat account by its service and name. */
 internal fun chatAccountLabel(account: ChatAccount): String = "${serviceName(account.service)} · ${account.name}"
 
-/** What a source of chats is called: a space, or the account it is all of. */
+/** What a source of chats is called: a space, or the account it is all of,
+ *  whose service the mark on its avatar tells. */
 @Composable
 internal fun chatSourceTitle(
     accountId: String,
@@ -171,7 +175,7 @@ internal fun chatSourceTitle(
     val chats = LocalChats.current
     val id = chatAccountOf(accountId)
     val space = chats?.folders?.firstOrNull { it.accountId == id && spaceSource(it) == folderId }
-    return space?.title?.ifBlank { null } ?: chats?.account(id)?.let(::chatAccountLabel) ?: chatText("title")
+    return space?.title?.ifBlank { null } ?: chats?.account(id)?.name ?: chatText("title")
 }
 
 /** Whose folder, or whose chats, a column lists. */
@@ -189,7 +193,10 @@ internal fun ColumnAvatar(
     if (account == null) {
         Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(size))
     } else {
-        ServiceBadgedAvatar(account, size, badge = size / 2)
+        // The title leaves the service to the avatar, which so has to say it.
+        Box(Modifier.clearAndSetSemantics { contentDescription = serviceName(account.service) }) {
+            ServiceBadgedAvatar(account, size, badge = size / 2)
+        }
     }
 }
 
@@ -237,6 +244,9 @@ internal fun ChatColumn(
     onSearch: () -> Unit,
     onMinimize: () -> Unit,
     onRemove: () -> Unit,
+    /** The boards the column can move to. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveToBoard: (String) -> Unit,
     onMoveLeft: () -> Unit,
     onMoveRight: () -> Unit,
     modifier: Modifier = Modifier,
@@ -266,6 +276,8 @@ internal fun ChatColumn(
             onSearch = onSearch,
             onMinimize = onMinimize,
             onRemove = onRemove,
+            otherBoards = otherBoards,
+            onMoveToBoard = onMoveToBoard,
             modifier = headerModifier.columnMoveActions(onMoveLeft, onMoveRight),
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -304,9 +316,13 @@ private fun ChatColumnHeader(
     onSearch: () -> Unit,
     onMinimize: () -> Unit,
     onRemove: () -> Unit,
+    /** The boards the column can move to. */
+    otherBoards: List<KanbanBoardSpec>,
+    onMoveToBoard: (String) -> Unit,
     modifier: Modifier,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
+    var boardsOpen by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().height(48.dp).padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -344,6 +360,14 @@ private fun ChatColumnHeader(
                         onSearch()
                     },
                 )
+                if (otherBoards.isNotEmpty()) {
+                    DropdownMenuItem(text = { Text(tr("threads.actions.moveTo")) }, leadingIcon = {
+                        Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null)
+                    }, onClick = {
+                        menuOpen = false
+                        boardsOpen = true
+                    })
+                }
                 DropdownMenuItem(
                     text = { Text(tr("kanban.actions.hideColumn")) },
                     leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
@@ -353,6 +377,13 @@ private fun ChatColumnHeader(
                     },
                 )
             }
+            ColumnBoardsMenu(
+                expanded = boardsOpen,
+                column = column,
+                boards = otherBoards,
+                onDismiss = { boardsOpen = false },
+                onPick = onMoveToBoard,
+            )
         }
     }
 }

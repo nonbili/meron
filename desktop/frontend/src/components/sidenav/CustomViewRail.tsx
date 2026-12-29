@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CheckCheck, Rows3, Search, Settings2, Trash2 } from 'lucide-react'
+import { CheckCheck, Rows3, Search, Settings2, Trash2, Users } from 'lucide-react'
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
@@ -12,11 +12,12 @@ import { CSS } from '@dnd-kit/utilities'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { Avatar } from '../avatar/Avatar'
-import { isSavedSearch, viewAccountId, viewUnread, type CustomView } from '../../lib/customViews'
+import { isPeopleView, isSavedSearch, viewAccountId, viewUnread, type CustomView } from '../../lib/customViews'
 import { moveCustomView, removeCustomView } from '../../states/customViews'
 import { openMailAccount } from '../../states/kanban'
 import { chatsUnread } from '../../states/chats'
 import { mail$ } from '../../states/mail'
+import { people$ } from '../../states/people'
 import { markViewRead } from '../../states/mailFlags'
 import { settings$ } from '../../states/settings'
 import { confirmAction } from '../../states/ui'
@@ -42,7 +43,9 @@ function ViewTile({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: view.id })
   const unread = useValue(() =>
     settings$.showUnreadAccountBadge.get()
-      ? viewUnread(view, mail$.foldersByAccount.get()) + (isSavedSearch(view) ? 0 : chatsUnread(view.folders))
+      ? (isPeopleView(view)
+          ? (people$.unread[viewAccountId(view.id)].get() ?? 0)
+          : viewUnread(view, mail$.foldersByAccount.get())) + (isSavedSearch(view) ? 0 : chatsUnread(view.folders))
       : 0,
   )
   return (
@@ -85,7 +88,13 @@ function ViewTile({
                 : 'bg-sidenav-ink/10 text-sidenav-ink/60 group-hover:bg-sidenav-ink/20 group-hover:text-sidenav-ink'
             }`}
           >
-            {isSavedSearch(view) ? <Search size={18} /> : <Rows3 size={19} />}
+            {isSavedSearch(view) ? (
+              <Search size={18} />
+            ) : isPeopleView(view) ? (
+              <Users size={19} />
+            ) : (
+              <Rows3 size={19} />
+            )}
           </div>
         )}
         <UnreadCountBadge count={unread} />
@@ -145,8 +154,9 @@ export function CustomViewRail({
       </DndContext>
       {menu && (
         <RailContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
-          {/* A saved search marks only the matches it shows, from its own list. */}
-          {!isSavedSearch(menu.view) && (
+          {/* A saved search marks only the matches it shows, from its own list. One
+          that lists people leaves out much of the mail in its folders. */}
+          {!isSavedSearch(menu.view) && !isPeopleView(menu.view) && (
             <RailMenuItem
               icon={<CheckCheck size={13} className="text-secondary" />}
               label={t('threads.actions.markAllAsRead')}

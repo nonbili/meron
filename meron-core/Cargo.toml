@@ -46,7 +46,7 @@ async-smtp = { version = "0.10.2", default-features = false, features = ["runtim
 mail-builder = "1.0.0"
 base64 = "0.22.1"
 ureq = { version = "3.3.0", features = ["socks-proxy"] }
-keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 feed-rs = "3.1.0"
 quick-xml = "0.42.0"
 scraper = "0.27.0"
@@ -105,10 +105,13 @@ schemars = { version = "1", optional = true }
 # The Secret portal and the local file keyring on Linux; on macOS only the
 # local file keyring, for MERON_KEYRING=file (the web version).
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-oo7 = { version = "0.6.0", default-features = false, features = ["tokio", "native_crypto"] }
+oo7 = { version = "0.7.3", default-features = false, features = ["tokio", "native_crypto"] }
 
-# The worker's sandbox on a multi-user server (sidecar/sandbox.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
+# Only to choose keyring's cipher backend: keyring's own crypto-rust feature
+# also locks secret-service and its old zbus, which are never compiled.
+dbus-secret-service = { version = "4", features = ["crypto-rust"] }
+# The worker's sandbox on a multi-user server (sidecar/sandbox.rs).
 landlock = "0.4.8"
 libc = "0.2"
 

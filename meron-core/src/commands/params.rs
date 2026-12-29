@@ -128,6 +128,10 @@ lenient!(
     ContactsNoteSetParams,
     MailSuggestContactsParams,
     MailContactThreadsParams,
+    MailPeopleParams,
+    MailMarkPeopleReadParams,
+    MailMovePersonParams,
+    MailPersonMessagesParams,
     SearchParseParams,
     SearchBuildParams,
     MailAllocateIdentityParams,
@@ -455,6 +459,72 @@ pub struct MailSuggestContactsParams {
 pub struct MailContactThreadsParams {
     pub addr: String,
     /// How many; none is 50, and at most 200.
+    pub limit: Option<u32>,
+    pub before_cursor: Option<String>,
+}
+
+/// `mail.people`: the people a smart folder grouped by person lists.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailPeopleParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    /// Only people whose name or address holds this.
+    #[serde(default)]
+    pub query: String,
+    /// How many; none is 200, and at most 2000.
+    pub limit: Option<u32>,
+    /// Only people with unread mail.
+    #[serde(default)]
+    pub unread_only: bool,
+    /// With `unread_only`, the address of someone listed regardless, as their
+    /// conversation is open; and its account, where those are kept apart.
+    pub keep_addr: Option<String>,
+    pub keep_account: Option<String>,
+}
+
+/// `mail.markPeopleRead`: mark read what a smart folder grouped by person
+/// counts as unread.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMarkPeopleReadParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    /// Only mail from this address; none is everyone's.
+    pub addr: Option<String>,
+    /// With `addr`, the account it is in, where accounts are kept apart.
+    pub only_account: Option<String>,
+    /// Only the messages of these ids, and their copies; ones the user wrote too.
+    pub message_ids: Option<Vec<String>>,
+}
+
+/// `mail.movePerson`: take someone out of a smart folder grouped by person, by
+/// moving their mail out of its folders.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailMovePersonParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    pub addr: String,
+    /// The account the mail is in, where accounts are kept apart.
+    pub only_account: Option<String>,
+    /// Where to, by role: `archive`, `junk` or `trash`.
+    pub target_role: String,
+    /// The `placed_key` of the person as the user saw them: if it is other mail by
+    /// now, none is moved.
+    pub placed_key: String,
+}
+
+/// `mail.personMessages`: a page of the mail exchanged with one person.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailPersonMessagesParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    pub addr: String,
+    /// Only the mail in this account; none is in all of the smart folder's.
+    pub only_account: Option<String>,
+    /// How many; none is 20, and at most 200.
     pub limit: Option<u32>,
     pub before_cursor: Option<String>,
 }

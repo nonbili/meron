@@ -1,6 +1,16 @@
 use super::*;
 use crate::store::RssMedia;
 
+/// Keep these tests' files out of the user's cache. One folder for them all, as
+/// they run at the same time and each other's would replace it midway.
+fn use_test_media_dir() {
+    static SET: std::sync::Once = std::sync::Once::new();
+    SET.call_once(|| {
+        let media = std::env::temp_dir().join(format!("meron-rss-test-{}", std::process::id()));
+        unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    });
+}
+
 fn read_thread(conn: &Connection, thread_id: &str) -> Result<Vec<Value>> {
     let (items, _) = read_page_json(conn, thread_id, None, None)?;
     Ok(items)
@@ -1300,8 +1310,7 @@ const SAMPLE_RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 fn add_fetches_parses_and_syncs_over_http() {
     // Keep prune_feed_media (called by sync_account) confined to a temp dir
     // instead of the real media cache.
-    let media = std::env::temp_dir().join(format!("meron-rss-test-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let url = serve_feed(SAMPLE_RSS);
     let conn = Connection::open_in_memory().unwrap();
@@ -1352,8 +1361,7 @@ fn add_fetches_parses_and_syncs_over_http() {
 
 #[test]
 fn a_renamed_feed_keeps_its_name_through_sync_and_adding_it_again() {
-    let media = std::env::temp_dir().join(format!("meron-rss-test-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let url = serve_feed(SAMPLE_RSS);
     let conn = Connection::open_in_memory().unwrap();
@@ -1415,8 +1423,7 @@ const UNTITLED_RSS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 #[test]
 fn restoring_an_untitled_feeds_name_falls_back_to_its_host() {
-    let media = std::env::temp_dir().join(format!("meron-rss-test-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let url = serve_feed(UNTITLED_RSS);
     let conn = Connection::open_in_memory().unwrap();
@@ -1534,8 +1541,7 @@ const SLOW_FEED_AFTER: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 /// make the notification name the wrong feed and open the wrong thread.
 #[test]
 fn sync_reports_arrivals_not_the_newest_stored_item() {
-    let media = std::env::temp_dir().join(format!("meron-rss-arrivals-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let late_url = serve_feed(LATE_DATED_RSS);
     let slow_url = serve_feed_sequence(vec![SLOW_FEED_BEFORE, SLOW_FEED_AFTER]);
@@ -1687,8 +1693,7 @@ fn new_items_detail_is_none_without_arrivals() {
 /// without this feeds refreshed silently and never raised a notification.
 #[test]
 fn mobile_rss_sync_response_carries_new_arrivals() {
-    let media = std::env::temp_dir().join(format!("meron-rss-mobile-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let url = serve_feed_sequence(vec![SLOW_FEED_BEFORE, SLOW_FEED_AFTER]);
     let conn = Connection::open_in_memory().unwrap();
@@ -1716,8 +1721,7 @@ fn mobile_rss_sync_response_carries_new_arrivals() {
 /// the flag the clients read to skip the OS notification.
 #[test]
 fn mobile_rss_sync_marks_a_muted_account() {
-    let media = std::env::temp_dir().join(format!("meron-rss-muted-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let url = serve_feed_sequence(vec![SLOW_FEED_BEFORE, SLOW_FEED_AFTER]);
     let conn = Connection::open_in_memory().unwrap();
@@ -1738,8 +1742,7 @@ fn mobile_rss_sync_marks_a_muted_account() {
 /// unchanged feeds stays silent.
 #[test]
 fn mobile_rss_sync_omits_new_messages_without_arrivals() {
-    let media = std::env::temp_dir().join(format!("meron-rss-quiet-{}", std::process::id()));
-    unsafe { std::env::set_var("MERON_MEDIA_DIR", &media) };
+    use_test_media_dir();
 
     let url = serve_feed(SLOW_FEED_BEFORE);
     let conn = Connection::open_in_memory().unwrap();
@@ -2659,4 +2662,254 @@ fn item_json(
         load_remote_images,
     ))
     .unwrap()
+}
+
+#[test]
+fn a_page_names_its_icons_best_first() {
+    let page = url::Url::parse("https://example.com/blog/").unwrap();
+    let html = r#"<head><base href="/assets/">
+        <link rel="stylesheet" href="a.css">
+        <link rel="icon" type="image/svg+xml" href="a.svg">
+        <link rel="shortcut icon" href="small.ico">
+        <link rel="icon" sizes="16x16 96x96" href="large.png">
+        <link rel="icon" href="data:image/png;base64,aGk=">
+        <link rel="mask-icon" href="mask.svg">
+        <link rel="apple-touch-icon" href="//cdn.example.com/touch.png"></head>"#;
+    assert_eq!(
+        icon::page_icons(html, &page),
+        [
+            "https://cdn.example.com/touch.png",
+            "https://example.com/assets/large.png",
+            "https://example.com/assets/small.ico",
+            "https://example.com/assets/a.svg",
+        ]
+    );
+    assert!(icon::page_icons("", &page).is_empty());
+}
+
+#[test]
+fn an_atom_feeds_site_is_not_the_feed_itself() {
+    let feed = parse::parse_feed(
+        br#"<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title><id>a</id>
+        <updated>2026-08-25T12:00:00Z</updated>
+        <link rel="self" href="https://example.com/feed.xml"/>
+        <link href="https://example.com/"/></feed>"#,
+    )
+    .unwrap();
+    assert_eq!(icon::site_link(&feed), "https://example.com/");
+}
+
+/// A feed's picture as `find` gets it from a site answering `pages`, and the
+/// paths it asked for. Any other path is not found.
+struct IconSite {
+    root: String,
+    asked: std::sync::Arc<Mutex<Vec<String>>>,
+}
+
+impl IconSite {
+    fn new(pages: Vec<(&'static str, &'static str, Vec<u8>)>) -> Self {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let headers: Vec<String> = BufReader::new(&stream)
+                    .lines()
+                    .map_while(Result::ok)
+                    .take_while(|line| !line.is_empty())
+                    .collect();
+                let path = headers[0].split(' ').nth(1).unwrap().to_string();
+                let page = pages.iter().find(|(at, ..)| *at == path);
+                log.lock().unwrap().push(path);
+                let (status, mime, body) = match page {
+                    Some((_, mime, body)) => ("200 OK", *mime, body.as_slice()),
+                    None => ("404 Not Found", "text/plain", &b""[..]),
+                };
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(body);
+            }
+        });
+        IconSite { root, asked }
+    }
+
+    /// `find` for `account`, then the paths asked for meanwhile.
+    fn find(
+        &self,
+        account: &str,
+        declared: &icon::Declared,
+        metadata: &Value,
+        now: i64,
+    ) -> (String, Value, Vec<String>) {
+        let feed = format!("{}/feed.xml", self.root);
+        let (key, site) = icon::find(account, "feed-1", declared, (&feed, "/"), metadata, now);
+        (key, site, std::mem::take(&mut self.asked.lock().unwrap()))
+    }
+}
+
+/// An account of its own, whose cached icons go with it.
+struct IconAccount(String);
+
+impl IconAccount {
+    fn new() -> Self {
+        use_test_media_dir();
+        IconAccount(format!("rss-icon-test-{}", uuid::Uuid::new_v4()))
+    }
+}
+
+impl Drop for IconAccount {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(crate::parse::media_root().join(&self.0));
+    }
+}
+
+fn icon_bytes(format: image::ImageFormat) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgba8(16, 16)
+        .write_to(&mut bytes, format)
+        .unwrap();
+    bytes.into_inner()
+}
+
+#[test]
+fn a_feed_without_an_icon_gets_its_sites_before_its_logo() {
+    let site = IconSite::new(vec![
+        ("/", "text/html", b"<link rel=icon href=/gone.png>".to_vec()),
+        (
+            "/favicon.ico",
+            "image/x-icon",
+            icon_bytes(image::ImageFormat::Ico),
+        ),
+        (
+            "/logo.png",
+            "image/png",
+            icon_bytes(image::ImageFormat::Png),
+        ),
+    ]);
+    let account = IconAccount::new();
+    let declared = icon::Declared {
+        icon: String::new(),
+        logo: format!("{}/logo.png", site.root),
+    };
+    let (key, found, asked) = site.find(&account.0, &declared, &json!({}), 100);
+    // An .ico is kept as a PNG.
+    assert!(key.ends_with(".png"), "{key}");
+    assert!(key_is_image(&crate::parse::media_root(), &key));
+    assert_eq!(asked, ["/", "/gone.png", "/favicon.ico"]);
+
+    // Known, it is not asked for again, however long after.
+    let metadata = json!({ "site_icon": found });
+    let (again, kept, asked) = site.find(&account.0, &declared, &metadata, 100_000_000);
+    assert_eq!((again, &kept), (key, &metadata["site_icon"]));
+    assert!(asked.is_empty(), "{asked:?}");
+
+    // The feed's own icon comes before the site's.
+    let declared = icon::Declared {
+        icon: declared.logo.clone(),
+        logo: String::new(),
+    };
+    let (_, _, asked) = site.find(&account.0, &declared, &metadata, 100);
+    assert_eq!(asked, ["/logo.png"]);
+}
+
+#[test]
+fn a_site_without_an_icon_is_left_alone_for_a_week() {
+    let site = IconSite::new(vec![]);
+    let account = IconAccount::new();
+    let none = icon::Declared::default();
+    let (key, missed, asked) = site.find(&account.0, &none, &json!({}), 100);
+    assert_eq!(key, "");
+    assert_eq!(asked, ["/", "/favicon.ico"]);
+
+    let metadata = json!({ "site_icon": missed });
+    let (_, _, asked) = site.find(&account.0, &none, &metadata, 200);
+    assert!(asked.is_empty(), "{asked:?}");
+    let week = 7 * 24 * 3600;
+    let (_, _, asked) = site.find(&account.0, &none, &metadata, 100 + week);
+    assert_eq!(asked, ["/", "/favicon.ico"]);
+}
+
+#[test]
+fn an_unchanged_feed_without_an_icon_gets_its_sites() {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let root = format!("http://{}", listener.local_addr().unwrap());
+    let feed = SAMPLE_RSS.replace("https://example.com", &root);
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let headers: Vec<String> = BufReader::new(&stream)
+                .lines()
+                .map_while(Result::ok)
+                .take_while(|line| !line.is_empty())
+                .collect();
+            let known = headers
+                .iter()
+                .any(|line| line.to_ascii_lowercase().starts_with("if-none-match:"));
+            let (status, body) = match headers[0].split(' ').nth(1).unwrap() {
+                "/feed.xml" if known => ("304 Not Modified", Vec::new()),
+                "/feed.xml" => ("200 OK", feed.clone().into_bytes()),
+                "/favicon.ico" => ("200 OK", icon_bytes(image::ImageFormat::Ico)),
+                _ => ("404 Not Found", Vec::new()),
+            };
+            let head = format!(
+                "HTTP/1.1 {status}\r\nETag: \"v1\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+
+    let conn = Connection::open_in_memory().unwrap();
+    store::run_migrations(&conn).unwrap();
+    let account = IconAccount::new();
+    conn.execute(
+        "INSERT INTO accounts(id, engine, provider, display_name, config)
+         VALUES(?1, 'rss', 'rss', 'Feeds', '{}')",
+        [&account.0],
+    )
+    .unwrap();
+    let url = format!("{root}/feed.xml");
+    conn.execute(
+        "INSERT INTO subscriptions(id, account, url, enabled) VALUES(?1, ?2, ?3, 1)",
+        params![rss_subscription_id(&url), account.0, url],
+    )
+    .unwrap();
+    let db = Mutex::new(conn);
+    let shown = || {
+        let conn = db.lock().unwrap();
+        let cards = recent_json(&conn, &account.0, "inbox", "", "all", 10).unwrap();
+        let card = cards.iter().find(|card| card["all_feeds"] != true);
+        card.unwrap()["feed_icon"].as_str().unwrap().to_string()
+    };
+    sync_account(&db, &account.0).unwrap();
+    let key = shown();
+    assert!(key_is_image(&crate::parse::media_root(), &key), "{key:?}");
+
+    // As a feed synced before its site was asked, then one not changed since.
+    db.lock()
+        .unwrap()
+        .execute(
+            "UPDATE subscriptions SET json = json_remove(json_set(json, '$.icon_key', ''), '$.site_icon')",
+            [],
+        )
+        .unwrap();
+    assert_eq!(shown(), "");
+    sync_account(&db, &account.0).unwrap();
+    assert_eq!(shown(), key);
+}
+
+#[test]
+fn an_icon_a_page_names_at_the_usual_address_is_asked_for_once() {
+    let html = b"<link rel=icon href=/favicon.ico>".to_vec();
+    let site = IconSite::new(vec![("/", "text/html", html)]);
+    let account = IconAccount::new();
+    let none = icon::Declared::default();
+    let (_, _, asked) = site.find(&account.0, &none, &json!({}), 100);
+    assert_eq!(asked, ["/", "/favicon.ico"]);
 }

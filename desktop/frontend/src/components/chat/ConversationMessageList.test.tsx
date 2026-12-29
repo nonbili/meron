@@ -390,3 +390,42 @@ describe('ConversationMessageList when a Sent copy replaces a sent bubble', () =
     expect(after).toBe(before)
   })
 })
+
+describe('ConversationMessageList sender avatars', () => {
+  const avatarsOf = (messages: Message[]) => {
+    const view = render(
+      withScroll(
+        {},
+        <ConversationMessageList
+          messages={messages}
+          showThreadLoading={false}
+          showThreadError={false}
+          onRetryThreadLoad={() => undefined}
+          messagesCursor=""
+          messagesLoadingMore={false}
+          activeThreadId="thread-1"
+          searchMatches={[]}
+          activeSearchId=""
+          jumpMessageId=""
+          galleryOffsets={new Map()}
+          wallpaperClassName=""
+        />,
+      ),
+    )
+    return [...view.container.querySelectorAll('[data-sender-avatar]')].map(
+      (avatar) => avatar.closest<HTMLElement>('[data-message-id]')!.dataset.messageId,
+    )
+  }
+  const other = { from_name: 'Jacob', from_addr: 'jacob@example.com' }
+
+  it('shows them in the chat layout once two others wrote', () => {
+    expect(avatarsOf([message('1', 'One'), message('2', 'Two'), { ...message('3', 'Three'), ...other }])).toEqual([
+      '1',
+      '3',
+    ])
+  })
+
+  it('shows none in a one-to-one conversation', () => {
+    expect(avatarsOf([message('1', 'One'), { ...message('2', 'Two'), ...other, outgoing: true }])).toEqual([])
+  })
+})

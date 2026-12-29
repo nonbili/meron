@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.HideImage
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
@@ -225,6 +226,8 @@ internal fun SettingsScreen(
     onConversationToolbarChange: (List<ConversationToolbarAction>) -> Unit,
     showUnreadBadges: Boolean,
     onToggleUnreadBadges: () -> Unit,
+    startScreenLabel: String,
+    onOpenStartScreen: () -> Unit,
     showUnifiedInboxNav: Boolean,
     onToggleUnifiedInboxNav: () -> Unit,
     sendShortcutMode: SendShortcutMode,
@@ -473,6 +476,8 @@ internal fun SettingsScreen(
                     onToggleThreadPreviewLine = onToggleThreadPreviewLine,
                     showUnreadBadges = showUnreadBadges,
                     onToggleUnreadBadges = onToggleUnreadBadges,
+                    startScreenLabel = startScreenLabel,
+                    onOpenStartScreen = onOpenStartScreen,
                     showUnifiedInboxNav = showUnifiedInboxNav,
                     onToggleUnifiedInboxNav = onToggleUnifiedInboxNav,
                     kanbanColumnWidth = kanbanColumnWidth,
@@ -1120,6 +1125,8 @@ internal fun SettingsGeneralPage(
     onToggleThreadPreviewLine: () -> Unit,
     showUnreadBadges: Boolean,
     onToggleUnreadBadges: () -> Unit,
+    startScreenLabel: String,
+    onOpenStartScreen: () -> Unit,
     showUnifiedInboxNav: Boolean,
     onToggleUnifiedInboxNav: () -> Unit,
     kanbanColumnWidth: Int,
@@ -1202,6 +1209,22 @@ internal fun SettingsGeneralPage(
                             appLanguageDisplayName(appLanguageTag)
                         },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
+            )
+        }
+        item {
+            SettingsRow(
+                icon = Icons.Filled.Home,
+                title = tr("settings.startScreen.label"),
+                onClick = onOpenStartScreen,
+                trailing = {
+                    Text(
+                        startScreenLabel,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 180.dp),
                     )
                 },
             )
@@ -1951,12 +1974,14 @@ internal fun InviteCalendarRow(
 private fun notificationActionLabelKey(action: String): String =
     when (action) {
         NOTIFICATION_ACTION_ARCHIVE -> "notification.actionArchive"
+        NOTIFICATION_ACTION_MOVE -> "buttons.move"
         NOTIFICATION_ACTION_DELETE -> "notification.actionDelete"
         else -> "notification.actionMarkRead"
     }
 
 /** Picks which buttons a new-mail notification carries. The menu stays open
- *  across taps, since choosing a set usually takes more than one. */
+ *  across taps, since choosing a set usually takes more than one. With as many
+ *  chosen as fit, one has to go before another can be added. */
 @Composable
 private fun NotificationActionsRow(
     selected: Set<String>,
@@ -1978,9 +2003,11 @@ private fun NotificationActionsRow(
             Box(Modifier.fillMaxHeight().width(0.dp)) {
                 MeronDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     notificationActionIds.forEach { action ->
+                        val enabled = action in selected || chosen.size < MAX_NOTIFICATION_ACTIONS
                         DropdownMenuItem(
                             text = { Text(tr(notificationActionLabelKey(action))) },
-                            leadingIcon = { Checkbox(checked = action in selected, onCheckedChange = null) },
+                            leadingIcon = { Checkbox(checked = action in selected, onCheckedChange = null, enabled = enabled) },
+                            enabled = enabled,
                             onClick = { onToggle(action) },
                         )
                     }

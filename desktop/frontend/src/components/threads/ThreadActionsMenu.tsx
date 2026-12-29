@@ -20,11 +20,12 @@ import {
   FolderX,
   RefreshCw,
   Search,
+  Settings2,
   Trash2,
 } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import type { FilterMode } from '../../states/ui'
-import { useDismissOnOutside } from '../menu/useDismissOnOutside'
+import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { MenuItem } from '../menu/MenuItem'
 import { menuItemBase } from '../menu/menuStyles'
 
@@ -55,6 +56,8 @@ export type ThreadActionsMenuItemsProps = {
   syncLabel?: string
   syncingLabel?: string
   allLabel?: string
+  /** A kanban column's row to move it to another board. */
+  moveItem?: (close: () => void) => ReactNode
   onRemove?: () => void
   onSearch?: () => void
   searchLabel?: string
@@ -62,6 +65,10 @@ export type ThreadActionsMenuItemsProps = {
   onSaveSearch?: () => void
   /** Only wired for a saved search kanban column; hidden otherwise. */
   onEditSearch?: () => void
+  /** Only wired for a smart folder; hidden otherwise. */
+  onEditView?: () => void
+  /** Set where the list can't be narrowed to starred items. */
+  hideStarred?: boolean
   /** Set where the filtered list isn't on screen (a collapsed kanban column). */
   hideFilters?: boolean
   closeMenu: () => void
@@ -87,11 +94,14 @@ export function ThreadActionsMenuItems({
   syncLabel,
   syncingLabel,
   allLabel,
+  moveItem,
   onRemove,
   onSearch,
   searchLabel,
   onSaveSearch,
   onEditSearch,
+  onEditView,
+  hideStarred = false,
   hideFilters = false,
   closeMenu,
 }: ThreadActionsMenuItemsProps) {
@@ -118,7 +128,8 @@ export function ThreadActionsMenuItems({
         <>
           {filterItem('all', allLabel ?? t('filters.all'), <Inbox size={13} className="text-secondary shrink-0" />)}
           {filterItem('unread', t('filters.unread'), <Mail size={13} className="text-secondary shrink-0" />)}
-          {filterItem('starred', t('filters.starred'), <Star size={13} className="text-secondary shrink-0" />)}
+          {!hideStarred &&
+            filterItem('starred', t('filters.starred'), <Star size={13} className="text-secondary shrink-0" />)}
           {onAttachmentsOnlyChange && (
             <>
               {/* An on/off narrowing on top of the choice above, not a fourth
@@ -261,6 +272,7 @@ export function ThreadActionsMenuItems({
               }}
             />
           )}
+          {moveItem?.(closeMenu)}
           {onRemove && (
             <MenuItem
               className="flex-nowrap"
@@ -313,6 +325,20 @@ export function ThreadActionsMenuItems({
           )}
         </>
       )}
+      {onEditView && (
+        <>
+          <div className="my-1 border-t border-border" />
+          <MenuItem
+            className="flex-nowrap"
+            icon={<Settings2 size={13} className="text-secondary shrink-0" />}
+            label={<span className="whitespace-nowrap shrink-0">{t('views.edit')}</span>}
+            onClick={() => {
+              onEditView()
+              closeMenu()
+            }}
+          />
+        </>
+      )}
     </>
   )
 }
@@ -340,11 +366,14 @@ export function ThreadActionsMenu({
   syncLabel,
   syncingLabel,
   allLabel,
+  moveItem,
   onRemove,
   onSearch,
   searchLabel,
   onSaveSearch,
   onEditSearch,
+  onEditView,
+  hideStarred,
   size = 16,
   triggerClassName = 'h-8 w-8',
 }: {
@@ -367,6 +396,8 @@ export function ThreadActionsMenu({
   syncLabel?: string
   syncingLabel?: string
   allLabel?: string
+  /** A kanban column's row to move it to another board. */
+  moveItem?: (close: () => void) => ReactNode
   onRemove?: () => void
   onSearch?: () => void
   searchLabel?: string
@@ -374,6 +405,10 @@ export function ThreadActionsMenu({
   onSaveSearch?: () => void
   /** Only wired for a saved search kanban column; hidden otherwise. */
   onEditSearch?: () => void
+  /** Only wired for a smart folder; hidden otherwise. */
+  onEditView?: () => void
+  /** Set where the list can't be narrowed to starred items. */
+  hideStarred?: boolean
   size?: number
   triggerClassName?: string
 }) {
@@ -383,7 +418,9 @@ export function ThreadActionsMenu({
 
   useDismissOnOutside(
     open,
-    (target) => Boolean(rootRef.current?.contains(target as Node)),
+    // A row's flyout is portalled out of the menu.
+    (target) =>
+      Boolean(rootRef.current?.contains(target as Node)) || targetWithin(target, '[data-thread-context-menu]'),
     () => setOpen(false),
   )
 
@@ -428,11 +465,14 @@ export function ThreadActionsMenu({
             syncLabel={syncLabel}
             syncingLabel={syncingLabel}
             allLabel={allLabel}
+            moveItem={moveItem}
             onRemove={onRemove}
             onSearch={onSearch}
             searchLabel={searchLabel}
             onSaveSearch={onSaveSearch}
             onEditSearch={onEditSearch}
+            onEditView={onEditView}
+            hideStarred={hideStarred}
             closeMenu={() => setOpen(false)}
           />
         </MenuSurface>

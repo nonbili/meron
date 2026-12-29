@@ -13,6 +13,7 @@ mod contact_tests;
 mod encrypted_tests;
 mod folder_tests;
 mod message_tests;
+mod people_tests;
 mod recent_tests;
 mod schema_tests;
 mod search_tests;

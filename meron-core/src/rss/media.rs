@@ -55,7 +55,7 @@ pub(super) fn cache_feed_images(account: &str, sub_id: &str, items: &mut [Parsed
     }
 }
 
-/// Download and cache a feed's declared icon into the media dir, returning its
+/// Download and cache a feed's icon into the media dir, returning its
 /// media key. Best-effort and idempotent: an already-cached icon (same URL) is
 /// reused without re-fetching, and any failure (empty/bad URL, non-image bytes)
 /// yields `None` so the caller leaves the key empty. Network only — no DB lock.
@@ -74,8 +74,15 @@ pub(super) fn cache_feed_icon(account: &str, sub_id: &str, icon_url: &str) -> Op
     }
     // Same byte-sniffing guard as inline images: only cache genuine image bytes,
     // never a text error page served with HTTP 200.
-    let ext = sniff_image_ext(&resp.body)?;
-    write_feed_icon(&root, account, sub_id, icon_url, ext, &resp.body)
+    if let Some(ext) = sniff_image_ext(&resp.body) {
+        return write_feed_icon(&root, account, sub_id, icon_url, ext, &resp.body);
+    }
+    // Not every client can show an `.ico`, so it is kept as a PNG.
+    let png = resp
+        .body
+        .starts_with(b"\x00\x00\x01\x00")
+        .then(|| crate::avatar::ico_to_png(&resp.body))??;
+    write_feed_icon(&root, account, sub_id, icon_url, "png", &png)
 }
 
 /// The relative dir holding a subscription's cached feed icon. Shares the

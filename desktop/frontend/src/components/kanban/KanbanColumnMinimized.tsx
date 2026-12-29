@@ -38,7 +38,7 @@ export function KanbanColumnMinimized({
   wrapper: ColumnWrapper
   onContextMenu?: (event: ReactMouseEvent<HTMLElement>) => void
   /** What a column of chats shows in place of a mail folder's. */
-  chats?: { avatar: ReactNode; unread: number }
+  chats?: { avatar: ReactNode; title: string; unread: number }
 }) {
   const { t } = useTranslation()
   const key = kanbanColumnKey(column)
@@ -63,7 +63,7 @@ export function KanbanColumnMinimized({
   const columnAccountLabel = columnAccount ? columnAccount.display_name || columnAccount.email || columnAccount.id : ''
   const isPaused = !!columnAccount?.paused
   const isRss = isRssAccount(columnAccount, column.accountId)
-  const folder = folderLabel(column, labelFolders, accounts, t)
+  const folder = chats ? chats.title : folderLabel(column, labelFolders, accounts, t)
   const label = column.query ? `${folder} · ${column.query}` : folder
 
   // WebKitGTK (Wails on Linux) can mis-measure the intrinsic size of vertical-rl

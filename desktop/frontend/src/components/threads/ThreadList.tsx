@@ -41,7 +41,11 @@ import {
   threadListViewKey,
   listFilterKey,
 } from '../../states/mail'
-import { isSavedSearchAccount } from '../../states/customViews'
+import { isPeopleAccount, isSavedSearchAccount } from '../../states/customViews'
+import { people$, unreadPeopleOnly } from '../../states/people'
+import { settings$ } from '../../states/settings'
+import { PeopleRows } from '../people/PeopleRows'
+import { CustomViewDialog } from '../sidenav/CustomViewDialog'
 import { markAllRead } from '../../states/mailFlags'
 import {
   isDraftFolder,
@@ -61,7 +65,7 @@ import { isRssAccount } from '../../lib/threadActions'
 import { isThreadListDeleteKey, isTyping } from '../../lib/shortcuts'
 import { accountLabel, folderLabel, foreignFolderLabel, useFoldersByAccount } from '../../lib/kanbanData'
 import { isUnifiedStarred } from '../../lib/unifiedFolders'
-import { isMergedAccount, isViewAccount } from '../../lib/customViews'
+import { isMergedAccount, isViewAccount, viewAccountId, type CustomView } from '../../lib/customViews'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { EmptyState } from '../empty-state/EmptyState'
 import { IconButton } from '../button/IconButton'
@@ -208,6 +212,13 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   // A saved search view is a search, typed into or not.
   const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
   const viewChats = useValue(() => viewChatsOf(ui$.selectedAccount.get()))
+  const listsPeople = useValue(() => isPeopleAccount(ui$.selectedAccount.get()))
+  const peopleUnreadOnly = useValue(unreadPeopleOnly)
+  const peopleUnread = useValue(() => people$.unread[ui$.selectedAccount.get()].get() ?? 0)
+  const view = useValue(() =>
+    settings$.customViews.get().find((candidate) => viewAccountId(candidate.id) === ui$.selectedAccount.get()),
+  )
+  const [editingView, setEditingView] = useState<CustomView | null>(null)
   const openChatKey = useValue(chatOnScreen)
   const canLoadMore = !!threadsCursor && (!!query.trim() || savedSearch || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -264,8 +275,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const words = query.trim().toLowerCase()
   const shownChats = viewChats.filter(
     (chat) =>
-      !attachmentsOnly &&
-      (filterMode === 'all' ||
+      (listsPeople || !attachmentsOnly) &&
+      ((listsPeople ? !peopleUnreadOnly : filterMode === 'all') ||
         // The open one stays, though it is read by now.
         (filterMode === 'unread' && (chat.unread > 0 || chat.invited || chatKey(chat) === openChatKey))) &&
       titleOf(chatLabel, chat).toLowerCase().includes(words),
@@ -533,11 +544,12 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                 Hidden in the starred view, where the list is starred-only by definition. */}
                 {!isStarredView && (
                   <ThreadActionsMenu
-                    filterMode={filterMode}
+                    filterMode={listsPeople ? (peopleUnreadOnly ? 'unread' : 'all') : filterMode}
                     onFilterChange={(mode) => ui$.filterMode.set(mode)}
-                    attachmentsOnly={attachmentsOnly}
-                    onAttachmentsOnlyChange={(on) => ui$.attachmentsOnly.set(on)}
-                    hasUnread={hasUnread}
+                    hideStarred={listsPeople}
+                    attachmentsOnly={!listsPeople && attachmentsOnly}
+                    onAttachmentsOnlyChange={listsPeople ? undefined : (on) => ui$.attachmentsOnly.set(on)}
+                    hasUnread={listsPeople ? peopleUnread > 0 || viewChats.some((chat) => chat.unread > 0) : hasUnread}
                     onMarkAllRead={() => markAllRead()}
                     onEmptyFolder={
                       emptiableTarget
@@ -587,6 +599,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                         : undefined
                     }
                     onSync={syncMail}
+                    onEditView={view ? () => setEditingView(view) : undefined}
                     syncing={busy}
                     allLabel={isRSSAccount ? t('filters.allFeeds') : t('filters.all')}
                     syncLabel={isRSSAccount ? t('feeds.actions.syncFeeds') : t('threads.actions.syncMailbox')}
@@ -622,6 +635,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
         />
       )}
 
+      {editingView && <CustomViewDialog view={editingView} onClose={() => setEditingView(null)} />}
+
       {/* Thread List Items */}
       <div
         ref={scrollerRef}
@@ -636,6 +651,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
       >
         {accounts.length === 0 && !coreBusy ? (
           <EmptyState title={t('empty.welcomeTitle')} text={t('empty.mailSetupText')} />
+        ) : listsPeople ? (
+          <PeopleRows chats={shownChats} openChatKey={openChatKey} />
         ) : rows.length === 0 ? (
           // An empty list mid-load is "not here yet", not "nothing here": telling
           // the user their folder is empty and then filling it a moment later is

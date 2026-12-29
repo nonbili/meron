@@ -1,0 +1,225 @@
+{
+  "cases": [
+    {
+      "name": "the whole conversation",
+      "params": {
+        "account_id": "view:people",
+        "addr": "Linus@example.net"
+      },
+      "result": {
+        "accounts": [
+          "grace@example.org"
+        ],
+        "messages": [
+          {
+            "account_id": "grace@example.org",
+            "attachments": [
+              {
+                "filename": "layout.pdf",
+                "key": null,
+                "mime": "application/pdf",
+                "oversized": true,
+                "size": 52000
+              }
+            ],
+            "bcc": "",
+            "body": "Yes, and here is a layout.\n\n> Shall we put the greenhouse by the shed?",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767229200,
+            "draft_sign": null,
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": true,
+            "id": "grace@example.org#INBOX#11",
+            "in_reply_to": "",
+            "message_id": "<m11@example.com>",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply": {
+              "accepts_replies": true,
+              "all_adds_recipients": false,
+              "all_cc": "",
+              "all_to": "Linus Field <linus@example.net>",
+              "cc": "",
+              "to": "Linus Field <linus@example.net>"
+            },
+            "reply_to": "",
+            "starred": true,
+            "subject": "Re: Greenhouse plans",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#t.PG0xMEBleGFtcGxlLmNvbT4jR3JlZW5ob3VzZSBwbGFucw",
+            "to": "",
+            "unread": false
+          },
+          {
+            "account_id": "grace@example.org",
+            "attachments": [],
+            "bcc": "",
+            "body": "Do you have any pots left?",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "can_react": true,
+            "cc": "",
+            "crypto": null,
+            "date": 1767236400,
+            "draft_sign": null,
+            "folder_id": "INBOX",
+            "folder_role": "inbox",
+            "from_addr": "linus@example.net",
+            "from_name": "Linus Field",
+            "has_attachments": false,
+            "id": "grace@example.org#INBOX#14",
+            "in_reply_to": "",
+            "message_id": "<m14@example.com>",
+            "outgoing": false,
+            "preview": "",
+            "references": "",
+            "reply": {
+              "accepts_replies": true,
+              "all_adds_recipients": false,
+              "all_cc": "",
+              "all_to": "Linus Field <linus@example.net>",
+              "cc": "",
+              "to": "Linus Field <linus@example.net>"
+            },
+            "reply_to": "",
+            "starred": false,
+            "subject": "Spare pots",
+            "tags": [],
+            "thread_id": "grace@example.org#INBOX#14",
+            "to": "Grace Sample <grace@example.org>",
+            "unread": true
+          },
+          {
+            "account_id": "grace@example.org",
+            "attachments": [],
+            "bcc": "",
+            "body": "Would you like some of mine?",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767240000,
+            "draft_sign": null,
+            "folder_id": "Sent",
+            "folder_role": "sent",
+            "from_addr": "grace@example.org",
+            "from_name": "Grace Sample",
+            "has_attachments": false,
+            "id": "grace@example.org#Sent#21",
+            "in_reply_to": "",
+            "message_id": "<m21@example.com>",
+            "outgoing": true,
+            "preview": "",
+            "references": "",
+            "reply": {
+              "accepts_replies": true,
+              "all_adds_recipients": false,
+              "all_cc": "",
+              "all_to": "Linus Field <linus@example.net>",
+              "cc": "",
+              "to": "Linus Field <linus@example.net>"
+            },
+            "reply_to": "",
+            "starred": false,
+            "subject": "Tomato seedlings",
+            "tags": [],
+            "thread_id": "grace@example.org#Sent#21",
+            "to": "Linus Field <linus@example.net>",
+            "unread": false
+          }
+        ]
+      }
+    },
+    {
+      "name": "a page of one",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "limit": 1
+      },
+      "result": {
+        "accounts": [
+          "grace@example.org"
+        ],
+        "messages": [
+          {
+            "account_id": "grace@example.org",
+            "attachments": [],
+            "bcc": "",
+            "body": "Would you like some of mine?",
+            "body_html": "",
+            "body_links": [],
+            "body_missing": false,
+            "body_quote_start": null,
+            "cc": "",
+            "crypto": null,
+            "date": 1767240000,
+            "draft_sign": null,
+            "folder_id": "Sent",
+            "folder_role": "sent",
+            "from_addr": "grace@example.org",
+            "from_name": "Grace Sample",
+            "has_attachments": false,
+            "id": "grace@example.org#Sent#21",
+            "in_reply_to": "",
+            "message_id": "<m21@example.com>",
+            "outgoing": true,
+            "preview": "",
+            "references": "",
+            "reply": {
+              "accepts_replies": true,
+              "all_adds_recipients": false,
+              "all_cc": "",
+              "all_to": "Linus Field <linus@example.net>",
+              "cc": "",
+              "to": "Linus Field <linus@example.net>"
+            },
+            "reply_to": "",
+            "starred": false,
+            "subject": "Tomato seedlings",
+            "tags": [],
+            "thread_id": "grace@example.org#Sent#21",
+            "to": "Linus Field <linus@example.net>",
+            "unread": false
+          }
+        ],
+        "next_cursor": "[1767240000,\"grace@example.org\",\"Sent\",21]"
+      }
+    },
+    {
+      "error": "addr is required",
+      "name": "no address",
+      "params": {
+        "account_id": "view:people",
+        "addr": " "
+      },
+      "result": null
+    },
+    {
+      "name": "only in another account",
+      "params": {
+        "account_id": "view:apart",
+        "addr": "linus@example.net",
+        "only_account": "ada@example.com"
+      },
+      "result": {
+        "accounts": [],
+        "messages": []
+      }
+    }
+  ],
+  "command": "mail.personMessages"
+}

@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test'
 import type { Folder } from '../types'
-import { isMergedAccount, isViewAccount, sanitizeCustomViews, viewAccountId, viewIdOf, viewUnread } from './customViews'
+import {
+  isMergedAccount,
+  isPeopleView,
+  isViewAccount,
+  sanitizeCustomViews,
+  viewAccountId,
+  viewIdOf,
+  viewUnread,
+} from './customViews'
 
 const folder = (id: string, unread: number, role = ''): Folder => ({
   id,
@@ -41,6 +49,20 @@ test('stored views drop what cannot be shown and keep the rest in order', () => 
     { id: 'v6', name: 'Icon', folders: [], avatarUrl: '/media/avatars/v6/a.png' },
     { id: 'v7', name: 'Remote', folders: [] },
   ])
+})
+
+test('a view keeps how it is grouped, and lists people unless it is a saved search', () => {
+  const view = { id: 'v', name: 'People', folders: [] }
+  const stored = [
+    { ...view, groupBy: 'person' },
+    { ...view, id: 'w', groupBy: 'newer' },
+    { ...view, id: 'x', groupBy: 'person', query: 'from:ada' },
+    { ...view, id: 'y', groupBy: 3 },
+    { ...view, id: 'z', groupBy: 'personAccount' },
+  ]
+  const views = sanitizeCustomViews(stored)!
+  expect(views.map((item) => item.groupBy)).toEqual(['person', 'newer', 'person', undefined, 'personAccount'])
+  expect(views.map(isPeopleView)).toEqual([true, false, false, false, true])
 })
 
 test('unread counts add up only the folders in the view', () => {

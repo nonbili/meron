@@ -1,6 +1,7 @@
 use super::parse::parse_feed;
 use anyhow::{Context, Result, anyhow};
 use std::time::Duration;
+use ureq::ResponseExt as _;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -142,6 +143,11 @@ fn is_feed_link_type(value: &str) -> bool {
 }
 
 pub(super) fn http_get_article(url: &str) -> Result<String> {
+    Ok(http_get_page(url)?.0)
+}
+
+/// An HTML page, and the address it was found at after any redirects.
+pub(super) fn http_get_page(url: &str) -> Result<(String, String)> {
     let mut response = crate::proxy::agent()?
         .get(url)
         .config()
@@ -156,10 +162,11 @@ pub(super) fn http_get_article(url: &str) -> Result<String> {
     {
         return Err(anyhow!("article response is not HTML"));
     }
+    let found_at = response.get_uri().to_string();
     let bytes = response
         .body_mut()
         .with_config()
         .limit(2 * 1024 * 1024)
         .read_to_vec()?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    Ok((String::from_utf8_lossy(&bytes).into_owned(), found_at))
 }

@@ -51,6 +51,9 @@ updater works as well and always fetches the full image.
 
 </details>
 
+On GNOME, there is also [Meron GNOME](https://github.com/nonbili/meron-lab), a
+native version built with GTK 4 and libadwaita on the same engine.
+
 ## Screenshots
 
 | Unified inbox | Kanban board |

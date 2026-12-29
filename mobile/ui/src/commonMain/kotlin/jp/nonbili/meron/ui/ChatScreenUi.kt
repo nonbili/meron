@@ -34,7 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -198,7 +197,7 @@ private fun ChatConversation(
             if (chat != null) ChatFooter(state, timeline, chat, paused, onDialog)
         }
         // Not over what is being written.
-        SnackbarHost(state.snackbarHost, Modifier.align(Alignment.BottomCenter).padding(bottom = footer))
+        MeronSnackbarHost(state.snackbarHost, Modifier.align(Alignment.BottomCenter).padding(bottom = footer))
     }
 }
 

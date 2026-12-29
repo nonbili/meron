@@ -1,5 +1,12 @@
 import { invoke } from '../lib/bridge'
-import { isSavedSearch, viewIdOf, type CustomView, type CustomViewFolder } from '../lib/customViews'
+import {
+  isPeopleView,
+  isSavedSearch,
+  keepsAccountsApart,
+  viewIdOf,
+  type CustomView,
+  type CustomViewFolder,
+} from '../lib/customViews'
 import type { Chat } from '../generated/protocol'
 import { accounts$ } from './accounts'
 import { chatsOf } from './chats'
@@ -36,6 +43,22 @@ export function isSavedSearchAccount(accountId: string): boolean {
   return !!id && isSavedSearch(settings$.customViews.get().find((view) => view.id === id))
 }
 
+/** Whether `accountId` addresses a view that lists people. */
+export function isPeopleAccount(accountId: string): boolean {
+  const id = viewIdOf(accountId)
+  return !!id && isPeopleView(settings$.customViews.get().find((view) => view.id === id))
+}
+
+/** Whether it can list someone for the mail in `mailAccount`; without one, for
+ *  the mail in all its accounts. */
+export function listsPeopleOf(accountId: string, mailAccount: string | undefined): boolean {
+  const id = viewIdOf(accountId)
+  const view = settings$.customViews.get().find((item) => item.id === id)
+  if (!isPeopleView(view)) return false
+  if (!mailAccount) return !keepsAccountsApart(view)
+  return keepsAccountsApart(view) && view!.folders.some((folder) => folder.accountId === mailAccount)
+}
+
 /** Whether the account's folders are known and `folder` is not one of them. */
 export function folderGone({ accountId, folderId }: CustomViewFolder): boolean {
   const folders = mail$.foldersByAccount[accountId].get()
@@ -54,6 +77,7 @@ export async function saveCustomView(view: CustomView): Promise<void> {
     name: view.name.trim(),
     folders: view.folders,
     ...(query ? { query } : {}),
+    ...(view.groupBy ? { groupBy: view.groupBy } : {}),
     ...(avatarUrl ? { avatarUrl } : {}),
   }
   const views = settings$.customViews.peek()

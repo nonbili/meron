@@ -118,7 +118,12 @@ export function UpdateSection() {
               {t('updates.failed')}
             </span>
           </span>
-          <Button variant="secondary" size="sm" leftIcon={RefreshCw} onClick={() => void runUpdateCheck()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={RefreshCw}
+            onClick={() => void (status.downloadFailed ? startUpdateDownload() : runUpdateCheck())}
+          >
             {t('updates.retry')}
           </Button>
         </div>

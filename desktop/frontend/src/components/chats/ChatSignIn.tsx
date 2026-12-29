@@ -207,7 +207,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
 
   if (switching || (!current && !error))
     return (
-      <p role="status" className="flex items-center justify-center gap-2 py-8 text-xs text-secondary">
+      <p role="status" className="flex items-center gap-2 text-xs text-secondary">
         <LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin" />
         {label('connecting', { service: name })}
       </p>
@@ -216,7 +216,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
   return (
     <div>
       {current?.kind === 'qr' && (
-        <div className="mt-4 flex flex-col items-center gap-4">
+        <div className="flex flex-col items-center gap-4">
           <p className="text-xs leading-relaxed text-secondary">
             {label(service === 'signal' ? 'qrSignal' : 'qrTelegram')}
           </p>
@@ -224,7 +224,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
         </div>
       )}
       {page && (
-        <div className="mt-4 flex flex-col items-start gap-3">
+        <div className="flex flex-col items-start gap-3">
           <p className="text-xs leading-relaxed text-secondary">{label('browserNote')}</p>
           <Button variant="secondary" onClick={() => openExternal(page)}>
             {label('openBrowser')}
@@ -233,7 +233,7 @@ export function ChatSignIn({ service, onDone }: { service: string; onDone: () =>
       )}
       {field && (
         <Form
-          className="mt-4 flex flex-col gap-3"
+          className={`flex flex-col gap-3 ${page ? 'mt-4' : ''}`}
           onSubmit={(event) => {
             event.preventDefault()
             void answer(current.kind === 'browser' ? 'callback' : current.kind, value)

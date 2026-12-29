@@ -2017,7 +2017,7 @@
   "settings.network.proxy": "Proxy",
   "settings.network.proxyHint": "Útválasztja a levelezési kapcsolatokat, a hírforrás-lekéréseket és a bejelentkezési kéréseket. A kapcsolatok újbóli felépítésekor lép életbe. Csak erre az eszközre vonatkozik.",
   "settings.notificationActions": "Értesítésekben megjelenő gombok",
-  "settings.notificationActionsHint": "Válassza ki az új levelekkel kapcsolatos értesítéseken megjelenő gombokat.",
+  "settings.notificationActionsHint": "Válasszon ki legfeljebb három, az új levelekkel kapcsolatos értesítéseken megjelenő gombot.",
   "settings.notificationActionsNone": "Nincs",
   "settings.notificationsEnableHint": "Új levelekkel kapcsolatos értesítések engedélyezése",
   "settings.pages.appearance": "Megjelenés",

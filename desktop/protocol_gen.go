@@ -1207,6 +1207,31 @@ type ContactsNoteSetParams struct {
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
+// Someone the user exchanges mail with.
+type Correspondent struct {
+	// The display name, empty when no message gave one.
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+	// The account this is the mail in, where the smart folder keeps accounts
+	// apart; absent where one conversation spans them.
+	AccountID *string `json:"account_id,omitempty"`
+	// When the newest message was written, in epoch seconds.
+	Date    int64  `json:"date"`
+	Subject string `json:"subject"`
+	// How the newest message begins, empty while it isn't downloaded.
+	Preview string `json:"preview"`
+	// Whether the user wrote the newest message.
+	Outgoing bool `json:"outgoing"`
+	// Unread messages from them.
+	Unread uint32 `json:"unread"`
+	// Messages in the smart folder's own folders: those archiving, reporting
+	// or trashing this person's mail takes.
+	Placed uint32 `json:"placed"`
+	// Tells those messages from any other: moving them takes it, so that mail
+	// that came in since is not moved along unseen.
+	PlacedKey string `json:"placed_key"`
+}
+
 // What went wrong, for the problem strip. `None` on a good message.
 type CryptoProblem string
 
@@ -1560,6 +1585,19 @@ type MailFolderSetNotifyParams struct {
 	Enabled *bool `json:"enabled,omitempty"`
 }
 
+// `mail.markPeopleRead`: mark read what a smart folder grouped by person
+// counts as unread.
+type MailMarkPeopleReadParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	// Only mail from this address; none is everyone's.
+	Addr *string `json:"addr,omitempty"`
+	// With `addr`, the account it is in, where accounts are kept apart.
+	OnlyAccount *string `json:"only_account,omitempty"`
+	// Only the messages of these ids, and their copies; ones the user wrote too.
+	MessageIds *[]string `json:"message_ids,omitempty"`
+}
+
 // `mail.markRead`: mark a thread, some of its messages, or feed items read
 // or unread.
 type MailMarkReadParams struct {
@@ -1600,9 +1638,52 @@ type MailMoveParams struct {
 	MessageIds []string `json:"message_ids,omitempty"`
 }
 
+// `mail.movePerson`: take someone out of a smart folder grouped by person, by
+// moving their mail out of its folders.
+type MailMovePersonParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	Addr      string `json:"addr"`
+	// The account the mail is in, where accounts are kept apart.
+	OnlyAccount *string `json:"only_account,omitempty"`
+	// Where to, by role: `archive`, `junk` or `trash`.
+	TargetRole string `json:"target_role"`
+	// The `placed_key` of the person as the user saw them: if it is other mail by
+	// now, none is moved.
+	PlacedKey string `json:"placed_key"`
+}
+
 // `mail.parseRule`: a shared rule, read back.
 type MailParseRuleParams struct {
 	Source string `json:"source"`
+}
+
+// `mail.people`: the people a smart folder grouped by person lists.
+type MailPeopleParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	// Only people whose name or address holds this.
+	Query *string `json:"query,omitempty"`
+	// How many; none is 200, and at most 2000.
+	Limit *uint32 `json:"limit,omitempty"`
+	// Only people with unread mail.
+	UnreadOnly *bool `json:"unread_only,omitempty"`
+	// With `unread_only`, the address of someone listed regardless, as their
+	// conversation is open; and its account, where those are kept apart.
+	KeepAddr    *string `json:"keep_addr,omitempty"`
+	KeepAccount *string `json:"keep_account,omitempty"`
+}
+
+// `mail.personMessages`: a page of the mail exchanged with one person.
+type MailPersonMessagesParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	Addr      string `json:"addr"`
+	// Only the mail in this account; none is in all of the smart folder's.
+	OnlyAccount *string `json:"only_account,omitempty"`
+	// How many; none is 20, and at most 200.
+	Limit        *uint32 `json:"limit,omitempty"`
+	BeforeCursor *string `json:"before_cursor,omitempty"`
 }
 
 // `mail.react`: react to a message with an emoji. It is mailed to everyone
@@ -1912,9 +1993,28 @@ type NamedSignature struct {
 type NoParams struct {
 }
 
+// People, newest message first.
+type PeopleList struct {
+	People []Correspondent `json:"people"`
+	// Unread messages from everyone in the smart folder, listed here or not.
+	Unread uint32 `json:"unread"`
+	// Whether there are more than were asked for.
+	More bool `json:"more"`
+}
+
 type Person struct {
 	Name string `json:"name"`
 	Addr string `json:"addr"`
+}
+
+// A page of the mail exchanged with one person, oldest message first.
+type PersonPage struct {
+	Messages []ThreadMessage `json:"messages"`
+	// The accounts the whole conversation has mail in, on this page or not.
+	Accounts []string `json:"accounts"`
+	// Pass back as `before_cursor` for the page of older messages; absent on
+	// the oldest page.
+	NextCursor *string `json:"next_cursor,omitempty"`
 }
 
 // `tasks.restore` and `calendar.restore`: undo a delete.

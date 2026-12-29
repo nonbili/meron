@@ -100,6 +100,7 @@ internal fun OpenThreadPager(
                             LocalReplyFromBar provides
                                 pageThread?.takeIf { active && !threadIdIsRss(it.id) }?.let { ::chooseReplyTarget },
                             LocalSwipeMessageToReply provides swipeMessageToReply,
+                            LocalShowSenderImages provides showSenderImages,
                             LocalQuickReplyFocusRequest provides quickReplyFocusRequest.takeIf { active },
                             LocalOwnSignature provides ownSignature,
                         ) {

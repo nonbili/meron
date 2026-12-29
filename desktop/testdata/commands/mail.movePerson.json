@@ -1,0 +1,439 @@
+{
+  "cases": [
+    {
+      "name": "the server is out of reach",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "trash"
+      },
+      "result": {
+        "failures": [
+          {
+            "account_id": "grace@example.org",
+            "message": "offline"
+          }
+        ],
+        "folder_counts": [],
+        "folder_unreads": {},
+        "moved": 0,
+        "moves": [],
+        "ok": false
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "to an archive that is not known",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "archive"
+      },
+      "result": {
+        "failures": [
+          {
+            "account_id": "grace@example.org",
+            "message": "offline"
+          }
+        ],
+        "folder_counts": [],
+        "folder_unreads": {},
+        "moved": 0,
+        "moves": [],
+        "ok": false
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "nobody of that address",
+      "params": {
+        "account_id": "view:people",
+        "addr": "nobody@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "trash"
+      },
+      "result": {
+        "failures": [],
+        "folder_counts": [],
+        "folder_unreads": {},
+        "moved": 0,
+        "moves": [],
+        "ok": true
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "name": "kept to the other account",
+      "params": {
+        "account_id": "view:apart",
+        "addr": "linus@example.net",
+        "only_account": "ada@example.com",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "junk"
+      },
+      "result": {
+        "failures": [],
+        "folder_counts": [],
+        "folder_unreads": {},
+        "moved": 0,
+        "moves": [],
+        "ok": true
+      },
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "error": "This smart folder isn't grouped by person",
+      "name": "a smart folder of threads",
+      "params": {
+        "account_id": "view:seeds",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "trash"
+      },
+      "result": null,
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "error": "not a place to move a person's mail to: sent",
+      "name": "to no such place",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "sent"
+      },
+      "result": null,
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    },
+    {
+      "error": "This person's mail changed meanwhile. Nothing was moved.",
+      "name": "other mail than the user saw",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "0000000000000000",
+        "target_role": "trash"
+      },
+      "result": null,
+      "state": {
+        "grace@example.org INBOX 10": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 11": [
+          true,
+          true
+        ],
+        "grace@example.org INBOX 12": [
+          true,
+          false
+        ],
+        "grace@example.org INBOX 13": [
+          false,
+          false
+        ],
+        "grace@example.org INBOX 14": [
+          false,
+          false
+        ],
+        "grace@example.org Sent 1": [
+          true,
+          false
+        ],
+        "grace@example.org Sent 21": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-bulbs": [
+          false,
+          true
+        ],
+        "rss-news feed-garden item-compost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-frost": [
+          true,
+          false
+        ],
+        "rss-news feed-garden item-mulch": [
+          false,
+          true
+        ]
+      }
+    }
+  ],
+  "command": "mail.movePerson"
+}

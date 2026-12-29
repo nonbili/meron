@@ -1434,6 +1434,7 @@ internal fun MeronMobileState.deleteMailFolder(
             selectedMailThreadIds = emptySet()
             mailSelectionMenuOpen = false
             removed.forEach { removeKanbanColumnsForFolder(accountId, it) }
+            clearDeletedStartupFolder(accountId, removed)
             // The core took the folders out of the custom views too.
             reloadCustomViews()
             // Core stopped watching the deleted folders; have the live-push
@@ -1604,6 +1605,7 @@ internal fun MeronMobileState.renameMailFolder(
             reloadCustomViews()
             renameRecentTransferTargets(accountId, renames)
             renameMailFolderForAccount(prefs, accountId, renames)
+            renameStartupFolder(accountId, renames)
             // The core moved the opt-ins along; have the live-push service
             // watch the new names.
             mobileHost.syncLiveMailPush(liveMailPushEnabled)

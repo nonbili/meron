@@ -5,7 +5,7 @@ import { useTranslation } from '../../lib/i18n'
 import { isRssAccount } from '../../lib/threadActions'
 import { accountFolderForRole, isUnifiedStarred, unifiedFolderRole } from '../../lib/unifiedFolders'
 import { accounts$, unifiedAccounts } from '../../states/accounts'
-import { isSavedSearchAccount, viewFoldersOf } from '../../states/customViews'
+import { isPeopleAccount, isSavedSearchAccount, viewFoldersOf } from '../../states/customViews'
 import { mail$ } from '../../states/mail'
 import { ui$, type SearchScope } from '../../states/ui'
 import { SearchBox } from '../search/SearchBox'
@@ -102,6 +102,7 @@ export function ThreadSearchInput({ compact = false, onFocusChange }: ThreadSear
   const starred = isUnifiedStarred(selectedAccount, selectedFolder)
   // A saved search narrowed by a search isn't saved again, as on a board.
   const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
+  const people = useValue(() => isPeopleAccount(ui$.selectedAccount.get()))
   const [saving, setSaving] = useState<Omit<CustomView, 'id'> | null>(null)
   // Focus the search box when ⌘/Ctrl+Shift+F (or the palette) bumps the signal.
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -118,14 +119,15 @@ export function ThreadSearchInput({ compact = false, onFocusChange }: ThreadSear
       <SearchBox
         value={query}
         onChange={(next) => ui$.query.set(next)}
-        placeholder={rss ? t('threads.searchFeeds') : t('threads.searchMessages')}
+        placeholder={people ? t('people.search') : rss ? t('threads.searchFeeds') : t('threads.searchMessages')}
         compact={compact}
         className="flex-1"
         inputRef={inputRef}
         onFocusChange={onFocusChange}
-        // Feed search is plain text; the operators are mail's.
+        // Feed search is plain text, and people are found by name or address;
+        // the operators are mail's.
         options={
-          rss
+          rss || people
             ? undefined
             : {
                 onSearch: (next) => {

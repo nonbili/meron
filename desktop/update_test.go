@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -292,6 +294,198 @@ func TestUpdaterCheckThenDownload(t *testing.T) {
 	u.mu.Unlock()
 	if state != updateStateReady || restaged != staged {
 		t.Fatalf("offline re-check discarded the staged update: state=%q path=%q", state, restaged)
+	}
+}
+
+// A failed download can be retried directly, and re-checks don't take that away.
+func TestUpdaterRetriesFailedDownload(t *testing.T) {
+	payload := []byte("a complete payload")
+	sum := sha256.Sum256(payload)
+	var broken atomic.Bool
+	broken.Store(true)
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	mux.HandleFunc("/meron.AppImage", func(w http.ResponseWriter, _ *http.Request) {
+		if broken.Load() {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write(payload)
+	})
+	mux.HandleFunc("/latest.json", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"version": "99.0.0", "platforms": {"` + runtime.GOOS + `-` + runtime.GOARCH +
+			`": {"appimage": {"url": "` + server.URL + `/meron.AppImage", "sha256": "` + hex.EncodeToString(sum[:]) +
+			`", "size": ` + strconv.Itoa(len(payload)) + `}}}}`))
+	})
+
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("MERON_UPDATE_MANIFEST_URL", server.URL+"/latest.json")
+	app := &App{}
+	app.updateChannelOnce.Do(func() {
+		app.updateChannelValue = updateChannel{Kind: channelAppImage, Target: filepath.Join(t.TempDir(), "Meron.AppImage")}
+	})
+	u := app.ensureUpdater()
+	if _, err := u.check(); err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if _, err := u.startDownload(); err != nil {
+		t.Fatalf("startDownload: %v", err)
+	}
+	for i := 0; i < 200; i++ {
+		u.mu.Lock()
+		state := u.state
+		u.mu.Unlock()
+		if state != updateStateDownloading {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	for _, manifest := range []string{server.URL + "/latest.json", "http://127.0.0.1:1/latest.json"} {
+		t.Setenv("MERON_UPDATE_MANIFEST_URL", manifest)
+		got, err := u.check()
+		if err != nil {
+			t.Fatalf("re-check: %v", err)
+		}
+		status := got.(updateStatusPayload)
+		if status.State != updateStateError || !status.DownloadFailed || status.Error == "" {
+			t.Fatalf("re-check of %s lost the failed download: %+v", manifest, status)
+		}
+	}
+
+	broken.Store(false)
+	got, err := u.startDownload()
+	if err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if status := got.(updateStatusPayload); status.DownloadFailed || status.Error != "" {
+		t.Fatalf("retry kept the failure: %+v", status)
+	}
+	waitForUpdateState(t, u, updateStateReady)
+}
+
+// A retry follows the release: to a replaced asset, or to none at all.
+func TestUpdaterRetryRefreshesAsset(t *testing.T) {
+	payload := []byte("the replacement payload")
+	sum := sha256.Sum256(payload)
+	for _, withdrawn := range []bool{false, true} {
+		mux := http.NewServeMux()
+		server := httptest.NewServer(mux)
+		defer server.Close()
+		mux.HandleFunc("/new.AppImage", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(payload)
+		})
+		mux.HandleFunc("/latest.json", func(w http.ResponseWriter, _ *http.Request) {
+			version := "99.0.1"
+			if withdrawn {
+				version = "0.0.1"
+			}
+			_, _ = w.Write([]byte(`{"version": "` + version + `", "platforms": {"` + runtime.GOOS + `-` + runtime.GOARCH +
+				`": {"appimage": {"url": "` + server.URL + `/new.AppImage", "sha256": "` + hex.EncodeToString(sum[:]) +
+				`", "size": ` + strconv.Itoa(len(payload)) + `}}}}`))
+		})
+		t.Setenv("XDG_CACHE_HOME", t.TempDir())
+		t.Setenv("MERON_UPDATE_MANIFEST_URL", server.URL+"/latest.json")
+		app := &App{}
+		app.updateChannelOnce.Do(func() {
+			app.updateChannelValue = updateChannel{Kind: channelAppImage, Target: "/tmp/Meron.AppImage"}
+		})
+		u := app.ensureUpdater()
+		u.state = updateStateError
+		u.downloadFailed = true
+		u.latest = "99.0.0"
+		u.asset = updateAsset{URL: server.URL + "/gone.AppImage", SHA256: strings.Repeat("a", 64), Size: 1}
+
+		if _, err := u.startDownload(); err != nil {
+			t.Fatalf("retry: %v", err)
+		}
+		want, latest := updateStateReady, "99.0.1"
+		if withdrawn {
+			want, latest = updateStateIdle, "0.0.1"
+		}
+		waitForUpdateState(t, u, want)
+		u.mu.Lock()
+		if u.latest != latest || u.busy {
+			t.Errorf("withdrawn=%v: latest = %q, busy = %v", withdrawn, u.latest, u.busy)
+		}
+		u.mu.Unlock()
+	}
+}
+
+// A check that was already running when a retry started has older news.
+func TestUpdaterRetryOutdatesRunningCheck(t *testing.T) {
+	payload := []byte("the replacement payload")
+	sum := sha256.Sum256(payload)
+	started, held := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	var requests atomic.Int32
+	mux := http.NewServeMux()
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	defer release() // The server waits for its handlers, also when this fails.
+	manifest := func(version, digest string) []byte {
+		return []byte(`{"version": "` + version + `", "platforms": {"` + runtime.GOOS + `-` + runtime.GOARCH +
+			`": {"appimage": {"url": "` + server.URL + `/new.AppImage", "sha256": "` + digest +
+			`", "size": ` + strconv.Itoa(len(payload)) + `}}}}`)
+	}
+	mux.HandleFunc("/new.AppImage", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(payload)
+	})
+	mux.HandleFunc("/latest.json", func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			close(started)
+			<-held
+			_, _ = w.Write(manifest("99.0.0", strings.Repeat("a", 64)))
+			return
+		}
+		_, _ = w.Write(manifest("99.0.1", hex.EncodeToString(sum[:])))
+	})
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("MERON_UPDATE_MANIFEST_URL", server.URL+"/latest.json")
+	app := &App{}
+	app.updateChannelOnce.Do(func() {
+		app.updateChannelValue = updateChannel{Kind: channelAppImage, Target: "/tmp/Meron.AppImage"}
+	})
+	u := app.ensureUpdater()
+	u.state = updateStateError
+	u.downloadFailed = true
+	u.asset = updateAsset{URL: server.URL + "/gone.AppImage", SHA256: strings.Repeat("a", 64), Size: 1}
+
+	checked := make(chan struct{})
+	go func() {
+		defer close(checked)
+		_, _ = u.check()
+	}()
+	<-started
+	if _, err := u.startDownload(); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	waitForUpdateState(t, u, updateStateReady)
+	release()
+	<-checked
+
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.state != updateStateReady || u.latest != "99.0.1" || u.stagedPath == "" || u.busy {
+		t.Fatalf("older check won: state=%q latest=%q staged=%q busy=%v", u.state, u.latest, u.stagedPath, u.busy)
+	}
+}
+
+// A check that fails leaves nothing to download, so it isn't a failed download.
+func TestUpdaterFailedCheckIsNotAFailedDownload(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv("MERON_UPDATE_MANIFEST_URL", "http://127.0.0.1:1/latest.json")
+	app := &App{}
+	app.updateChannelOnce.Do(func() {
+		app.updateChannelValue = updateChannel{Kind: channelAppImage, Target: "/tmp/Meron.AppImage"}
+	})
+	got, err := app.ensureUpdater().check()
+	if err != nil {
+		t.Fatalf("check: %v", err)
+	}
+	if status := got.(updateStatusPayload); status.State != updateStateError || status.DownloadFailed {
+		t.Fatalf("unexpected status: %+v", status)
 	}
 }
 

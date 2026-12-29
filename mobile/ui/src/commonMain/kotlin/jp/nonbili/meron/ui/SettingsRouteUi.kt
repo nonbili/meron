@@ -2,7 +2,6 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,7 +33,7 @@ internal fun SettingsRouteContent(
         LaunchedEffect(Unit) { loadStorageUsage() }
         var chatDialog by remember { mutableStateOf<ChatDialog?>(null) }
         SettingsScreen(
-            snackbarHost = { SnackbarHost(snackbarHost) },
+            snackbarHost = { MeronSnackbarHost(snackbarHost) },
             chats = chats,
             onChatDialog = { chatDialog = it },
             onChatSignIn = ::openChatSignIn,
@@ -216,6 +215,8 @@ internal fun SettingsRouteContent(
                 showUnreadBadges = !showUnreadBadges
                 saveAppBoolean(prefs, SHOW_UNREAD_BADGES_PREF, showUnreadBadges)
             },
+            startScreenLabel = startupTargetLabel(),
+            onOpenStartScreen = { showStartupTargetDialog = true },
             showUnifiedInboxNav = showUnifiedInboxNav,
             onToggleUnifiedInboxNav = {
                 showUnifiedInboxNav = !showUnifiedInboxNav

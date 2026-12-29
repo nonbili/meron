@@ -1,7 +1,6 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -20,7 +19,7 @@ internal fun AddAccountRouteContent(
             }
         }
         AddAccountScreen(
-            snackbarHost = { SnackbarHost(snackbarHost) },
+            snackbarHost = { MeronSnackbarHost(snackbarHost) },
             onBack = popAppBack,
             initialSection = addSection,
             // Reconnect pre-fills the address of an account core can no

@@ -4,6 +4,9 @@ use super::ENCRYPTED_COLUMN;
 use anyhow::Result;
 use rusqlite::{Connection, params};
 
+/// Each account's folders, by its id.
+pub(super) type AccountFolders = std::collections::HashMap<String, Vec<crate::imap::Folder>>;
+
 /// Cached mail involving an exact address, across folders and accounts. Never
 /// match body text (or a substring of another person's address).
 pub fn contact_messages(
@@ -281,25 +284,7 @@ pub fn list_contacts_in(
     // in the participant triggers. Missing metadata still uses name heuristics.
     // Roles as `folder_role` resolves them, account by account, so the
     // directory hides the same folders a contact's thread history does.
-    let mut account_folders: HashMap<String, Vec<crate::imap::Folder>> = HashMap::new();
-    let mut folders = conn.prepare("SELECT account, name, special_use FROM folders")?;
-    for row in folders.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, Option<String>>(2)?,
-        ))
-    })? {
-        let (account, name, special_use) = row?;
-        account_folders
-            .entry(account)
-            .or_default()
-            .push(crate::imap::Folder {
-                name,
-                special_use,
-                ..Default::default()
-            });
-    }
+    let account_folders = account_folders(conn)?;
     let mut folder_roles = HashMap::new();
     for (account, folders) in &account_folders {
         for folder in folders {
@@ -523,6 +508,30 @@ pub fn list_contacts_in(
         .collect())
 }
 
+/// Every account's cached folders, as [`super::resolve_folder_role`] reads them.
+pub(super) fn account_folders(conn: &Connection) -> Result<AccountFolders> {
+    let mut account_folders: AccountFolders = AccountFolders::new();
+    let mut folders = conn.prepare("SELECT account, name, special_use FROM folders")?;
+    for row in folders.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+        ))
+    })? {
+        let (account, name, special_use) = row?;
+        account_folders
+            .entry(account)
+            .or_default()
+            .push(crate::imap::Folder {
+                name,
+                special_use,
+                ..Default::default()
+            });
+    }
+    Ok(account_folders)
+}
+
 /// Everyone the user has sent mail to from `account` ('' for every
 /// account), lowercased: the To and Cc of each cached message that went
 /// out, whatever folder it sits in now. As in
@@ -537,13 +546,22 @@ pub fn list_contacts_in(
 /// as long as the cached mail neither grows nor shrinks and the folders and
 /// own addresses stay the same; a message moved between folders can leave it
 /// a little behind until then.
-fn written_to(
+pub(super) fn written_to(
     conn: &Connection,
     account: &str,
-    account_folders: &std::collections::HashMap<String, Vec<crate::imap::Folder>>,
+    account_folders: &AccountFolders,
 ) -> Result<std::sync::Arc<std::collections::HashSet<String>>> {
     type Kept = Option<(String, std::sync::Arc<std::collections::HashSet<String>>)>;
     static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(None);
+    // Databases in memory have no path to tell them apart by.
+    let path = conn.path().unwrap_or_default();
+    if path.is_empty() {
+        return Ok(std::sync::Arc::new(read_written_to(
+            conn,
+            account,
+            account_folders,
+        )?));
+    }
     let (count, last): (i64, i64) = conn.query_row(
         "SELECT count(*), COALESCE(max(id), 0) FROM messages",
         [],
@@ -559,7 +577,7 @@ fn written_to(
         .collect();
     let key = format!(
         "{}\n{account}\n{count}\n{last}\n{:?}\n{folders:?}",
-        conn.path().unwrap_or_default(),
+        path,
         own_addresses(conn)?
             .into_iter()
             .collect::<std::collections::BTreeSet<_>>(),
@@ -577,7 +595,7 @@ fn written_to(
 fn read_written_to(
     conn: &Connection,
     account: &str,
-    account_folders: &std::collections::HashMap<String, Vec<crate::imap::Folder>>,
+    account_folders: &AccountFolders,
 ) -> Result<std::collections::HashSet<String>> {
     let mut sent = Vec::new();
     let mut drafts = Vec::new();
@@ -643,7 +661,7 @@ fn read_written_to(
 }
 
 /// Every account's address and send-as aliases, lowercased.
-fn own_addresses(conn: &Connection) -> Result<std::collections::HashSet<String>> {
+pub(super) fn own_addresses(conn: &Connection) -> Result<std::collections::HashSet<String>> {
     let accounts: Vec<(String, String)> = conn
         .prepare("SELECT id, email FROM accounts")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -662,7 +680,7 @@ fn own_addresses(conn: &Connection) -> Result<std::collections::HashSet<String>>
 /// An address that sends but doesn't read replies: `no-reply@`,
 /// `account-security-noreply@`, `comment@noreply.github.com`, bounce handlers
 /// and the like. Only the first domain label is checked for no-reply patterns.
-fn is_automated_address(addr: &str) -> bool {
+pub(super) fn is_automated_address(addr: &str) -> bool {
     let (local, domain) = addr.split_once('@').unwrap_or((addr, ""));
     let local = local.to_lowercase();
     let is_no_reply = |part: &str| {

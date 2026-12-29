@@ -43,8 +43,8 @@ import jp.nonbili.meron.shared.MessageBody
 internal val LocalOpenContact = staticCompositionLocalOf<((ContactSuggestion) -> Unit)?> { null }
 
 // Sender and recipients as tappable chips — the mobile counterpart of the
-// desktop bubble's address popover. A tap copies the full address; a long press
-// opens the per-address actions.
+// desktop bubble's address popover. A tap copies the email address; a long
+// press opens the per-address actions.
 @Composable
 internal fun MessageAddressDetails(
     message: MessageBody,
@@ -197,7 +197,7 @@ private fun AddressChip(
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
             modifier =
                 Modifier.combinedClickable(
-                    onClick = { onCopy(label, item.full) },
+                    onClick = { onCopy(emailLabel, email) },
                     onLongClick = { menuOpen = true },
                 ),
         ) {
@@ -213,6 +213,14 @@ private fun AddressChip(
             )
         }
         MeronDropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(tr("chat.copyEmailAddress")) },
+                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
+                onClick = {
+                    menuOpen = false
+                    onCopy(emailLabel, email)
+                },
+            )
             if (item.email.isNotBlank()) {
                 DropdownMenuItem(
                     text = { Text(tr("chat.copyFullAddress")) },
@@ -223,14 +231,6 @@ private fun AddressChip(
                     },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(tr("chat.copyEmailAddress")) },
-                leadingIcon = { Icon(Icons.Filled.ContentCopy, contentDescription = null) },
-                onClick = {
-                    menuOpen = false
-                    onCopy(emailLabel, email)
-                },
-            )
             if (email.contains("@")) {
                 if (openContact != null) {
                     DropdownMenuItem(

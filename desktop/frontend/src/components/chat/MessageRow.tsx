@@ -18,7 +18,7 @@ import { thread$ } from '../../states/thread'
 import type { Message } from '../../types'
 import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { Avatar } from '../avatar/Avatar'
-import { AddressRow } from './AddressList'
+import { ADDRESS_MENU, AddressRow } from './AddressList'
 import { ForwardedMark } from './ForwardedMark'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
@@ -105,7 +105,7 @@ export function MessageRow({
   // has to close the panel from here.
   useDismissOnOutside(
     metaOpen,
-    (target) => targetWithin(target, '.message-scroll'),
+    (target) => targetWithin(target, `.message-scroll, ${ADDRESS_MENU}`),
     () => setMetaOpen(false),
   )
   const { headerRef: pinnedRef, restRef: pinnedRestRef } = usePinnedHeader(expanded)

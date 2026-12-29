@@ -881,6 +881,75 @@ fn seed_contact_notes(engine: &meron_core::engine::Engine) {
     meron_core::store::setting_set(&db, "contact_note:ada@example.com", &note).unwrap();
 }
 
+/// A smart folder of Grace's inbox grouped by person, and what she wrote to
+/// Linus. Ada and Grace are both the user's own accounts.
+#[allow(dead_code)] // Used by the people fixtures only.
+fn seed_people(engine: &meron_core::engine::Engine) {
+    use meron_core::store;
+    let db = engine.db.lock().unwrap();
+    let (account, linus) = ("grace@example.org", "linus@example.net");
+    let mut sent = seed_message(
+        21,
+        "Tomato seedlings",
+        ("Grace Sample", account),
+        1_767_240_000,
+    );
+    sent.seen = true;
+    sent.to = vec![meron_core::imap::Recipient {
+        name: "Linus Field".into(),
+        addr: linus.into(),
+    }];
+    store::upsert_messages(&db, account, "Sent", &[sent]).unwrap();
+    let mut asked = seed_message(14, "Spare pots", ("Linus Field", linus), 1_767_236_400);
+    asked.to = vec![meron_core::imap::Recipient {
+        name: "Grace Sample".into(),
+        addr: account.into(),
+    }];
+    store::upsert_messages(&db, account, "INBOX", &[asked]).unwrap();
+    store::save_cached_message(
+        &db,
+        account,
+        "INBOX",
+        14,
+        &meron_core::parse::Message {
+            subject: "Spare pots".into(),
+            from_name: "Linus Field".into(),
+            from_addr: linus.into(),
+            to: format!("Grace Sample <{account}>"),
+            message_id: "<m14@example.com>".into(),
+            body: "Do you have any pots left?".into(),
+            mailing_list: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    store::save_cached_message(
+        &db,
+        account,
+        "Sent",
+        21,
+        &meron_core::parse::Message {
+            subject: "Tomato seedlings".into(),
+            from_name: "Grace Sample".into(),
+            from_addr: account.into(),
+            to: format!("Linus Field <{linus}>"),
+            message_id: "<m21@example.com>".into(),
+            body: "Would you like some of mine?".into(),
+            preview: "Would you like some of mine?".into(),
+            mailing_list: Some(false),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let views = serde_json::json!([{ "id": "people", "name": "People", "groupBy": "person",
+        "folders": [{ "accountId": account, "folderId": "inbox" }] },
+        { "id": "seeds", "name": "Seeds", "groupBy": "person", "query": "seeds",
+          "folders": [{ "accountId": account, "folderId": "INBOX" }] },
+        { "id": "apart", "name": "By account", "groupBy": "personAccount",
+        "folders": [{ "accountId": account, "folderId": "inbox" }] }]);
+    store::setting_set(&db, store::CUSTOM_VIEWS_KEY, &views).unwrap();
+}
+
 /// The muted conversations.
 #[allow(dead_code)] // Used by the mute fixture only.
 fn mute_state(engine: &meron_core::engine::Engine) -> serde_json::Value {

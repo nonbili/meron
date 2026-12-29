@@ -192,6 +192,12 @@ export function chatAccountLabel(accountId: string): string {
   return account ? `${serviceName(account.service)} · ${account.name}` : chatText('title')
 }
 
+/** The heading of a column of chats. The mark on its avatar tells the service. */
+export function chatColumnTitle(column: KanbanColumn): string {
+  const account = chats$.accounts.get().find(({ id }) => id === chatAccountOf(column.accountId))
+  return spaceOf(column, chats$.folders.get())?.title || account?.name || chatText('title')
+}
+
 /** What a column of chats lists: a space, or all of an account's. */
 function chatSourceLabel(column: KanbanColumn): string {
   return spaceOf(column, chats$.folders.get())?.title || chatAccountLabel(column.accountId)

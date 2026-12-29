@@ -16,6 +16,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.io.encoding.Base64
 
+/** Whether the reader has senders' pictures looked up (see [SenderAvatar]). */
+internal val LocalShowSenderImages = staticCompositionLocalOf { false }
+
 internal val LocalAvatarCore = staticCompositionLocalOf<MeronCore?> { null }
 
 internal const val SENDER_IMAGE_KIND_FAVICON = "favicon"

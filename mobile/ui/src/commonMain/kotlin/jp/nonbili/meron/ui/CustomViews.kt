@@ -41,6 +41,8 @@ internal data class CustomView(
     val name: String,
     val folders: List<CustomViewFolder> = emptyList(),
     val query: String = "",
+    /** `person` or `personAccount` when desktop lists the view's people, not its threads; kept so an edit here doesn't drop it. */
+    val groupBy: String = "",
     /** The view's image on desktop's side rail; kept so an edit here doesn't drop it. */
     val avatarUrl: String = "",
 ) {

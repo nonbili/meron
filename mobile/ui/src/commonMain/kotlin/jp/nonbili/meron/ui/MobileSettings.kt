@@ -73,6 +73,7 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, SHOW_UNREAD_BADGES_PREF, PrefType.Bool),
         // Layout and navigation.
         MobileSetting(PrefStore.App, SHOW_UNIFIED_INBOX_PREF, PrefType.Bool),
+        MobileSetting(PrefStore.App, STARTUP_TARGET_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, TASKS_ENABLED_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, CALENDAR_ENABLED_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, CALENDAR_WEEK_NUMBERS_PREF, PrefType.Bool),

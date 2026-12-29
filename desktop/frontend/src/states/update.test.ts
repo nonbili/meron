@@ -98,6 +98,20 @@ describe('shouldShowUpdateBanner', () => {
     expect(shouldShowUpdateBanner(status({ ...available, latestVersion: '0.1.14' }), '0.1.13')).toBe(true)
   })
 
+  it('stays up while the update downloads and installs', () => {
+    for (const state of ['downloading', 'installing'] as const) {
+      expect(shouldShowUpdateBanner(status({ supported: true, state, latestVersion: '0.1.13' }), null)).toBe(true)
+      expect(shouldShowUpdateBanner(status({ supported: true, state, latestVersion: '0.1.13' }), '0.1.13')).toBe(false)
+    }
+  })
+
+  it('stays up for a failed download but not for a failed check', () => {
+    const failed = status({ supported: true, state: 'error', latestVersion: '0.1.13' })
+    expect(shouldShowUpdateBanner({ ...failed, downloadFailed: true }, null)).toBe(true)
+    expect(shouldShowUpdateBanner({ ...failed, downloadFailed: true }, '0.1.13')).toBe(false)
+    expect(shouldShowUpdateBanner(failed, null)).toBe(false)
+  })
+
   it('stays hidden where updates cannot be applied', () => {
     expect(
       shouldShowUpdateBanner(
@@ -108,7 +122,7 @@ describe('shouldShowUpdateBanner', () => {
   })
 
   it('stays hidden for states with nothing to click', () => {
-    for (const state of ['idle', 'checking', 'downloading', 'installing', 'error'] as const) {
+    for (const state of ['idle', 'checking', 'error'] as const) {
       expect(shouldShowUpdateBanner(status({ supported: true, state, latestVersion: '0.1.13' }), null)).toBe(false)
     }
   })

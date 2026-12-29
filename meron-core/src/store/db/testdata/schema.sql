@@ -1,4 +1,4 @@
-PRAGMA user_version = 46;
+PRAGMA user_version = 47;
 
 -- table account_secrets
 CREATE TABLE account_secrets (
@@ -597,6 +597,11 @@ CREATE INDEX messages_invite_uid_idx
 
 -- index messages_list_idx
 CREATE INDEX messages_list_idx    ON messages(account, folder, uid);
+
+-- index messages_mailing_list_idx
+CREATE INDEX messages_mailing_list_idx
+  ON messages(account, json_extract(json, '$.mailing_list'))
+  WHERE json_extract(json, '$.mailing_list') IS NOT NULL;
 
 -- index messages_message_id_idx
 CREATE INDEX messages_message_id_idx

@@ -1539,7 +1539,9 @@ it('adds an account from Settings in the same dialog', async () => {
   const dialog = render(<AccountDialog />)
   fireEvent.click(within(dialog.getByRole('dialog', { name: 'Add Account' })).getByRole('button', { name: 'Telegram' }))
   expect(await dialog.findByLabelText('Phone number')).toBeTruthy()
-  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  // Nothing to save here, so no footer: the header closes it.
+  expect(dialog.queryByRole('button', { name: 'Cancel' })).toBeNull()
+  fireEvent.click(within(dialog.getByRole('dialog', { name: 'Add Account' })).getByRole('button', { name: 'Close' }))
   expect(ui$.setupOpen.peek()).toBe(false)
   expect(chats$.adding.peek()).toBeNull()
 })

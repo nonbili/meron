@@ -51,7 +51,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -572,7 +571,7 @@ internal fun KanbanRouteContent(
                         )
                     }
                 },
-                snackbarHost = { SnackbarHost(snackbarHost) },
+                snackbarHost = { MeronSnackbarHost(snackbarHost) },
             ) { innerPadding ->
                 KanbanScreen(
                     // The board and its columns run on under the navigation bar.
@@ -667,6 +666,8 @@ internal fun KanbanRouteContent(
                         promptNewFolder(account, NewFolderPlacement.SwitchColumn(activeKanbanBoardId, column))
                     },
                     onRemoveColumn = ::removeKanbanColumn,
+                    otherBoards = kanbanBoards.filter { it.id != activeKanbanBoardId },
+                    onMoveColumnToBoard = ::moveKanbanColumnToBoard,
                     onMoveColumn = ::moveKanbanColumn,
                     onSearchColumn = { column ->
                         openKanbanSearch()
@@ -823,7 +824,7 @@ internal fun MailRouteContent(
                 floatingActionButton = {
                     MailRouteFab(selectedAccountIsRss)
                 },
-                snackbarHost = { SnackbarHost(snackbarHost) },
+                snackbarHost = { MeronSnackbarHost(snackbarHost) },
             ) { innerPadding ->
                 Column(Modifier.fillMaxSize().padding(innerPadding.withoutBottom())) {
                     MailStatusBanners(selectedAccount)
@@ -1873,8 +1874,15 @@ private fun MeronMobileState.MailRouteList(
                     loadingMore = loadingMoreThreads,
                     onOpen = { readCoreThread(it, browseSource = ThreadBrowseSource.MailList) },
                     onToggleStar = ::toggleStar,
-                    onArchive = ::archiveOrRemove,
-                    onDelete = ::deleteThread,
+                    onArchive = { thread ->
+                        swipeMoveRequest++
+                        archiveOrRemove(thread)
+                    },
+                    onMove = ::askWhereToMoveSwipedThread,
+                    onDelete = { thread ->
+                        swipeMoveRequest++
+                        deleteThread(thread)
+                    },
                     swipeStartToEndAction = swipeStartToEndAction,
                     swipeEndToStartAction = swipeEndToStartAction,
                     selectedThreadIds = selectedMailThreadIds,

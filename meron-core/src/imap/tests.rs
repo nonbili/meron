@@ -827,6 +827,18 @@ fn the_content_type_says_whether_a_message_is_encrypted() {
 }
 
 #[test]
+fn the_headers_say_whether_a_mailing_list_sent_a_message() {
+    let list = b"From: news@example.com\r\nList-Unsubscribe: <https://example.com/out>\r\n\r\n";
+    assert_eq!(header_fields(list).mailing_list, Some(true));
+    let plain = b"From: dana@example.com\r\n\r\n";
+    assert_eq!(header_fields(plain).mailing_list, Some(false));
+    assert_eq!(
+        crate::imap::header_from_raw(list, 1, false, false).mailing_list,
+        Some(true)
+    );
+}
+
+#[test]
 fn gmail_thrid_takes_precedence() {
     // Even with full RFC headers present, a Gmail thrid wins and is namespaced.
     let key = thread_key(Some(42), false, "Plans", "msgid", "inreply", "refsroot", 7);

@@ -71,6 +71,7 @@ import { ChatColumn } from '../chats/ChatColumn'
 import { isChatSource } from '../../lib/chatSources'
 import { KanbanThreadCard } from './KanbanThreadCard'
 import { KanbanColumnMinimized } from './KanbanColumnMinimized'
+import { MoveColumnItem } from './MoveColumnMenu'
 import { BulkActionBar, type BulkActionBarHandle } from '../threads/BulkActionBar'
 import { SearchOptions } from '../search/SearchOptions'
 import { boardWallpaper } from '../../lib/wallpapers'
@@ -411,6 +412,7 @@ function KanbanColumnContent({
         syncing={syncing}
         syncLabel={isRss ? t('feeds.actions.syncFeeds') : undefined}
         syncingLabel={isRss ? t('feeds.actions.syncingFeeds') : undefined}
+        moveItem={(close) => <MoveColumnItem boardId={boardId} column={column} close={close} />}
         onRemove={() => removeKanbanColumn(boardId, column)}
         onSearch={() => onSearchColumn(column)}
         searchLabel={t('kanban.actions.search', { defaultValue: 'Search' })}
@@ -600,6 +602,7 @@ function KanbanColumnContent({
               syncing={syncing}
               syncLabel={isRss ? t('feeds.actions.syncFeeds') : undefined}
               syncingLabel={isRss ? t('feeds.actions.syncingFeeds') : undefined}
+              moveItem={(close) => <MoveColumnItem boardId={boardId} column={column} close={close} />}
               onRemove={() => removeKanbanColumn(boardId, column)}
               onSearch={() => onSearchColumn(column)}
               searchLabel={t('kanban.actions.search', { defaultValue: 'Search' })}

@@ -78,10 +78,14 @@ import type {
   MailFolderParams,
   MailFolderRenameParams,
   MailFolderSetNotifyParams,
+  MailMarkPeopleReadParams,
   MailMarkReadParams,
   MailMarkStarredParams,
   MailMoveParams,
+  MailMovePersonParams,
   MailParseRuleParams,
+  MailPeopleParams,
+  MailPersonMessagesParams,
   MailReactParams,
   MailReplaceTagParams,
   MailRuleIdParams,
@@ -98,6 +102,8 @@ import type {
   MailThreadListParams,
   MailThreadReadParams,
   NoParams,
+  PeopleList,
+  PersonPage,
   RestoreParams,
   RssAddFeedParams,
   RssFeedParams,
@@ -248,6 +254,10 @@ export const coreCommands = [
   'app.prefsSet',
   'mail.suggestContacts',
   'mail.contactThreads',
+  'mail.markPeopleRead',
+  'mail.movePerson',
+  'mail.people',
+  'mail.personMessages',
   'contacts.noteGet',
   'contacts.noteSet',
   'calendar.events',
@@ -347,6 +357,10 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'app.prefsSet',
   'mail.suggestContacts',
   'mail.contactThreads',
+  'mail.markPeopleRead',
+  'mail.movePerson',
+  'mail.people',
+  'mail.personMessages',
   'contacts.noteGet',
   'contacts.noteSet',
   'calendar.events',
@@ -479,6 +493,10 @@ export type CoreCommandParams = {
   'app.prefsSet': AppPrefsSetParams
   'mail.suggestContacts': MailSuggestContactsParams
   'mail.contactThreads': MailContactThreadsParams
+  'mail.markPeopleRead': MailMarkPeopleReadParams
+  'mail.movePerson': MailMovePersonParams
+  'mail.people': MailPeopleParams
+  'mail.personMessages': MailPersonMessagesParams
   'contacts.noteGet': ContactsNoteGetParams
   'contacts.noteSet': ContactsNoteSetParams
   'calendar.events': CalendarEventsParams
@@ -536,6 +554,8 @@ export type CoreCommandResults = {
   'tasks.items': TaskPage
   'tasks.forThread': TaskPage
   'mail.suggestContacts': ContactList
+  'mail.people': PeopleList
+  'mail.personMessages': PersonPage
   'calendar.events': CalendarItems
   'search.parse': SearchFields
   'search.build': BuiltSearch

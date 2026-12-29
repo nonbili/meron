@@ -171,6 +171,35 @@ pub async fn read_thread_page(
     args: ThreadReadArgs<'_>,
     on_bodies_fetched: Option<BodiesFetchedHook>,
 ) -> anyhow::Result<Value> {
+    let (headers, next_cursor) = {
+        let db = engine.db.lock().unwrap();
+        thread_page_headers(
+            &db,
+            args.account,
+            args.folder,
+            args.thread_key,
+            args.subject_filter,
+            args.limit,
+            args.before_cursor,
+        )?
+    };
+    let messages = read_headers(engine, args, headers, on_bodies_fetched).await?;
+    Ok(ThreadPage {
+        messages,
+        next_cursor,
+    }
+    .to_json())
+}
+
+/// The messages `headers` name, all of `args.account`, as a page of the thread
+/// `args` names shows them: which headers those are is the caller's choice, so
+/// `args.before_cursor` is not read.
+async fn read_headers(
+    engine: &Arc<Engine>,
+    args: ThreadReadArgs<'_>,
+    headers: Vec<imap::MessageHeader>,
+    on_bodies_fetched: Option<BodiesFetchedHook>,
+) -> anyhow::Result<Vec<ThreadMessage>> {
     let ThreadReadArgs {
         account,
         folder,
@@ -179,22 +208,9 @@ pub async fn read_thread_page(
         subject_filter,
         limit,
         for_print,
-        before_cursor,
+        before_cursor: _,
         media_root,
     } = args;
-
-    let (headers, next_cursor) = {
-        let db = engine.db.lock().unwrap();
-        thread_page_headers(
-            &db,
-            account,
-            folder,
-            thread_key,
-            subject_filter,
-            limit,
-            before_cursor,
-        )?
-    };
 
     let cached_messages: Vec<(String, Option<parse::Message>)> = {
         let db = engine.db.lock().unwrap();
@@ -561,17 +577,65 @@ pub async fn read_thread_page(
     }
     // A printout has no room for reactions on a message: there they stay the
     // messages they also are.
-    let messages = if for_print {
+    Ok(if for_print {
         messages.into_iter().map(|(message, _)| message).collect()
     } else {
         crate::reaction::fold(messages)
-    };
+    })
+}
 
-    Ok(ThreadPage {
-        messages,
-        next_cursor,
+/// A page of the mail exchanged with one person, across threads and accounts,
+/// oldest first (see [`store::person_mail_page`]). Each message carries the id
+/// of the thread it belongs to. `on_bodies_fetched` makes an account's hook.
+pub async fn read_person_page(
+    engine: &Arc<Engine>,
+    mail: Vec<store::PersonMail>,
+    media_root: PathBuf,
+    on_bodies_fetched: impl Fn(&str) -> BodiesFetchedHook,
+) -> anyhow::Result<Vec<ThreadMessage>> {
+    let muted = store::muted_threads(&engine.db.lock().unwrap())?;
+    let mut accounts: BTreeMap<String, Vec<imap::MessageHeader>> = BTreeMap::new();
+    // By message id: the thread's id and whether it is muted, and its place.
+    let mut threads = HashMap::new();
+    for (at, store::PersonMail { account, header }) in mail.into_iter().enumerate() {
+        let key = store::card_thread_key(&header);
+        threads.insert(
+            mail_model::format_thread_id(&account, &header.folder, &format!("uid:{}", header.uid)),
+            (
+                mail_model::format_thread_id(&account, &header.folder, &key),
+                muted.contains(&key),
+                at,
+            ),
+        );
+        accounts.entry(account).or_default().push(header);
     }
-    .to_json())
+    let mut messages = Vec::new();
+    for (account, headers) in accounts {
+        let limit = u32::try_from(headers.len()).unwrap_or(u32::MAX);
+        let args = ThreadReadArgs {
+            account: &account,
+            // Each header names its own.
+            folder: "INBOX",
+            thread_id: "",
+            thread_key: "",
+            subject_filter: None,
+            limit: Some(limit),
+            for_print: false,
+            before_cursor: None,
+            media_root: media_root.clone(),
+        };
+        let hook = on_bodies_fetched(&account);
+        for mut message in read_headers(engine, args, headers, Some(hook)).await? {
+            let Some((thread_id, muted, at)) = threads.get(&message.id) else {
+                continue;
+            };
+            message.thread_id = thread_id.clone();
+            message.muted = *muted;
+            messages.push((*at, message));
+        }
+    }
+    messages.sort_by_key(|(at, _)| *at);
+    Ok(messages.into_iter().map(|(_, message)| message).collect())
 }
 
 // Attachment holds never block a first body download or its longer background
@@ -1035,6 +1099,19 @@ fn is_zero(count: &u32) -> bool {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ThreadPage {
     pub messages: Vec<ThreadMessage>,
+    /// Pass back as `before_cursor` for the page of older messages; absent on
+    /// the oldest page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+/// A page of the mail exchanged with one person, oldest message first.
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PersonPage {
+    pub messages: Vec<ThreadMessage>,
+    /// The accounts the whole conversation has mail in, on this page or not.
+    pub accounts: Vec<String>,
     /// Pass back as `before_cursor` for the page of older messages; absent on
     /// the oldest page.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -343,8 +343,9 @@ test('shows a draft in the list, also after a restart', async ({ page }) => {
 test('scrolls the messages on behind the bar and the message box, and ends above it', async ({ page }) => {
   await openChats(page)
   const room = await joinRoom(page, 'Tide tables')
-  for (let day = 1; day <= 24; day++) await bob.say(room, `High water on day ${day}`)
-  const last = said(page, 'High water on day 24')
+  // The full stop keeps the day apart from the time shown after it: "day 2" at 4:19 is no "day 24".
+  for (let day = 1; day <= 24; day++) await bob.say(room, `High water on day ${day}.`)
+  const last = said(page, 'High water on day 24.')
   await expect(last).toBeInViewport()
   const box = composer(page)
   const gap = async () =>

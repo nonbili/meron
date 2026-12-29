@@ -20,6 +20,7 @@ fn main() {
     generator.subschema_for::<meron_core::parse::Attachment>();
     generator.subschema_for::<meron_core::calendar::MessageInvite>();
     generator.subschema_for::<meron_core::thread_read::ThreadPage>();
+    generator.subschema_for::<meron_core::thread_read::PersonPage>();
     generator.subschema_for::<meron_core::thread_list::ThreadList>();
     generator.subschema_for::<meron_core::mail_model::UnreadCounts>();
     generator.subschema_for::<meron_core::calendar::events::CalendarItems>();
@@ -31,6 +32,7 @@ fn main() {
     generator.subschema_for::<meron_core::commands::SendResult>();
     generator.subschema_for::<meron_core::avatar::SenderImage>();
     generator.subschema_for::<meron_core::store::ContactList>();
+    generator.subschema_for::<meron_core::store::PeopleList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledContent>();
     generator.subschema_for::<meron_core::mail_model::StarredPage>();

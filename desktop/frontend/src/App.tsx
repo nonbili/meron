@@ -6,6 +6,7 @@ import { mail$ } from './states/mail'
 import { compose$ } from './states/composeState'
 import { accounts$, mailboxesAddable } from './states/accounts'
 import { chatOnScreen } from './states/chatTabs'
+import { personPaneShown } from './states/people'
 import { kanban$ } from './states/kanban'
 import { settings$ } from './states/settings'
 import { startKanbanResize, startThreadListResize } from './lib/paneResize'
@@ -19,6 +20,7 @@ import { CalendarView } from './components/calendar/CalendarView'
 import { TasksPanel } from './components/tasks/TasksPanel'
 import { SidePanelSlide } from './components/sidepanel/SidePanelSlide'
 import { MessagePane } from './components/chat/MessagePane'
+import { PersonPane } from './components/people/PersonPane'
 import { AboutDialog } from './components/dialog/AboutDialog'
 import { WebSignInDialog } from './components/dialog/WebSignInDialog'
 import { ChangelogDialog } from './components/dialog/ChangelogDialog'
@@ -69,6 +71,7 @@ export default function App() {
   const scheduledOpen = useValue(ui$.scheduledOpen)
   const chatsOpen = useValue(ui$.chatsOpen)
   const chatShown = !!useValue(chatOnScreen)
+  const personShown = useValue(personPaneShown)
   const contactsOpen = useValue(ui$.contactsOpen)
   const narrow = useNarrowWindow()
   const fullContacts = contactsOpen && narrow
@@ -180,7 +183,9 @@ export default function App() {
             !fullContacts &&
             !activeBoardId &&
             !calendarOpen && (
-              <ErrorBoundary label="conversation">{chatShown ? <ChatPane /> : <MessagePane />}</ErrorBoundary>
+              <ErrorBoundary label="conversation">
+                {chatShown ? <ChatPane /> : personShown ? <PersonPane /> : <MessagePane />}
+              </ErrorBoundary>
             )
           )}
 

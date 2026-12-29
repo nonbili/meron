@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.CloseableHandle
 import jp.nonbili.meron.shared.CoreEvent
 import jp.nonbili.meron.shared.CoreEventStream
@@ -417,6 +418,93 @@ class TasksStateTest {
         }
 
     @Test
+    fun theMoveButtonAsksForAFolderOnceTheConversationIsOpen() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadMessages = """[{"id":"m1","folder_id":"INBOX","subject":"Invoice","from_addr":"ada@example.com","date":7}]"""
+            val state = testState(core, this)
+            state.coreAccounts = listOf(AccountSummary(id = "account", email = "me@example.com", displayName = "Me"))
+            state.foldersByAccount = emptyMap()
+            state.initialAccountsLoaded = true
+            state.openNotificationThread(
+                NotificationThreadTarget(accountId = "account", folder = "INBOX", threadKey = "thread", move = true),
+            )
+            awaitState { state.selectedMailMoveThreads.isNotEmpty() }
+            assertEquals(Screen.Thread, state.screen)
+            assertEquals(listOf(TASK_THREAD_ID), state.selectedMailMoveThreads.map { it.id })
+            // Another notification tapped meanwhile takes the picker down with it.
+            state.openNotificationThread(NotificationThreadTarget(accountId = "account", folder = "INBOX", threadKey = "other"))
+            assertEquals(emptyList(), state.selectedMailMoveThreads)
+            // So does a conversation that opens after the picker came up late.
+            val first = ThreadSummary(id = "first", accountId = "account", folder = "INBOX", subject = "Invoice", sender = "Ada")
+            state.selectedMailMoveThreads = listOf(first)
+            state.readCoreThread(first)
+            assertEquals(listOf(first), state.selectedMailMoveThreads)
+            state.readCoreThread(first.copy(id = "second"))
+            assertEquals(emptyList(), state.selectedMailMoveThreads)
+            coroutineContext.cancelChildren()
+        }
+
+    @Test
+    fun theMoveButtonAsksNothingOnceTheConversationIsLeft() =
+        runBlocking {
+            val core = RecordingCore()
+            core.threadMessages = """[{"id":"m1","folder_id":"INBOX","subject":"Invoice","from_addr":"ada@example.com","date":7}]"""
+            val state = testState(core, this)
+            state.coreAccounts = listOf(AccountSummary(id = "account", email = "me@example.com", displayName = "Me"))
+            state.foldersByAccount = emptyMap()
+            state.initialAccountsLoaded = true
+            core.folderListGate = CompletableDeferred()
+            state.openNotificationThread(
+                NotificationThreadTarget(accountId = "account", folder = "INBOX", threadKey = "thread", move = true),
+            )
+            awaitState { core.commands.count { it == "mail.folderList" } > 0 }
+            state.screen = Screen.Mail
+            core.folderListGate?.complete(Unit)
+            awaitState { state.foldersByAccount.isNotEmpty() }
+            delay(20)
+            assertEquals(emptyList(), state.selectedMailMoveThreads)
+            coroutineContext.cancelChildren()
+        }
+
+    @Test
+    fun onlyTheLatestMoveSwipeAsksForAFolderAndOnlyInItsMailbox() =
+        runBlocking {
+            val core = RecordingCore()
+            val state = testState(core, this)
+            state.coreAccounts = listOf(AccountSummary(id = "account", email = "me@example.com", displayName = "Me"))
+            state.foldersByAccount = emptyMap()
+            state.screen = Screen.Mail
+            val first = ThreadSummary(id = "first", accountId = "account", folder = "INBOX", subject = "Invoice", sender = "Ada")
+            val second = first.copy(id = "second")
+
+            // The first swipe's folders arrive after the second's.
+            val slow = CompletableDeferred<Unit>()
+            core.folderListGate = slow
+            state.askWhereToMoveSwipedThread(first)
+            awaitState { core.commands.count { it == "mail.folderList" } == 1 }
+            core.folderListGate = null
+            state.askWhereToMoveSwipedThread(second)
+            awaitState { state.selectedMailMoveThreads.isNotEmpty() }
+            slow.complete(Unit)
+            delay(50)
+            assertEquals(listOf(second), state.selectedMailMoveThreads)
+
+            // Another mailbox is opened before the folders arrive.
+            state.selectedMailMoveThreads = emptyList()
+            state.foldersByAccount = emptyMap()
+            val gate = CompletableDeferred<Unit>()
+            core.folderListGate = gate
+            state.askWhereToMoveSwipedThread(first)
+            state.selectedCoreFolder = "Archive"
+            gate.complete(Unit)
+            awaitState { state.foldersByAccount.isNotEmpty() }
+            delay(20)
+            assertEquals(emptyList(), state.selectedMailMoveThreads)
+            coroutineContext.cancelChildren()
+        }
+
+    @Test
     fun missingNotificationThreadPerformsOneDirectReadWithoutScanningOrSyncing() =
         runBlocking {
             val core = RecordingCore()
@@ -452,12 +540,14 @@ class TasksStateTest {
         var threadTasks = "[]"
         var forThreadGate: CompletableDeferred<Unit>? = null
         var forThreadFails = false
+        var folderListGate: CompletableDeferred<Unit>? = null
 
         override suspend fun invoke(
             command: String,
             payloadJson: String,
         ): String {
             commands += command
+            if (command == "mail.folderList") folderListGate?.await()
             if (command == "tasks.lists") return """{"lists":$lists,"default_list_id":"list-1"}"""
             if (command == "tasks.create") createdPayload = payloadJson
             if (command == "tasks.update") updatedPayload = payloadJson

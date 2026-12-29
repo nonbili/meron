@@ -119,6 +119,7 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
     sql!(44, "0044_openpgp_alias_keys"),
     sql!(45, "0045_reread_keywords"),
     sql!(46, "0046_draft_cleanup_retries"),
+    sql!(47, "0047_mailing_list_index"),
 ];
 
 /// The `user_version` [`run_migrations`] leaves behind.

@@ -56,14 +56,15 @@ internal fun MeronAppDialogs(
                 onMove = { folder ->
                     selectedMailMoveThreads = emptyList()
                     moveThreadsToFolder(threads, folder.name, folder.accountId.ifBlank { null }) {
-                        selectedMailThreadIds = emptySet()
+                        // A swiped row was never selected; other rows may be by now.
+                        selectedMailThreadIds = selectedMailThreadIds - threads.map { it.id }.toSet()
                     }
                 },
                 onCreateAndMove = { name ->
                     selectedMailMoveThreads = emptyList()
                     threads.singleOrNull()?.let { thread ->
                         createFolderAndMoveThread(thread, name) {
-                            selectedMailThreadIds = emptySet()
+                            selectedMailThreadIds = selectedMailThreadIds - thread.id
                         }
                     }
                 },
@@ -205,6 +206,7 @@ internal fun MeronAppDialogs(
 
         FolderNameDialogs(state)
         CustomViewDialogs(state)
+        StartupTargetDialog(state)
     }
 }
 

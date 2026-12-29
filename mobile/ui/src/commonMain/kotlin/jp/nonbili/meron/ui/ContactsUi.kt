@@ -55,7 +55,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -210,7 +209,7 @@ internal fun ContactsScreen(
         Scaffold(
             containerColor = colors.background,
             // Saving to an address book reports here.
-            snackbarHost = { snackbar?.let { SnackbarHost(it) } },
+            snackbarHost = { snackbar?.let { MeronSnackbarHost(it) } },
             topBar = {
                 Column(Modifier.background(colors.background)) {
                     TopAppBar(

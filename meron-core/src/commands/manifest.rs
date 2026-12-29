@@ -28,11 +28,13 @@ use crate::protocol::DiscoveredMailSettings;
 use crate::search_query::{BuiltSearch, SearchFields};
 #[cfg(feature = "schema")]
 use crate::store::{
-    AccountList, ContactList, RuleCount, RuleList, RuleSource, RuleStatus, TagCounts,
+    AccountList, ContactList, PeopleList, RuleCount, RuleList, RuleSource, RuleStatus, TagCounts,
     TagReplacement, TagsSet,
 };
 #[cfg(feature = "schema")]
 use crate::tasks::{TaskLists, TaskPage};
+#[cfg(feature = "schema")]
+use crate::thread_read::PersonPage;
 #[cfg(feature = "schema")]
 use crate::tls::CertificateProbe;
 
@@ -226,6 +228,10 @@ manifest! {
     // Contacts: correspondents from the user's own mail, and notes on them.
     "mail.suggestContacts" => Allowed, MailSuggestContactsParams -> ContactList;
     "mail.contactThreads" => Allowed, MailContactThreadsParams -> _;
+    "mail.markPeopleRead" => Allowed, MailMarkPeopleReadParams -> _;
+    "mail.movePerson" => Allowed, MailMovePersonParams -> _;
+    "mail.people" => Allowed, MailPeopleParams -> PeopleList;
+    "mail.personMessages" => Allowed, MailPersonMessagesParams -> PersonPage;
     "contacts.noteGet" => Allowed, ContactsNoteGetParams -> _;
     "contacts.noteSet" => Allowed, ContactsNoteSetParams -> _;
     // The calendar and invitations in mail.

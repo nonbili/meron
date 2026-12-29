@@ -110,14 +110,14 @@ class AndroidNewMailNotificationTest {
         // already cleared the row and offered an undo.
         assertEquals(false, newMailSupportsArchive("rss-8f2a"))
         assertEquals(true, newMailSupportsArchive("me@example.com"))
-        assertEquals(allNotificationActions, newMailActions("me@example.com", allNotificationActions))
-        assertEquals(setOf(NOTIFICATION_ACTION_MARK_READ), newMailActions("rss-8f2a", allNotificationActions))
+        assertEquals(defaultNotificationActions, newMailActions("me@example.com", defaultNotificationActions))
+        assertEquals(setOf(NOTIFICATION_ACTION_MARK_READ), newMailActions("rss-8f2a", defaultNotificationActions))
         // A button turned off in settings stays off whatever the account allows.
         assertEquals(
             setOf(NOTIFICATION_ACTION_DELETE),
             newMailActions("me@example.com", setOf(NOTIFICATION_ACTION_DELETE)),
         )
-        assertEquals(emptySet<String>(), newMailActions("rss-8f2a", setOf(NOTIFICATION_ACTION_DELETE)))
+        assertEquals(emptySet<String>(), newMailActions("rss-8f2a", setOf(NOTIFICATION_ACTION_MOVE, NOTIFICATION_ACTION_DELETE)))
     }
 
     @Test
@@ -170,12 +170,20 @@ class AndroidNewMailNotificationTest {
         // Three buttons at most: with a code, mark-as-read gives way.
         assertEquals(
             setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_DELETE),
-            newMailActionsBesideCode(allNotificationActions, hasCode = true),
+            newMailActionsBesideCode(defaultNotificationActions, hasCode = true),
         )
         // Two fit next to the copy button, and without a code nothing changes.
         val two = setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MARK_READ)
         assertEquals(two, newMailActionsBesideCode(two, hasCode = true))
-        assertEquals(allNotificationActions, newMailActionsBesideCode(allNotificationActions, hasCode = false))
+        // With no mark-as-read to give way, archive does.
+        assertEquals(
+            setOf(NOTIFICATION_ACTION_MOVE, NOTIFICATION_ACTION_DELETE),
+            newMailActionsBesideCode(
+                setOf(NOTIFICATION_ACTION_ARCHIVE, NOTIFICATION_ACTION_MOVE, NOTIFICATION_ACTION_DELETE),
+                hasCode = true,
+            ),
+        )
+        assertEquals(defaultNotificationActions, newMailActionsBesideCode(defaultNotificationActions, hasCode = false))
     }
 
     @Test

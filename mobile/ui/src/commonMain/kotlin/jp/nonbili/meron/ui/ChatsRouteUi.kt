@@ -44,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -195,7 +194,7 @@ private fun ChatsScreen(
     val here = chats.listedAccount?.let { listOf(it) } ?: chats.accounts
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(state.snackbarHost) },
+        snackbarHost = { MeronSnackbarHost(state.snackbarHost) },
         floatingActionButton = {
             if (!nested && here.any { it.canJoin && !it.paused }) {
                 FloatingActionButton(onClick = { onDialog(ChatDialog.Join) }) {

@@ -11,11 +11,13 @@ import { thread$ } from '../../states/thread'
 import type { Message } from '../../types'
 import { targetWithin, useDismissOnOutside } from '../menu/useDismissOnOutside'
 import { formatFullTimestamp, formatMessageStamp } from './messageHelpers'
-import { AddressRow } from './AddressList'
+import { ADDRESS_MENU, AddressRow } from './AddressList'
+import { Avatar } from '../avatar/Avatar'
 import { ForwardedMark } from './ForwardedMark'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
 import { MessageContent } from './MessageContent'
+import type { SenderGutter } from './senderGutters'
 import { useMessageView } from './useMessageView'
 
 // The bubble's horizontal chrome: p-3.5 on both sides is rem-based, so it scales with
@@ -30,9 +32,11 @@ interface MessageBubbleProps {
   message: Message
   // Index of this bubble's first image within the thread-wide gallery list.
   galleryOffset: number
+  /** Set on incoming messages where several people wrote (see senderGutters). */
+  senderGutter?: SenderGutter
 }
 
-export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
+export function MessageBubble({ message, galleryOffset, senderGutter }: MessageBubbleProps) {
   const { t } = useTranslation()
   const [metaOpen, setMetaOpen] = useState(false)
   // The overlay below is stacked with the list, so it lies under the composer
@@ -40,7 +44,7 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
   // has to close the panel from here.
   useDismissOnOutside(
     metaOpen,
-    (target) => targetWithin(target, '.message-scroll'),
+    (target) => targetWithin(target, `.message-scroll, ${ADDRESS_MENU}`),
     () => setMetaOpen(false),
   )
   // What a short HTML body needs, so its bubble can hug it (see below): undefined
@@ -90,7 +94,14 @@ export function MessageBubble({ message, galleryOffset }: MessageBubbleProps) {
   }
 
   return (
-    <div className={`flex w-full animate-slide-up ${outgoing ? 'justify-end' : 'justify-start'}`}>
+    <div
+      className={`flex w-full animate-slide-up ${outgoing ? 'justify-end' : 'justify-start'} ${senderGutter ? 'relative pl-9' : ''}`}
+    >
+      {senderGutter === 'avatar' && (
+        <span aria-hidden="true" data-sender-avatar className="absolute top-0 left-0">
+          <Avatar name={view.avatarName} email={view.avatarEmail} src={view.avatarSrc} size={28} />
+        </span>
+      )}
       <div
         style={
           hugsText && naturalWidth

@@ -771,6 +771,7 @@ private fun MeronMobileState.showMailboxPage(
     if (result.folders.isNotEmpty()) {
         foldersByAccount = foldersByAccount + coreFolders.groupBy { it.accountId }
     }
+    clearMissingStartupFolder(accountId, result.folders)
     selectedCoreFolder = result.folder
     saveLastMailLocation(prefs, accountId, result.folder)
     coreThreads = threads

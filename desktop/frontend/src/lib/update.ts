@@ -22,6 +22,8 @@ export interface UpdateStatus {
   error: string
   /** Last installation failure, retained across checks until the user retries. */
   installError?: string
+  /** The `error` state is a failed download, which `downloadUpdate` restarts. */
+  downloadFailed?: boolean
   releasesUrl: string
 }
 

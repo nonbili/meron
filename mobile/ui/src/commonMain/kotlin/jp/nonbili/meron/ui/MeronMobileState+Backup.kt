@@ -297,6 +297,11 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 showUnifiedInboxNav = loadAppBoolean(prefs, SHOW_UNIFIED_INBOX_PREF, true)
             }
 
+            // Shown in Settings now, opened at the next start.
+            settingKeyFor(STARTUP_TARGET_PREF) -> {
+                startupTarget = loadStartupTarget(prefs)
+            }
+
             settingKeyFor(TASKS_ENABLED_PREF) -> {
                 tasksEnabled = loadAppBoolean(prefs, TASKS_ENABLED_PREF, false)
                 // A restore that switches Tasks off must not strand the user on

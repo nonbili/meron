@@ -945,9 +945,17 @@ it('keeps pinned contacts available without cached mail and supports unpinning',
   expect(view.queryByText('Alice')).toBeNull()
 })
 
+it('offers to copy a message address with or without its name on right click', () => {
+  const view = render(<AddressRow label="From" rawList="Alice <alice@example.com>" />)
+  fireEvent.contextMenu(view.getByRole('button', { name: 'Copy email address' }))
+  expect(view.getByText('Copy email address')).toBeTruthy()
+  fireEvent.click(view.getByText('Copy name and email'))
+  expect(view.queryByText('Copy name and email')).toBeNull()
+})
+
 it('opens a message address in Contacts without replacing copy-address behavior', () => {
   const view = render(<AddressRow label="From" rawList="Alice <alice@example.com>" />)
-  expect(view.getByRole('button', { name: 'Copy name and email' })).toBeTruthy()
+  expect(view.getByRole('button', { name: 'Copy email address' })).toBeTruthy()
   fireEvent.click(view.getByRole('button', { name: 'Open contact' }))
   expect(ui$.contactsOpen.peek()).toBe(true)
   expect(contacts$.selected.peek()?.addr).toBe('alice@example.com')

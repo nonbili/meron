@@ -1379,6 +1379,37 @@ export type ContactsNoteSetParams = {
   value?: unknown
 }
 
+/** Someone the user exchanges mail with. */
+export type Correspondent = {
+  /** The display name, empty when no message gave one. */
+  name: string
+  addr: string
+  /**
+   * The account this is the mail in, where the smart folder keeps accounts
+   * apart; absent where one conversation spans them.
+   */
+  account_id?: string
+  /** When the newest message was written, in epoch seconds. */
+  date: number
+  subject: string
+  /** How the newest message begins, empty while it isn't downloaded. */
+  preview: string
+  /** Whether the user wrote the newest message. */
+  outgoing: boolean
+  /** Unread messages from them. */
+  unread: number
+  /**
+   * Messages in the smart folder's own folders: those archiving, reporting
+   * or trashing this person's mail takes.
+   */
+  placed: number
+  /**
+   * Tells those messages from any other: moving them takes it, so that mail
+   * that came in since is not moved along unseen.
+   */
+  placed_key: string
+}
+
 /** What went wrong, for the problem strip. `None` on a good message. */
 export type CryptoProblem =
   | 'too_large'
@@ -1770,6 +1801,21 @@ export type MailFolderSetNotifyParams = {
 }
 
 /**
+ * `mail.markPeopleRead`: mark read what a smart folder grouped by person
+ * counts as unread.
+ */
+export type MailMarkPeopleReadParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  /** Only mail from this address; none is everyone's. */
+  addr?: string | null
+  /** With `addr`, the account it is in, where accounts are kept apart. */
+  only_account?: string | null
+  /** Only the messages of these ids, and their copies; ones the user wrote too. */
+  message_ids?: string[] | null
+}
+
+/**
  * `mail.markRead`: mark a thread, some of its messages, or feed items read
  * or unread.
  */
@@ -1817,9 +1863,58 @@ export type MailMoveParams = {
   message_ids?: string[]
 }
 
+/**
+ * `mail.movePerson`: take someone out of a smart folder grouped by person, by
+ * moving their mail out of its folders.
+ */
+export type MailMovePersonParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  addr: string
+  /** The account the mail is in, where accounts are kept apart. */
+  only_account?: string | null
+  /** Where to, by role: `archive`, `junk` or `trash`. */
+  target_role: string
+  /**
+   * The `placed_key` of the person as the user saw them: if it is other mail by
+   * now, none is moved.
+   */
+  placed_key: string
+}
+
 /** `mail.parseRule`: a shared rule, read back. */
 export type MailParseRuleParams = {
   source: string
+}
+
+/** `mail.people`: the people a smart folder grouped by person lists. */
+export type MailPeopleParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  /** Only people whose name or address holds this. */
+  query?: string
+  /** How many; none is 200, and at most 2000. */
+  limit?: number | null
+  /** Only people with unread mail. */
+  unread_only?: boolean
+  /**
+   * With `unread_only`, the address of someone listed regardless, as their
+   * conversation is open; and its account, where those are kept apart.
+   */
+  keep_addr?: string | null
+  keep_account?: string | null
+}
+
+/** `mail.personMessages`: a page of the mail exchanged with one person. */
+export type MailPersonMessagesParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  addr: string
+  /** Only the mail in this account; none is in all of the smart folder's. */
+  only_account?: string | null
+  /** How many; none is 20, and at most 200. */
+  limit?: number | null
+  before_cursor?: string | null
 }
 
 /**
@@ -2182,9 +2277,30 @@ export type NamedSignature = {
 /** The params of a command that reads none. */
 export type NoParams = Record<string, never>
 
+/** People, newest message first. */
+export type PeopleList = {
+  people: Correspondent[]
+  /** Unread messages from everyone in the smart folder, listed here or not. */
+  unread: number
+  /** Whether there are more than were asked for. */
+  more: boolean
+}
+
 export type Person = {
   name: string
   addr: string
+}
+
+/** A page of the mail exchanged with one person, oldest message first. */
+export type PersonPage = {
+  messages: ThreadMessage[]
+  /** The accounts the whole conversation has mail in, on this page or not. */
+  accounts: string[]
+  /**
+   * Pass back as `before_cursor` for the page of older messages; absent on
+   * the oldest page.
+   */
+  next_cursor?: string
 }
 
 /** `tasks.restore` and `calendar.restore`: undo a delete. */

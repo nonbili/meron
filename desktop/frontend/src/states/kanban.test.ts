@@ -14,6 +14,7 @@ import {
   focusKanbanThreadFolder,
   markColumnAllRead,
   markBoardAllRead,
+  moveKanbanColumnToBoard,
   openCorrespondentMail,
   removeKanbanBoard,
   removeKanbanColumnsForFolder,
@@ -632,6 +633,60 @@ describe('reorderKanbanColumn', () => {
   it('leaves the board alone for a column it does not have', () => {
     reorderKanbanColumn('b1', inbox, { accountId: 'acc2', folderId: 'INBOX' })
     expect(order()).toEqual(['INBOX', 'Archive', 'Sent'])
+  })
+})
+
+describe('moveKanbanColumnToBoard', () => {
+  const inbox = { accountId: 'acc1', folderId: 'INBOX' }
+  const search = { ...inbox, query: 'is:unread' }
+  const sent = { accountId: 'acc1', folderId: 'Sent' }
+  const columns = () => settings$.kanbanBoards.get().map((board) => board.columns)
+
+  beforeEach(() => {
+    settings$.kanbanBoards.set([
+      { id: 'b1', name: 'Board', columns: [inbox, search] },
+      { id: 'b2', name: 'Other', columns: [sent, inbox] },
+    ])
+    settings$.kanbanMinimizedColumns.set({})
+    kanban$.threads.set({})
+  })
+
+  it('puts the column last on the other board, minimized as it was, with what it loaded', () => {
+    const key = kanbanColumnKey(search)
+    kanban$.threads[key].set([message()])
+    settings$.kanbanMinimizedColumns[kanbanBoardColumnKey('b1', search)].set(true)
+
+    expect(moveKanbanColumnToBoard('b1', search, 'b2')).toBe(true)
+    expect(columns()).toEqual([[inbox], [sent, inbox, search]])
+    expect(settings$.kanbanMinimizedColumns.get()).toEqual({ [kanbanBoardColumnKey('b2', search)]: true })
+    expect(kanban$.threads[key].get()).toHaveLength(1)
+  })
+
+  it('takes the cards open from it along', () => {
+    const tab = { id: 'tab1', columnKey: kanbanBoardColumnKey('b1', search) } as MessageTab
+    compose$.tabs.set([tab])
+    kanban$.paneColumnKey.set(kanbanBoardColumnKey('b1', search))
+
+    moveKanbanColumnToBoard('b1', search, 'b2')
+    expect(compose$.tabs[0].columnKey.get()).toBe(kanbanBoardColumnKey('b2', search))
+    expect(kanban$.paneColumnKey.get()).toBe(kanbanBoardColumnKey('b2', search))
+    compose$.tabs.set([])
+    kanban$.paneColumnKey.set('')
+  })
+
+  it('opens an open column on a board it was once hidden from while minimized', () => {
+    settings$.kanbanMinimizedColumns[kanbanBoardColumnKey('b2', search)].set(true)
+
+    expect(moveKanbanColumnToBoard('b1', search, 'b2')).toBe(true)
+    expect(settings$.kanbanMinimizedColumns[kanbanBoardColumnKey('b2', search)].get()).toBe(false)
+  })
+
+  it('leaves both boards alone when the other has the column, or is gone', () => {
+    const before = columns()
+    expect(moveKanbanColumnToBoard('b1', inbox, 'b2')).toBe(false)
+    expect(moveKanbanColumnToBoard('b1', search, 'gone')).toBe(false)
+    expect(moveKanbanColumnToBoard('b1', search, 'b1')).toBe(false)
+    expect(columns()).toEqual(before)
   })
 })
 

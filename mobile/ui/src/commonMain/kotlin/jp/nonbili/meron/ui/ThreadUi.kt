@@ -1,7 +1,10 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -11,7 +14,7 @@ import androidx.compose.material.icons.filled.Report
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import dev.chrisbanes.haze.rememberHazeState
 import jp.nonbili.meron.shared.MessageBody
@@ -177,7 +181,15 @@ internal fun ThreadScreen(
                     )
                 }
             },
-            snackbarHost = { SnackbarHost(snackbarHost) },
+            snackbarHost = {
+                // Above the reply bar or the actions card, not over its buttons,
+                // and above the keyboard when that is up. The scaffold already
+                // keeps it off the navigation bar, which the footer's measured
+                // height takes in.
+                val insets = ScaffoldDefaults.contentWindowInsets
+                val lift = with(LocalDensity.current) { (replyOverlayPx - insets.getBottom(this)).coerceAtLeast(0).toDp() }
+                MeronSnackbarHost(snackbarHost, Modifier.consumeWindowInsets(insets).imePadding().padding(bottom = lift))
+            },
         ) { innerPadding ->
             ThreadConversation(
                 ui = ui,

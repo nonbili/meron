@@ -66,13 +66,15 @@ export async function applyDownloadedUpdate() {
 }
 
 /**
- * Whether the "an update is ready" banner should show: an update the user has
- * neither started nor dismissed. Once they dismiss it, About is where they can
- * still get to it.
+ * Whether the update banner should show: from the moment an update is offered
+ * until it is installed, unless the user dismissed that version. Once they
+ * dismiss it, About is where they can still get to it. A failed download keeps
+ * it up, to retry; a failed check, which may be a background one, doesn't.
  */
 export function shouldShowUpdateBanner(status: UpdateStatus, dismissedVersion: string | null): boolean {
   if (!status.supported) return false
-  if (status.state !== 'available' && status.state !== 'ready') return false
+  const failedDownload = status.state === 'error' && status.downloadFailed
+  if (!failedDownload && !['available', 'downloading', 'ready', 'installing'].includes(status.state)) return false
   if (!status.latestVersion) return false
   return dismissedVersion !== status.latestVersion
 }

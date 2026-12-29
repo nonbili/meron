@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.key
 import jp.nonbili.meron.shared.AttachmentReadParams
 import jp.nonbili.meron.shared.MessageBody
@@ -28,6 +29,7 @@ import jp.nonbili.meron.shared.threadIdIsRss
 import jp.nonbili.meron.shared.withoutQuotedTail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -291,6 +293,10 @@ internal fun MeronMobileState.readCoreThread(
         status = coreUnavailableMessage
         return
     }
+    // A picker for another conversation, its folders loaded while this one was
+    // on its way, would sit over this one but move the other.
+    if (selectedMailMoveThreads.any { it.id != thread.id }) selectedMailMoveThreads = emptyList()
+    if (selectedMailCopyThreads.any { it.id != thread.id }) selectedMailCopyThreads = emptyList()
     val backendThreadId = thread.backendThreadId()
     val readToken = activeThreadReadToken + 1
     activeThreadReadToken = readToken
@@ -788,6 +794,9 @@ internal fun MeronMobileState.openNotificationThread(target: NotificationThreadT
         status = coreUnavailableMessage
         return
     }
+    // A picker left open would sit over this conversation but move another.
+    selectedMailMoveThreads = emptyList()
+    selectedMailCopyThreads = emptyList()
     if (target.chatId != 0L) {
         selectedCoreThread = null
         chatOpenedFrom = null
@@ -799,7 +808,22 @@ internal fun MeronMobileState.openNotificationThread(target: NotificationThreadT
         openNotificationMailbox(target)
         return
     }
-    openLinkedThread(notificationThreadId(target.accountId, target.folder, target.threadKey), target.accountId)
+    openLinkedThread(notificationThreadId(target.accountId, target.folder, target.threadKey), target.accountId) { thread ->
+        if (target.move) askWhereToMoveOpenThread(thread)
+    }
+}
+
+/** Shows the folder picker over [thread], just opened. On a cold start the
+ *  conversation can be there before the accounts whose folders it lists. */
+private fun MeronMobileState.askWhereToMoveOpenThread(thread: ThreadSummary) {
+    scope.launch {
+        snapshotFlow { initialAccountsLoaded }.first { it }
+        ensureThreadActionFolders(thread, includeAllMailAccounts = true) {
+            // Left or swiped away from while the folders loaded: nothing to ask.
+            // Back leaves the conversation selected, so the screen counts too.
+            if (screen == Screen.Thread && selectedCoreThread?.id == thread.id) selectedMailMoveThreads = listOf(thread)
+        }
+    }
 }
 
 /** A group summary names an account and folder but no conversation, so this one

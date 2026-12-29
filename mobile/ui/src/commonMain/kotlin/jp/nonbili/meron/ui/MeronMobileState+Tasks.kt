@@ -324,6 +324,7 @@ internal fun MeronMobileState.openTaskThread(task: TaskSummary) {
 internal fun MeronMobileState.openLinkedThread(
     threadId: String,
     fallbackAccountId: String,
+    onOpened: (ThreadSummary) -> Unit = {},
 ) {
     if (!coreLoaded) {
         status = coreUnavailableMessage
@@ -359,7 +360,7 @@ internal fun MeronMobileState.openLinkedThread(
                 return@onSuccess
             }
             val folder = newest.folderId.ifBlank { parsed?.folder.orEmpty() }
-            readCoreThread(
+            val thread =
                 ThreadSummary(
                     id = threadId,
                     threadId = threadId,
@@ -370,8 +371,9 @@ internal fun MeronMobileState.openLinkedThread(
                     sender = newest.fromAddr.ifBlank { newest.from },
                     senderAddr = newest.fromAddr,
                     dateEpochSeconds = newest.dateEpochSeconds,
-                ),
-            )
+                )
+            readCoreThread(thread)
+            onOpened(thread)
         }.onFailure {
             status = trsError("mobile.status.openMessageFailed", it)
         }

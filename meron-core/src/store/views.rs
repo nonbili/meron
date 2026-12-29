@@ -29,6 +29,12 @@ pub struct CustomView {
     /// A saved search: the view lists only its folders' mail that matches.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub query: String,
+    /// `person`: the view lists the people of one-to-one mail, each with all
+    /// of it exchanged with them, rather than threads. `personAccount` lists them once
+    /// for each account, with the mail in it. Empty lists threads. Any other
+    /// value is a newer version's, kept so an edit by the core doesn't drop it.
+    #[serde(default, rename = "groupBy", skip_serializing_if = "String::is_empty")]
+    pub group_by: String,
     /// The view's own image on the side rail, a desktop media path. Kept here
     /// only so an edit by the core doesn't drop it.
     #[serde(
@@ -37,6 +43,19 @@ pub struct CustomView {
         skip_serializing_if = "String::is_empty"
     )]
     pub avatar_url: String,
+}
+
+impl CustomView {
+    /// Whether it lists people rather than threads. A saved search lists the
+    /// mail that matches, whatever else is set.
+    pub fn lists_people(&self) -> bool {
+        (self.group_by == "person" || self.keeps_accounts_apart()) && self.query.trim().is_empty()
+    }
+
+    /// Whether it lists someone once for each account.
+    pub fn keeps_accounts_apart(&self) -> bool {
+        self.group_by == "personAccount"
+    }
 }
 
 /// The view id an account id addresses, or `None` for anything else.

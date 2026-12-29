@@ -167,12 +167,17 @@ internal class MeronMobileState(
     var rssDisplayName by mutableStateOf("")
     var accountJson by mutableStateOf("")
     var coreAccounts by mutableStateOf(emptyList<AccountSummary>())
-    var selectedCoreAccountId by mutableStateOf(loadLastMailAccountId(prefs))
+
+    /** The start screen picked in Settings; null for the last used one. */
+    var startupTarget by mutableStateOf(loadStartupTarget(prefs))
+    var showStartupTargetDialog by mutableStateOf(false)
+    private val startupMailbox = startupTarget?.takeIf { it.boardId.isBlank() }
+    var selectedCoreAccountId by mutableStateOf(startupMailbox?.accountId ?: loadLastMailAccountId(prefs))
     internal val folderReadGuard = FolderReadGuard()
     internal val threadRemovalGuard = ThreadRemovalGuard()
     var coreFolders by mutableStateOf(emptyList<FolderSummary>())
     var foldersByAccount by mutableStateOf(emptyMap<String, List<FolderSummary>>())
-    var selectedCoreFolder by mutableStateOf(loadLastMailFolder(prefs))
+    var selectedCoreFolder by mutableStateOf(startupMailbox?.folderId ?: loadLastMailFolder(prefs))
 
     /** Parent folders the folder pickers show closed (see [folderCollapseKey]). */
     var collapsedFolders by mutableStateOf(loadAppStringSet(prefs, COLLAPSED_FOLDERS_PREF))
@@ -223,6 +228,10 @@ internal class MeronMobileState(
     // stays within one column.
     var kanbanSelectionColumnKey by mutableStateOf<String?>(null)
     var selectedMailMoveThreads by mutableStateOf(emptyList<ThreadSummary>())
+
+    // Counts mail list swipes, so a Move's folder load opens the picker only if
+    // nothing was swiped since.
+    var swipeMoveRequest = 0
     var selectedTagThread by mutableStateOf<ThreadSummary?>(null)
     var showTagsDialog by mutableStateOf(false)
 
@@ -298,7 +307,10 @@ internal class MeronMobileState(
     // accounts) is created later in applyAccounts once accounts are available, so a
     // fresh install gets per-account columns without re-seeding on every restart.
     var kanbanBoards by mutableStateOf(parseKanbanBoards(kanbanPrefs.getString(KANBAN_BOARDS_PREF, "")))
-    var activeKanbanBoardId by mutableStateOf(loadActiveKanbanBoardId(kanbanPrefs))
+
+    // Null when the start screen is no board, or one that has been deleted.
+    private val startupBoardId = startupTarget?.boardId?.takeIf { id -> kanbanBoards.any { it.id == id } }
+    var activeKanbanBoardId by mutableStateOf(startupBoardId ?: loadActiveKanbanBoardId(kanbanPrefs))
     var kanbanColumns by mutableStateOf(emptyMap<String, KanbanColumnState>())
 
     /** Newest `loadKanbanColumn` request per column key. Two reloads of one
@@ -649,17 +661,40 @@ internal class MeronMobileState(
     var recipientSuggestionJob: Job? = null
     var recipientSuggestionGeneration = 0
 
-    // Restore the last top-level screen on cold start; persist whenever the user
-    // navigates to a top-level screen so a restart returns to the same place.
-    private var screenState by mutableStateOf(loadLastTopScreen(prefs))
+    // Restore the last top-level screen on cold start, unless Settings names a
+    // start screen; persist whenever the user navigates to a top-level screen so
+    // a restart returns to the same place.
+    private var screenState by
+        mutableStateOf(
+            when {
+                startupBoardId != null -> Screen.Kanban
+                startupMailbox != null -> Screen.Mail
+                else -> loadLastTopScreen(prefs)
+            },
+        )
     var screen: Screen
         get() = screenState
         set(value) {
             screenState = value
+            startupUnsettled = false
             if (value in topScreens) {
                 saveLastTopScreen(prefs, value)
             }
         }
+
+    /** The start screen from Settings is showing, but the accounts that tell
+     *  whether it still exists are not in, and nothing else was opened since. */
+    private var startupUnsettled = startupBoardId != null || startupMailbox != null
+
+    /** Once the accounts are in: remember the start screen as the last used one,
+     *  or go to that when the mailbox is gone from this device. */
+    internal fun settleStartupTarget() {
+        if (!startupUnsettled) return
+        if (startupBoardId != null) saveActiveKanbanBoardId(kanbanPrefs, startupBoardId)
+        val opened = startupBoardId != null || mailSelectionExists(selectedCoreAccountId)
+        screen = if (opened) screenState else loadLastTopScreen(prefs)
+    }
+
     var errorBanner by mutableStateOf<String?>(null)
     var syncError by mutableStateOf<MobileSyncError?>(null)
 

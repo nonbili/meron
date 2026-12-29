@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, Rows3, Search, X } from 'lucide-react'
+import { Camera, Mail, Rows3, Search, Users, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { writeBoardAvatarFile } from '../../lib/boardMedia'
 import { useTranslation } from '../../lib/i18n'
@@ -17,6 +17,7 @@ import { showToast, ui$ } from '../../states/ui'
 import { Avatar } from '../avatar/Avatar'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { Segmented, ToggleRow } from '../dialog/AccountSettingsRows'
 import { AvatarCropDialog } from '../dialog/AvatarCropDialog'
 import { Dialog } from '../dialog/Dialog'
 import { RemoveImageBadge } from '../dialog/RemoveImageBadge'
@@ -33,12 +34,14 @@ function ViewImage({
   name,
   avatarUrl,
   savedSearch,
+  people,
   onChange,
 }: {
   id: string
   name: string
   avatarUrl: string
   savedSearch: boolean
+  people: boolean
   onChange: (url: string) => void
 }) {
   const { t } = useTranslation()
@@ -80,7 +83,7 @@ function ViewImage({
           <Avatar name={name} src={avatarUrl} size={36} className="!rounded-none" />
         ) : (
           <span className="flex h-full w-full items-center justify-center bg-accent/10 text-accent">
-            {savedSearch ? <Search size={16} /> : <Rows3 size={17} />}
+            {savedSearch ? <Search size={16} /> : people ? <Users size={17} /> : <Rows3 size={17} />}
           </span>
         )}
         <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
@@ -125,6 +128,13 @@ export function CustomViewDialog({
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState(view?.name ?? initial?.name ?? t('views.defaultName'))
   const [query, setQuery] = useState(view?.query ?? initial?.query ?? '')
+  const grouping = view?.groupBy ?? ''
+  const grouped = grouping === 'person' || grouping === 'personAccount'
+  // A saved search lists the mail that matches, not people.
+  const [people, setPeople] = useState(grouped && !view?.query?.trim())
+  const [apart, setApart] = useState(grouping === 'personAccount')
+  // Kept while people are listed, for changing one's mind.
+  const search = people ? '' : query.trim()
   const [avatarUrl, setAvatarUrl] = useState(view?.avatarUrl ?? '')
   const queryRef = useRef<HTMLDivElement | null>(null)
   const queryInputRef = useRef<HTMLInputElement | null>(null)
@@ -186,9 +196,11 @@ export function CustomViewDialog({
     ]
     const picked = new Map(candidates.map((folder) => [kanbanColumnKey(folder), folder]))
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
+    // One this version doesn't know stays.
+    const groupBy = people ? (apart ? 'personAccount' : 'person') : grouped ? '' : grouping
     setSaving(true)
     try {
-      await saveCustomView({ id, name, folders, query, avatarUrl })
+      await saveCustomView({ id, name, folders, query: search, groupBy, avatarUrl })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
       setSaving(false)
@@ -198,8 +210,9 @@ export function CustomViewDialog({
     // An edited view on screen reloads by itself (useAppEffects).
     if (!view) {
       // A search on screen would narrow a new saved search, often to nothing:
-      // it is the one just saved, or one the view now stands in for.
-      if (query.trim()) ui$.query.set('')
+      // it is the one just saved, or one the view now stands in for. Nor
+      // does one it was made from say anything of people.
+      if (people || query.trim() || initial?.query) ui$.query.set('')
       openMailAccount(viewAccountId(id))
     }
   }
@@ -226,7 +239,14 @@ export function CustomViewDialog({
         </div>
         <div className="shrink-0 px-4 pt-3">
           <div className="flex items-center gap-2">
-            <ViewImage id={id} name={name} avatarUrl={avatarUrl} savedSearch={!!query.trim()} onChange={setAvatarUrl} />
+            <ViewImage
+              id={id}
+              name={name}
+              avatarUrl={avatarUrl}
+              savedSearch={!!search}
+              people={people}
+              onChange={setAvatarUrl}
+            />
             <TextInput
               autoFocus
               value={name}
@@ -238,33 +258,62 @@ export function CustomViewDialog({
               className="w-full font-semibold"
             />
           </div>
-          <div ref={queryRef} className="relative mt-2 flex items-center gap-1">
-            <Search size={14} className="pointer-events-none absolute left-2.5 text-secondary" />
-            <TextInput
-              ref={queryInputRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('views.queryPlaceholder')}
-              aria-label={t('views.query')}
-              fieldSize="md"
-              surface="app"
-              className="w-full pl-8"
-            />
-            <SearchOptions
-              query={query}
-              anchorRef={queryRef}
-              onSearch={setQuery}
-              onDismiss={() => queryInputRef.current?.focus()}
-              submitLabel={t('buttons.done')}
+          <div className="mt-3">
+            <Segmented
+              fill
+              label={t('views.lists')}
+              value={people ? 'people' : 'messages'}
+              options={[
+                { value: 'messages', label: t('settings.sections.messages'), icon: <Mail size={13} /> },
+                {
+                  value: 'people',
+                  label: t('views.people'),
+                  icon: <Users size={13} />,
+                  title: t('views.peopleHint'),
+                },
+              ]}
+              onChange={(value) => setPeople(value === 'people')}
             />
           </div>
+          {!people && (
+            <div ref={queryRef} className="relative mt-2 flex items-center gap-1">
+              <Search size={14} className="pointer-events-none absolute left-2.5 text-secondary" />
+              <TextInput
+                ref={queryInputRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('views.queryPlaceholder')}
+                aria-label={t('views.query')}
+                fieldSize="md"
+                surface="app"
+                className="w-full pl-8"
+              />
+              <SearchOptions
+                query={query}
+                anchorRef={queryRef}
+                onSearch={setQuery}
+                onDismiss={() => queryInputRef.current?.focus()}
+                submitLabel={t('buttons.done')}
+              />
+            </div>
+          )}
+          {people && (apart || groups.filter(({ accountId }) => !isLocalAccountId(accountId)).length > 1) && (
+            <div className="-mx-3.5 mt-1">
+              <ToggleRow
+                title={t('views.separateAccounts')}
+                hint={t('views.separateAccountsHint')}
+                checked={apart}
+                onChange={() => setApart(!apart)}
+              />
+            </div>
+          )}
           <p className="pt-3 text-[0.6875rem] font-medium text-secondary">
-            {t(query.trim() ? 'views.searchFoldersHint' : 'views.foldersHint')}
+            {t(search ? 'views.searchFoldersHint' : people ? 'views.peopleFoldersHint' : 'views.foldersHint')}
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {/* A saved search is one of mail. */}
-          {[...groups, ...(query.trim() ? [] : chatGroups)].map((group) => (
+          {[...groups, ...(search ? [] : chatGroups)].map((group) => (
             <AccountSection key={group.accountId} group={group} selected={selected} onToggle={toggle} />
           ))}
         </div>

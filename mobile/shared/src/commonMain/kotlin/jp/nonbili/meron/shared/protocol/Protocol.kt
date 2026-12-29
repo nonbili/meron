@@ -1682,6 +1682,40 @@ data class ContactsNoteSetParams(
     val value: JsonElement = JsonNull,
 )
 
+/** Someone the user exchanges mail with. */
+@Serializable
+data class Correspondent(
+    /** The display name, empty when no message gave one. */
+    val name: String = "",
+    val addr: String = "",
+    /**
+     * The account this is the mail in, where the smart folder keeps accounts
+     * apart; absent where one conversation spans them.
+     */
+    @SerialName("account_id")
+    val accountId: String? = null,
+    /** When the newest message was written, in epoch seconds. */
+    val date: Long = 0L,
+    val subject: String = "",
+    /** How the newest message begins, empty while it isn't downloaded. */
+    val preview: String = "",
+    /** Whether the user wrote the newest message. */
+    val outgoing: Boolean = false,
+    /** Unread messages from them. */
+    val unread: Long = 0L,
+    /**
+     * Messages in the smart folder's own folders: those archiving, reporting
+     * or trashing this person's mail takes.
+     */
+    val placed: Long = 0L,
+    /**
+     * Tells those messages from any other: moving them takes it, so that mail
+     * that came in since is not moved along unseen.
+     */
+    @SerialName("placed_key")
+    val placedKey: String = "",
+)
+
 /** What went wrong, for the problem strip. `None` on a good message. */
 @Serializable
 enum class CryptoProblem {
@@ -2199,6 +2233,25 @@ data class MailFolderSetNotifyParams(
 )
 
 /**
+ * `mail.markPeopleRead`: mark read what a smart folder grouped by person
+ * counts as unread.
+ */
+@Serializable
+data class MailMarkPeopleReadParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    /** Only mail from this address; none is everyone's. */
+    val addr: String? = null,
+    /** With `addr`, the account it is in, where accounts are kept apart. */
+    @SerialName("only_account")
+    val onlyAccount: String? = null,
+    /** Only the messages of these ids, and their copies; ones the user wrote too. */
+    @SerialName("message_ids")
+    val messageIds: List<String>? = null,
+)
+
+/**
  * `mail.markRead`: mark a thread, some of its messages, or feed items read
  * or unread.
  */
@@ -2259,10 +2312,73 @@ data class MailMoveParams(
     val messageIds: List<String> = emptyList(),
 )
 
+/**
+ * `mail.movePerson`: take someone out of a smart folder grouped by person, by
+ * moving their mail out of its folders.
+ */
+@Serializable
+data class MailMovePersonParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    val addr: String,
+    /** The account the mail is in, where accounts are kept apart. */
+    @SerialName("only_account")
+    val onlyAccount: String? = null,
+    /** Where to, by role: `archive`, `junk` or `trash`. */
+    @SerialName("target_role")
+    val targetRole: String,
+    /**
+     * The `placed_key` of the person as the user saw them: if it is other mail by
+     * now, none is moved.
+     */
+    @SerialName("placed_key")
+    val placedKey: String,
+)
+
 /** `mail.parseRule`: a shared rule, read back. */
 @Serializable
 data class MailParseRuleParams(
     val source: String,
+)
+
+/** `mail.people`: the people a smart folder grouped by person lists. */
+@Serializable
+data class MailPeopleParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    /** Only people whose name or address holds this. */
+    val query: String = "",
+    /** How many; none is 200, and at most 2000. */
+    val limit: Long? = null,
+    /** Only people with unread mail. */
+    @SerialName("unread_only")
+    val unreadOnly: Boolean = false,
+    /**
+     * With `unread_only`, the address of someone listed regardless, as their
+     * conversation is open; and its account, where those are kept apart.
+     */
+    @SerialName("keep_addr")
+    val keepAddr: String? = null,
+    @SerialName("keep_account")
+    val keepAccount: String? = null,
+)
+
+/** `mail.personMessages`: a page of the mail exchanged with one person. */
+@Serializable
+data class MailPersonMessagesParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    val addr: String,
+    /** Only the mail in this account; none is in all of the smart folder's. */
+    @SerialName("only_account")
+    val onlyAccount: String? = null,
+    /** How many; none is 20, and at most 200. */
+    val limit: Long? = null,
+    @SerialName("before_cursor")
+    val beforeCursor: String? = null,
 )
 
 /**
@@ -2685,10 +2801,34 @@ data class NamedSignature(
 @Serializable
 data object NoParams
 
+/** People, newest message first. */
+@Serializable
+data class PeopleList(
+    val people: List<Correspondent> = emptyList(),
+    /** Unread messages from everyone in the smart folder, listed here or not. */
+    val unread: Long = 0L,
+    /** Whether there are more than were asked for. */
+    val more: Boolean = false,
+)
+
 @Serializable
 data class Person(
     val name: String = "",
     val addr: String = "",
+)
+
+/** A page of the mail exchanged with one person, oldest message first. */
+@Serializable
+data class PersonPage(
+    val messages: List<ThreadMessage> = emptyList(),
+    /** The accounts the whole conversation has mail in, on this page or not. */
+    val accounts: List<String> = emptyList(),
+    /**
+     * Pass back as `before_cursor` for the page of older messages; absent on
+     * the oldest page.
+     */
+    @SerialName("next_cursor")
+    val nextCursor: String? = null,
 )
 
 /** `tasks.restore` and `calendar.restore`: undo a delete. */
