@@ -1,0 +1,163 @@
+{
+  "cases": [
+    {
+      "name": "to the archive",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "archive"
+      },
+      "result": {
+        "failures": [],
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Archive",
+            "unread": 0
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "Archive": 0,
+            "INBOX": 2
+          }
+        },
+        "moved": 2,
+        "moves": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "target_folder_id": "Archive",
+            "target_uids": []
+          }
+        ],
+        "ok": true
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Sent 21 Tomato seedlings",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "to Trash",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "trash"
+      },
+      "result": {
+        "failures": [],
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 2
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Trash",
+            "unread": 1
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "INBOX": 2,
+            "Trash": 1
+          }
+        },
+        "moved": 2,
+        "moves": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "target_folder_id": "Trash",
+            "target_uids": []
+          }
+        ],
+        "ok": true
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Sent 21 Tomato seedlings",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "name": "the server is out of reach",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "5f9333a1e4739831",
+        "target_role": "trash"
+      },
+      "result": {
+        "failures": [
+          {
+            "account_id": "grace@example.org",
+            "message": "offline"
+          }
+        ],
+        "folder_counts": [],
+        "folder_unreads": {},
+        "moved": 0,
+        "moves": [],
+        "ok": false
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org INBOX 14 Spare pots",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Sent 21 Tomato seedlings",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
+      "error": "This person's mail changed meanwhile. Nothing was moved.",
+      "name": "other mail than the user saw",
+      "params": {
+        "account_id": "view:people",
+        "addr": "linus@example.net",
+        "placed_key": "0000000000000000",
+        "target_role": "trash"
+      },
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org INBOX 13 Seed swap",
+        "grace@example.org INBOX 14 Spare pots",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Sent 21 Tomato seedlings",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    }
+  ],
+  "command": "mail.movePerson"
+}

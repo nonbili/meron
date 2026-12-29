@@ -44,7 +44,7 @@ internal data class CustomView(
     val name: String,
     val folders: List<CustomViewFolder> = emptyList(),
     val query: String = "",
-    /** [GROUP_BY_PERSON] or [GROUP_BY_PERSON_ACCOUNT] when the view lists people, not threads. Set on desktop. */
+    /** [GROUP_BY_PERSON] or [GROUP_BY_PERSON_ACCOUNT] when the view lists people, not threads. */
     val groupBy: String = "",
     /** The view's image on desktop's side rail; kept so an edit here doesn't drop it. */
     val avatarUrl: String = "",
@@ -125,12 +125,29 @@ internal fun mergeCustomViewEdit(
     val has = after.folders.map(::customViewFolderKey).toSet()
     val kept = stored.folders.filterNot { customViewFolderKey(it) in had - has }
     val added = after.folders.filterNot { customViewFolderKey(it) in had }
+    // One choice: a search over people would list neither as chosen.
+    val lists = if (after.query == before.query && after.groupBy == before.groupBy) stored else after
     return stored.copy(
         name = if (after.name == before.name) stored.name else after.name,
         folders = (kept + added).distinctBy(::customViewFolderKey),
-        query = if (after.query == before.query) stored.query else after.query,
+        query = lists.query,
+        groupBy = lists.groupBy,
     )
 }
+
+/** [CustomView.groupBy] of a view edited to list [people] or not, someone once
+ *  for each account if those are kept [apart]. A grouping this version doesn't
+ *  know stays while messages are listed. */
+internal fun editedGroupBy(
+    before: String,
+    people: Boolean,
+    apart: Boolean,
+): String =
+    when {
+        people -> if (apart) GROUP_BY_PERSON_ACCOUNT else GROUP_BY_PERSON
+        before == GROUP_BY_PERSON || before == GROUP_BY_PERSON_ACCOUNT -> ""
+        else -> before
+    }
 
 /** Unread mail across a view's folders, from the cached folder counts. A saved
  *  search has none to tell: its folders' counts include mail it does not list.

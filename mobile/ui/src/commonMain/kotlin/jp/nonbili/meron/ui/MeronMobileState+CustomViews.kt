@@ -262,8 +262,9 @@ internal fun MeronMobileState.saveCustomView(view: CustomView) {
             customViewEditor = null
             if (editor.isNew) {
                 // A search on screen would narrow a new saved search, often to
-                // nothing: it is the one just saved, or one the view now stands in for.
-                if (next.isSavedSearch) mailSearch = ""
+                // nothing: it is the one just saved, or one the view now stands
+                // in for. Nor does one it was made from say anything of people.
+                if (next.isSavedSearch || next.listsPeople || editor.view.isSavedSearch) mailSearch = ""
                 screen = Screen.Mail
                 openCoreMailbox(viewAccountId(next.id))
             }

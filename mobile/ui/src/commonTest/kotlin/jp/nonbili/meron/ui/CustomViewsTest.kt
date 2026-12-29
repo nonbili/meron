@@ -8,12 +8,16 @@ import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MobileCommand
 import jp.nonbili.meron.shared.ThreadSummary
+import jp.nonbili.meron.shared.protocol.Correspondent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
@@ -369,6 +373,224 @@ class CustomViewsTest {
     }
 
     @Test
+    fun anEditedGroupingIsTheOneChosenAndANewerOneStays() {
+        assertEquals(GROUP_BY_PERSON, editedGroupBy("", people = true, apart = false))
+        assertEquals(GROUP_BY_PERSON_ACCOUNT, editedGroupBy(GROUP_BY_PERSON, people = true, apart = true))
+        assertEquals("", editedGroupBy(GROUP_BY_PERSON_ACCOUNT, people = false, apart = true))
+        assertEquals("newer", editedGroupBy("newer", people = false, apart = false))
+    }
+
+    @Test
+    fun anEditOfWhatAViewListsReplacesOneMadeElsewhere() {
+        val people = view.copy(groupBy = GROUP_BY_PERSON)
+        val searching = view.copy(query = "from:boss")
+        // Chosen here, over a search another device added meanwhile.
+        assertTrue(mergeCustomViewEdit(searching, view, people).listsPeople)
+        // Only renamed here.
+        assertTrue(mergeCustomViewEdit(people, view, view.copy(name = "Friends")).listsPeople)
+        assertEquals("", mergeCustomViewEdit(people, people, view).groupBy)
+    }
+
+    @Test
+    fun aNewListOfPeopleOpensWithoutTheSearchItWasMadeFrom() =
+        runBlocking {
+            val state = loaded(ViewsCore("[]"), this)
+            state.mailSearch = "from:boss"
+            state.customViewEditor = CustomViewEditor(view.copy(query = "from:boss"), isNew = true)
+            state.saveCustomView(view.copy(groupBy = GROUP_BY_PERSON))
+            waitUntil { !state.customViewSaving && !state.syncing && !state.people.loading }
+            assertEquals("", state.mailSearch)
+            assertTrue(state.showsPeople())
+            assertEquals(PeopleListKey(account), state.people.listed)
+        }
+
+    /** A state with Linus on screen, who has two unread messages. */
+    private suspend fun listingPeople(
+        core: ViewsCore,
+        scope: CoroutineScope,
+    ): MeronMobileState {
+        core.views = encodeCustomViews(listOf(view.copy(groupBy = GROUP_BY_PERSON)))
+        return loaded(core, scope, selected = account).also { state ->
+            state.loadPeople()
+            waitUntil { !state.people.loading }
+        }
+    }
+
+    private var whileSigningIn: () -> Unit = {}
+
+    /** Until everything an action reads again was. */
+    private suspend fun settled(state: MeronMobileState) {
+        waitUntil { !state.people.loading && !state.readMarkMutex.isLocked }
+        delay(700)
+        waitUntil { !state.syncing && !state.people.loading }
+    }
+
+    @Test
+    fun markingAPersonReadMarksOnlyTheirMail() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            val linus = state.listedPeople().single()
+            assertEquals(2, linus.unread)
+            core.peopleUnread = 0
+            state.markPeopleRead(linus)
+            // At once, before the core answers.
+            assertEquals(listOf(0L), state.listedPeople().map { it.unread })
+            assertEquals(0L, state.people.unread[account])
+            settled(state)
+            val sent = core.peopleCalls.single().second
+            assertEquals("linus@example.net", sent["addr"]?.jsonPrimitive?.content)
+            assertEquals(account, sent["account_id"]?.jsonPrimitive?.content)
+            // The folder-wide mark would take newsletters along.
+            assertEquals(emptyList(), core.markedRead)
+            state.markPeopleRead()
+            settled(state)
+            assertNull(
+                core.peopleCalls
+                    .last()
+                    .second["addr"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull,
+            )
+        }
+
+    @Test
+    fun aPersonIsWrittenToFromTheAccountLastUsedWithThem() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            state.appSignatureLoaded = true
+            state.screen = Screen.Mail
+            // Their mail is in "a", the second account of the folder.
+            state.customViews = listOf(view.copy(groupBy = GROUP_BY_PERSON, folders = listOf(club, CustomViewFolder("a", "Orders"))))
+            state.writeToPerson(Correspondent(name = "Field, Linus", addr = "linus@example.net"))
+            waitUntil { state.screen == Screen.Compose }
+            assertEquals("a", state.composeFromAccountId)
+            assertEquals("\"Field, Linus\" <linus@example.net>", state.to)
+            settled(state)
+        }
+
+    @Test
+    fun aConversationOpenedDuringTheMarkShowsItRead() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            val linus = state.listedPeople().single()
+            core.messageUnread = true
+            val answer = CompletableDeferred<Unit>()
+            core.holdPeople = answer
+            state.markPeopleRead(linus)
+            state.openPerson(linus)
+            state.people.loadMessages()
+            waitUntil { state.people.messages.isNotEmpty() }
+            assertTrue(
+                state.people.messages
+                    .single()
+                    .body.unread,
+            )
+            core.messageUnread = false
+            answer.complete(Unit)
+            waitUntil {
+                !state.people.messages
+                    .single()
+                    .body.unread
+            }
+            settled(state)
+        }
+
+    @Test
+    fun aViewEditedWhileSigningInIsNotMarkedRead() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            // The core would mark what the folders chosen since hold.
+            whileSigningIn = { state.customViews = state.customViews.map { it.copy(folders = it.folders + club) } }
+            state.markPeopleRead()
+            settled(state)
+            assertEquals(emptyList(), core.peopleCalls.toList())
+            // What was shown as read is counted again.
+            assertEquals(2L, state.people.unread[account])
+        }
+
+    @Test
+    fun aFailedMarkShowsWhatIsStillUnread() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            core.peopleAnswer = """{"ok":false,"updated":0,"failures":[{"account_id":"a","message":"Server offline"}]}"""
+            state.markPeopleRead()
+            settled(state)
+            assertTrue(
+                "Server offline" in
+                    state.snackbarHost.currentSnackbarData
+                        ?.visuals
+                        ?.message
+                        .orEmpty(),
+            )
+            state.snackbarHost.currentSnackbarData?.dismiss()
+            assertEquals(listOf(2L), state.listedPeople().map { it.unread })
+            assertEquals(2L, state.people.unread[account])
+        }
+
+    @Test
+    fun aMovedPersonLeavesAtOnceAndCanGoBack() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            val linus = state.listedPeople().single()
+            state.openPerson(linus)
+            state.screen = Screen.Mail
+            val held = CompletableDeferred<Unit>()
+            core.holdPeople = held
+            core.peopleAnswer =
+                """{"ok":true,"moved":2,"moves":[{"account_id":"a","folder_id":"Orders","target_folder_id":"Trash","target_uids":[8,9]}],"failures":[]}"""
+            state.movePerson(linus, PersonTarget.Trash)
+            assertEquals(emptyList(), state.listedPeople())
+            assertEquals(0L, state.people.unread[account])
+            assertNull(state.people.open)
+            // Nor does a read bring them back while their mail is on its way.
+            state.reloadPeople()
+            waitUntil { !state.people.loading }
+            assertEquals(emptyList(), state.listedPeople())
+            assertEquals(0L, state.people.unread[account])
+            held.complete(Unit)
+            waitUntil { state.snackbarHost.currentSnackbarData != null }
+            val sent = core.peopleCalls.single().second
+            assertEquals("trash", sent["target_role"]?.jsonPrimitive?.content)
+            assertEquals("k1", sent["placed_key"]?.jsonPrimitive?.content)
+            state.snackbarHost.currentSnackbarData?.performAction()
+            waitUntil { core.movedBack.isNotEmpty() }
+            settled(state)
+            val back = core.movedBack.single()
+            assertEquals("a#Trash#8", back["thread_id"]?.jsonPrimitive?.content)
+            assertEquals("Orders", back["target_folder_id"]?.jsonPrimitive?.content)
+            assertEquals(listOf("8", "9"), back["message_ids"]?.jsonArray?.map { it.jsonPrimitive.content })
+            state.snackbarHost.currentSnackbarData?.dismiss()
+            assertEquals(1, state.listedPeople().size)
+        }
+
+    @Test
+    fun aPersonWhoseMailStaysIsListedAgain() =
+        runBlocking {
+            val core = ViewsCore("[]")
+            val state = listingPeople(core, this)
+            core.peopleAnswer = """{"error":{"message":"Trash folder not found"}}"""
+            state.movePerson(state.listedPeople().single(), PersonTarget.Trash)
+            settled(state)
+            assertTrue("Trash folder not found" in state.status)
+            assertEquals(1, state.listedPeople().size)
+            assertEquals(2L, state.people.unread[account])
+        }
+
+    @Test
+    fun onlySeveralMessagesAreAskedAbout() {
+        val stranger = Correspondent(addr = "linus@example.net", placed = 1)
+        assertFalse(PersonTarget.Trash.asksFirst(stranger))
+        assertTrue(PersonTarget.Junk.asksFirst(stranger.copy(placed = 2)))
+        assertFalse(PersonTarget.Archive.asksFirst(stranger.copy(placed = 2)))
+    }
+
+    @Test
     fun aFailedSaveKeepsTheEditorAndTheViews() =
         runBlocking {
             val core = ViewsCore(encodeCustomViews(listOf(view))).apply { failWrite = true }
@@ -423,7 +645,16 @@ class CustomViewsTest {
             kanbanPrefs = MemoryAppPreferences(),
             services = NoopPlatformServices(),
             locale = NoopLocaleController(),
-            mobileHost = DefaultMobileHost(),
+            mobileHost =
+                object : MobileHost by DefaultMobileHost() {
+                    override suspend fun refreshManagedGoogleToken(
+                        accountId: String,
+                        force: Boolean,
+                    ): ManagedTokenRefresh {
+                        whileSigningIn()
+                        return ManagedTokenRefresh.NotNeeded
+                    }
+                },
             settingsMirror = SettingsMirror(core, MemoryAppPreferences()) { true },
         ).apply {
             coreAccounts = listOf(accountSummary("a"), accountSummary("b"))
@@ -464,6 +695,18 @@ class CustomViewsTest {
         var failing = ""
         var failWrite = false
         var failMark = false
+
+        var peopleUnread = 2
+        var peopleAnswer = """{"ok":true,"failures":[]}"""
+        val peopleCalls = Recorded<Pair<String, JsonObject>>()
+
+        /** Whether mail with the person reads as unread. */
+        @Volatile
+        var messageUnread = false
+        val movedBack = Recorded<JsonObject>()
+
+        /** Holds what changes the mail of people open. */
+        var holdPeople: CompletableDeferred<Unit>? = null
 
         /** Holds reads of older pages open. */
         var holdPages: CompletableDeferred<Unit>? = null
@@ -507,11 +750,22 @@ class CustomViewsTest {
                 }
 
                 "mail.people" -> {
-                    """{"people":[{"name":"Linus Field","addr":"linus@example.net","date":10,"unread":2}],"unread":2,"more":false}"""
+                    """{"people":[{"name":"Linus Field","addr":"linus@example.net","date":10,"unread":$peopleUnread,"placed":2,"placed_key":"k1"}],"unread":$peopleUnread,"more":false}"""
+                }
+
+                "mail.markPeopleRead", "mail.movePerson" -> {
+                    peopleCalls += command to params
+                    holdPeople?.await()
+                    peopleAnswer
+                }
+
+                "mail.move" -> {
+                    movedBack += params
+                    """{"ok":true,"moved":2}"""
                 }
 
                 "mail.personMessages" -> {
-                    """{"accounts":["a"],"messages":[{"id":"a#Sent#7","account_id":"a","thread_id":"a#Sent#t.one","folder_id":"Sent","subject":"Pots","date":10,"tags":["Later"]}]}"""
+                    """{"accounts":["a"],"messages":[{"id":"a#Sent#7","account_id":"a","thread_id":"a#Sent#t.one","folder_id":"Sent","subject":"Pots","date":10,"unread":$messageUnread,"tags":["Later"]}]}"""
                 }
 
                 MobileCommand.Sync -> {

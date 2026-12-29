@@ -139,6 +139,15 @@ internal class PeopleState(
     private var counting: Job? = null
     private var countAgain = false
 
+    /** Those whose mail is being moved out of a smart folder, kept out of its
+     *  list and badge until that is done. */
+    private class Leaving(
+        val viewAccount: String,
+        val person: Correspondent,
+    )
+
+    private var leaving = emptyList<Leaving>()
+
     /** Counts the reads that tell a smart folder's unread mail: the last begun is right. */
     private val unreadReads = mutableMapOf<String, Int>()
 
@@ -233,6 +242,8 @@ internal class PeopleState(
     ) = run {
         val read = (unreadReads[key.viewAccount] ?: 0) + 1
         unreadReads[key.viewAccount] = read
+        // Also those that are gone by the time it answers: it was asked before.
+        val before = leaving
         val page =
             withContext(ioDispatcher) {
                 core.call(
@@ -240,8 +251,50 @@ internal class PeopleState(
                     MailPeopleParams(accountId = key.viewAccount, query = key.query, limit = limit, unreadOnly = key.unreadOnly),
                 )
             }
-        if (unreadReads[key.viewAccount] == read) unread = unread + (key.viewAccount to page.unread)
-        page
+        val gone = (before + leaving).distinct().filter { it.viewAccount == key.viewAccount }.map { it.person }
+        if (unreadReads[key.viewAccount] == read) showUnread(key.viewAccount, page.unread - gone.sumOf { it.unread })
+        val rows = gone.map { it.rowKey }
+        page.copy(people = page.people.filterNot { it.rowKey in rows })
+    }
+
+    private fun showUnread(
+        viewAccount: String,
+        count: Long,
+    ) {
+        unread = unread + (viewAccount to count.coerceAtLeast(0))
+    }
+
+    /** Take [person] out of the smart folder [viewAccount] while their mail is
+     *  moved out of it: until what this gives is called, no read shows them. */
+    fun leave(
+        viewAccount: String,
+        person: Correspondent,
+    ): () -> Unit {
+        val gone = Leaving(viewAccount, person)
+        leaving = leaving + gone
+        if (open?.let { it.viewAccount == viewAccount && it.addr == person.addr && it.accountId == person.accountId } == true) close()
+        if (listed?.viewAccount == viewAccount) list = list.filterNot { it.rowKey == person.rowKey }
+        unread[viewAccount]?.let { showUnread(viewAccount, it - person.unread) }
+        return { leaving = leaving - gone }
+    }
+
+    /** Show the mail of the smart folder [viewAccount] as read, or only that
+     *  with [person], until it is read again. */
+    fun showRead(
+        viewAccount: String,
+        person: Correspondent?,
+    ) {
+        var cleared = 0L
+        if (listed?.viewAccount == viewAccount) {
+            list =
+                list.map {
+                    if (person != null && it.rowKey != person.rowKey) return@map it
+                    cleared += it.unread
+                    it.copy(unread = 0)
+                }
+        }
+        // The badge counts those not listed too.
+        showUnread(viewAccount, if (person == null) 0 else (unread[viewAccount] ?: 0) - cleared)
     }
 
     /** Open the conversation with [person], picked in the smart folder [viewAccount]. */

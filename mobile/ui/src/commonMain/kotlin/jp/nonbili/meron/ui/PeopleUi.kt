@@ -2,6 +2,7 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,12 +26,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Contacts
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MarkEmailRead
+import androidx.compose.material.icons.filled.Report
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -57,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -66,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.rememberHazeState
 import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.ContactSuggestion
 import jp.nonbili.meron.shared.RemoteContentPolicy
 import jp.nonbili.meron.shared.protocol.Chat
 import jp.nonbili.meron.shared.protocol.Correspondent
@@ -95,6 +108,13 @@ internal fun MeronMobileState.PeopleList(
     val ready = asked != null && people.listed == asked
     val more = people.more && people.listed?.viewAccount == selectedCoreAccountId
     val rows = remember(shown, chats, more) { mixPeople(shown, chats, more) }
+    var asking by remember(selectedCoreAccountId) { mutableStateOf<Pair<Correspondent, PersonTarget>?>(null) }
+    asking?.let { (person, target) ->
+        MovePersonQuestion(person, target, onDismiss = { asking = null }) {
+            asking = null
+            movePerson(person, target)
+        }
+    }
     if (rows.isEmpty()) {
         when {
             !ready || (people.loading && people.failed) -> {
@@ -154,9 +174,27 @@ internal fun MeronMobileState.PeopleList(
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
             Box(Modifier.clip(groupedRowShape(index, rows.size)).background(MaterialTheme.colorScheme.surface)) {
                 when (row) {
-                    is MixedRow.OfPerson -> PersonRow(row.person, row.person.accountId?.let(accountsById::get), showSenderImages) { openPerson(row.person) }
-                    is MixedRow.OfChat -> chatRow(row.chat)
-                    is MixedRow.Mail -> Unit
+                    is MixedRow.OfPerson -> {
+                        var menuOpen by remember { mutableStateOf(false) }
+                        PersonRow(
+                            row.person,
+                            row.person.accountId?.let(accountsById::get),
+                            showSenderImages,
+                            onOpen = { openPerson(row.person) },
+                            onLongPress = { menuOpen = true },
+                        )
+                        PersonMenu(row.person, menuOpen, onDismiss = { menuOpen = false }) { target ->
+                            if (target.asksFirst(row.person)) asking = row.person to target else movePerson(row.person, target)
+                        }
+                    }
+
+                    is MixedRow.OfChat -> {
+                        chatRow(row.chat)
+                    }
+
+                    is MixedRow.Mail -> {
+                        Unit
+                    }
                 }
             }
         }
@@ -174,6 +212,7 @@ private fun PersonRow(
     account: AccountSummary?,
     showSenderImages: Boolean,
     onOpen: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     val name = person.name.ifBlank { person.addr }
     val unread = person.unread > 0
@@ -186,7 +225,7 @@ private fun PersonRow(
         Modifier
             .fillMaxWidth()
             .accountColorEdge(accountColor)
-            .clickable(onClick = onOpen)
+            .combinedClickable(onClick = onOpen, onLongClick = onLongPress)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -226,6 +265,78 @@ private fun PersonRow(
             }
         }
     }
+}
+
+/** The long-press menu of someone in the list. What moves mail takes theirs in
+ *  the smart folder's own folders, and leaves the rest of the conversation. */
+@Composable
+private fun MeronMobileState.PersonMenu(
+    person: Correspondent,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onMove: (PersonTarget) -> Unit,
+) {
+    val openContact = LocalOpenContact.current
+    val services = LocalPlatformServices.current
+    val copyLabel = tr("chat.copyEmailAddress")
+    val contact = ContactSuggestion(name = person.name, addr = person.addr)
+
+    @Composable
+    fun Item(
+        label: String,
+        icon: ImageVector,
+        danger: Boolean = false,
+        action: () -> Unit,
+    ) {
+        DropdownMenuItem(
+            text = { Text(label, color = if (danger) MaterialTheme.colorScheme.error else Color.Unspecified) },
+            leadingIcon = {
+                Icon(icon, contentDescription = null, tint = if (danger) MaterialTheme.colorScheme.error else LocalContentColor.current)
+            },
+            onClick = {
+                onDismiss()
+                action()
+            },
+        )
+    }
+    MeronDropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (person.unread > 0) {
+            Item(tr("threads.actions.markAsRead"), Icons.Filled.MarkEmailRead) { markPeopleRead(person) }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        }
+        Item(tr("composer.actions.newMessage"), Icons.Filled.Edit) {
+            writeToPerson(person)
+        }
+        if (openContact != null) {
+            Item(tr("contacts.open"), Icons.Filled.Contacts) { openContact(contact) }
+        }
+        Item(copyLabel, Icons.Filled.ContentCopy) { services.copyText(copyLabel, person.addr) }
+        // Without any there, only replies in Sent list them.
+        if (person.placed > 0) {
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            Item(tr(PersonTarget.Archive.label), Icons.Filled.Archive) { onMove(PersonTarget.Archive) }
+            Item(tr(PersonTarget.Junk.label), Icons.Filled.Report) { onMove(PersonTarget.Junk) }
+            Item(tr(PersonTarget.Trash.label), Icons.Filled.Delete, danger = true) { onMove(PersonTarget.Trash) }
+        }
+    }
+}
+
+@Composable
+private fun MovePersonQuestion(
+    person: Correspondent,
+    target: PersonTarget,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    MeronAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr(target.label)) },
+        text = { Text(tr("people.moveConfirm", mapOf("name" to person.name.ifBlank { person.addr }, "count" to person.placed))) },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(tr(target.label), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("buttons.cancel")) } },
+    )
 }
 
 @Composable

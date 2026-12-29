@@ -33,7 +33,7 @@ pub(crate) use thread_moves::{
 };
 pub(crate) use threads::{
     list_mobile_contact_threads, list_mobile_starred_items, list_mobile_threads,
-    read_mobile_people, read_mobile_thread,
+    read_mobile_thread, run_mobile_people,
 };
 
 pub(crate) fn cached_thread_uids(

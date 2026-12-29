@@ -1265,8 +1265,8 @@ private fun MeronMobileState.MailboxMenuItems(
             )
         }
     val listsPeople = customView?.listsPeople == true
-    // Marking the folders of a list of people would take newsletters it leaves out along.
-    val showMarkAllRead = !listsPeople && (folderUnreadTotal > 0 || loadedUnread)
+    // The folders of a list of people have newsletters too, which it leaves out.
+    val showMarkAllRead = if (listsPeople) (people.unread[selectedCoreAccountId] ?: 0) > 0 else folderUnreadTotal > 0 || loadedUnread
     val showAccountActions = selectedAccount != null
     // Emptying is offered only in a per-account Trash or Junk
     // folder — never the unified inbox, which spans accounts.
@@ -1330,7 +1330,7 @@ private fun MeronMobileState.MailboxMenuItems(
             },
             onClick = {
                 mailboxMenuOpen = false
-                markVisibleMailboxAllRead()
+                if (listsPeople) markPeopleRead() else markVisibleMailboxAllRead()
             },
         )
     }

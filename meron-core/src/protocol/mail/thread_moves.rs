@@ -53,6 +53,7 @@ pub(crate) fn move_mobile_thread(data_dir: &str, params: &Value) -> Result<Value
     let target_account = params
         .get("target_account_id")
         .and_then(Value::as_str)
+        .filter(|account| !account.is_empty())
         .unwrap_or(&parsed.account)
         .to_string();
     let elsewhere = target_account != parsed.account;

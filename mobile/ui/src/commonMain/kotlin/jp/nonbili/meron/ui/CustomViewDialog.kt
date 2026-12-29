@@ -2,17 +2,23 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,7 +27,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import jp.nonbili.meron.shared.AccountSummary
@@ -92,6 +101,42 @@ internal fun customViewFolderChoices(
         .distinctBy { customViewFolderKey(CustomViewFolder(account.id, it.name)) }
 }
 
+/** Whether the view lists messages or people. */
+@Composable
+private fun ListsChoice(
+    people: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(false to "settings.sections.messages", true to "views.people").forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = people == value,
+                onClick = { onChange(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, 2),
+                label = { Text(tr(label), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeparateAccountsRow(
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(tr("views.separateAccounts"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(tr("views.separateAccountsHint"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = null, colors = settingsSwitchColors())
+    }
+}
+
 @Composable
 private fun CustomViewDialog(
     editor: CustomViewEditor,
@@ -107,6 +152,10 @@ private fun CustomViewDialog(
     val defaultName = tr("views.defaultName")
     var name by remember(view.id) { mutableStateOf(if (editor.isNew && view.name.isBlank()) defaultName else view.name) }
     var query by remember(view.id) { mutableStateOf(view.query) }
+    var people by remember(view.id) { mutableStateOf(view.listsPeople) }
+    var apart by remember(view.id) { mutableStateOf(view.keepsAccountsApart) }
+    // What was typed is kept while people are listed, for changing one's mind.
+    val search = if (people) "" else query
     // Keeps the view's order, with new folders after. Folders of accounts this
     // device does not have get no row, and stay in the view.
     val selected =
@@ -127,18 +176,29 @@ private fun CustomViewDialog(
                     keyboardOptions = nativeTextKeyboardOptions,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(tr("views.query")) },
-                    placeholder = { Text(tr("views.queryPlaceholder")) },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                    singleLine = true,
-                    keyboardOptions = nativeTextKeyboardOptions,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                ListsChoice(people) { people = it }
+                if (!people) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(tr("views.query")) },
+                        placeholder = { Text(tr("views.queryPlaceholder")) },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        singleLine = true,
+                        keyboardOptions = nativeTextKeyboardOptions,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (view.keepsAccountsApart || accounts.size > 1) {
+                    SeparateAccountsRow(apart) { apart = it }
+                }
                 Text(
-                    tr(if (query.isBlank()) "views.foldersHint" else "views.searchFoldersHint"),
+                    tr(
+                        when {
+                            people -> "views.peopleFoldersHint"
+                            search.isBlank() -> "views.foldersHint"
+                            else -> "views.searchFoldersHint"
+                        },
+                    ),
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -183,7 +243,7 @@ private fun CustomViewDialog(
                         }
                     }
                     // A saved search is one of mail.
-                    if (query.isBlank()) {
+                    if (search.isBlank()) {
                         chats.accounts.forEach { account ->
                             val source = chatSourceAccount(account.id)
                             chatSourceRows(
@@ -211,7 +271,7 @@ private fun CustomViewDialog(
                 onClick = {
                     val kept = view.folders.map(::customViewFolderKey).filter { it in selected }
                     val picked = (kept + selected.keys).distinct().map { selected.getValue(it) }
-                    onSave(view.copy(name = name, folders = picked, query = query))
+                    onSave(view.copy(name = name, folders = picked, query = search, groupBy = editedGroupBy(view.groupBy, people, apart)))
                 },
             ) {
                 Text(tr("buttons.done"))

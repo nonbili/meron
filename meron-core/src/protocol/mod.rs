@@ -126,6 +126,8 @@ pub fn dispatch_protocol_request(req: &Request) -> Result<Value, String> {
         "mail.threadRead" => Ok(json!({ "messages": [] })),
         "mail.people" => Ok(json!({ "people": [], "unread": 0, "more": false })),
         "mail.personMessages" => Ok(json!({ "messages": [], "accounts": [], "next_cursor": null })),
+        "mail.markPeopleRead" => Ok(json!({ "ok": true, "updated": 0, "failures": [] })),
+        "mail.movePerson" => Ok(json!({ "ok": true, "moved": 0, "moves": [], "failures": [] })),
         "mail.attachmentRead" | "mail.readAttachment" => Ok(json!({ "data": "" })),
         "storage.usage" => Ok(json!(StorageUsage::default())),
         "storage.clearCache" => Ok(json!(StorageUsage::default())),
@@ -281,8 +283,8 @@ pub fn dispatch_mobile_protocol_request(req: &Request, data_dir: &str) -> Result
             list_mobile_threads(data_dir, &req.params).map(crate::thread_list::typed_page)
         }
         "mail.threadRead" => read_mobile_thread(data_dir, &req.params),
-        "mail.people" | "mail.personMessages" => {
-            read_mobile_people(data_dir, &req.method, &req.params)
+        "mail.people" | "mail.personMessages" | "mail.markPeopleRead" | "mail.movePerson" => {
+            run_mobile_people(data_dir, &req.method, &req.params)
         }
         "mail.messageSource" => read_mobile_message_source(data_dir, &req.params),
         "mail.attachmentRead" | "mail.readAttachment" => {

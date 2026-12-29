@@ -45,7 +45,12 @@ const READS: &[&str] = &[
     "mail.starredItems",
 ];
 /// Run with a smart folder grouped by person, and a letter sent.
-const PEOPLE: &[&str] = &["mail.people", "mail.personMessages"];
+const PEOPLE: &[&str] = &[
+    "mail.people",
+    "mail.personMessages",
+    "mail.markPeopleRead",
+    "mail.movePerson",
+];
 const FOLDERS: &[&str] = &[
     "mail.folderCreate",
     "mail.folderDelete",
@@ -92,7 +97,7 @@ fn check(command: &str) {
         let dir = TempDir::new("mobile-contract");
         let engine = runtime.block_on(seeded_engine_in(&dir));
         prepare_mutations(&engine);
-        let placing = PLACEMENTS.contains(&command);
+        let placing = PLACEMENTS.contains(&command) || command == "mail.movePerson";
         let filing = FOLDERS.contains(&command);
         if placing || filing {
             seed_folders(&engine);

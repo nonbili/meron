@@ -600,6 +600,60 @@
       ]
     },
     {
+      "name": "an empty target account is its own, served",
+      "params": {
+        "target_folder_id": "Junk",
+        "thread_id": "grace@example.org#INBOX#13",
+        "target_account_id": ""
+      },
+      "result": {
+        "change": {
+          "account_id": "grace@example.org",
+          "removed": true,
+          "source_folder": "INBOX",
+          "source_role": "inbox",
+          "starred": null,
+          "target_folder": "Junk",
+          "target_role": "junk",
+          "thread_id": "grace@example.org#INBOX#13",
+          "unread": null
+        },
+        "folder": "Junk",
+        "folder_counts": [
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "INBOX",
+            "unread": 1
+          },
+          {
+            "account_id": "grace@example.org",
+            "folder_id": "Junk",
+            "unread": 1
+          }
+        ],
+        "folder_unreads": {
+          "grace@example.org": {
+            "INBOX": 1,
+            "Junk": 1
+          }
+        },
+        "moved": 1,
+        "ok": true,
+        "target_uids": [],
+        "thread_id": "grace@example.org#Junk#13"
+      },
+      "server": true,
+      "state": [
+        "grace@example.org INBOX 10 Greenhouse plans",
+        "grace@example.org INBOX 11 Re: Greenhouse plans",
+        "grace@example.org INBOX 12 Invoice 2026-01",
+        "grace@example.org Junk 31 You have won a tractor",
+        "grace@example.org Sent 1 Re: Seed swap",
+        "grace@example.org Trash 21 Old seed list",
+        "grace@example.org Trash 22 Spare pots"
+      ]
+    },
+    {
       "name": "messages of a thread, served",
       "params": {
         "message_ids": [
