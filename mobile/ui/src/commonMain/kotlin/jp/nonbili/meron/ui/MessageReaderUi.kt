@@ -236,8 +236,8 @@ internal fun MessageReaderScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             MessageCryptoStatus(message, cardColor)
                             // The From chip already names the sender, so there is no
-                            // separate sender line. Tapping any chip copies the full
-                            // `Name <addr>`.
+                            // separate sender line. Tapping any chip copies its
+                            // email address.
                             MessageAddressDetails(
                                 message = message,
                                 onCopy = onCopy,

@@ -64,6 +64,40 @@ describe('MessageBubble details', () => {
     expect(openDetails(sent)?.classList.contains('max-w-full')).toBe(false)
   })
 
+  it.each([
+    ['bubble', <MessageBubble message={sent} galleryOffset={0} />],
+    ['row', <MessageRow message={sent} galleryOffset={0} expanded onToggleExpanded={() => {}} />],
+  ])("keeps a %s's details open while its address menu is used", (_, shown) => {
+    const view = render(shown)
+    fireEvent.click(view.getByTitle('Show details'))
+    fireEvent.contextMenu(view.getByTitle('Copy email address Jacob <jacob@example.com>'))
+    const item = view.getByText('Copy name and email')
+    expect(document.activeElement?.textContent).toBe('Copy email address')
+    fireEvent.pointerDown(item)
+    expect(view.queryByText('Copy name and email')).toBeTruthy()
+    fireEvent.click(item)
+    expect(view.queryByText('Copy name and email')).toBeNull()
+    expect(view.getByText('From:')).toBeTruthy()
+
+    // By the keyboard, and dismissed by a click beside it.
+    const pill = view.getByTitle('Copy email address Jacob <jacob@example.com>')
+    expect(document.activeElement).toBe(pill)
+    fireEvent.keyDown(pill, { key: 'ArrowDown' })
+    expect(document.activeElement?.textContent).toBe('Copy email address')
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+    expect(document.activeElement?.textContent).toBe('Copy name and email')
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' })
+    expect(view.queryByText('Copy name and email')).toBeNull()
+    expect(document.activeElement).toBe(pill)
+
+    fireEvent.keyDown(pill, { key: 'ArrowDown' })
+    const backdrop = document.querySelector('.address-menu-backdrop')!
+    fireEvent.pointerDown(backdrop)
+    fireEvent.click(backdrop)
+    expect(view.queryByText('Copy name and email')).toBeNull()
+    expect(view.getByText('From:')).toBeTruthy()
+  })
+
   it('constrains an outgoing details popup to an html bubble, which is a fixed share of the pane', () => {
     mail$.threads.set([sent])
     ui$.selectedThread.set('thread-1')
