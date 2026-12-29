@@ -12,7 +12,8 @@ import { columnSearchActive, loadKanbanColumn } from '../lib/kanbanData'
 import { filterThreads, isRssAccount, labelThreads, newestThreadFirst } from '../lib/threadActions'
 import { isUnifiedStarred, unifiedFolderRole } from '../lib/unifiedFolders'
 import { isMergedAccount, isViewAccount } from '../lib/customViews'
-import { isSavedSearchAccount, viewFoldersOf } from './customViews'
+import { isPeopleAccount, isSavedSearchAccount, viewFoldersOf } from './customViews'
+import { loadPeopleView } from './people'
 import { isLocalSendId } from './pendingSends'
 import { releaseComposerFiles } from '../lib/composerMedia'
 import { CONVERSATION_PAGE_SIZE } from '../lib/pagination'
@@ -579,6 +580,23 @@ async function loadThreadsWithRead(refresh: boolean, searchStage: ThreadSearchSt
   const initialQuery = ui$.query.get()
   const initialScope = ui$.searchScope.get()
   const initialFilter = listFilterKey()
+  if (isPeopleAccount(initialAccount)) {
+    // People take the threads' place, so there are none: keys that step the list
+    // or act on what it selects must not reach mail that isn't on screen.
+    threadLoadVersion += 1
+    pendingRefreshKey = ''
+    pendingRefreshVersion = 0
+    deferredRefreshKey = ''
+    reselectAfterThreadLoad = false
+    mail$.threads.set([])
+    mail$.threadsCursor.set('')
+    mail$.threadAccountCursors.set({})
+    mail$.threadsLoadedKey.set(
+      threadListViewKey(initialAccount, initialFolder, initialQuery, initialFilter, initialScope),
+    )
+    await loadPeopleView(initialAccount, initialQuery, refresh)
+    return
+  }
   const activeAccount = accounts$.get().find((account) => account.id === initialAccount)
   // Starred is answered from the local cache, so there is no live stage to run.
   const canSearchLive =
@@ -1260,7 +1278,12 @@ function pairLocalSendsWithServerCopies(
   candidates: Message[],
   allowed: (local: Message, candidate: Message) => boolean = () => true,
 ): Map<string, string> {
-  const pairs: { localId: string; candidateId: string; contentMismatch: number; skew: number }[] = []
+  const pairs: {
+    localId: string
+    candidateId: string
+    contentMismatch: number
+    skew: number
+  }[] = []
   for (const local of locals) {
     for (const candidate of candidates) {
       if (!isPlausibleSentCopy(local, candidate) || !allowed(local, candidate)) continue

@@ -34,9 +34,11 @@ interface MessageBubbleProps {
   galleryOffset: number
   /** Set on incoming messages where several people wrote (see senderGutters). */
   senderGutter?: SenderGutter
+  /** Offer no actions on the message but opening it. */
+  readOnly?: boolean
 }
 
-export function MessageBubble({ message, galleryOffset, senderGutter }: MessageBubbleProps) {
+export function MessageBubble({ message, galleryOffset, senderGutter, readOnly = false }: MessageBubbleProps) {
   const { t } = useTranslation()
   const [metaOpen, setMetaOpen] = useState(false)
   // The overlay below is stacked with the list, so it lies under the composer
@@ -119,7 +121,7 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
         }`}
       >
         <div className="absolute right-2 -top-3.5 z-20 flex items-center gap-1 rounded-full border border-border/40 bg-header/95 p-0.5 text-secondary opacity-0 shadow-sm transition-opacity group-hover/message-bubble:opacity-100 focus-within:opacity-100">
-          {message.can_react && (
+          {!readOnly && message.can_react && (
             <button
               type="button"
               title={t('chat.actions.react')}
@@ -139,15 +141,17 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
           >
             <ExternalLink size={13} />
           </button>
-          <button
-            type="button"
-            title={t('common.more')}
-            aria-label={t('chat.moreMessageActions')}
-            onClick={(event) => openActionsMenu(event)}
-            className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-hover hover:text-primary cursor-pointer transition-colors"
-          >
-            <MoreHorizontal size={14} />
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              title={t('common.more')}
+              aria-label={t('chat.moreMessageActions')}
+              onClick={(event) => openActionsMenu(event)}
+              className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-hover hover:text-primary cursor-pointer transition-colors"
+            >
+              <MoreHorizontal size={14} />
+            </button>
+          )}
         </div>
 
         {/* Header: sender + optional meta toggle on the left, timestamp on the right */}

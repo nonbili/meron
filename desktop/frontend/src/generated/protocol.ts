@@ -1379,6 +1379,22 @@ export type ContactsNoteSetParams = {
   value?: unknown
 }
 
+/** Someone the user exchanges mail with. */
+export type Correspondent = {
+  /** The display name, empty when no message gave one. */
+  name: string
+  addr: string
+  /** When the newest message was written, in epoch seconds. */
+  date: number
+  subject: string
+  /** How the newest message begins, empty while it isn't downloaded. */
+  preview: string
+  /** Whether the user wrote the newest message. */
+  outgoing: boolean
+  /** Unread messages from them. */
+  unread: number
+}
+
 /** What went wrong, for the problem strip. `None` on a good message. */
 export type CryptoProblem =
   | 'too_large'
@@ -1822,6 +1838,26 @@ export type MailParseRuleParams = {
   source: string
 }
 
+/** `mail.people`: the people a smart folder grouped by person lists. */
+export type MailPeopleParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  /** Only people whose name or address holds this. */
+  query?: string
+  /** How many; none is 200, and at most 2000. */
+  limit?: number | null
+}
+
+/** `mail.personMessages`: a page of the mail exchanged with one person. */
+export type MailPersonMessagesParams = {
+  /** The smart folder, as `view:<id>`. */
+  account_id: string
+  addr: string
+  /** How many; none is 20, and at most 200. */
+  limit?: number | null
+  before_cursor?: string | null
+}
+
 /**
  * `mail.react`: react to a message with an emoji. It is mailed to everyone
  * on the message at once, and can't be taken back. A client that lets it be
@@ -2181,6 +2217,15 @@ export type NamedSignature = {
 
 /** The params of a command that reads none. */
 export type NoParams = Record<string, never>
+
+/** People, newest message first. */
+export type PeopleList = {
+  people: Correspondent[]
+  /** Unread messages from everyone in the smart folder, listed here or not. */
+  unread: number
+  /** Whether there are more than were asked for. */
+  more: boolean
+}
 
 export type Person = {
   name: string

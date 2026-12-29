@@ -29,6 +29,11 @@ pub struct CustomView {
     /// A saved search: the view lists only its folders' mail that matches.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub query: String,
+    /// `person`: the view lists the people written to, each with all the mail
+    /// exchanged with them, rather than threads. Empty lists threads. Any other
+    /// value is a newer version's, kept so an edit by the core doesn't drop it.
+    #[serde(default, rename = "groupBy", skip_serializing_if = "String::is_empty")]
+    pub group_by: String,
     /// The view's own image on the side rail, a desktop media path. Kept here
     /// only so an edit by the core doesn't drop it.
     #[serde(

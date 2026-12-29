@@ -22,8 +22,16 @@ import { mail$, loadThreads, loadThread, findLocalThread, reloadThreadCards } fr
 import { loadFolders, refreshAccountFoldersCache, inboxUnread } from './states/mailFolders'
 import { openMailtoCompose, openThreadTabById, openDraftFromThreadWindow } from './states/compose'
 import { accounts$, isLocalAccountId, unifiedAccounts } from './states/accounts'
-import { isMergedAccount, viewIdOf, type CustomView, type CustomViewFolder } from './lib/customViews'
+import {
+  isMergedAccount,
+  isPeopleView,
+  viewAccountId,
+  viewIdOf,
+  type CustomView,
+  type CustomViewFolder,
+} from './lib/customViews'
 import { reloadCustomViews, viewFoldersOf } from './states/customViews'
+import { countPeopleUnread } from './states/people'
 import type { Account } from './types'
 import { kanban$, openCorrespondentMail } from './states/kanban'
 import { setSyncError, clearSyncErrorFor } from './states/connectivity'
@@ -49,6 +57,7 @@ import i18n, { t, translationTemplate } from './lib/i18n'
 import { isConnectivitySyncError } from './components/banner/connectivityBannerHelpers'
 
 const SEARCH_DEBOUNCE_MS = 300
+const PEOPLE_COUNT_DELAY_MS = 1000
 const DEFAULT_RSS_SYNC_INTERVAL_MINUTES = 60
 const MIN_RSS_SYNC_INTERVAL_MINUTES = 5
 const MAX_RSS_SYNC_INTERVAL_MINUTES = 1440
@@ -397,9 +406,13 @@ export function useAppEffects() {
     // Its folders also change as accounts and their folder lists come and go.
     const refiled = before.folders !== viewFolders
     if (before.definition === viewDefinition && !refiled) return
-    const queryOf = (definition: string) => (definition ? ((JSON.parse(definition) as CustomView).query ?? '') : '')
+    const queryOf = (definition: string) => {
+      const view = definition ? (JSON.parse(definition) as CustomView) : undefined
+      return JSON.stringify([view?.query ?? '', isPeopleView(view)])
+    }
     // Rows picked from a folder no longer listed, or that a saved search no
-    // longer matches, must not be acted on unseen.
+    // longer matches, must not be acted on unseen. Nor are threads and people
+    // each other's rows.
     if (queryOf(before.definition) !== queryOf(viewDefinition)) {
       clearBulkSelection()
       // Nor are the rows on screen its own until the new search answers, nor
@@ -427,6 +440,28 @@ export function useAppEffects() {
       })
       .catch(console.error)
   }, [selectedAccount, viewDefinition, viewFolders])
+
+  // Views that list people count their unread mail alone, which no folder tells.
+  const peopleViews = useValue(() =>
+    JSON.stringify(
+      settings$.customViews
+        .get()
+        .filter(isPeopleView)
+        .map(({ id, folders }) => ({ id, folders })),
+    ),
+  )
+  useEffect(() => {
+    const views: Pick<CustomView, 'id'>[] = JSON.parse(peopleViews)
+    if (!views.length || !showAccountBadges) return
+    // Folder counts come in bursts, one account after another.
+    const timer = window.setTimeout(() => {
+      // The core reads their folders from its store.
+      void settingSaved('customViews').then(() => {
+        for (const { id } of views) void countPeopleUnread(viewAccountId(id))
+      })
+    }, PEOPLE_COUNT_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [peopleViews, showAccountBadges, foldersByAccount])
 
   // The view selected can be deleted, here or on another device. Only the mail
   // view moves: an open board or calendar stays.

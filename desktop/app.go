@@ -399,6 +399,8 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	// notes wait for it.
 	"mail.suggestContacts": answer(map[string]any{"contacts": []any{}}),
 	"mail.contactThreads":  waitsForCore,
+	"mail.people":          waitsForCore,
+	"mail.personMessages":  waitsForCore,
 	"contacts.noteGet":     waitsForCore,
 	"contacts.noteSet":     waitsForCore,
 	// So are the calendar and invitations.

@@ -6,7 +6,7 @@ import { ChatRow } from '../chats/ChatsList'
 import { serviceName, useChatLabels } from '../chats/labels'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, DragEvent, PointerEventHandler } from 'react'
-import { Plus, SquarePen, MoreHorizontal, Loader2 } from 'lucide-react'
+import { Plus, SquarePen, MoreHorizontal, Loader2, RefreshCw } from 'lucide-react'
 import { ChatsButton } from '../chats/ChatsButton'
 import { ScheduledMailButton } from '../scheduled/ScheduledMail'
 import { useValue } from '@legendapp/state/react'
@@ -41,7 +41,8 @@ import {
   threadListViewKey,
   listFilterKey,
 } from '../../states/mail'
-import { isSavedSearchAccount } from '../../states/customViews'
+import { isPeopleAccount, isSavedSearchAccount } from '../../states/customViews'
+import { PeopleRows } from '../people/PeopleRows'
 import { markAllRead } from '../../states/mailFlags'
 import {
   isDraftFolder,
@@ -208,6 +209,7 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   // A saved search view is a search, typed into or not.
   const savedSearch = useValue(() => isSavedSearchAccount(ui$.selectedAccount.get()))
   const viewChats = useValue(() => viewChatsOf(ui$.selectedAccount.get()))
+  const listsPeople = useValue(() => isPeopleAccount(ui$.selectedAccount.get()))
   const openChatKey = useValue(chatOnScreen)
   const canLoadMore = !!threadsCursor && (!!query.trim() || savedSearch || filterMode === 'all')
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -264,8 +266,10 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
   const words = query.trim().toLowerCase()
   const shownChats = viewChats.filter(
     (chat) =>
-      !attachmentsOnly &&
-      (filterMode === 'all' ||
+      // People have no filters.
+      (listsPeople || !attachmentsOnly) &&
+      (listsPeople ||
+        filterMode === 'all' ||
         // The open one stays, though it is read by now.
         (filterMode === 'unread' && (chat.unread > 0 || chat.invited || chatKey(chat) === openChatKey))) &&
       titleOf(chatLabel, chat).toLowerCase().includes(words),
@@ -531,7 +535,18 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
                 )}
                 {/* Filter + mark-all-read overflow menu (shared with kanban columns).
                 Hidden in the starred view, where the list is starred-only by definition. */}
-                {!isStarredView && (
+                {listsPeople && (
+                  <IconButton
+                    icon={RefreshCw}
+                    iconSize={15}
+                    label={busy ? t('threads.actions.syncing') : t('threads.actions.syncMailbox')}
+                    size="md"
+                    radius="lg"
+                    disabled={busy}
+                    onClick={syncMail}
+                  />
+                )}
+                {!isStarredView && !listsPeople && (
                   <ThreadActionsMenu
                     filterMode={filterMode}
                     onFilterChange={(mode) => ui$.filterMode.set(mode)}
@@ -636,6 +651,8 @@ export function ThreadList({ width, onResizeStart }: ThreadListProps = {}) {
       >
         {accounts.length === 0 && !coreBusy ? (
           <EmptyState title={t('empty.welcomeTitle')} text={t('empty.mailSetupText')} />
+        ) : listsPeople ? (
+          <PeopleRows chats={shownChats} openChatKey={openChatKey} />
         ) : rows.length === 0 ? (
           // An empty list mid-load is "not here yet", not "nothing here": telling
           // the user their folder is empty and then filling it a moment later is

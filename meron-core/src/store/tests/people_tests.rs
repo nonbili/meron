@@ -1,0 +1,222 @@
+use super::*;
+use crate::imap::{MessageHeader, Recipient};
+
+const ME: &str = "me@example.com";
+const ALICE: &str = "alice@example.net";
+
+fn people_conn() -> Connection {
+    let conn = test_conn();
+    for (id, email) in [("acct", ME), ("other", "me@example.org")] {
+        conn.execute(
+            "INSERT INTO accounts(id, engine, provider, email, display_name, config)
+             VALUES(?1, 'mail', 'custom', ?2, '', '{}')",
+            params![id, email],
+        )
+        .unwrap();
+    }
+    conn
+}
+
+/// Mail from `from` to `to`, `to` separated by spaces; a subject per uid.
+fn mail(uid: u32, from: &str, to: &str, date: i64) -> MessageHeader {
+    MessageHeader {
+        uid,
+        subject: format!("Subject {uid}"),
+        from_addr: from.into(),
+        to: to
+            .split_whitespace()
+            .map(|addr| Recipient {
+                name: String::new(),
+                addr: addr.into(),
+            })
+            .collect(),
+        date,
+        thread_key: format!("t{uid}@example.com"),
+        ..Default::default()
+    }
+}
+
+fn put(conn: &Connection, account: &str, folder: &str, messages: &[MessageHeader]) {
+    upsert_messages(conn, account, folder, messages).unwrap();
+}
+
+fn picked(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    list.iter()
+        .map(|(account, folder)| (account.to_string(), folder.to_string()))
+        .collect()
+}
+
+fn addrs(list: &PeopleList) -> Vec<&str> {
+    list.people.iter().map(|p| p.addr.as_str()).collect()
+}
+
+fn uids(page: &[PersonMail]) -> Vec<u32> {
+    page.iter().map(|mail| mail.header.uid).collect()
+}
+
+#[test]
+fn people_are_those_written_to_in_one_to_one_mail() {
+    let conn = people_conn();
+    put(
+        &conn,
+        "acct",
+        "INBOX",
+        &[
+            mail(1, ALICE, ME, 10),
+            // Never written to.
+            mail(2, "news@example.net", ME, 20),
+            // Group mail is not Bob's, though he was written to in it.
+            mail(3, "bob@example.net", &format!("{ME} {ALICE}"), 30),
+        ],
+    );
+    put(
+        &conn,
+        "acct",
+        "Sent",
+        &[
+            mail(4, ME, ALICE, 40),
+            mail(5, ME, &format!("bob@example.net {ALICE}"), 50),
+            // Only in Sent, so not in a list of the inbox.
+            mail(6, ME, "carol@example.net", 60),
+        ],
+    );
+    let inbox = picked(&[("acct", "inbox")]);
+    let list = people(&conn, &inbox, "", 10).unwrap();
+    assert_eq!(addrs(&list), [ALICE]);
+    let alice = &list.people[0];
+    assert_eq!(
+        (
+            alice.date,
+            alice.subject.as_str(),
+            alice.outgoing,
+            alice.unread
+        ),
+        (40, "Subject 4", true, 1)
+    );
+    // The conversation has the reply in Sent, and no group mail.
+    let (page, next) = person_mail_page(&conn, &inbox, "ALICE@example.net", None, 10).unwrap();
+    assert_eq!((uids(&page), next), (vec![1, 4], None));
+
+    let both = picked(&[("acct", "INBOX"), ("acct", "Sent")]);
+    let list = people(&conn, &both, "", 1).unwrap();
+    assert_eq!((addrs(&list), list.more), (vec!["carol@example.net"], true));
+    // Alice's, though she isn't on this page.
+    assert_eq!(list.unread, 1);
+    assert_eq!(addrs(&people(&conn, &both, "Alic", 10).unwrap()), [ALICE]);
+}
+
+#[test]
+fn a_conversation_spans_accounts_without_copies_junk_trash_or_drafts() {
+    let conn = people_conn();
+    let copy = |uid, seen| MessageHeader {
+        uid,
+        seen,
+        ..mail(1, ALICE, ME, 10)
+    };
+    put(&conn, "acct", "INBOX", &[copy(1, true)]);
+    put(&conn, "acct", "[Gmail]/All Mail", &[copy(71, false)]);
+    // Two alike in one folder are two messages.
+    put(&conn, "acct", "Archive", &[copy(8, true), copy(9, true)]);
+    put(&conn, "acct", "Trash", &[mail(2, ALICE, ME, 20)]);
+    put(&conn, "acct", "Junk", &[mail(3, ALICE, ME, 30)]);
+    put(&conn, "acct", "Drafts", &[mail(4, ME, ALICE, 40)]);
+    put(
+        &conn,
+        "other",
+        "Sent",
+        &[mail(5, "me@example.org", ALICE, 50)],
+    );
+
+    let folders = picked(&[("acct", "INBOX"), ("other", "INBOX")]);
+    let (page, _) = person_mail_page(&conn, &folders, ALICE, None, 10).unwrap();
+    assert_eq!(page.len(), 3);
+    // The unread copy stands for the read one.
+    assert!(uids(&page).contains(&71) && uids(&page).contains(&5));
+    assert_eq!(people(&conn, &folders, "", 10).unwrap().people[0].unread, 1);
+    // An account the smart folder has no folder of stays out.
+    let one = picked(&[("acct", "INBOX")]);
+    let (page, _) = person_mail_page(&conn, &one, ALICE, None, 10).unwrap();
+    assert_eq!(page.len(), 2);
+}
+
+#[test]
+fn alike_messages_to_two_people_are_no_copies() {
+    let conn = people_conn();
+    let to = |uid, addr| MessageHeader {
+        subject: "Invitation".into(),
+        seen: true,
+        ..mail(uid, ME, addr, 10)
+    };
+    let bob = "bob@example.net";
+    put(&conn, "acct", "Sent", &[to(1, ALICE), to(2, bob)]);
+    put(
+        &conn,
+        "acct",
+        "[Gmail]/All Mail",
+        &[to(71, bob), to(72, ALICE)],
+    );
+    put(&conn, "other", "Sent", &[to(5, "carol@example.net")]);
+    let folders = picked(&[("acct", "Sent"), ("other", "Sent")]);
+    let list = people(&conn, &folders, "", 10).unwrap();
+    let mut found = addrs(&list);
+    found.sort();
+    assert_eq!(found, [ALICE, bob, "carol@example.net"]);
+    let (page, _) = person_mail_page(&conn, &folders, bob, None, 10).unwrap();
+    assert_eq!(page.len(), 1);
+}
+
+#[test]
+fn a_conversation_pages_back_past_mail_of_one_moment() {
+    let conn = people_conn();
+    let inbox = picked(&[("acct", "INBOX")]);
+    let rows: Vec<_> = (1..=5).map(|uid| mail(uid, ALICE, ME, 10)).collect();
+    put(&conn, "acct", "INBOX", &rows);
+    let mut pages = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let (page, next) = person_mail_page(&conn, &inbox, ALICE, cursor.as_deref(), 2).unwrap();
+        pages.push(uids(&page));
+        // One that arrives meanwhile is on no older page.
+        put(&conn, "acct", "INBOX", &[mail(9, ALICE, ME, 90)]);
+        match next {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(pages, [vec![4, 5], vec![2, 3], vec![1]]);
+}
+
+#[test]
+fn people_match_capitals_sqlite_does_not_fold() {
+    let conn = people_conn();
+    put(
+        &conn,
+        "acct",
+        "INBOX",
+        &[mail(1, "Élodie@example.net", ME, 10)],
+    );
+    put(
+        &conn,
+        "acct",
+        "Sent",
+        &[mail(2, ME, "élodie@example.net", 20)],
+    );
+    let inbox = picked(&[("acct", "INBOX")]);
+    let list = people(&conn, &inbox, "", 10).unwrap();
+    assert_eq!(list.people.len(), 1);
+    let (page, _) = person_mail_page(&conn, &inbox, &list.people[0].addr, None, 10).unwrap();
+    assert_eq!(uids(&page), [1, 2]);
+}
+
+/// An edit by the core, such as a renamed folder, keeps how a view is grouped.
+#[test]
+fn a_view_keeps_its_grouping_when_its_folder_is_renamed() {
+    let conn = people_conn();
+    let views = json!([{ "id": "v", "name": "People", "groupBy": "person",
+        "folders": [{ "accountId": "acct", "folderId": "Old" }] }]);
+    setting_set(&conn, CUSTOM_VIEWS_KEY, &views).unwrap();
+    rename_view_folders(&conn, "acct", &[("Old".into(), "New".into())]).unwrap();
+    let view = &custom_views(&conn).unwrap()[0];
+    assert_eq!(view.group_by, "person");
+    assert_eq!(view.folders[0].folder_id, "New");
+}

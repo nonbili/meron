@@ -10,6 +10,9 @@ export type CustomView = {
   name: string
   folders: CustomViewFolder[]
   query?: string
+  /** `person`: list the people written to, each with all the mail exchanged with
+   *  them, rather than threads. Another value is a newer version's, and kept. */
+  groupBy?: string
   /** Its own image on the rail, an upload under /media/avatars/, as a board's. */
   avatarUrl?: string
 }
@@ -53,6 +56,7 @@ export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
           : [],
     )
     const query = typeof item.query === 'string' ? item.query.trim() : ''
+    const groupBy = typeof item.groupBy === 'string' ? item.groupBy : ''
     const avatarUrl =
       typeof item.avatarUrl === 'string' && item.avatarUrl.startsWith('/media/avatars/') ? item.avatarUrl : ''
     return [
@@ -61,6 +65,7 @@ export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
         name: item.name.trim(),
         folders,
         ...(query ? { query } : {}),
+        ...(groupBy ? { groupBy } : {}),
         ...(avatarUrl ? { avatarUrl } : {}),
       },
     ]
@@ -78,6 +83,12 @@ function cachedFolder(folders: Folder[] | undefined, folderId: string): Folder |
 /** Whether the view is a saved search, which lists only part of its folders. */
 export function isSavedSearch(view: CustomView | undefined): boolean {
   return !!view?.query
+}
+
+/** Whether the view lists people rather than threads. A saved search lists the
+ *  mail that matches, whatever else is set. */
+export function isPeopleView(view: CustomView | undefined): boolean {
+  return view?.groupBy === 'person' && !isSavedSearch(view)
 }
 
 /** Unread mail across a view's folders, from the cached folder counts. A saved

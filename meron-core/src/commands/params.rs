@@ -128,6 +128,8 @@ lenient!(
     ContactsNoteSetParams,
     MailSuggestContactsParams,
     MailContactThreadsParams,
+    MailPeopleParams,
+    MailPersonMessagesParams,
     SearchParseParams,
     SearchBuildParams,
     MailAllocateIdentityParams,
@@ -455,6 +457,31 @@ pub struct MailSuggestContactsParams {
 pub struct MailContactThreadsParams {
     pub addr: String,
     /// How many; none is 50, and at most 200.
+    pub limit: Option<u32>,
+    pub before_cursor: Option<String>,
+}
+
+/// `mail.people`: the people a smart folder grouped by person lists.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailPeopleParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    /// Only people whose name or address holds this.
+    #[serde(default)]
+    pub query: String,
+    /// How many; none is 200, and at most 2000.
+    pub limit: Option<u32>,
+}
+
+/// `mail.personMessages`: a page of the mail exchanged with one person.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MailPersonMessagesParams {
+    /// The smart folder, as `view:<id>`.
+    pub account_id: String,
+    pub addr: String,
+    /// How many; none is 20, and at most 200.
     pub limit: Option<u32>,
     pub before_cursor: Option<String>,
 }

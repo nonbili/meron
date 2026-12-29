@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Camera, Rows3, Search, X } from 'lucide-react'
+import { Camera, Rows3, Search, Users, X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { writeBoardAvatarFile } from '../../lib/boardMedia'
 import { useTranslation } from '../../lib/i18n'
@@ -20,6 +20,7 @@ import { IconButton } from '../button/IconButton'
 import { AvatarCropDialog } from '../dialog/AvatarCropDialog'
 import { Dialog } from '../dialog/Dialog'
 import { RemoveImageBadge } from '../dialog/RemoveImageBadge'
+import { Checkbox } from '../field/Checkbox'
 import { TextInput } from '../field/Field'
 import { Form } from '../field/Form'
 import { useChatSourceGroups } from '../chats/useChatSourceGroups'
@@ -33,12 +34,14 @@ function ViewImage({
   name,
   avatarUrl,
   savedSearch,
+  people,
   onChange,
 }: {
   id: string
   name: string
   avatarUrl: string
   savedSearch: boolean
+  people: boolean
   onChange: (url: string) => void
 }) {
   const { t } = useTranslation()
@@ -80,7 +83,7 @@ function ViewImage({
           <Avatar name={name} src={avatarUrl} size={36} className="!rounded-none" />
         ) : (
           <span className="flex h-full w-full items-center justify-center bg-accent/10 text-accent">
-            {savedSearch ? <Search size={16} /> : <Rows3 size={17} />}
+            {savedSearch ? <Search size={16} /> : people ? <Users size={17} /> : <Rows3 size={17} />}
           </span>
         )}
         <span className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition-opacity group-hover:opacity-100">
@@ -125,6 +128,8 @@ export function CustomViewDialog({
   const [saving, setSaving] = useState(false)
   const [name, setName] = useState(view?.name ?? initial?.name ?? t('views.defaultName'))
   const [query, setQuery] = useState(view?.query ?? initial?.query ?? '')
+  const [groupBy, setGroupBy] = useState(view?.groupBy ?? '')
+  const byPerson = groupBy === 'person'
   const [avatarUrl, setAvatarUrl] = useState(view?.avatarUrl ?? '')
   const queryRef = useRef<HTMLDivElement | null>(null)
   const queryInputRef = useRef<HTMLInputElement | null>(null)
@@ -188,7 +193,7 @@ export function CustomViewDialog({
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
     setSaving(true)
     try {
-      await saveCustomView({ id, name, folders, query, avatarUrl })
+      await saveCustomView({ id, name, folders, query, groupBy, avatarUrl })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
       setSaving(false)
@@ -226,7 +231,14 @@ export function CustomViewDialog({
         </div>
         <div className="shrink-0 px-4 pt-3">
           <div className="flex items-center gap-2">
-            <ViewImage id={id} name={name} avatarUrl={avatarUrl} savedSearch={!!query.trim()} onChange={setAvatarUrl} />
+            <ViewImage
+              id={id}
+              name={name}
+              avatarUrl={avatarUrl}
+              savedSearch={!!query.trim()}
+              people={byPerson}
+              onChange={setAvatarUrl}
+            />
             <TextInput
               autoFocus
               value={name}
@@ -258,8 +270,22 @@ export function CustomViewDialog({
               submitLabel={t('buttons.done')}
             />
           </div>
+          {/* A saved search lists the mail that matches, not people. */}
+          {!query.trim() && (
+            <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-primary">
+              <Checkbox
+                className="mt-0.5"
+                checked={byPerson}
+                onChange={(event) => setGroupBy(event.target.checked ? 'person' : '')}
+              />
+              <span>
+                <span className="block font-medium">{t('views.groupByPerson')}</span>
+                <span className="mt-0.5 block text-[0.6875rem] text-secondary">{t('views.groupByPersonHint')}</span>
+              </span>
+            </label>
+          )}
           <p className="pt-3 text-[0.6875rem] font-medium text-secondary">
-            {t(query.trim() ? 'views.searchFoldersHint' : 'views.foldersHint')}
+            {t(query.trim() ? 'views.searchFoldersHint' : byPerson ? 'views.peopleFoldersHint' : 'views.foldersHint')}
           </p>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-2">

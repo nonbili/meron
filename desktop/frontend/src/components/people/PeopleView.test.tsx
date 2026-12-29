@@ -1,0 +1,192 @@
+import { afterEach, beforeEach, expect, it } from 'bun:test'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import type { Correspondent } from '../../generated/protocol'
+import { viewAccountId } from '../../lib/customViews'
+import { accounts$ } from '../../states/accounts'
+import { compose$ } from '../../states/composeState'
+import { loadThreads, mail$ } from '../../states/mail'
+import { closePerson, loadPersonMessages, people$, person$, personPaneShown } from '../../states/people'
+import { activateConversationTab } from '../../states/messageTabs'
+import { settings$ } from '../../states/settings'
+import { ui$ } from '../../states/ui'
+import type { Account, Message, MessageTab } from '../../types'
+import { ThreadList } from '../threads/ThreadList'
+import { PersonPane } from './PersonPane'
+
+const account = viewAccountId('v')
+const person = (name: string, date: number, unread = 0): Correspondent => ({
+  name,
+  addr: `${name.toLowerCase()}@example.com`,
+  date,
+  subject: `${name}'s subject`,
+  preview: `${name}'s words`,
+  outgoing: unread === 0,
+  unread,
+})
+const mail = (uid: number, thread: string, outgoing = false) =>
+  ({
+    id: `acc-1#INBOX#${uid}`,
+    thread_id: `acc-1#${outgoing ? 'Sent' : 'INBOX'}#${thread}`,
+    account_id: 'acc-1',
+    folder_id: outgoing ? 'Sent' : 'INBOX',
+    from_name: outgoing ? 'Ada' : 'Grace',
+    from_addr: outgoing ? 'ada@example.com' : 'grace@example.com',
+    to: outgoing ? 'grace@example.com' : 'ada@example.com',
+    subject: `About ${thread}`,
+    body: `Body ${uid}`,
+    date: 1_767_225_600 + uid,
+    outgoing,
+    unread: !outgoing,
+  }) as Message
+
+type Call = { command: string; params: any }
+let calls: Call[] = []
+let answer: (call: Call) => unknown
+const sent = (command: string) => calls.filter((call) => call.command === command).map((call) => call.params)
+const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 5))))
+
+const previousGo = (window as any).go
+beforeEach(() => {
+  calls = []
+  answer = ({ command, params }) => {
+    if (command === 'mail.people')
+      return { people: [person('Grace', 300, 2), person('Linus', 200)], unread: 2, more: false }
+    if (command === 'mail.personMessages')
+      return params.before_cursor
+        ? { messages: [mail(1, 'seeds')] }
+        : { messages: [mail(2, 'seeds'), mail(3, 'seeds', true), mail(4, 'hike')], next_cursor: 'older' }
+    return { messages: [], threads: [] }
+  }
+  ;(window as any).go = {
+    main: {
+      App: {
+        Invoke: async (command: string, params: any) => {
+          calls.push({ command, params })
+          return answer({ command, params })
+        },
+      },
+    },
+  }
+  accounts$.set([{ id: 'acc-1', email: 'ada@example.com', provider: 'imap' } as Account])
+  settings$.customViews.set([
+    { id: 'v', name: 'People', groupBy: 'person', folders: [{ accountId: 'acc-1', folderId: 'INBOX' }] },
+  ])
+  ui$.assign({ selectedAccount: account, selectedFolder: 'inbox', selectedThread: '', query: '' })
+  compose$.activeTab.set('')
+})
+afterEach(() => {
+  cleanup()
+  closePerson()
+  people$.assign({ key: '', list: [], more: false, loading: false, error: false, unread: {} })
+  settings$.customViews.set([])
+  mail$.threads.set([])
+  compose$.tabs.set([])
+  compose$.activeTab.set('')
+  ui$.assign({ selectedAccount: '', selectedThread: '', query: '' })
+  ;(window as any).go = previousGo
+})
+
+it('lists people in the place of threads', async () => {
+  mail$.threads.set([mail(9, 'other')])
+  const view = render(<ThreadList />)
+  await act(async () => void (await loadThreads(false)))
+  expect(view.getByText('Grace')).toBeTruthy()
+  expect(view.getByText("You: Linus's words")).toBeTruthy()
+  // Nothing hidden is left for a key or a bulk action to act on.
+  expect(mail$.threads.peek()).toEqual([])
+  expect(people$.unread[account].peek()).toBe(2)
+  // Only having been opened syncs its folders: a sync reloads it in turn.
+  expect(sent('mail.threadList')).toEqual([])
+  await act(async () => void (await loadThreads()))
+  expect(sent('mail.threadList')).toHaveLength(1)
+  expect(sent('mail.threadList')[0].refresh).toBe(true)
+})
+
+it('shows the mail with a person as one conversation, unread as it was', async () => {
+  const view = render(
+    <>
+      <ThreadList />
+      <PersonPane />
+    </>,
+  )
+  await act(async () => void (await loadThreads(false)))
+  expect(personPaneShown()).toBe(true)
+  await act(async () => void fireEvent.click(view.getByText('Grace')))
+  await settle()
+  const pane = view.container.querySelector('[data-person-messages]')!
+  // The page before came by itself, as this one left room.
+  expect(sent('mail.personMessages').map((params) => params.before_cursor)).toEqual([undefined, 'older'])
+  expect([...pane.querySelectorAll('[data-message-id]')].map((row) => row.getAttribute('data-message-id'))).toEqual(
+    [1, 2, 3, 4].map((uid) => `acc-1#INBOX#${uid}`),
+  )
+  // One chip a thread, though the reply is in another folder.
+  expect([...pane.querySelectorAll('button[title*="Open this thread"]')].map((chip) => chip.textContent)).toEqual([
+    'About seeds',
+    'About hike',
+  ])
+  expect(pane.querySelector('[aria-label="More message actions"]')).toBeNull()
+  expect(sent('mail.markRead')).toEqual([])
+  expect(view.getByText('Grace', { selector: '[aria-current] *' })).toBeTruthy()
+
+  await act(async () => void fireEvent.click(view.getByText('About hike')))
+  expect(personPaneShown()).toBe(false)
+})
+
+it('keeps older messages when the newest are read again', async () => {
+  person$.assign({
+    account,
+    open: { addr: 'grace@example.com', name: 'Grace' },
+    messages: [mail(1, 'seeds'), mail(2, 'seeds')],
+    cursor: 'oldest',
+  })
+  answer = () => ({ messages: [mail(2, 'seeds'), mail(5, 'hike')], next_cursor: 'older' })
+  await loadPersonMessages()
+  expect(person$.messages.peek().map((message) => message.body)).toEqual(['Body 1', 'Body 2', 'Body 5'])
+  expect(person$.cursor.peek()).toBe('oldest')
+})
+
+it('keeps an older message of the same second as the first one read again', async () => {
+  const same = (uid: number) => ({ ...mail(uid, 'seeds'), date: 1_767_225_600 })
+  person$.assign({
+    account,
+    open: { addr: 'grace@example.com', name: 'Grace' },
+    messages: [mail(-9, 'seeds'), same(1), same(2)],
+    cursor: 'oldest',
+  })
+  answer = () => ({ messages: [same(2), mail(5, 'hike')], next_cursor: 'older' })
+  await loadPersonMessages()
+  expect(person$.messages.peek().map((message) => message.body)).toEqual(['Body -9', 'Body 1', 'Body 2', 'Body 5'])
+})
+
+it('leaves no thread of another list under the tab in front', () => {
+  ui$.assign({ selectedAccount: 'acc-1', selectedThread: 'other' })
+  expect(compose$.conversationThread.peek()).toBe('other')
+  compose$.tabs.set([{ id: 'reader', kind: 'message', threadId: 'other', messageId: 'm' } as unknown as MessageTab])
+  compose$.activeTab.set('reader')
+  ui$.selectedAccount.set(account)
+  activateConversationTab()
+  expect(ui$.selectedThread.peek()).toBe('')
+  expect(personPaneShown()).toBe(true)
+})
+
+it('ignores what comes for a person no longer open', async () => {
+  let finish = (_: unknown) => {}
+  answer = () => new Promise((done) => (finish = done))
+  person$.assign({ account, open: { addr: 'grace@example.com', name: 'Grace' } })
+  const loading = loadPersonMessages()
+  closePerson()
+  finish({ messages: [mail(1, 'seeds')] })
+  await loading
+  expect(person$.messages.peek()).toEqual([])
+})
+
+it('offers another try when the people do not load', async () => {
+  const good = answer
+  answer = () => Promise.reject(new Error('offline'))
+  const view = render(<ThreadList />)
+  await act(async () => void (await loadThreads(false)))
+  expect(view.getByText("Couldn't load people")).toBeTruthy()
+  answer = good
+  await act(async () => void fireEvent.click(view.getByText('Retry')))
+  expect(view.getByText('Grace')).toBeTruthy()
+})

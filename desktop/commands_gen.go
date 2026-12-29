@@ -113,6 +113,8 @@ var manifestCommands = []string{
 	"app.prefsSet",
 	"mail.suggestContacts",
 	"mail.contactThreads",
+	"mail.people",
+	"mail.personMessages",
 	"contacts.noteGet",
 	"contacts.noteSet",
 	"calendar.events",

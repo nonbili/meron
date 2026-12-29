@@ -1207,6 +1207,22 @@ type ContactsNoteSetParams struct {
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
+// Someone the user exchanges mail with.
+type Correspondent struct {
+	// The display name, empty when no message gave one.
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+	// When the newest message was written, in epoch seconds.
+	Date    int64  `json:"date"`
+	Subject string `json:"subject"`
+	// How the newest message begins, empty while it isn't downloaded.
+	Preview string `json:"preview"`
+	// Whether the user wrote the newest message.
+	Outgoing bool `json:"outgoing"`
+	// Unread messages from them.
+	Unread uint32 `json:"unread"`
+}
+
 // What went wrong, for the problem strip. `None` on a good message.
 type CryptoProblem string
 
@@ -1605,6 +1621,26 @@ type MailParseRuleParams struct {
 	Source string `json:"source"`
 }
 
+// `mail.people`: the people a smart folder grouped by person lists.
+type MailPeopleParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	// Only people whose name or address holds this.
+	Query *string `json:"query,omitempty"`
+	// How many; none is 200, and at most 2000.
+	Limit *uint32 `json:"limit,omitempty"`
+}
+
+// `mail.personMessages`: a page of the mail exchanged with one person.
+type MailPersonMessagesParams struct {
+	// The smart folder, as `view:<id>`.
+	AccountID string `json:"account_id"`
+	Addr      string `json:"addr"`
+	// How many; none is 20, and at most 200.
+	Limit        *uint32 `json:"limit,omitempty"`
+	BeforeCursor *string `json:"before_cursor,omitempty"`
+}
+
 // `mail.react`: react to a message with an emoji. It is mailed to everyone
 // on the message at once, and can't be taken back. A client that lets it be
 // undone first sends it with `prepare`, then again once it stands.
@@ -1910,6 +1946,15 @@ type NamedSignature struct {
 
 // The params of a command that reads none.
 type NoParams struct {
+}
+
+// People, newest message first.
+type PeopleList struct {
+	People []Correspondent `json:"people"`
+	// Unread messages from everyone in the smart folder, listed here or not.
+	Unread uint32 `json:"unread"`
+	// Whether there are more than were asked for.
+	More bool `json:"more"`
 }
 
 type Person struct {

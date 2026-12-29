@@ -1,6 +1,7 @@
 //! Contacts: the correspondents the frontend suggests and lists
 //! (`mail.suggestContacts`), the threads with one (`mail.contactThreads`),
-//! and the user's notes on them (`contacts.noteGet`, `contacts.noteSet`),
+//! the people of a smart folder grouped by person (`mail.people`) and the mail
+//! exchanged with one (`mail.personMessages`), and the user's notes on them (`contacts.noteGet`, `contacts.noteSet`),
 //! kept as settings under `contact_note:<address>`.
 
 use serde_json::{Value, json};
@@ -8,10 +9,11 @@ use std::sync::Arc;
 
 use super::{
     AppPrefsGetParams, AppPrefsSetParams, CommandHost, ContactsNoteGetParams,
-    ContactsNoteSetParams, MailContactThreadsParams, MailSuggestContactsParams, parse, prefs,
+    ContactsNoteSetParams, MailContactThreadsParams, MailPeopleParams, MailPersonMessagesParams,
+    MailSuggestContactsParams, parse, prefs,
 };
-use crate::engine::Engine;
-use crate::store;
+use crate::engine::{Engine, run_db};
+use crate::{store, thread_read};
 
 /// The settings prefix a contact note is kept under.
 const NOTE_PREFIX: &str = "contact_note:";
@@ -50,6 +52,54 @@ pub fn contact_threads(engine: &Arc<Engine>, p: &Value) -> anyhow::Result<Value>
         limit,
     )?;
     Ok(crate::thread_list::typed_page(page))
+}
+
+/// The folders of the smart folder `account_id` addresses.
+fn view_folders(
+    db: &rusqlite::Connection,
+    account_id: &str,
+) -> anyhow::Result<Vec<(String, String)>> {
+    let view = store::view_id(account_id)
+        .ok_or_else(|| anyhow::anyhow!("not a smart folder: {account_id}"))?;
+    store::view_folders(db, view)
+}
+
+/// The people the user exchanges mail with in a smart folder, whoever wrote or
+/// was written to last first (see [`store::people`]).
+pub(super) async fn people(engine: &Arc<Engine>, p: MailPeopleParams) -> anyhow::Result<Value> {
+    let limit = p.limit.unwrap_or(200).clamp(1, 2000) as usize;
+    let list = run_db(&engine.db, "mail.people", move |db| {
+        let folders = view_folders(db, &p.account_id)?;
+        store::people(db, &folders, &p.query, limit)
+    })
+    .await?;
+    Ok(json!(list))
+}
+
+/// A page of the mail exchanged with one person, oldest first, in the accounts
+/// of a smart folder.
+pub(super) async fn person_messages(
+    engine: &Arc<Engine>,
+    host: &dyn CommandHost,
+    p: MailPersonMessagesParams,
+) -> anyhow::Result<Value> {
+    anyhow::ensure!(!p.addr.trim().is_empty(), "addr is required");
+    let limit = p.limit.unwrap_or(20).clamp(1, 200) as usize;
+    let (mail, next_cursor) = run_db(&engine.db, "mail.personMessages", move |db| {
+        let folders = view_folders(db, &p.account_id)?;
+        store::person_mail_page(db, &folders, &p.addr, p.before_cursor.as_deref(), limit)
+    })
+    .await?;
+    let messages =
+        thread_read::read_person_page(engine, mail, engine.host.media_root(), |account| {
+            host.thread_bodies_fetched(account)
+        })
+        .await?;
+    Ok(thread_read::ThreadPage {
+        messages,
+        next_cursor,
+    }
+    .to_json())
 }
 
 /// Read or write contact notes: settings, but only those under

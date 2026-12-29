@@ -79,6 +79,8 @@ var workerCommands = map[string]bool{
 	"app.prefsSet":                true,
 	"mail.suggestContacts":        true,
 	"mail.contactThreads":         true,
+	"mail.people":                 true,
+	"mail.personMessages":         true,
 	"contacts.noteGet":            true,
 	"contacts.noteSet":            true,
 	"calendar.events":             true,

@@ -31,6 +31,7 @@ fn main() {
     generator.subschema_for::<meron_core::commands::SendResult>();
     generator.subschema_for::<meron_core::avatar::SenderImage>();
     generator.subschema_for::<meron_core::store::ContactList>();
+    generator.subschema_for::<meron_core::store::PeopleList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledList>();
     generator.subschema_for::<meron_core::engine::scheduled::ScheduledContent>();
     generator.subschema_for::<meron_core::mail_model::StarredPage>();

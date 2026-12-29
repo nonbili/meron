@@ -82,6 +82,8 @@ import type {
   MailMarkStarredParams,
   MailMoveParams,
   MailParseRuleParams,
+  MailPeopleParams,
+  MailPersonMessagesParams,
   MailReactParams,
   MailReplaceTagParams,
   MailRuleIdParams,
@@ -98,6 +100,7 @@ import type {
   MailThreadListParams,
   MailThreadReadParams,
   NoParams,
+  PeopleList,
   RestoreParams,
   RssAddFeedParams,
   RssFeedParams,
@@ -136,6 +139,7 @@ import type {
   TasksReorderParams,
   TasksSetDoneParams,
   TasksUpdateParams,
+  ThreadPage,
 } from './protocol'
 
 /** The commands the core answers itself (meron-core/src/commands/manifest.rs). */
@@ -248,6 +252,8 @@ export const coreCommands = [
   'app.prefsSet',
   'mail.suggestContacts',
   'mail.contactThreads',
+  'mail.people',
+  'mail.personMessages',
   'contacts.noteGet',
   'contacts.noteSet',
   'calendar.events',
@@ -347,6 +353,8 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'app.prefsSet',
   'mail.suggestContacts',
   'mail.contactThreads',
+  'mail.people',
+  'mail.personMessages',
   'contacts.noteGet',
   'contacts.noteSet',
   'calendar.events',
@@ -479,6 +487,8 @@ export type CoreCommandParams = {
   'app.prefsSet': AppPrefsSetParams
   'mail.suggestContacts': MailSuggestContactsParams
   'mail.contactThreads': MailContactThreadsParams
+  'mail.people': MailPeopleParams
+  'mail.personMessages': MailPersonMessagesParams
   'contacts.noteGet': ContactsNoteGetParams
   'contacts.noteSet': ContactsNoteSetParams
   'calendar.events': CalendarEventsParams
@@ -536,6 +546,8 @@ export type CoreCommandResults = {
   'tasks.items': TaskPage
   'tasks.forThread': TaskPage
   'mail.suggestContacts': ContactList
+  'mail.people': PeopleList
+  'mail.personMessages': ThreadPage
   'calendar.events': CalendarItems
   'search.parse': SearchFields
   'search.build': BuiltSearch

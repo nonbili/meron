@@ -157,6 +157,9 @@ async fn commands_answer_as_the_contracts_record() {
             if NOTES.contains(&command) {
                 seed_contact_notes(&engine);
             }
+            if PEOPLE.contains(&command) {
+                seed_people(&engine);
+            }
             if FEEDS.contains(&command) {
                 seed_feeds(&engine);
             }
@@ -333,6 +336,10 @@ const PREFS: &[&str] = &["app.prefsGet", "app.prefsSet"];
 /// The contact note commands, run with a note in the store, whose notes
 /// after each are recorded (`state`).
 const NOTES: &[&str] = &["contacts.noteGet", "contacts.noteSet"];
+
+/// The commands of a smart folder grouped by person, run with one and a letter
+/// sent.
+const PEOPLE: &[&str] = &["mail.people", "mail.personMessages"];
 
 /// The feed commands, run with a second feed account and the garden feed in a
 /// folder, whose feeds after each are recorded (`state`).

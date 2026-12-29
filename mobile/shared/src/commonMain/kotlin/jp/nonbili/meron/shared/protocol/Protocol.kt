@@ -1682,6 +1682,23 @@ data class ContactsNoteSetParams(
     val value: JsonElement = JsonNull,
 )
 
+/** Someone the user exchanges mail with. */
+@Serializable
+data class Correspondent(
+    /** The display name, empty when no message gave one. */
+    val name: String = "",
+    val addr: String = "",
+    /** When the newest message was written, in epoch seconds. */
+    val date: Long = 0L,
+    val subject: String = "",
+    /** How the newest message begins, empty while it isn't downloaded. */
+    val preview: String = "",
+    /** Whether the user wrote the newest message. */
+    val outgoing: Boolean = false,
+    /** Unread messages from them. */
+    val unread: Long = 0L,
+)
+
 /** What went wrong, for the problem strip. `None` on a good message. */
 @Serializable
 enum class CryptoProblem {
@@ -2265,6 +2282,31 @@ data class MailParseRuleParams(
     val source: String,
 )
 
+/** `mail.people`: the people a smart folder grouped by person lists. */
+@Serializable
+data class MailPeopleParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    /** Only people whose name or address holds this. */
+    val query: String = "",
+    /** How many; none is 200, and at most 2000. */
+    val limit: Long? = null,
+)
+
+/** `mail.personMessages`: a page of the mail exchanged with one person. */
+@Serializable
+data class MailPersonMessagesParams(
+    /** The smart folder, as `view:<id>`. */
+    @SerialName("account_id")
+    val accountId: String,
+    val addr: String,
+    /** How many; none is 20, and at most 200. */
+    val limit: Long? = null,
+    @SerialName("before_cursor")
+    val beforeCursor: String? = null,
+)
+
 /**
  * `mail.react`: react to a message with an emoji. It is mailed to everyone
  * on the message at once, and can't be taken back. A client that lets it be
@@ -2684,6 +2726,16 @@ data class NamedSignature(
 /** The params of a command that reads none. */
 @Serializable
 data object NoParams
+
+/** People, newest message first. */
+@Serializable
+data class PeopleList(
+    val people: List<Correspondent> = emptyList(),
+    /** Unread messages from everyone in the smart folder, listed here or not. */
+    val unread: Long = 0L,
+    /** Whether there are more than were asked for. */
+    val more: Boolean = false,
+)
 
 @Serializable
 data class Person(

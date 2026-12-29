@@ -53,6 +53,7 @@ import {
 } from '../../states/compose'
 import { observe } from '@legendapp/state'
 import { chatOnScreen, tabOnScreen } from '../../states/chatTabs'
+import { personPaneShown } from '../../states/people'
 import { compose$ } from '../../states/composeState'
 import { closeComposeSessionKeepingDraft } from '../../states/composeSessions'
 import { calendar$ } from '../../states/calendar'
@@ -92,14 +93,15 @@ function chatSearchable(): boolean {
   )
 }
 
-// The full calendar, Scheduled and chats replace mail; the event editor (from either calendar,
-// the panel included) is a modal over it.
+// The full calendar, Scheduled, chats and a person's conversation replace mail;
+// the event editor (from either calendar, the panel included) is a modal over it.
 function mailCovered(): boolean {
   return (
     ui$.calendarOpen.peek() ||
     ui$.scheduledOpen.peek() ||
     ui$.chatsOpen.peek() ||
     !!chatOnScreen() ||
+    personPaneShown() ||
     !!calendar$.editor.peek()
   )
 }
