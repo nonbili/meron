@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -136,84 +137,89 @@ internal fun FolderSwitcher(
             val tree = remember(folders) { buildFolderTree(folders) }
             val folderRows = remember(tree, collapsedPaths) { flattenFolderTree(tree, collapsed = collapsedPaths) }
             folderRows.forEach { row ->
-                val folder = row.node.folder
-                val hasChildren = row.node.children.isNotEmpty()
-                val closed = row.node.path in collapsedPaths
-                val toggle = { collapse.toggle(folderCollapseKey(accountId, row.node.path)) }
-                // A closed parent counts the unread mail it hides.
-                val unread = (folder?.unread ?: 0) + if (closed) nestedUnread(row.node) else 0
-                val current = folder != null && kanbanFolderIdsEqual(folder.name, currentFolderId)
-                val taken =
-                    folder != null &&
-                        !current &&
-                        takenFolderIds.any { kanbanFolderIdsEqual(folder.name, it) }
-                if (folder != null && !taken && !current && onSetFolderNotify != null && folder.isNotifiable()) {
-                    NotifiableFolderRow(
-                        folder = folder,
-                        label = row.node.name.replaceFirstChar { it.uppercase() },
-                        unread = unread,
-                        expander = if (hasChildren) ({ FolderExpander(closed, toggle) }) else null,
-                        modifier = Modifier.padding(start = (row.depth * 14).dp),
-                        onSelect = {
-                            menuOpen = false
-                            onSelectFolder(folder.name)
-                        },
-                        onSetNotify = { enabled ->
-                            menuOpen = false
-                            onSetFolderNotify(folder, enabled)
-                        },
-                    )
-                    return@forEach
-                }
-                DropdownMenuItem(
-                    modifier = Modifier.padding(start = (row.depth * 14).dp),
-                    text = {
-                        Text(
-                            row.node.name.replaceFirstChar { it.uppercase() },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            when {
-                                current -> Icons.Filled.Check
-                                folder != null -> folderIcon(folder)
-                                else -> folderIcon(row.node.name)
+                // Keyed, and without an early return: a row that changes kind while
+                // the menu is open would otherwise shift what later rows remember,
+                // and Compose crashes on reading it back.
+                key(row.node.path) {
+                    val folder = row.node.folder
+                    val hasChildren = row.node.children.isNotEmpty()
+                    val closed = row.node.path in collapsedPaths
+                    val toggle = { collapse.toggle(folderCollapseKey(accountId, row.node.path)) }
+                    // A closed parent counts the unread mail it hides.
+                    val unread = (folder?.unread ?: 0) + if (closed) nestedUnread(row.node) else 0
+                    val current = folder != null && kanbanFolderIdsEqual(folder.name, currentFolderId)
+                    val taken =
+                        folder != null &&
+                            !current &&
+                            takenFolderIds.any { kanbanFolderIdsEqual(folder.name, it) }
+                    if (folder != null && !taken && !current && onSetFolderNotify != null && folder.isNotifiable()) {
+                        NotifiableFolderRow(
+                            folder = folder,
+                            label = row.node.name.replaceFirstChar { it.uppercase() },
+                            unread = unread,
+                            expander = if (hasChildren) ({ FolderExpander(closed, toggle) }) else null,
+                            modifier = Modifier.padding(start = (row.depth * 14).dp),
+                            onSelect = {
+                                menuOpen = false
+                                onSelectFolder(folder.name)
                             },
-                            contentDescription = null,
-                            tint =
-                                if (current) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                            onSetNotify = { enabled ->
+                                menuOpen = false
+                                onSetFolderNotify(folder, enabled)
+                            },
                         )
-                    },
-                    trailingIcon =
-                        if (unread > 0 || hasChildren) {
-                            {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (unread > 0) KanbanUnreadBadge(unread)
-                                    if (hasChildren) FolderExpander(closed, toggle)
+                    } else {
+                        DropdownMenuItem(
+                            modifier = Modifier.padding(start = (row.depth * 14).dp),
+                            text = {
+                                Text(
+                                    row.node.name.replaceFirstChar { it.uppercase() },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    when {
+                                        current -> Icons.Filled.Check
+                                        folder != null -> folderIcon(folder)
+                                        else -> folderIcon(row.node.name)
+                                    },
+                                    contentDescription = null,
+                                    tint =
+                                        if (current) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                )
+                            },
+                            trailingIcon =
+                                if (unread > 0 || hasChildren) {
+                                    {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (unread > 0) KanbanUnreadBadge(unread)
+                                            if (hasChildren) FolderExpander(closed, toggle)
+                                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            // Structural nodes (no folder of their own) only open and
+                            // close what is under them.
+                            enabled = (folder != null && !taken && !current) || (folder == null && hasChildren),
+                            onClick = {
+                                if (folder == null) {
+                                    toggle()
+                                } else {
+                                    menuOpen = false
+                                    onSelectFolder(folder.name)
                                 }
-                            }
-                        } else {
-                            null
-                        },
-                    // Structural nodes (no folder of their own) only open and
-                    // close what is under them.
-                    enabled = (folder != null && !taken && !current) || (folder == null && hasChildren),
-                    onClick = {
-                        if (folder == null) {
-                            toggle()
-                        } else {
-                            menuOpen = false
-                            onSelectFolder(folder.name)
-                        }
-                    },
-                )
+                            },
+                        )
+                    }
+                }
             }
         }
     }

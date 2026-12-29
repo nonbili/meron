@@ -69,6 +69,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -483,40 +484,44 @@ internal fun ThreadBarActions(
         if (ui.printing) CircularProgressIndicator(Modifier.padding(start = 12.dp).size(20.dp))
         // The actions pinned in Settings, in their order.
         pinnedActions.forEach { action ->
-            if (action == ConversationToolbarAction.Tasks) {
-                TasksBarButton(toolbar)
-                return@forEach
-            }
-            IconButton(
-                onClick = { toolbar.run(action) },
-                enabled = action != ConversationToolbarAction.Print || (!ui.printing && thread != null),
-            ) {
-                when (action) {
-                    ConversationToolbarAction.Star -> {
-                        Icon(
-                            if (thread?.starred == true) Icons.Filled.Star else Icons.Filled.StarBorder,
-                            contentDescription = tr("chat.star"),
-                            tint = if (thread?.starred == true) chat.star else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            // Keyed, and without an early return, so a change of actions cannot
+            // shift what the later ones remember.
+            key(action) {
+                if (action == ConversationToolbarAction.Tasks) {
+                    TasksBarButton(toolbar)
+                } else {
+                    IconButton(
+                        onClick = { toolbar.run(action) },
+                        enabled = action != ConversationToolbarAction.Print || (!ui.printing && thread != null),
+                    ) {
+                        when (action) {
+                            ConversationToolbarAction.Star -> {
+                                Icon(
+                                    if (thread?.starred == true) Icons.Filled.Star else Icons.Filled.StarBorder,
+                                    contentDescription = tr("chat.star"),
+                                    tint = if (thread?.starred == true) chat.star else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
 
-                    ConversationToolbarAction.Archive -> {
-                        Icon(
-                            if (isRss) Icons.Filled.Delete else Icons.Filled.Archive,
-                            contentDescription = if (isRss) tr("feeds.actions.deleteFeed") else tr("threads.actions.archiveThread"),
-                        )
-                    }
+                            ConversationToolbarAction.Archive -> {
+                                Icon(
+                                    if (isRss) Icons.Filled.Delete else Icons.Filled.Archive,
+                                    contentDescription = if (isRss) tr("feeds.actions.deleteFeed") else tr("threads.actions.archiveThread"),
+                                )
+                            }
 
-                    ConversationToolbarAction.Delete -> {
-                        Icon(action.icon, contentDescription = deleteLabel)
-                    }
+                            ConversationToolbarAction.Delete -> {
+                                Icon(action.icon, contentDescription = deleteLabel)
+                            }
 
-                    ConversationToolbarAction.Mute -> {
-                        Icon(muteActionIcon(thread), contentDescription = tr(muteActionLabelKey(thread)))
-                    }
+                            ConversationToolbarAction.Mute -> {
+                                Icon(muteActionIcon(thread), contentDescription = tr(muteActionLabelKey(thread)))
+                            }
 
-                    else -> {
-                        Icon(action.icon, contentDescription = tr(action.labelKey))
+                            else -> {
+                                Icon(action.icon, contentDescription = tr(action.labelKey))
+                            }
+                        }
                     }
                 }
             }
