@@ -987,6 +987,11 @@ type ChatQuote struct {
 	SenderName string `json:"sender_name"`
 	Outgoing   bool   `json:"outgoing"`
 	Text       string `json:"text"`
+	// As `ChatPreview::kind`.
+	Kind string `json:"kind"`
+	// The first of its attachments: `chat.download` has it as number 0 of
+	// the quoted message.
+	Media *ChatMedia `json:"media"`
 }
 
 // `chat.react`: add or take back a reaction.

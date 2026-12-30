@@ -44,6 +44,8 @@ pub(super) struct FakeServer {
     /// How many are held up.
     pub(super) held_up: AtomicUsize,
     pub(super) signed_out: AtomicUsize,
+    /// How many files were fetched.
+    pub(super) fetched: AtomicUsize,
     /// Holds up the answer to signing out.
     pub(super) slow_sign_out: tokio::sync::Mutex<()>,
     pub(super) refuse_sign_out: AtomicBool,
@@ -76,6 +78,7 @@ impl FakeServer {
             refuse: AtomicBool::new(false),
             answer_late: AtomicBool::new(false),
             slow: tokio::sync::Mutex::default(),
+            fetched: AtomicUsize::new(0),
             held_up: AtomicUsize::new(0),
             signed_out: AtomicUsize::new(0),
             slow_sign_out: tokio::sync::Mutex::default(),
@@ -514,6 +517,9 @@ impl ChatAdapter for FakeAdapter {
         media: &Media,
         to: &std::path::Path,
     ) -> Result<()> {
+        self.server.fetched.fetch_add(1, Ordering::SeqCst);
+        // Long enough to be asked for again meanwhile.
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         std::fs::write(to, &media.source)?;
         Ok(())
     }

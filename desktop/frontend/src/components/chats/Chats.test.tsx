@@ -1084,7 +1084,15 @@ it('keeps a reply picked while another message is being sent', async () => {
 })
 
 it('opens the other chat a quoted message is in', async () => {
-  const quote = { message_id: 3, chat_id: 2, sender_name: 'Cleo', outgoing: false, text: 'the greenhouse' }
+  const quote = {
+    message_id: 3,
+    chat_id: 2,
+    sender_name: 'Cleo',
+    outgoing: false,
+    text: 'the greenhouse',
+    kind: '',
+    media: null,
+  }
   answers['chat.messages'] = ({ chat_id }) =>
     chat_id === 2 ? page([message(3, 'there')]) : page([message(10, 'See you there', { reply_to: quote })])
   const view = await openBob()

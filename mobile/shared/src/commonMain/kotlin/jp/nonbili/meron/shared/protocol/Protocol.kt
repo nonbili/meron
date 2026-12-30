@@ -1387,6 +1387,13 @@ data class ChatQuote(
     val senderName: String = "",
     val outgoing: Boolean = false,
     val text: String = "",
+    /** As `ChatPreview::kind`. */
+    val kind: String = "",
+    /**
+     * The first of its attachments: `chat.download` has it as number 0 of
+     * the quoted message.
+     */
+    val media: ChatMedia? = null,
 )
 
 /** `chat.react`: add or take back a reaction. */

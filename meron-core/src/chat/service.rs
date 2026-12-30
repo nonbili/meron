@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{RwLock, broadcast, watch};
 
@@ -368,6 +368,9 @@ pub struct Chats {
     adding: tokio::sync::Mutex<()>,
     /// How many files may be fetched at once.
     downloads: tokio::sync::Semaphore,
+    /// Those being fetched, by account, message and file: who asks for one
+    /// again waits for it.
+    fetching: Mutex<HashMap<(String, i64, String), Weak<tokio::sync::Mutex<()>>>>,
     members: Mutex<members::Known>,
     /// Whether nothing is to stay connected, as in an app nobody looks at.
     asleep: AtomicBool,
@@ -415,6 +418,7 @@ impl Chats {
             members: Mutex::default(),
             adding: Default::default(),
             downloads: tokio::sync::Semaphore::new(DOWNLOADS),
+            fetching: Mutex::default(),
             asleep: AtomicBool::new(asleep),
         });
         let ids = chats.accounts.list()?;
@@ -993,6 +997,23 @@ impl Chats {
         if source_id(media) != file {
             bail!("The file was replaced by another");
         }
+        let key = file_key(store, id, message, media);
+        if !key.is_empty() {
+            return Ok(key);
+        }
+        let one = {
+            let mut fetching = self.fetching.lock().unwrap();
+            fetching.retain(|_, one| one.strong_count() > 0);
+            let known = fetching
+                .entry((id.into(), message, file.into()))
+                .or_default();
+            known.upgrade().unwrap_or_else(|| {
+                let one = Arc::default();
+                *known = Arc::downgrade(&one);
+                one
+            })
+        };
+        let _only = one.lock().await;
         let key = file_key(store, id, message, media);
         if !key.is_empty() {
             return Ok(key);

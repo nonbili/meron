@@ -388,6 +388,11 @@ pub struct ChatQuote {
     pub sender_name: String,
     pub outgoing: bool,
     pub text: String,
+    /// As [`ChatPreview::kind`].
+    pub kind: String,
+    /// The first of its attachments: `chat.download` has it as number 0 of
+    /// the quoted message.
+    pub media: Option<ChatMedia>,
 }
 
 #[derive(Debug, Serialize)]
@@ -466,12 +471,7 @@ pub fn chat(store: &ChatStore, account: &str, row: ConversationRow, now: i64) ->
 
 pub(super) fn preview(message: MessageRow) -> ChatPreview {
     let content = message.content;
-    let kind = match (&content.notice, &content.unsupported, content.media.first()) {
-        (Some(notice), ..) => notice.kind.clone(),
-        (_, Some(unsupported), _) => unsupported.clone(),
-        (.., Some(media)) => media_kind(media.kind).into(),
-        _ => String::new(),
-    };
+    let kind = content_kind(&content);
     ChatPreview {
         // A line's worth: a message can be a book.
         text: masked(&content).chars().take(200).collect(),
@@ -479,6 +479,16 @@ pub(super) fn preview(message: MessageRow) -> ChatPreview {
         outgoing: message.outgoing,
         state: message.state.as_str().into(),
         kind,
+    }
+}
+
+/// What a message is when it has no words.
+fn content_kind(content: &Content) -> String {
+    match (&content.notice, &content.unsupported, content.media.first()) {
+        (Some(notice), ..) => notice.kind.clone(),
+        (_, Some(unsupported), _) => unsupported.clone(),
+        (.., Some(media)) => media_kind(media.kind).into(),
+        _ => String::new(),
     }
 }
 
@@ -659,6 +669,21 @@ pub fn file_key(store: &ChatStore, account: &str, message: i64, media: &Media) -
     }
 }
 
+fn chat_media(store: &ChatStore, account: &str, message: i64, media: Media) -> ChatMedia {
+    ChatMedia {
+        id: source_id(&media),
+        kind: media_kind(media.kind).into(),
+        file: file_key(store, account, message, &media),
+        name: media.name,
+        mime: media.mime,
+        size: media.size,
+        width: media.width,
+        height: media.height,
+        duration_ms: media.duration_ms,
+        spoiler: media.spoiler,
+    }
+}
+
 /// Whether a message can go to another chat, as far as it alone says.
 pub fn can_forward(state: MessageState, content: &Content) -> bool {
     state == MessageState::Ok
@@ -681,6 +706,14 @@ fn message(
         Some(target) => Some(match store.message_id(target)? {
             Some(id) => {
                 let quoted = store.message(id)?;
+                // As in its own chat, which may be a stranger's request, or
+                // not be shown.
+                let covered = match &quoted {
+                    Some(quoted) if !quoted.outgoing && !quoted.content.media.is_empty() => store
+                        .conversation(quoted.conversation_id)?
+                        .is_none_or(|chat| chat.requested),
+                    _ => false,
+                };
                 ChatQuote {
                     message_id: id,
                     chat_id: quoted
@@ -692,8 +725,20 @@ fn message(
                         .unwrap_or_default(),
                     outgoing: quoted.as_ref().is_some_and(|quoted| quoted.outgoing),
                     text: quoted
+                        .as_ref()
                         .map(|quoted| masked(&quoted.content).chars().take(200).collect())
                         .unwrap_or_default(),
+                    kind: quoted
+                        .as_ref()
+                        .map(|quoted| content_kind(&quoted.content))
+                        .unwrap_or_default(),
+                    media: quoted
+                        .and_then(|quoted| quoted.content.media.into_iter().next())
+                        .map(|media| {
+                            let mut media = chat_media(store, account, id, media);
+                            media.spoiler |= covered;
+                            media
+                        }),
                 }
             }
             None => ChatQuote {
@@ -702,6 +747,8 @@ fn message(
                 sender_name: String::new(),
                 outgoing: false,
                 text: String::new(),
+                kind: String::new(),
+                media: None,
             },
         }),
         None => None,
@@ -717,18 +764,7 @@ fn message(
         }
         _ => String::new(),
     };
-    let shown = |media: Media| ChatMedia {
-        id: source_id(&media),
-        kind: media_kind(media.kind).into(),
-        file: file_key(store, account, row.id, &media),
-        name: media.name,
-        mime: media.mime,
-        size: media.size,
-        width: media.width,
-        height: media.height,
-        duration_ms: media.duration_ms,
-        spoiler: media.spoiler,
-    };
+    let shown = |media: Media| chat_media(store, account, row.id, media);
     let can_forward = can_forward(row.state, &row.content);
     let mut content = row.content;
     let forwarded_from = match &content.forwarded {

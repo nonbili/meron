@@ -1001,6 +1001,89 @@ async fn a_paused_account_lets_go_of_its_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_quoted_photo_says_so_and_comes_along() {
+    let f = Fixture::new().await;
+    let account = f.sign_in().await;
+    let photo = Media {
+        kind: MediaKind::Photo,
+        source: "a tree".into(),
+        name: String::new(),
+        mime: "image/jpeg".into(),
+        size: 6,
+        width: 30,
+        height: 20,
+        duration_ms: 0,
+        spoiler: false,
+    };
+    f.server.push(Change::Message(RemoteMessage {
+        sender: Some("grace".into()),
+        refs: vec![RemoteRef::new("", "1")],
+        ..RemoteMessage::new(
+            "room",
+            1,
+            now_ms(),
+            Content {
+                media: vec![photo],
+                ..Content::default()
+            },
+        )
+    }));
+    f.server.push(Change::Message(RemoteMessage {
+        sender: Some("grace".into()),
+        refs: vec![RemoteRef::new("", "2")],
+        reply_to: Some(RemoteRef::new("", "1")),
+        ..RemoteMessage::new("room", 2, now_ms(), Content::text("nice"))
+    }));
+    let chat = f.chat(|chat| chat["last_message"]["text"] == "nice").await;
+    let quote = f.messages(&chat).await[0]["reply_to"].clone();
+    assert_eq!(
+        (&quote["text"], &quote["kind"]),
+        (&json!(""), &json!("photo"))
+    );
+    assert_eq!(quote["media"]["file"], "");
+    let ask = json!({
+        "account_id": account, "message_id": quote["message_id"], "index": 0,
+        "id": quote["media"]["id"],
+    });
+    // Several quotes of it can ask at once.
+    let (file, again) = tokio::join!(
+        f.ask("chat.download", ask.clone()),
+        f.ask("chat.download", ask)
+    );
+    assert_eq!(file, again);
+    assert_eq!(f.server.fetched.load(Ordering::SeqCst), 1);
+    let quote = f.messages(&chat).await[0]["reply_to"].clone();
+    assert_eq!(quote["media"]["file"], file["file"]);
+    assert_eq!(quote["media"]["spoiler"], false);
+
+    // Quoted in another chat, a stranger's is as covered as in theirs.
+    f.server.push(Change::Conversation(ConversationPatch {
+        requested: Some(true),
+        ..ConversationPatch::new("room")
+    }));
+    f.server.push(Change::Message(RemoteMessage {
+        sender: Some("grace".into()),
+        refs: vec![RemoteRef::new("", "3")],
+        reply_to: Some(RemoteRef::new("", "1")),
+        ..RemoteMessage::new("other", 3, now_ms(), Content::text("see"))
+    }));
+    let store = f.chats.store(&account).unwrap();
+    eventually("the other chat is here", || {
+        store.is_request("room").unwrap() == Some(true)
+            && store
+                .message_id(&RemoteRef::new("", "3"))
+                .unwrap()
+                .is_some()
+    })
+    .await;
+    let other = store.conversation_id("other").unwrap();
+    let other = json!({ "account_id": account, "id": other });
+    let quote = f.messages(&other).await[0]["reply_to"].clone();
+    assert_eq!(quote["kind"], "photo");
+    assert_eq!(quote["media"]["spoiler"], true);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn attachments_are_fetched_and_sent() {
     let f = Fixture::new().await;
     let account = f.sign_in().await;

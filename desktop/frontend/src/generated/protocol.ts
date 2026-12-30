@@ -1130,6 +1130,13 @@ export type ChatQuote = {
   sender_name: string
   outgoing: boolean
   text: string
+  /** As `ChatPreview::kind`. */
+  kind: string
+  /**
+   * The first of its attachments: `chat.download` has it as number 0 of
+   * the quoted message.
+   */
+  media: ChatMedia | null
 }
 
 /** `chat.react`: add or take back a reaction. */
