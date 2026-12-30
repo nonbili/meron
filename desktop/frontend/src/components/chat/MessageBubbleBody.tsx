@@ -503,8 +503,10 @@ function FoldableBody({
   if (searchFocus === null && dismissedFocus !== null) setDismissedFocus(null)
   const searchOpen = searchFocus !== null && searchFocus !== dismissedFocus
   // In a conversation that fits the view, the wheel and the arrow keys have
-  // nothing else to move: the folded body scrolls inside itself then. Checked
-  // as the pointer or focus comes to it, before the wheel or a key does.
+  // nothing else to move: the folded body scrolls inside itself then, so the
+  // reader reads on without a click first. Only then: a box scrolling inside
+  // a conversation that scrolls too is hard to steer, both under one wheel.
+  // Checked as the pointer or focus comes to it, before the wheel or a key does.
   const [scrollsInside, setScrollsInside] = useState(false)
   const [moreBelow, setMoreBelow] = useState(true)
   const boxElRef = useRef<HTMLDivElement | null>(null)
