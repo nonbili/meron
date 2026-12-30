@@ -1,11 +1,7 @@
 package jp.nonbili.meron.ui
 
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.ui.input.key.key
 import jp.nonbili.meron.shared.MarkStarredParams
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MobileMailCommandClient
@@ -250,13 +246,6 @@ internal fun MeronMobileState.updateMessageEverywhere(
 ) {
     messages = messages.map { if (it.id == messageId) update(it) else it }
 }
-
-// The live copy of a thread card, which may have moved on since an action
-// captured it: the open thread, the list, or a Kanban column.
-internal fun MeronMobileState.currentThreadSummary(threadId: String): ThreadSummary? =
-    selectedCoreThread?.takeIf { it.id == threadId }
-        ?: coreThreads.firstOrNull { it.id == threadId }
-        ?: kanbanColumns.values.firstNotNullOfOrNull { state -> state.threads.firstOrNull { it.id == threadId } }
 
 internal fun MeronMobileState.toggleMessageStarred(message: MessageBody) {
     val thread = selectedCoreThread ?: return

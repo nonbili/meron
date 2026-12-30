@@ -270,6 +270,13 @@ private suspend fun NavBackStackEntry.awaitSettled(): Boolean {
 
 private const val THREAD_STATE_KEY = "thread"
 
+// Contacts can be restored as the root. Its history return target is Contacts,
+// not the destination to leave the directory for when no earlier route exists.
+internal fun rootBackDestination(
+    screen: Screen,
+    threadReturnScreen: Screen,
+): Screen = if (screen == Screen.Contacts || screen == Screen.Chats) Screen.Mail else threadReturnScreen
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class)
 @Composable
 private fun MeronMobileScreenContent(

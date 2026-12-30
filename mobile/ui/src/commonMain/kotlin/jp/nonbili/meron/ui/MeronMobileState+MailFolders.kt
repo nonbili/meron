@@ -1,8 +1,5 @@
 package jp.nonbili.meron.ui
 
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Delete
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.EmptyFolderParams
 import jp.nonbili.meron.shared.FolderCreateParams

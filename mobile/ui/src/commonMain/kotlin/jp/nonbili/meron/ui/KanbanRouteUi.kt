@@ -3,9 +3,7 @@ package jp.nonbili.meron.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -56,13 +54,6 @@ import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.launch
-
-// Contacts can be restored as the root. Its history return target is Contacts,
-// not the destination to leave the directory for when no earlier route exists.
-internal fun rootBackDestination(
-    screen: Screen,
-    threadReturnScreen: Screen,
-): Screen = if (screen == Screen.Contacts || screen == Screen.Chats) Screen.Mail else threadReturnScreen
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable

@@ -1,9 +1,5 @@
 package jp.nonbili.meron.ui
 
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.ui.input.key.key
 import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.MarkAllReadParams
 import jp.nonbili.meron.shared.MarkReadParams
@@ -330,6 +326,13 @@ private fun MeronMobileState.cardCountsFolder(
     val cardFolder = mailThreadIdFolder(thread.backendThreadId()).ifBlank { thread.folder }
     return threadCardCoversFolder(cardFolder, foldersByAccount[thread.accountId].orEmpty(), folder)
 }
+
+// The live copy of a thread card, which may have moved on since an action
+// captured it: the open thread, the list, or a Kanban column.
+private fun MeronMobileState.currentThreadSummary(threadId: String): ThreadSummary? =
+    selectedCoreThread?.takeIf { it.id == threadId }
+        ?: coreThreads.firstOrNull { it.id == threadId }
+        ?: kanbanColumns.values.firstNotNullOfOrNull { state -> state.threads.firstOrNull { it.id == threadId } }
 
 internal fun MeronMobileState.markVisibleMailboxAllRead() {
     val viewFolders = viewFoldersOf(selectedCoreAccountId).map { it.accountId to it.folderId }

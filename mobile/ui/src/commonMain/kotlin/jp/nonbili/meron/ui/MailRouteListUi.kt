@@ -1,10 +1,8 @@
 package jp.nonbili.meron.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
