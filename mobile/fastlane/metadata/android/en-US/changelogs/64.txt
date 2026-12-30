@@ -1,0 +1,5 @@
+- Group a smart folder by person, showing the mail with each as one conversation
+- Choose the start screen, and write to a person from the account last used with them
+- Move mail by swipe or from Android notifications, and create folders while moving
+- Translate feed articles, with Meronpan as a new engine on Android
+- Fixes for a crash when switching folders, and white flashes in dark themes
