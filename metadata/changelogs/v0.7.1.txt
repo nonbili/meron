@@ -1,0 +1,5 @@
+- Group a smart folder by person, showing the mail with each as one conversation.
+- Write to a person from the account last used with them.
+- Create folders from the Move to and Copy to lists, and move columns between boards.
+- Retry a failed update download from the banner.
+- Fixes for dropdown colors on Linux, sent voice messages and videos, and feed icons.

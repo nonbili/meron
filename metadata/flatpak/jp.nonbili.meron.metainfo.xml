@@ -464,6 +464,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.7.1" date="2026-12-30">
+      <description>
+        <ul>
+          <li>Group a smart folder by person, showing the mail with each as one conversation.</li>
+          <li>Write to a person from the account last used with them.</li>
+          <li>Create folders from the Move to and Copy to lists, and move columns between boards.</li>
+          <li>Retry a failed update download from the banner.</li>
+          <li>Fixes for dropdown colors on Linux, sent voice messages and videos, and feed icons.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-26">
       <description>
         <ul>
