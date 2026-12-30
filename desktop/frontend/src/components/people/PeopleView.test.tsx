@@ -25,6 +25,7 @@ const account = viewAccountId('v')
 const person = (name: string, date: number, unread = 0): Correspondent => ({
   name,
   addr: `${name.toLowerCase()}@example.com`,
+  last_account_id: 'acc-1',
   date,
   subject: `${name}'s subject`,
   preview: `${name}'s words`,
@@ -416,6 +417,24 @@ it('replies to a message in a composer, and opens its thread at it', async () =>
   const tab = compose$.tabs.peek().find((item) => item.kind === 'compose')!
   expect(tab.compose?.to).toContain('grace@example.com')
   expect(tab.threadId).toBe('acc-1#INBOX#hike')
+})
+
+it('writes to a person from the account last used with them', async () => {
+  accounts$.set(['acc-1', 'acc-2'].map((id) => ({ id, email: `${id}@example.com`, provider: 'imap' }) as Account))
+  const before = answer
+  answer = (call) =>
+    call.command === 'mail.people'
+      ? { people: [{ ...person('Linus', 200), last_account_id: 'acc-2' }], unread: 0, more: false }
+      : before(call)
+  const view = render(<ThreadList />)
+  await act(async () => void (await loadThreads(false)))
+  fireEvent.contextMenu(view.getByText('Linus'))
+  await act(async () => void fireEvent.click(view.getByText('New message')))
+  await settle()
+  expect(compose$.tabs.peek().find((item) => item.kind === 'compose')?.compose).toMatchObject({
+    accountId: 'acc-2',
+    to: 'Linus <linus@example.com>',
+  })
 })
 
 it('marks the mail of one person read from the list', async () => {

@@ -1694,6 +1694,9 @@ data class Correspondent(
      */
     @SerialName("account_id")
     val accountId: String? = null,
+    /** The account the newest message is in: the one to write to them from. */
+    @SerialName("last_account_id")
+    val lastAccountId: String = "",
     /** When the newest message was written, in epoch seconds. */
     val date: Long = 0L,
     val subject: String = "",

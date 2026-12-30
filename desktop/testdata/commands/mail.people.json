@@ -11,6 +11,7 @@
           {
             "addr": "linus@example.net",
             "date": 1767240000,
+            "last_account_id": "grace@example.org",
             "name": "Linus Field",
             "outgoing": true,
             "placed": 2,
@@ -22,6 +23,7 @@
           {
             "addr": "billing@garden.example",
             "date": 1767232800,
+            "last_account_id": "grace@example.org",
             "name": "Garden Supply",
             "outgoing": false,
             "placed": 1,
@@ -47,6 +49,7 @@
           {
             "addr": "linus@example.net",
             "date": 1767240000,
+            "last_account_id": "grace@example.org",
             "name": "Linus Field",
             "outgoing": true,
             "placed": 2,
@@ -91,6 +94,7 @@
             "account_id": "grace@example.org",
             "addr": "linus@example.net",
             "date": 1767240000,
+            "last_account_id": "grace@example.org",
             "name": "Linus Field",
             "outgoing": true,
             "placed": 2,
@@ -103,6 +107,7 @@
             "account_id": "grace@example.org",
             "addr": "billing@garden.example",
             "date": 1767232800,
+            "last_account_id": "grace@example.org",
             "name": "Garden Supply",
             "outgoing": false,
             "placed": 1,
@@ -127,6 +132,7 @@
           {
             "addr": "linus@example.net",
             "date": 1767240000,
+            "last_account_id": "grace@example.org",
             "name": "Linus Field",
             "outgoing": true,
             "placed": 2,

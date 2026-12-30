@@ -5,7 +5,6 @@ import { formatContact } from '../../lib/contacts'
 import { copyText } from '../../lib/native'
 import { openComposeTab } from '../../states/compose'
 import { openContact } from '../../states/contacts'
-import { viewFoldersOf } from '../../states/customViews'
 import { markPeopleRead } from '../../states/mailFlags'
 import { movePerson, type PersonTarget } from '../../states/personMoves'
 import { ui$ } from '../../states/ui'
@@ -54,10 +53,8 @@ export function PersonMenu({ at: { x, y, person }, onClose }: { at: PersonMenuAt
         </MenuSection>
         <MenuSection>
           {item(t('composer.actions.newMessage'), SquarePen, () =>
-            openComposeTab({
-              accountId: person.account_id ?? viewFoldersOf(ui$.selectedAccount.peek())[0]?.accountId,
-              to: formatContact(person),
-            }),
+            // Not to show them another address of the user's.
+            openComposeTab({ accountId: person.last_account_id, to: formatContact(person) }),
           )}
           {item(t('contacts.open'), Users, () => openContact({ name, addr }))}
           {item(t('chat.copyEmailAddress'), Copy, () => void copyText(addr).catch(() => undefined))}

@@ -154,6 +154,13 @@ fn a_conversation_spans_accounts_without_copies_junk_trash_or_drafts() {
         listing(&conn, &folders, "", 10, false).unwrap().people[0].unread,
         1
     );
+    // Written to from where the newest message is, not the first account.
+    let last = |folders: &[(String, String)]| {
+        let list = listing(&conn, folders, "", 10, false).unwrap();
+        list.people[0].last_account_id.clone()
+    };
+    assert_eq!(last(&folders), "other");
+    assert_eq!(last(&picked(&[("acct", "INBOX")])), "acct");
     // Both accounts are told of, whichever a page has mail of.
     let (page, _, accounts) = person_mail_page(&conn, &folders, ALICE, None, 1).unwrap();
     assert_eq!(

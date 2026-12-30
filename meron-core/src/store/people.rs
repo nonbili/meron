@@ -28,6 +28,8 @@ pub struct Correspondent {
     /// apart; absent where one conversation spans them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
+    /// The account the newest message is in: the one to write to them from.
+    pub last_account_id: String,
     /// When the newest message was written, in epoch seconds.
     pub date: i64,
     pub subject: String,
@@ -434,6 +436,7 @@ pub fn people(
                 name: contact.name,
                 addr: contact.addr,
                 account_id: account_id.clone(),
+                last_account_id: newest.account.clone(),
                 date: newest.header.date,
                 preview,
                 outgoing: gathered.outgoing(&newest),

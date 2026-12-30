@@ -11,7 +11,6 @@ import jp.nonbili.meron.shared.protocol.Correspondent
 import jp.nonbili.meron.shared.protocol.MailMarkPeopleReadParams
 import jp.nonbili.meron.shared.protocol.MailMoveParams
 import jp.nonbili.meron.shared.protocol.MailMovePersonParams
-import jp.nonbili.meron.shared.protocol.MailPersonMessagesParams
 import jp.nonbili.meron.shared.protocol.call
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -113,35 +112,12 @@ private fun MeronMobileState.peopleAccounts(viewAccount: String): List<String> =
 /** Write to [person] from the account last used with them, not to show them
  *  another address of the user's. */
 internal fun MeronMobileState.writeToPerson(person: Correspondent) {
-    val viewAccount = selectedCoreAccountId
-    val accounts = peopleAccounts(viewAccount)
-    val to = formatContactSuggestion(ContactSuggestion(name = person.name, addr = person.addr))
-    scope.launch {
-        val from =
-            person.accountId
-                ?: accounts.singleOrNull()
-                ?: lastAccountWith(viewAccount, person)
-                ?: accounts.firstOrNull()
-                ?: defaultSendAccountId()
-        // Unless the user went elsewhere meanwhile.
-        if (screen == Screen.Mail && selectedCoreAccountId == viewAccount) openComposeTo(to, from, returnScreen = Screen.Mail)
-    }
+    openComposeTo(
+        formatContactSuggestion(ContactSuggestion(name = person.name, addr = person.addr)),
+        person.lastAccountId.ifBlank { defaultSendAccountId() },
+        returnScreen = Screen.Mail,
+    )
 }
-
-private suspend fun MeronMobileState.lastAccountWith(
-    viewAccount: String,
-    person: Correspondent,
-): String? =
-    try {
-        withContext(ioDispatcher) {
-            core.call(CoreCommands.mailPersonMessages, MailPersonMessagesParams(accountId = viewAccount, addr = person.addr, limit = 1))
-        }.messages.lastOrNull()?.accountId?.ifBlank { null }
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (failure: Throwable) {
-        Log.w("People", "last account failed", failure)
-        null
-    }
 
 /** Mark read the mail counted in the smart folder on screen, or only that with
  *  [person]. The rest of the mail in its folders isn't shown there, and stays. */

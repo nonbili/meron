@@ -461,11 +461,9 @@ class CustomViewsTest {
             val state = listingPeople(core, this)
             state.appSignatureLoaded = true
             state.screen = Screen.Mail
-            // Their mail is in "a", the second account of the folder.
-            state.customViews = listOf(view.copy(groupBy = GROUP_BY_PERSON, folders = listOf(club, CustomViewFolder("a", "Orders"))))
-            state.writeToPerson(Correspondent(name = "Field, Linus", addr = "linus@example.net"))
+            state.writeToPerson(Correspondent(name = "Field, Linus", addr = "linus@example.net", lastAccountId = "b"))
             waitUntil { state.screen == Screen.Compose }
-            assertEquals("a", state.composeFromAccountId)
+            assertEquals("b", state.composeFromAccountId)
             assertEquals("\"Field, Linus\" <linus@example.net>", state.to)
             settled(state)
         }

@@ -1389,6 +1389,8 @@ export type Correspondent = {
    * apart; absent where one conversation spans them.
    */
   account_id?: string
+  /** The account the newest message is in: the one to write to them from. */
+  last_account_id: string
   /** When the newest message was written, in epoch seconds. */
   date: number
   subject: string

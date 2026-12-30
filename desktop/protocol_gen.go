@@ -1215,6 +1215,8 @@ type Correspondent struct {
 	// The account this is the mail in, where the smart folder keeps accounts
 	// apart; absent where one conversation spans them.
 	AccountID *string `json:"account_id,omitempty"`
+	// The account the newest message is in: the one to write to them from.
+	LastAccountID string `json:"last_account_id"`
 	// When the newest message was written, in epoch seconds.
 	Date    int64  `json:"date"`
 	Subject string `json:"subject"`
