@@ -714,8 +714,10 @@ internal fun FolderNameDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     hint: String? = null,
+    error: String = "",
+    busy: Boolean = false,
 ) {
-    val canConfirm = name.isNotBlank()
+    val canConfirm = name.isNotBlank() && !busy
     MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -723,8 +725,10 @@ internal fun FolderNameDialog(
             OutlinedTextField(
                 value = name,
                 onValueChange = onNameChange,
+                enabled = !busy,
                 label = { Text(tr("folders.namePlaceholder")) },
-                supportingText = hint?.let { { Text(it) } },
+                isError = error.isNotBlank(),
+                supportingText = error.ifBlank { hint }?.let { { Text(it) } },
                 singleLine = true,
                 keyboardOptions = nativeTextKeyboardOptions.copy(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { if (canConfirm) onConfirm() }),

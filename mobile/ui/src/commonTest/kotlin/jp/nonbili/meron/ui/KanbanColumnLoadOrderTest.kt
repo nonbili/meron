@@ -32,6 +32,10 @@ import kotlin.test.assertTrue
  * counted and badged; only the newest request may write.
  */
 class KanbanColumnLoadOrderTest {
+    private companion object {
+        const val WORK_CREATED = """{"folders":[{"account_id":"a","name":"Work"}]}"""
+    }
+
     @Test
     fun missingRecentDestinationsDoNotReloadAnAlreadyLoadedAccount() =
         runBlocking {
@@ -235,6 +239,72 @@ class KanbanColumnLoadOrderTest {
                 delay(50)
                 assertEquals(if (zero) emptyList() else listOf(RecentThreadTransfer("move", "a", "a", "Work")), state.recentThreadTransfers)
             }
+        }
+
+    @Test
+    fun aFolderMadeWhileMovingTakesEverySelectedThread() =
+        runBlocking {
+            val core = GatedCore().apply { folderCreateReply = WORK_CREATED }
+            val state = state(core, this)
+            val threads =
+                listOf("t1", "t2").map { id ->
+                    ThreadSummary(id = "a#INBOX#$id", accountId = "a", folder = "INBOX", subject = "Subject", sender = "Sender")
+                }
+            var moved = false
+            state.promptTransferFolder("a") { folder -> state.moveThreadsToFolder(threads, folder.name, "a") { moved = true } }
+            state.createMailFolder(state.pendingNewFolder!!, "Work")
+            // Ignored while the first is being made.
+            state.createMailFolder(state.pendingNewFolder!!, "Other")
+            waitUntil { moved }
+            assertNull(state.creatingNewFolder)
+            assertNull(state.pendingNewFolder)
+            assertEquals(threads.map { it.id }, core.actionRequests.map { (_, payload) -> payload.jsonStringValue("thread_id") })
+            assertEquals(listOf("Work", "Work"), core.actionRequests.map { (_, payload) -> payload.jsonStringValue("target_folder_id") })
+        }
+
+    @Test
+    fun askingAgainForTheSamePlaceIsAnotherPrompt() =
+        runBlocking {
+            val state = state(GatedCore(), this)
+            val account = state.coreAccounts.single()
+            state.promptNewFolder(account, NewFolderPlacement.OpenMailbox("INBOX"))
+            val first = state.pendingNewFolder!!
+            state.creatingNewFolder = first
+            state.pendingNewFolder = null
+            state.promptNewFolder(account, NewFolderPlacement.OpenMailbox("INBOX"))
+            val second = state.pendingNewFolder!!
+            state.creatingNewFolder = second
+            assertSame(second, state.creatingNewFolder)
+            assertTrue(first !== second)
+        }
+
+    @Test
+    fun nothingMovesWhenTheNewFolderFailsOrItsPromptIsDismissed() =
+        runBlocking {
+            val failing = GatedCore().apply { folderCreateReply = """{"error":{"message":"Rejected"}}""" }
+            val failed = state(failing, this)
+            var created = 0
+            failed.promptTransferFolder("a") { created++ }
+            failed.createMailFolder(failed.pendingNewFolder!!, "Work")
+            waitUntil { failed.newFolderError.isNotEmpty() }
+            // Still open, to try another name.
+            assertTrue(failed.pendingNewFolder != null)
+            assertNull(failed.creatingNewFolder)
+
+            // Made, but under no name the server lists.
+            val unlisted = state(GatedCore(), this)
+            unlisted.promptTransferFolder("a") { created++ }
+            unlisted.createMailFolder(unlisted.pendingNewFolder!!, "Work")
+            waitUntil { unlisted.pendingNewFolder == null }
+
+            val core = GatedCore().apply { folderCreateReply = WORK_CREATED }
+            val dismissed = state(core, this)
+            dismissed.promptTransferFolder("a") { created++ }
+            dismissed.createMailFolder(dismissed.pendingNewFolder!!, "Work")
+            dismissed.pendingNewFolder = null
+            waitUntil { core.folderListCalls > 0 }
+            delay(50)
+            assertEquals(0, created)
         }
 
     @Test
@@ -732,6 +802,7 @@ class KanbanColumnLoadOrderTest {
         /** Answers Archive with this instead of the usual move into "Archive". */
         var archiveReply: String? = null
         var moveReply: String? = null
+        var folderCreateReply = "{}"
         var folderListCalls = 0
         val actionGate = CompletableDeferred<Unit>()
         val actionGates = mutableMapOf<String, CompletableDeferred<Unit>>()
@@ -759,6 +830,10 @@ class KanbanColumnLoadOrderTest {
                 MobileCommand.FolderList -> {
                     folderListCalls++
                     """{"folders":[{"account_id":"a","name":"INBOX","role":"inbox"}]}"""
+                }
+
+                MobileCommand.FolderCreate -> {
+                    folderCreateReply
                 }
 
                 MobileCommand.ThreadList -> {

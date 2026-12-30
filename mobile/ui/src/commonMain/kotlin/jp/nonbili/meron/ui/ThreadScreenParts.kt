@@ -415,9 +415,9 @@ internal fun ThreadDialogs(
                 ui.moveDialogOpen = false
                 transfers.onMove(folder)
             },
-            onCreateAndMove = { name ->
+            onNewFolder = { accountId ->
                 ui.moveDialogOpen = false
-                transfers.onCreateFolderAndMove(name)
+                transfers.onMoveToNewFolder(accountId)
             },
             onDismiss = { ui.moveDialogOpen = false },
         )
@@ -431,6 +431,10 @@ internal fun ThreadDialogs(
             onCopy = { folder ->
                 ui.copyDialogOpen = false
                 transfers.onCopy(folder)
+            },
+            onNewFolder = { accountId ->
+                ui.copyDialogOpen = false
+                transfers.onCopyToNewFolder(accountId)
             },
             onDismiss = { ui.copyDialogOpen = false },
         )

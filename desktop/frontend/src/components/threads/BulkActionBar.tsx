@@ -21,7 +21,7 @@ import { clearBulkSelection, setBulkSelection } from '../../states/ui'
 import { accounts$, isLocalAccountId, isMailFolderAccount } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import { bulkMarkSelectedRead, bulkMarkSelectedUnread, bulkStarSelected } from '../../states/mailFlags'
-import { deletesForever, ensureAccountFolders } from '../../states/mailFolders'
+import { deletesForever, ensureAccountFolders, promptNewFolder } from '../../states/mailFolders'
 import {
   bulkArchiveSelected,
   bulkCopySelectedToFolder,
@@ -33,6 +33,7 @@ import { IconButton } from '../button/IconButton'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { FolderMenuTree } from '../menu/FolderMenuTree'
 import { MenuItem } from '../menu/MenuItem'
+import { NewFolderItem } from './ThreadMoveCopyItems'
 
 export type BulkActionBarHandle = {
   /** Open the bulk actions menu at a viewport point, e.g. a right-click on a row. */
@@ -322,6 +323,14 @@ export function BulkActionBar({
                         void bulkMoveSelectedToFolder(items, folder.id, account.id)
                       }}
                     />
+                    <NewFolderItem
+                      onClick={() => {
+                        setMenu(null)
+                        void promptNewFolder(account.id).then((folder) => {
+                          if (folder) return bulkMoveSelectedToFolder(items, folder.id, account.id)
+                        })
+                      }}
+                    />
                   </div>
                 ))}
               </FloatingContextMenu>
@@ -371,6 +380,14 @@ export function BulkActionBar({
                         setMenu(null)
                         setCopyOpen(false)
                         void bulkCopySelectedToFolder(mailItems, account.id, folder.id)
+                      }}
+                    />
+                    <NewFolderItem
+                      onClick={() => {
+                        setMenu(null)
+                        void promptNewFolder(account.id).then((folder) => {
+                          if (folder) return bulkCopySelectedToFolder(mailItems, account.id, folder.id)
+                        })
                       }}
                     />
                   </div>

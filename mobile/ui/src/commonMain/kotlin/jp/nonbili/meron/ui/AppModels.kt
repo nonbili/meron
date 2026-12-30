@@ -424,10 +424,17 @@ internal sealed interface NewFolderPlacement {
     data class OpenMailbox(
         val folderId: String,
     ) : NewFolderPlacement
+
+    /** As the destination of a move or copy, unless the prompt was dismissed
+     *  while the server made the folder. */
+    class Transfer(
+        val onCreated: (FolderSummary) -> Unit,
+    ) : NewFolderPlacement
 }
 
-/** An account awaiting a new folder's name. */
-internal data class NewFolderTarget(
+/** An account awaiting a new folder's name. Not a data class: asking again for
+ *  the same place is another prompt, which an earlier one's answer must not close. */
+internal class NewFolderTarget(
     val account: AccountSummary,
     val placement: NewFolderPlacement,
 )

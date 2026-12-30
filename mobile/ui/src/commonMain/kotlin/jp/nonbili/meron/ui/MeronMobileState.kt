@@ -331,10 +331,17 @@ internal class MeronMobileState(
     var kanbanMarkingRead by mutableStateOf(false)
     var showKanbanColumnDialog by mutableStateOf(false)
     var pendingNewFolder by mutableStateOf<NewFolderTarget?>(null)
+
+    /** The [pendingNewFolder] whose folder the server is making. */
+    var creatingNewFolder by mutableStateOf<NewFolderTarget?>(null)
     var pendingRenameFolder by mutableStateOf<RenameFolderTarget?>(null)
 
     /** The name typed into the new-folder or rename dialog. */
     var folderNameInput by mutableStateOf("")
+
+    /** Why the folder [pendingNewFolder] asked for was not made, until it is
+     *  tried again. Shown in the dialog, which covers the status message. */
+    var newFolderError by mutableStateOf("")
     var to by mutableStateOf("")
     var composeFromAccountId by mutableStateOf("")
     var composeFromEmail by mutableStateOf("")

@@ -19,6 +19,21 @@ class CreatedFolderLookupTest {
         assertEquals("Receipts", folders.folderCreatedAs("receipts")?.name)
     }
 
+    @Test
+    fun prefersTheExactNameOverOneThatDiffersOnlyByCase() {
+        val folders = listOf(folder("Work"), folder("work"))
+
+        assertEquals("work", folders.folderCreatedAs("work")?.name)
+    }
+
+    @Test
+    fun ignoresADelimiterTheTypedNameEndsIn() {
+        val folders = listOf(FolderSummary(accountId = "acc1", name = "Work", delimiter = "/"))
+
+        assertEquals("Work", folders.folderCreatedAs("Work/")?.name)
+        assertNull(folders.folderCreatedAs("Work."))
+    }
+
     // The user types UTF-8 but the server reports (and addresses) the mailbox in
     // modified UTF-7, so matching on the wire name missed it entirely — the column
     // and the MOVE that follow then used a name the server does not know.

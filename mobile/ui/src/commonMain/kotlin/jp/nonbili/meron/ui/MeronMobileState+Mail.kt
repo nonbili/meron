@@ -1461,11 +1461,26 @@ internal fun MeronMobileState.promptNewFolder(
     placement: NewFolderPlacement,
 ) {
     folderNameInput = ""
+    newFolderError = ""
     pendingNewFolder = NewFolderTarget(account, placement)
 }
 
-// Create a folder on the server and show it where the action asked for it: a
-// new board column, in place of a column, or in the mail view.
+/** Ask for a new folder in [accountId] to move or copy mail into. */
+internal fun MeronMobileState.promptTransferFolder(
+    accountId: String,
+    onCreated: (FolderSummary) -> Unit,
+) {
+    val account = coreAccounts.firstOrNull { it.id == accountId }
+    if (account == null) {
+        status = trs("mobile.status.accountNotFound")
+        return
+    }
+    promptNewFolder(account, NewFolderPlacement.Transfer(onCreated))
+}
+
+// Create a folder on the server and use it where the action asked for it: a
+// new board column, in place of a column, in the mail view, or as the
+// destination of a move or copy.
 internal fun MeronMobileState.createMailFolder(
     target: NewFolderTarget,
     name: String,
@@ -1479,22 +1494,30 @@ internal fun MeronMobileState.createMailFolder(
         status = coreUnavailableMessage
         return
     }
+    // One request a prompt: a second name would race the first to be its answer.
+    if (creatingNewFolder === target) return
+    creatingNewFolder = target
+    newFolderError = ""
     val account = target.account
     scope.launch {
         val folderReadVersion = folderReadGuard.version
         runCatching {
             withContext(ioDispatcher) {
                 val client = MobileMailCommandClient(core)
-                withManagedGoogleAuth(client, account.id) {
-                    client.createFolder(FolderCreateParams(accountId = account.id, name = trimmed))
-                }
-                loadAccountFolders(client, account)
+                val response =
+                    withManagedGoogleAuth(client, account.id) {
+                        requireCoreOk(client.createFolder(FolderCreateParams(accountId = account.id, name = trimmed)))
+                    }
+                val folders = loadAccountFolders(client, account)
+                folders to (parseFolderListResponse(response).folderCreatedAs(trimmed) ?: folders.folderCreatedAs(trimmed))
             }
-        }.onSuccess { folders ->
+        }.also {
+            if (creatingNewFolder === target) creatingNewFolder = null
+        }.onSuccess { (folders, createdFolder) ->
             val reconciled = reconcileFolderUnread(folders, folderReadVersion)
             foldersByAccount = foldersByAccount + (account.id to reconciled)
             if (selectedCoreAccountId == account.id) coreFolders = reconciled
-            val created = folders.folderCreatedAs(trimmed)?.name ?: trimmed
+            val created = createdFolder?.name ?: trimmed
             // A slow server may answer after the user went elsewhere; the folder
             // is made either way, but the view stays where they are.
             when (val placement = target.placement) {
@@ -1515,12 +1538,28 @@ internal fun MeronMobileState.createMailFolder(
                         openCoreMailbox(account.id, created)
                     }
                 }
+
+                // Runs last: it reports its own progress.
+                is NewFolderPlacement.Transfer -> {}
             }
-            if (pendingNewFolder == target) pendingNewFolder = null
-            folderNameInput = ""
+            val stillAsked = pendingNewFolder === target
+            if (stillAsked) {
+                pendingNewFolder = null
+                folderNameInput = ""
+            }
             status = trs("mobile.status.folderCreated")
+            if (stillAsked && target.placement is NewFolderPlacement.Transfer) {
+                // Mail goes only to a folder the server lists: the typed name may
+                // not be what it is addressed by.
+                if (createdFolder == null) {
+                    status = trs("folders.createdMissing")
+                } else {
+                    target.placement.onCreated(createdFolder.copy(accountId = account.id))
+                }
+            }
         }.onFailure {
-            status = trsError("mobile.status.createFolderFailed", it)
+            val message = trsError("mobile.status.createFolderFailed", it)
+            if (pendingNewFolder === target) newFolderError = message else status = message
         }
     }
 }

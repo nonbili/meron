@@ -3,7 +3,6 @@ package jp.nonbili.meron.ui
 import androidx.compose.foundation.layout.size
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.CopyThreadParams
-import jp.nonbili.meron.shared.FolderCreateParams
 import jp.nonbili.meron.shared.FolderSummary
 import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.MoveRssFeedParams
@@ -367,72 +366,6 @@ internal fun MeronMobileState.copyThreadsToFolder(
         }.onFailure {
             if (completed > 0) refreshKanbanColumnsForMailEvent(targetAccountId, target.name, refresh = true)
             showTransferFailure("mail.toast.copyFailed", it, completed, targets.size)
-        }
-    }
-}
-
-internal fun MeronMobileState.createFolderAndMoveThread(
-    thread: ThreadSummary,
-    name: String,
-    onMoved: () -> Unit = {},
-) {
-    val trimmed = name.trim()
-    if (threadIdIsRss(thread.id)) {
-        status = trs("mobile.status.rssMoveBetweenAccounts")
-        return
-    }
-    if (trimmed.isBlank()) {
-        status = trs("folders.nameRequired")
-        return
-    }
-    val account = coreAccounts.firstOrNull { it.id == thread.accountId }
-    if (account == null) {
-        status = trs("mobile.status.accountNotFound")
-        return
-    }
-    if (!coreLoaded) {
-        status = coreUnavailableMessage
-        return
-    }
-    status = trs("mobile.status.creatingFolder")
-    val removal = suppressRemovedThread(thread.id)
-    scope.launch {
-        val folderReadVersion = folderReadGuard.version
-        runCatching {
-            withContext(ioDispatcher) {
-                val client = MobileMailCommandClient(core)
-                withManagedGoogleAuth(client, thread.accountId) {
-                    client.createFolder(FolderCreateParams(accountId = thread.accountId, name = trimmed))
-                }
-                val folders = loadAccountFolders(client, account)
-                val createdFolder = folders.folderCreatedAs(trimmed)
-                val created = createdFolder?.name ?: trimmed
-                if (created.equals(thread.folder, ignoreCase = true)) {
-                    throw IllegalStateException(trs("mobile.status.alreadyInFolder", mapOf("folder" to (createdFolder?.displayName ?: trimmed))))
-                }
-                val response =
-                    withManagedGoogleAuth(client, thread.accountId) {
-                        requireTransferAffected(requireCoreOk(client.move(MoveThreadParams(threadId = thread.id, targetFolderId = created))), "moved")
-                    }
-                folders to response
-            }
-        }.onSuccess { (folders, response) ->
-            removal.complete()
-            releaseMovedThread(response)
-            foldersByAccount = foldersByAccount + (account.id to reconcileFolderUnread(folders, folderReadVersion))
-            val destination = folders.folderCreatedAs(trimmed)?.name ?: trimmed
-            rememberThreadTransfer(RecentThreadTransfer("move", thread.accountId, thread.accountId, destination))
-            removeThreadEverywhere(thread.id)
-            if (selectedCoreThread?.id == thread.id) {
-                selectedCoreThread = null
-                messages = emptyList()
-            }
-            status = trs("mobile.status.folderCreatedAndMoved")
-            onMoved()
-        }.onFailure {
-            removal.rollback()
-            reloadFailedMoveSource(thread)
-            showTransferFailure("mobile.status.createFolderFailed", it)
         }
     }
 }

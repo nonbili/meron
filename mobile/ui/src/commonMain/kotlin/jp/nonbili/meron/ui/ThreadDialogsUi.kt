@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.History
@@ -41,7 +42,7 @@ internal fun MoveThreadDialog(
     accounts: List<AccountSummary> = emptyList(),
     recentTransfers: List<RecentThreadTransferItem> = emptyList(),
     onMove: (FolderSummary) -> Unit,
-    onCreateAndMove: (String) -> Unit,
+    onNewFolder: (accountId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ThreadDestinationDialog(
@@ -52,6 +53,7 @@ internal fun MoveThreadDialog(
         "threads.moveConversation",
         "folders.noOtherAvailable",
         onMove,
+        onNewFolder,
         onDismiss,
     )
 }
@@ -63,6 +65,7 @@ internal fun CopyThreadDialog(
     accounts: List<AccountSummary> = emptyList(),
     recentTransfers: List<RecentThreadTransferItem> = emptyList(),
     onCopy: (FolderSummary) -> Unit,
+    onNewFolder: (accountId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ThreadDestinationDialog(
@@ -73,6 +76,7 @@ internal fun CopyThreadDialog(
         "threads.copyConversation",
         "folders.noCopyTargets",
         onCopy,
+        onNewFolder,
         onDismiss,
     )
 }
@@ -87,7 +91,8 @@ private data class DestinationAccount(
  * Recent targets of this action first, then one row per account (the first
  * thread's own first) that expands to that account's folders. A lone account's
  * folders are listed directly. Nested folders are indented under their parent.
- * A folder can't be picked only when every thread is already in it.
+ * A folder can't be picked only when every thread is already in it. Each
+ * account's folders end with a row that makes a new one there.
  */
 @Composable
 private fun ThreadDestinationDialog(
@@ -98,6 +103,7 @@ private fun ThreadDestinationDialog(
     titleKey: String,
     emptyKey: String,
     onPick: (FolderSummary) -> Unit,
+    onNewFolder: (accountId: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val thread = threads.first()
@@ -152,7 +158,10 @@ private fun ThreadDestinationDialog(
                             modifier = Modifier.padding(vertical = 12.dp),
                         )
                     }
-                    return@LazyColumn
+                    inlineAccount?.let { account ->
+                        item(key = "new:${account.id}") { NewFolderAction { onNewFolder(account.id) } }
+                    }
+                    if (accountGroups.size < 2) return@LazyColumn
                 }
                 // Named, so a recent folder isn't taken for a duplicate of the same
                 // folder in the full list below the divider.
@@ -183,6 +192,7 @@ private fun ThreadDestinationDialog(
                             FolderDestinationAction(row, onPick = onPick)
                         }
                     }
+                    item(key = "new:${inlineAccount.id}") { NewFolderAction { onNewFolder(inlineAccount.id) } }
                     return@LazyColumn
                 }
                 accountGroups.forEach { account ->
@@ -204,6 +214,9 @@ private fun ThreadDestinationDialog(
                             items(accountFolders, key = { "${account.id}\n${it.node.path}" }) { row ->
                                 FolderDestinationAction(row, indent = 16.dp, onPick = onPick)
                             }
+                        }
+                        item(key = "new:${account.id}") {
+                            NewFolderAction(Modifier.padding(start = 16.dp)) { onNewFolder(account.id) }
                         }
                     }
                 }
@@ -238,6 +251,14 @@ private fun FolderDestinationAction(
         Modifier.padding(start = indent + (row.depth * 16).dp),
         enabled = row.pickable,
     ) { folder?.let(onPick) }
+}
+
+@Composable
+private fun NewFolderAction(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    DestinationAction({ DestinationIcon(Icons.Filled.CreateNewFolder) }, tr("folders.newFolderOrLabel"), modifier, onClick = onClick)
 }
 
 @Composable

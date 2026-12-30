@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useValue } from '@legendapp/state/react'
-import { ChevronRight, Copy, FolderInput, History } from 'lucide-react'
+import { ChevronRight, Copy, FolderInput, FolderPlus, History } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$, isLocalAccountId, isMailFolderAccount } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
-import { ensureAccountFolders } from '../../states/mailFolders'
+import { ensureAccountFolders, promptNewFolder } from '../../states/mailFolders'
 import { copyThreadToFolder, moveThreadToFolder } from '../../states/mailMoves'
 import { recentThreadTransfers$, type RecentThreadTransfer } from '../../states/recentThreadTransfers'
 import { AccountAvatar } from '../avatar/AccountAvatar'
@@ -163,7 +163,6 @@ export function ThreadMoveCopyItems({
       .slice(0, RECENT_LIMIT)
 
   const moveTo = (targetAccountId: string, targetFolderId: string) => {
-    close()
     if (onMove) {
       onMove(threadId, targetAccountId, targetFolderId)
       return
@@ -174,15 +173,23 @@ export function ThreadMoveCopyItems({
   }
 
   const copyTo = (targetAccountId: string, targetFolderId: string) => {
-    close()
     void copyThreadToFolder(threadId, targetAccountId, targetFolderId).then(() =>
       onCopied?.(targetAccountId, targetFolderId),
     )
   }
 
   const flyout = (action: RecentThreadTransfer['action'], position: { x: number; y: number }) => {
-    const pick = (targetAccountId: string, folder: Folder) =>
-      action === 'move' ? moveTo(targetAccountId, folder.id) : copyTo(targetAccountId, folder.id)
+    const transfer = action === 'move' ? moveTo : copyTo
+    const pick = (targetAccountId: string, folder: Folder) => {
+      close()
+      transfer(targetAccountId, folder.id)
+    }
+    const pickNew = (targetAccountId: string) => {
+      close()
+      void promptNewFolder(targetAccountId).then((folder) => {
+        if (folder) transfer(targetAccountId, folder.id)
+      })
+    }
     const recents = recentTargets(action)
     return (
       <FloatingContextMenu
@@ -212,6 +219,7 @@ export function ThreadMoveCopyItems({
               excludedFolderIds={excludedFolders(inlineAccount.id)}
               onPick={(folder) => pick(inlineAccount.id, folder)}
             />
+            <NewFolderItem onClick={() => pickNew(inlineAccount.id)} />
           </>
         ) : (
           targetAccounts.map((account) => (
@@ -226,6 +234,7 @@ export function ThreadMoveCopyItems({
                 setOpenAccountId((current) => (open ? account.id : current === account.id ? null : current))
               }
               onPick={(folder) => pick(account.id, folder)}
+              onNewFolder={() => pickNew(account.id)}
             />
           ))
         )}
@@ -298,6 +307,18 @@ export function FolderListStatus({ loading }: { loading: boolean }) {
   )
 }
 
+/** Ends an account's folders in a flyout: makes a folder there and picks it. */
+export function NewFolderItem({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <MenuItem
+      icon={<FolderPlus size={13} className="shrink-0 text-secondary" />}
+      label={t('folders.newFolderOrLabel')}
+      onClick={onClick}
+    />
+  )
+}
+
 /** A row in the folder flyout for one account, opening that account's
  *  folders one level further out. */
 export function AccountFolderItem({
@@ -310,6 +331,7 @@ export function AccountFolderItem({
   setOpen,
   feeds,
   onPick,
+  onNewFolder,
 }: {
   account: Account
   showLocalSubtitle?: boolean
@@ -321,6 +343,8 @@ export function AccountFolderItem({
   open: boolean
   setOpen: (open: boolean) => void
   onPick: (folder: Folder) => void
+  /** Offers a new folder in this account, below its folders. */
+  onNewFolder?: () => void
 }) {
   const { t } = useTranslation()
   const anchorRef = useRef<HTMLDivElement | null>(null)
@@ -351,6 +375,7 @@ export function AccountFolderItem({
         >
           {folders.length === 0 && <FolderListStatus loading={loading} />}
           <FolderMenuTree folders={folders} excludedFolderIds={excludedFolderIds} feeds={feeds} onPick={onPick} />
+          {onNewFolder && <NewFolderItem onClick={onNewFolder} />}
         </FloatingContextMenu>
       )}
     </div>

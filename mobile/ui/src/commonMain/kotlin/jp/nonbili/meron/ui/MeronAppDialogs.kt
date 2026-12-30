@@ -60,11 +60,11 @@ internal fun MeronAppDialogs(
                         selectedMailThreadIds = selectedMailThreadIds - threads.map { it.id }.toSet()
                     }
                 },
-                onCreateAndMove = { name ->
+                onNewFolder = { accountId ->
                     selectedMailMoveThreads = emptyList()
-                    threads.singleOrNull()?.let { thread ->
-                        createFolderAndMoveThread(thread, name) {
-                            selectedMailThreadIds = selectedMailThreadIds - thread.id
+                    promptTransferFolder(accountId) { folder ->
+                        moveThreadsToFolder(threads, folder.name, accountId) {
+                            selectedMailThreadIds = selectedMailThreadIds - threads.map { it.id }.toSet()
                         }
                     }
                 },
@@ -85,6 +85,13 @@ internal fun MeronAppDialogs(
                     selectedMailCopyThreads = emptyList()
                     copyThreadsToFolder(threads, folder)
                     selectedMailThreadIds = emptySet()
+                },
+                onNewFolder = { accountId ->
+                    selectedMailCopyThreads = emptyList()
+                    promptTransferFolder(accountId) { folder ->
+                        copyThreadsToFolder(threads, folder)
+                        selectedMailThreadIds = emptySet()
+                    }
                 },
                 onDismiss = { selectedMailCopyThreads = emptyList() },
             )
@@ -223,7 +230,12 @@ private fun FolderNameDialogs(state: MeronMobileState) {
                         "folders.subfolderHint",
                         mapOf("delimiter" to folderTreeDelimiter(foldersByAccount[target.account.id].orEmpty())),
                     ),
-                onNameChange = { folderNameInput = it },
+                onNameChange = {
+                    folderNameInput = it
+                    newFolderError = ""
+                },
+                error = newFolderError,
+                busy = creatingNewFolder === target,
                 onConfirm = { createMailFolder(target, folderNameInput) },
                 onDismiss = { pendingNewFolder = null },
             )

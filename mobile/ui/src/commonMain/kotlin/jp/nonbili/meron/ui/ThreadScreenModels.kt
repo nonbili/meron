@@ -105,8 +105,10 @@ internal class ThreadTransfers(
     val loadFolders: () -> Unit,
     val loadRecent: suspend () -> Unit,
     val onMove: (FolderSummary) -> Unit,
-    val onCreateFolderAndMove: (String) -> Unit,
     val onCopy: (FolderSummary) -> Unit,
+    /** Ask for a new folder in the given account, then move or copy there. */
+    val onMoveToNewFolder: (accountId: String) -> Unit,
+    val onCopyToNewFolder: (accountId: String) -> Unit,
 )
 
 /** A feed's own actions: naming it, filing it, and moving it. */
@@ -563,16 +565,19 @@ internal fun MeronMobileState.threadTransfers(
                 }
             }
         },
-        onCreateFolderAndMove = { name ->
-            selectedCoreThread?.let { thread ->
-                createFolderAndMoveThread(thread, name) {
-                    popAppBack()
-                }
-            }
-        },
         onCopy = { folder ->
             selectedCoreThread?.let { thread ->
                 copyThreadToFolder(thread, folder)
+            }
+        },
+        onMoveToNewFolder = { accountId ->
+            selectedCoreThread?.let { thread ->
+                promptTransferFolder(accountId) { folder -> moveThreadToFolder(thread, folder.name, accountId, popAppBack) }
+            }
+        },
+        onCopyToNewFolder = { accountId ->
+            selectedCoreThread?.let { thread ->
+                promptTransferFolder(accountId) { folder -> copyThreadToFolder(thread, folder) }
             }
         },
     )
