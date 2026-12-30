@@ -40,7 +40,7 @@
     <ID>LongMethod:MessageReaderUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun MessageReaderScreen</ID>
     <ID>LongMethod:RulesUi.kt:@Composable internal fun MeronMobileState.RulesPage</ID>
     <ID>LongMethod:SettingsRouteUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalEncodingApi::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsRouteContent</ID>
-    <ID>LongMethod:SettingsUi.kt:@Composable internal fun SettingsGeneralPage</ID>
+    <ID>LongMethod:SettingsGeneralUi.kt:@Composable internal fun SettingsGeneralPage</ID>
     <ID>LongMethod:SettingsUi.kt:@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class) @Composable internal fun SettingsScreen</ID>
     <ID>LongMethod:TasksRouteUi.kt:@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun TasksRouteContent</ID>
     <ID>LongMethod:ThreadMediaViewerUi.kt:@OptIn(ExperimentalComposeUiApi::class) @Composable internal fun ThreadImageGallery</ID>
