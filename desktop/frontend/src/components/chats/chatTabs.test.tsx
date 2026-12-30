@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { Chat, ChatAccount, ChatMessage } from '../../generated/protocol'
-import { chats$, confirmLeaveChat, leaveChatAt, openChats, placeIn, timeline$, watchChats } from '../../states/chats'
+import {
+  chats$,
+  confirmLeaveChat,
+  leaveChatAt,
+  openChat,
+  openChats,
+  openNotifiedChat,
+  placeIn,
+  timeline$,
+  watchChats,
+} from '../../states/chats'
 import {
   activateTab,
   chatOnScreen,
@@ -14,6 +24,7 @@ import {
 } from '../../states/chatTabs'
 import { closeMessageTab, openThreadTab, showPickedThread } from '../../states/compose'
 import { compose$, COMPOSE_TABS_KEY, loadPersistedTabs } from '../../states/composeState'
+import { kanban$ } from '../../states/kanban'
 import { settings$ } from '../../states/settings'
 import { settleConfirm, ui$ } from '../../states/ui'
 import type { Message } from '../../types'
@@ -84,6 +95,8 @@ afterEach(async () => {
   closeChat()
   ui$.selectedThread.set('')
   ui$.chatsOpen.set(false)
+  ui$.calendarOpen.set(false)
+  kanban$.activeBoardId.set('')
   await settle()
   stop()
   chats$.assign({ accounts: [], list: null, account: '' })
@@ -112,6 +125,52 @@ it('keeps chats and mail open side by side in the strip', async () => {
   expect(ui$.chatBeside.peek()).toBe(false)
   expect(chats$.selected.peek()).toBe('a1:1')
   expect(names()).toHaveLength(3)
+})
+
+it('opens the chat of a notification beside the board', () => {
+  kanban$.activeBoardId.set('board')
+  ui$.calendarOpen.set(true)
+  expect(openNotifiedChat('meron-chat#a1#1#7')).toBe(true)
+  expect(ui$.calendarOpen.peek()).toBe(false)
+  expect(ui$.chatsOpen.peek()).toBe(false)
+  expect(kanban$.activeBoardId.peek()).toBe('board')
+  expect(chatOnScreen()).toBe('a1:1')
+  expect(chats$.selected.peek()).toBe('a1:1')
+
+  // The chats view, opened from the board, is not left for it.
+  openChats('a1')
+  openNotifiedChat('meron-chat#a1#2#7')
+  expect(ui$.chatsOpen.peek()).toBe(true)
+  expect(chatOnScreen()).toBe('a1:2')
+})
+
+it('opens the chat of a notification at its newest message in the tab it has', async () => {
+  kanban$.activeBoardId.set('board')
+  openChatTab(ada)
+  await settle()
+  await act(() => openChat(ada, 0, { thread: '$root', id: 2 }))
+  expect(timeline$.thread.peek()).toBe('$root')
+  openThreadTab(mail('t1'))
+
+  openNotifiedChat('meron-chat#a1#1#7')
+  await settle()
+  expect(tabOnScreen()).toBe('chat-a1:1')
+  expect(timeline$.thread.peek()).toBe('')
+  expect(ui$.chatsOpen.peek()).toBe(false)
+})
+
+it('opens the chat of a notification in the chats view of a narrow window', () => {
+  const previous = window.matchMedia
+  window.matchMedia = (() => ({ matches: true })) as any
+  try {
+    kanban$.activeBoardId.set('board')
+    openChatTab(ada)
+    openNotifiedChat('meron-chat#a1#1#7')
+    expect(ui$.chatsOpen.peek()).toBe(true)
+    expect(tabOnScreen()).toBe('chat-a1:1')
+  } finally {
+    window.matchMedia = previous
+  }
 })
 
 it('holds a chat or mail in Current, while tabs come and go', async () => {

@@ -102,14 +102,18 @@ export function pickChat(chat: ChatRef) {
   else void openChat(chat)
 }
 
-/** The same from a board or a mail list, which stays where it is. A narrow
- *  window has no room for both. */
-export function openChatBeside(chat: ChatRef) {
+/** Have a place for a chat beside a board or a mail list, which stays where it
+ *  is. A narrow window has no room for both. */
+export function makeRoomBeside(chat: ChatRef) {
   const key = chatKey(chat)
-  if (!tabOf(key)) {
-    if (isNarrowWindow()) openChats(chat.account_id)
-    else takeCurrent(key)
-  }
+  if (tabOf(key)) return
+  if (isNarrowWindow()) openChats(chat.account_id)
+  else takeCurrent(key)
+}
+
+/** The same as `pickChat`, from a board or a mail list. */
+export function openChatBeside(chat: ChatRef) {
+  makeRoomBeside(chat)
   pickChat(chat)
 }
 

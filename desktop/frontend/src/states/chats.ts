@@ -21,9 +21,10 @@ import { chatsIn, isChatSource, type ChatSource } from '../lib/chatSources'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
 import { forgetDrafts, handOverDrafts, isWritten, restoreDraft, saveDrafts } from './chatDrafts'
 import { forgetAttachments, forgetFailedDownloads } from './chatFiles'
-import { closeCurrentChat, dropChats, placeChat, syncOpenChat, chatOnScreen } from './chatTabs'
+import { closeCurrentChat, dropChats, makeRoomBeside, placeChat, syncOpenChat, chatOnScreen } from './chatTabs'
 import { compose$ } from './composeState'
-import { confirmAction, showToast, ui$ } from './ui'
+import { kanban$ } from './kanban'
+import { confirmAction, leaveMainViews, showToast, ui$ } from './ui'
 
 /** Somebody on a chat service. `actor` is as `chat.writeTo` takes it. */
 export type Person = { account_id: string; actor: string; name: string; handle?: string; avatar?: string }
@@ -664,6 +665,16 @@ const CHAT_THREAD = 'meron-chat#'
 export function openNotifiedChat(threadId: string): boolean {
   if (!threadId.startsWith(CHAT_THREAD)) return false
   const [account_id, id] = threadId.slice(CHAT_THREAD.length).split('#')
+  // A board stays, with the chat beside it, as for mail, where there is room
+  // for both.
+  if (kanban$.activeBoardId.peek() && !ui$.chatsOpen.peek() && !isNarrowWindow()) {
+    const chat = { account_id, id: Number(id) }
+    leaveMainViews({ keepCurrent: true })
+    makeRoomBeside(chat)
+    // At its newest message, also in a tab left further back.
+    void openChat(chat)
+    return true
+  }
   // Among all chats it is there too.
   openChats(ui$.chatsOpen.peek() && !chats$.account.peek() ? '' : account_id)
   void openChat({ account_id, id: Number(id) })
