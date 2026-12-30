@@ -196,4 +196,95 @@ describe('MessageBubble long messages', () => {
     settings$.chatFullMessages.set(true)
     expect(bodyBox()?.style.maxHeight ?? '').toBe('')
   })
+
+  describe('double-click on the header', () => {
+    const proto = HTMLElement.prototype
+    const keys = ['offsetHeight', 'scrollHeight', 'clientHeight'] as const
+    let saved: (readonly [string, PropertyDescriptor | undefined])[] = []
+    // Every element as tall as a long mail, a scrolling box capped below it.
+    beforeEach(() => {
+      saved = keys.map((key) => [key, Object.getOwnPropertyDescriptor(proto, key)] as const)
+      Object.defineProperty(proto, 'offsetHeight', { configurable: true, get: () => 5000 })
+      Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 5000 })
+      Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 360 })
+    })
+    afterEach(() => {
+      for (const [key, descriptor] of saved) {
+        if (descriptor) Object.defineProperty(proto, key, descriptor)
+        else delete (proto as unknown as Record<string, unknown>)[key]
+      }
+    })
+
+    function renderBubble(id: string) {
+      const view = render(<MessageBubble message={{ ...sent, id }} galleryOffset={0} />)
+      const header = view.getByText('to Jacob').closest('.justify-between') as HTMLElement
+      const box = () => view.getByText('Body').closest('.relative') as HTMLElement
+      return { view, header, box }
+    }
+
+    it('opens a folded body, and folds it again', () => {
+      const { view, header, box } = renderBubble('dbl-fold')
+      expect(box().style.maxHeight).toBe('360px')
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('')
+      expect(view.getByText('Show less')).toBeTruthy()
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('360px')
+      expect(view.queryByText('Show less')).toBeNull()
+    })
+
+    it('shows a scrolling body whole, and caps it again', () => {
+      settings$.chatScrollLongMessages.set(true)
+      const { header, box } = renderBubble('dbl-scroll')
+      expect(box().style.maxHeight).toBe('360px')
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('')
+      expect(box().classList.contains('overflow-y-auto')).toBe(false)
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('360px')
+      expect(box().classList.contains('overflow-y-auto')).toBe(true)
+    })
+
+    it('folds a full body behind its "more lines" button, which shows it whole again', () => {
+      settings$.chatFullMessages.set(true)
+      const { view, header, box } = renderBubble('dbl-full')
+      expect(box().style.maxHeight).toBe('')
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('360px')
+      fireEvent.click(view.getByText(/more lines/))
+      expect(box().style.maxHeight).toBe('')
+      expect(view.queryByText('Show less')).toBeNull()
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('360px')
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('')
+    })
+
+    // happy-dom lays nothing out: the header's box ends at the top, y = 0.
+    it("counts the bubble's padding beside and above the header as the header", () => {
+      const { header, box } = renderBubble('dbl-padding')
+      const bubble = header.parentElement!
+      fireEvent.doubleClick(bubble, { clientY: -1 })
+      expect(box().style.maxHeight).toBe('')
+      fireEvent.doubleClick(bubble, { clientY: 10 })
+      expect(box().style.maxHeight).toBe('')
+    })
+
+    it('leaves the body alone on a double-click on a header control', () => {
+      const { view, box } = renderBubble('dbl-control')
+      fireEvent.doubleClick(view.getByTitle('Show details'))
+      expect(box().style.maxHeight).toBe('360px')
+    })
+
+    it('keeps a full body whole in the traditional layout after folding it in chat', () => {
+      settings$.chatFullMessages.set(true)
+      const { header } = renderBubble('dbl-row')
+      fireEvent.doubleClick(header)
+      cleanup()
+      const row = render(
+        <MessageRow message={{ ...sent, id: 'dbl-row' }} galleryOffset={0} expanded onToggleExpanded={() => {}} />,
+      )
+      expect(row.queryByText(/more lines/)).toBeNull()
+    })
+  })
 })

@@ -17,6 +17,9 @@ export const MIN_FOLDED_LINES = 3
 const NORMAL_LINE_HEIGHT = 1.6
 
 const unfolded = new Set<string>()
+// Bodies the reader folded where the whole body shows by default: the reader
+// asked for full messages, and double-clicked a header to make room.
+const collapsed = new Set<string>()
 // Bodies whose quote was opened while unfolded: "Show less" closes it again.
 const quoteOpenedWhileUnfolded = new Set<string>()
 
@@ -27,6 +30,15 @@ export function isBodyUnfolded(key: string): boolean {
 export function setBodyUnfolded(key: string, open: boolean) {
   if (open) unfolded.add(key)
   else unfolded.delete(key)
+}
+
+export function isBodyCollapsed(key: string): boolean {
+  return collapsed.has(key)
+}
+
+export function setBodyCollapsed(key: string, fold: boolean) {
+  if (fold) collapsed.add(key)
+  else collapsed.delete(key)
 }
 
 export function markQuoteOpenedWhileUnfolded(key: string) {
@@ -56,6 +68,14 @@ export const BodyFoldContext = createContext<BodyFoldControl>({
   setQuoteCloser: () => {},
   focused: () => {},
 })
+
+/** Where a bubble's body puts its way to open or close itself, for the
+ *  bubble's header to call on a double-click: a body cut short shows whole,
+ *  a whole one goes back to its usual size (folded, or capped to scroll), or
+ *  folds when it shows whole by default. */
+export type BodyToggleSlot = { current: (() => void) | null }
+
+export const BodyToggleContext = createContext<BodyToggleSlot | null>(null)
 
 /** How many lines of a body `contentHeight` tall a fold would hide, or 0 when
  *  the body is short enough to show whole. */
