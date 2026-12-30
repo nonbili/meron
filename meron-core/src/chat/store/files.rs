@@ -42,6 +42,7 @@ fn extension(name: &str, mime: &str) -> String {
             "audio/ogg" => "ogg",
             "audio/mpeg" => "mp3",
             "audio/mp4" => "m4a",
+            "audio/webm" => "webm",
             _ => "bin",
         }
         .to_string()
@@ -359,5 +360,17 @@ impl ChatStore {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extension;
+
+    #[test]
+    fn names_a_voice_message_without_a_name_by_its_type() {
+        assert_eq!(extension("", "audio/webm"), "webm");
+        assert_eq!(extension("", "audio/mp4"), "m4a");
+        assert_eq!(extension("note.ogg", "audio/webm"), "ogg");
     }
 }

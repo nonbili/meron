@@ -1594,6 +1594,8 @@ it('gets pictures by itself, and other files when asked', async () => {
   )
 })
 
+const setAgent = (value: string) => Object.defineProperty(navigator, 'userAgent', { configurable: true, value })
+
 describe('a sent file that gets another address once confirmed', () => {
   const show = async (mime: string) => {
     const sent = (id: string, more: Partial<ChatMessage> = {}) => {
@@ -1642,6 +1644,66 @@ describe('a sent file that gets another address once confirmed', () => {
     const { view, change } = await show('audio/mp4')
     await change('confirmed')
     await waitFor(() => expect(address(view.container.querySelector('audio')!)).toBe('/media/chats/a1/12.confirmed'))
+  })
+
+  describe('that the player cannot load', () => {
+    const fetched = globalThis.fetch
+    const { location } = window
+    let asked: { url: string; signal: AbortSignal }[] = []
+    const servedFrom = (protocol: string) =>
+      Object.defineProperty(window, 'location', { configurable: true, value: { ...location, protocol } })
+
+    beforeEach(() => {
+      asked = []
+      servedFrom('wails:')
+      setAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)')
+      globalThis.fetch = (async (url: string, { signal }: { signal: AbortSignal }) => {
+        asked.push({ url, signal })
+        return new Response('sound', { headers: { 'Content-Type': 'audio/mp4' } })
+      }) as unknown as typeof fetch
+    })
+    afterEach(() => {
+      globalThis.fetch = fetched
+      Object.defineProperty(window, 'location', { configurable: true, value: location })
+      Reflect.deleteProperty(navigator, 'userAgent')
+    })
+
+    it('is read instead, once', async () => {
+      const { view, change } = await show('audio/mp4')
+      const player = view.container.querySelector('audio')!
+      expect(player.getAttribute('preload')).toBe('auto')
+      fireEvent.error(player)
+      await waitFor(() => expect(address(player)).toStartWith('blob:'))
+      const read = address(player)
+      fireEvent.error(player)
+      await act(async () => {})
+      expect(address(player)).toBe(read)
+      expect(asked.map(({ url }) => url)).toEqual(['/media/chats/a1/12.local'])
+
+      await change('confirmed')
+      await waitFor(() => expect(address(player)).toBe('/media/chats/a1/12.confirmed'))
+      fireEvent.error(player)
+      await waitFor(() => expect(address(player)).toStartWith('blob:'))
+      expect(asked.map(({ url }) => url)).toEqual(['/media/chats/a1/12.local', '/media/chats/a1/12.confirmed'])
+    })
+
+    it('is no longer read once the player is gone', async () => {
+      const { view } = await show('audio/mp4')
+      fireEvent.error(view.container.querySelector('audio')!)
+      expect(asked[0].signal.aborted).toBe(false)
+      view.unmount()
+      expect(asked[0].signal.aborted).toBe(true)
+    })
+
+    it('is not read again elsewhere', async () => {
+      servedFrom('http:')
+      const { view } = await show('audio/mp4')
+      const player = view.container.querySelector('audio')!
+      expect(player.getAttribute('preload')).toBe('metadata')
+      fireEvent.error(player)
+      await act(async () => {})
+      expect(asked).toEqual([])
+    })
   })
 
   it('keeps a video playing, too', async () => {
@@ -1831,14 +1893,20 @@ describe('voice messages', () => {
   const fetched = globalThis.fetch
   let refused = false
   let stopped = 0
+  let supported: string[] = []
+  let broken: string[] = []
 
   class Recorder {
-    static isTypeSupported = (type: string) => type === 'audio/mp4;codecs=mp4a.40.2'
+    static isTypeSupported = (type: string) => supported.includes(type)
     state = 'inactive'
-    mimeType = 'audio/mp4; codecs=mp4a.40.2'
+    mimeType: string
+    constructor(_: unknown, { mimeType }: { mimeType: string }) {
+      this.mimeType = mimeType
+    }
     ondataavailable?: (event: { data: Blob }) => void
     onstop?: () => void
     start() {
+      if (broken.includes(this.mimeType)) throw new DOMException('no', 'NotSupportedError')
       this.state = 'recording'
     }
     stop() {
@@ -1853,6 +1921,8 @@ describe('voice messages', () => {
   beforeEach(() => {
     refused = false
     stopped = 0
+    supported = ['audio/mp4;codecs=opus']
+    broken = []
     globals.MediaRecorder = Recorder
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
@@ -1889,6 +1959,35 @@ describe('voice messages', () => {
     expect(stopped).toBe(1)
     await view.findByRole('button', { name: 'Record voice message' })
     expect(attached$.files['a1:1'].peek() ?? []).toEqual([])
+  })
+
+  it('records as something else when what is said to be supported is refused', async () => {
+    supported = ['audio/ogg;codecs=opus', 'audio/webm;codecs=opus']
+    broken = ['audio/ogg;codecs=opus']
+    const view = await record()
+    fireEvent.click(view.getByRole('button', { name: 'Send' }))
+    await waitFor(() => expect(called('chat.send')).toHaveLength(1))
+    expect(called('chat.send')[0]!.files).toMatchObject([{ mime: 'audio/webm', voice: true }])
+  })
+
+  it('does not record as AAC where that comes out empty', async () => {
+    supported = ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/webm;codecs=opus']
+    try {
+      for (const [value, mime] of [
+        [
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15',
+          'audio/webm',
+        ],
+        ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)', 'audio/mp4'],
+      ]) {
+        setAgent(value)
+        const { recordVoice } = await import('../../lib/voiceRecorder')
+        const { file } = await (await recordVoice(() => {})).stop()
+        expect(file.type).toBe(mime)
+      }
+    } finally {
+      Reflect.deleteProperty(navigator, 'userAgent')
+    }
   })
 
   it('keeps one that could not be sent', async () => {

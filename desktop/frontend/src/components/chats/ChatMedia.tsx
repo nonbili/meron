@@ -232,6 +232,10 @@ export function ChatMedia({
   )
 }
 
+/** WebKitGTK stops halfway with the metadata only: it goes on looking busy, and
+ *  has the length of Ogg wrong. In the app, the whole file is on this computer. */
+const soundPreload = () => (window.location.protocol === 'wails:' ? 'auto' : 'metadata')
+
 function Sound({ src, name }: { src: string; name: string }) {
   const player = useRef<HTMLAudioElement>(null)
   const source = useSteadySource(player, src, true)
@@ -240,7 +244,7 @@ function Sound({ src, name }: { src: string; name: string }) {
       ref={player}
       {...source}
       controls
-      preload="metadata"
+      preload={soundPreload()}
       aria-label={name}
       className="my-1 h-10 w-72 max-w-full"
     />
