@@ -6,12 +6,14 @@ import { errorMessage } from '../../lib/errors'
 import { isGoogleMailbox } from '../../lib/googleMailbox'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$, accountsLocked } from '../../states/accounts'
+import { sameDavAccount, useOnlineAccounts } from '../../states/onlineAccounts'
 import { sync$ } from '../../states/sync'
 import { confirmAction, showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { SelectInput, TextInput } from '../field/Field'
 import { Switch } from '../dialog/AccountSettingsRows'
+import { OnlineAccountPicker } from '../dialog/OnlineAccountPicker'
 import { PlainHttpWarning } from '../field/PlainHttpWarning'
 import { Form } from '../field/Form'
 
@@ -25,7 +27,13 @@ type Account = {
   books: { id: string; name: string; enabled: boolean; skipped?: number; count?: number }[]
 }
 
-type Form = { server: string; email: string; discovered: boolean }
+type Form = {
+  server: string
+  email: string
+  discovered: boolean
+  /** The desktop's account these are from, whose password a blank one stands for. */
+  onlineAccountId?: string
+}
 
 const sameLogin = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -59,6 +67,11 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
       !accounts.some((book) => sameLogin(book.username, account.email)),
   )
   const mailbox = mailboxes.find((account) => account.id === (mailboxId || activeMailboxId)) ?? mailboxes[0]
+
+  const onlineAccounts = useOnlineAccounts().filter(
+    ({ contacts }) =>
+      contacts && !accounts.some((account) => sameDavAccount(contacts, account.server, account.username)),
+  )
 
   const contactsRevision = useValue(sync$.contactsRevision)
   const reload = async () => setAccounts((await invoke<{ accounts: Account[] }>('carddav.accounts')).accounts)
@@ -179,6 +192,16 @@ export function AddressBooks({ onChange }: { onChange: () => void }) {
           ))}
         </div>
       )}
+      {!accountsKept && !form && (
+        <OnlineAccountPicker
+          accounts={onlineAccounts}
+          disabled={busy}
+          onPick={({ id, contacts }) =>
+            contacts &&
+            setForm({ server: contacts.server, email: contacts.username, discovered: true, onlineAccountId: id })
+          }
+        />
+      )}
       {!accountsKept && (
         <section>
           <h3 className="mb-2 px-1 text-[0.75rem] font-semibold text-secondary">{t('Add')}</h3>
@@ -259,7 +282,13 @@ function ServerForm({
   disabled: boolean
   t: (key: string) => string
   onCancel: () => void
-  onSubmit: (input: { server_url: string; username: string; password: string; mail_account_id?: string }) => void
+  onSubmit: (input: {
+    server_url: string
+    username: string
+    password: string
+    mail_account_id?: string
+    online_account_id?: string
+  }) => void
 }) {
   const { t: translate } = useTranslation()
   const [server, setServer] = useState(initial.server)
@@ -267,15 +296,20 @@ function ServerForm({
   const [password, setPassword] = useState('')
   const login = username.trim()
   // A mail account on the same login usually opens the address book too, so
-  // its password (which stays in the core) can stand in for a blank one.
+  // its password (which stays in the core) can stand in for a blank one. Not
+  // in a form from the desktop's account: edited, it needs one typed.
   const mailAccount = useValue(accounts$).find(
     (account) =>
       !!login &&
+      !initial.onlineAccountId &&
       account.auth_type === 'password' &&
       !account.needs_reconnect &&
       sameLogin(account.username || account.email, login),
   )
-  const canSubmit = !!server.trim() && !!login && (!!password || !!mailAccount) && !disabled
+  // Only for the server and login it is for: the bridge sends it nowhere else.
+  const onlineAccountId =
+    server.trim() === initial.server && login === initial.email ? initial.onlineAccountId : undefined
+  const canSubmit = !!server.trim() && !!login && (!!password || !!onlineAccountId || !!mailAccount) && !disabled
 
   return (
     <Form
@@ -288,10 +322,11 @@ function ServerForm({
           username: login,
           password,
           mail_account_id: password ? undefined : mailAccount?.id,
+          ...(!password && onlineAccountId ? { online_account_id: onlineAccountId } : {}),
         })
       }}
     >
-      {initial.email && (
+      {initial.email && !initial.onlineAccountId && (
         <p role="status" className="text-xs text-secondary">
           {initial.discovered ? t('Found') : t('NotFound')}
         </p>
@@ -319,15 +354,23 @@ function ServerForm({
       <TextInput
         fieldSize="md"
         type="password"
-        autoFocus={initial.discovered && !mailAccount}
-        placeholder={translate(mailAccount ? 'settings.calendars.passwordFromMail' : 'settings.calendars.password')}
+        autoFocus={initial.discovered && !onlineAccountId && !mailAccount}
+        placeholder={translate(
+          onlineAccountId
+            ? 'accounts.online.password'
+            : mailAccount
+              ? 'settings.calendars.passwordFromMail'
+              : 'settings.calendars.password',
+        )}
         aria-label={translate('settings.calendars.password')}
         value={password}
         onChange={(event) => setPassword(event.target.value)}
         autoComplete="current-password"
       />
       <PlainHttpWarning server={server} mailPassword={!password && !!mailAccount} />
-      <p className="text-[0.6875rem] text-secondary">{translate('settings.calendars.passwordHint')}</p>
+      <p className="text-[0.6875rem] text-secondary">
+        {translate(onlineAccountId ? 'accounts.online.passwordHint' : 'settings.calendars.passwordHint')}
+      </p>
       <div className="flex justify-end gap-2">
         <Button variant="secondary" size="sm" onClick={onCancel}>
           {translate('buttons.cancel')}

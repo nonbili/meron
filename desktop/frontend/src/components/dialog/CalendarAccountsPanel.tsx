@@ -29,6 +29,8 @@ import {
   type CalendarAccount,
 } from '../../states/caldav'
 import { useValue } from '@legendapp/state/react'
+import { sameDavAccount, useOnlineAccounts } from '../../states/onlineAccounts'
+import { OnlineAccountPicker } from './OnlineAccountPicker'
 import { APP_CONSTANTS } from '../../lib/appConstants'
 import { showToast, ui$ } from '../../states/ui'
 import { Button } from '../button/Button'
@@ -44,7 +46,12 @@ import { PlainHttpWarning } from '../field/PlainHttpWarning'
 import { GoogleTasksSwitch, OrphanGoogleTasksAccounts, useGoogleTasks, type GoogleTasks } from './GoogleTasksAccounts'
 import { Form } from '../field/Form'
 
-type CalendarFormValues = { server?: string; email: string }
+type CalendarFormValues = {
+  server?: string
+  email: string
+  /** The desktop's account these are from, whose password a blank one stands for. */
+  onlineAccountId?: string
+}
 
 // Calendars synced from CalDAV servers (Nextcloud, Fastmail, iCloud, …): add
 // an account, choose which of its calendars to show, see how syncing goes.
@@ -82,6 +89,10 @@ export function CalendarAccountsPanel() {
         )
       : undefined
   const busy = discovering || connectingGoogle
+  const onlineAccounts = useOnlineAccounts().filter(
+    ({ calendar }) =>
+      calendar && !accounts.some((account) => sameDavAccount(calendar, account.server_url, account.username)),
+  )
   const googleTasks = useGoogleTasks()
   const tasksEnabled = useValue(settings$.tasksEnabled)
 
@@ -244,6 +255,16 @@ export function CalendarAccountsPanel() {
           </Form>
         </SettingsGroup>
       )}
+      {!adding && !subscribing && googleEmail === null && !locked && (
+        <OnlineAccountPicker
+          accounts={onlineAccounts}
+          disabled={busy}
+          onPick={({ id, calendar }) =>
+            calendar &&
+            setAdding({ initial: { email: calendar.username, server: calendar.server, onlineAccountId: id } })
+          }
+        />
+      )}
       {adding && (
         <SettingsGroup title={t('settings.calendars.add')}>
           {adding.initial && !adding.initial.server && (
@@ -333,18 +354,25 @@ export function CalendarAccountForm({
   const login = username.trim().toLowerCase()
   // A mail account on the same login usually opens the calendars too, so its
   // password (which stays in the core) can stand in for a blank one.
-  const mailAccount = login
-    ? accounts.find(
-        (account) =>
-          account.auth_type === 'password' &&
-          !account.needs_reconnect &&
-          (account.username || account.email).trim().toLowerCase() === login,
-      )
-    : undefined
-  const canSubmit = !!serverUrl && !!login && (!!password || !!mailAccount) && !busy
+  // Not in a form from the desktop's account: edited, it needs one typed.
+  const mailAccount =
+    login && !initial?.onlineAccountId
+      ? accounts.find(
+          (account) =>
+            account.auth_type === 'password' &&
+            !account.needs_reconnect &&
+            (account.username || account.email).trim().toLowerCase() === login,
+        )
+      : undefined
+  // Only for the server and login it is for: the bridge sends it nowhere else.
+  const onlineAccountId =
+    serverUrl === initial?.server && username.trim() === initial.email ? initial.onlineAccountId : undefined
+  // Found by discovery, which only offers https; GNOME's are as the user set.
+  const discovered = !!initial?.server && !initial.onlineAccountId
+  const canSubmit = !!serverUrl && !!login && (!!password || !!onlineAccountId || !!mailAccount) && !busy
 
   const submit = async () => {
-    if (!canSubmit || (initial?.server && !serverUrl.startsWith('https://'))) return
+    if (!canSubmit || (discovered && !serverUrl.startsWith('https://'))) return
     const current = ++attempt.current
     const live = () => attempt.current === current
     setBusy(true)
@@ -355,6 +383,7 @@ export function CalendarAccountForm({
         username: username.trim(),
         password,
         mail_account_id: password ? undefined : mailAccount?.id,
+        ...(!password && onlineAccountId ? { online_account_id: onlineAccountId } : {}),
         display_name: name.trim(),
       })
       if (live()) onDone()
@@ -378,8 +407,8 @@ export function CalendarAccountForm({
         autoFocus={!initial?.server}
         placeholder={t('settings.calendars.serverPlaceholder')}
         aria-label={t('settings.calendars.server')}
-        pattern={initial?.server ? '\\s*https://.+\\s*' : undefined}
-        title={initial?.server ? 'https://…' : undefined}
+        pattern={discovered ? '\\s*https://.+\\s*' : undefined}
+        title={discovered ? 'https://…' : undefined}
         value={server}
         onChange={(event) => setServer(event.target.value)}
         autoCapitalize="off"
@@ -397,15 +426,23 @@ export function CalendarAccountForm({
       <TextInput
         fieldSize="md"
         type="password"
-        autoFocus={!!initial?.server && !mailAccount}
+        autoFocus={!!initial?.server && !onlineAccountId && !mailAccount}
         autoComplete={initial ? 'off' : undefined}
-        placeholder={t(mailAccount ? 'settings.calendars.passwordFromMail' : 'settings.calendars.password')}
+        placeholder={t(
+          onlineAccountId
+            ? 'accounts.online.password'
+            : mailAccount
+              ? 'settings.calendars.passwordFromMail'
+              : 'settings.calendars.password',
+        )}
         aria-label={t('settings.calendars.password')}
         value={password}
         onChange={(event) => setPassword(event.target.value)}
       />
       <PlainHttpWarning server={server} mailPassword={!password && !!mailAccount} />
-      <p className="text-[0.6875rem] text-secondary">{t('settings.calendars.passwordHint')}</p>
+      <p className="text-[0.6875rem] text-secondary">
+        {t(onlineAccountId ? 'accounts.online.passwordHint' : 'settings.calendars.passwordHint')}
+      </p>
       <TextInput
         fieldSize="md"
         placeholder={t('settings.calendars.accountNameOptional')}

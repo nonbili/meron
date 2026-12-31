@@ -36,6 +36,7 @@ export function AccountDialogCustom({
     saveDisabled,
     editing,
     fixedHosts,
+    onlineAccountId,
   } = ctl
   const { inputClass, fieldLabelClass, serverGridClass } = classes
   // Named as on the sign-in buttons.
@@ -65,7 +66,9 @@ export function AccountDialogCustom({
       )}
       <label className="flex flex-col gap-1.5 w-full">
         <span className={`pl-0.5 ${fieldLabelClass ?? 'text-[0.6875rem] font-semibold text-secondary'}`}>
-          {editing ? t('accounts.fields.passwordUnchanged') : t('accounts.fields.password')}
+          {editing
+            ? t('accounts.fields.passwordUnchanged')
+            : t(onlineAccountId ? 'accounts.online.password' : 'accounts.fields.password')}
         </span>
         <span className="relative flex items-center">
           <input
@@ -95,6 +98,9 @@ export function AccountDialogCustom({
           </button>
         </span>
       </label>
+      {onlineAccountId && (
+        <p className="px-1 -mt-2 text-[0.6875rem] text-secondary">{t('accounts.online.passwordHint')}</p>
+      )}
 
       {signInHint && (signInHint === 'gmail' ? gmailConfigured : outlookConfigured) && (
         <div

@@ -8,6 +8,9 @@ import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { FeedSettingsFields } from './FeedSettingsFields'
 import { ui$ } from '../../states/ui'
+import { accounts$ } from '../../states/accounts'
+import { useOnlineAccounts } from '../../states/onlineAccounts'
+import { OnlineAccountPicker } from './OnlineAccountPicker'
 import { Field } from '../field/Field'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -261,10 +264,30 @@ function AccountDialogForm({
       </>
     )
   }
-  if (mode === 'gmail' || mode === 'outlook') {
-    return <AccountDialogOAuth ctl={ctl} isSetup={isSetup} />
-  }
-  return <AccountDialogCustom ctl={ctl} classes={classes} isSetup={isSetup} />
+  return (
+    <>
+      {!ctl.reconnectAccount && <OnlineMailAccounts ctl={ctl} />}
+      {mode === 'gmail' || mode === 'outlook' ? (
+        <AccountDialogOAuth ctl={ctl} isSetup={isSetup} />
+      ) : (
+        <AccountDialogCustom ctl={ctl} classes={classes} isSetup={isSetup} />
+      )}
+    </>
+  )
+}
+
+/** The desktop's mail accounts not in Meron yet. */
+function OnlineMailAccounts({ ctl }: { ctl: AccountDialogController }) {
+  const here = new Set(useValue(accounts$).map((account) => account.email.trim().toLowerCase()))
+  const online = useOnlineAccounts().filter(({ mail }) => mail && !here.has(mail.email.trim().toLowerCase()))
+  return (
+    <OnlineAccountPicker
+      accounts={online}
+      pickedId={ctl.onlineAccountId}
+      disabled={ctl.loading}
+      onPick={ctl.pickOnlineAccount}
+    />
+  )
 }
 
 function AccountDialogError({ error }: { error: string }) {

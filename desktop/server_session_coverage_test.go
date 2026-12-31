@@ -108,6 +108,8 @@ func frontendCommands(t *testing.T) map[string]bool {
 var refusedOnServerPrefixes = []string{
 	// Calendars, address books and Google Tasks are this computer's.
 	"caldav.", "carddav.", "googleTasks.",
+	// So are the accounts its desktop keeps; a server adds its own.
+	"onlineAccounts.",
 	// OpenPGP, device sync, backups: not on a server.
 	"pgp.", "sync.", "backup.",
 	// The message source window reads this computer's store.

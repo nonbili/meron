@@ -766,8 +766,20 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.storageUsage()
 	case "storage.clearCache":
 		return a.storageClearCache()
+	case "onlineAccounts.list":
+		return a.onlineAccountsList(ctx)
 	case "account.addPassword":
+		payload, err := withOnlineAccountPassword(ctx, command, payload)
+		if err != nil {
+			return nil, err
+		}
 		return afterAccountAdded(a.accountAddPassword(payload))
+	case "caldav.add", "carddav.add":
+		payload, err := withOnlineAccountPassword(ctx, command, payload)
+		if err != nil {
+			return nil, err
+		}
+		return a.calendarInvoke(command, payload)
 	case "account.addGmailOAuth", "oauth.gmailComplete":
 		return afterAccountAdded(a.accountAddOAuth("gmail", payload))
 	case "account.addOutlookOAuth", "oauth.outlookComplete":

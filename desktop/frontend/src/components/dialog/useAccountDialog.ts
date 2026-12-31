@@ -15,6 +15,7 @@ import { discoverCalendarServer } from '../../states/caldav'
 import { settings$ } from '../../states/settings'
 import { clearSyncErrorFor } from '../../states/connectivity'
 import { openMailAccount } from '../../states/kanban'
+import type { OnlineAccount } from '../../states/onlineAccounts'
 import { nextRssAccountDisplayName } from '../../states/feeds'
 import { errorMessage, plainError } from '../../lib/errors'
 import { onMeronServer } from '../../lib/gateway'
@@ -118,6 +119,50 @@ export function useAccountDialog() {
   // Google and Microsoft mostly refuse passwords: their sign-in, offered instead.
   const [signInHint, setSignInHint] = useState<DiscoverySignIn | null>(null)
   const [advancedOpen, setAdvancedOpen] = useState(false)
+  // The desktop's account the form was filled in from. Its password stands in
+  // for a blank one only while the form still has its servers and login: the
+  // bridge sends it nowhere else.
+  const [onlineAccount, setOnlineAccount] = useState<OnlineAccount | null>(null)
+  const onlineMail = onlineAccount?.mail
+  const onlineAccountId =
+    mode === 'custom' &&
+    !reconnectAccount &&
+    onlineMail &&
+    form.email === onlineMail.email &&
+    form.username === onlineMail.username &&
+    form.imap_host === onlineMail.imap_host &&
+    Number(form.imap_port) === onlineMail.imap_port &&
+    form.imap_security === onlineMail.imap_security &&
+    form.smtp_host === onlineMail.smtp_host &&
+    Number(form.smtp_port) === onlineMail.smtp_port &&
+    form.smtp_security === onlineMail.smtp_security
+      ? onlineAccount.id
+      : undefined
+  // Another address is another mailbox: its password must not go to the
+  // servers filled in for this one, which discovery would leave as they are.
+  useEffect(() => {
+    if (!onlineMail || form.email === onlineMail.email) return
+    setOnlineAccount(null)
+    setForm((f) => ({
+      ...f,
+      sender_name: f.sender_name === onlineMail.sender_name ? '' : f.sender_name,
+      imap_host: '',
+      imap_host_touched: false,
+      imap_port: '993',
+      imap_port_touched: false,
+      imap_security: 'tls',
+      imap_security_touched: false,
+      smtp_host: '',
+      smtp_host_touched: false,
+      smtp_port: '465',
+      smtp_port_touched: false,
+      smtp_security: 'tls',
+      smtp_security_touched: false,
+      username: '',
+      username_touched: false,
+      password: '',
+    }))
+  }, [onlineMail, form.email])
   const [waitingForGoogle, setWaitingForGoogle] = useState(false)
   const [certPrompt, setCertPrompt] = useState<CertificatePrompt | null>(null)
   // Pins accepted during the save in flight. A bridge can refuse on IMAP and
@@ -251,6 +296,43 @@ export function useAccountDialog() {
     setAdvancedOpen(false)
     setAppPasswordHint(null)
     setSignInHint(null)
+  }
+
+  /** Fill in the form from one of the desktop's accounts, to check and save. */
+  const pickOnlineAccount = (account: OnlineAccount) => {
+    const mail = account.mail
+    if (!mail) return
+    setMode('custom')
+    // A lookup for an address typed before must not answer into this form.
+    discoveryGenerationRef.current++
+    setDiscovering(false)
+    setDiscoverNote('')
+    setFormError('')
+    setCertPrompt(null)
+    setOnlineAccount(account)
+    setForm((f) => ({
+      ...f,
+      email: mail.email,
+      display_name: '',
+      sender_name: mail.sender_name,
+      imap_host: mail.imap_host,
+      imap_host_touched: true,
+      imap_port: String(mail.imap_port),
+      imap_port_touched: true,
+      imap_security: mail.imap_security,
+      imap_security_touched: true,
+      smtp_host: mail.smtp_host,
+      smtp_host_touched: !!mail.smtp_host,
+      smtp_port: String(mail.smtp_port || 465),
+      smtp_port_touched: !!mail.smtp_host,
+      smtp_security: mail.smtp_security || 'tls',
+      smtp_security_touched: !!mail.smtp_host,
+      username: mail.username,
+      username_touched: true,
+      password: '',
+    }))
+    // GNOME can keep an account that only receives: say what is missing.
+    if (!mail.smtp_host) setAdvancedOpen(true)
   }
 
   /** Whether the form a sign-in was begun in is still the one in front, not
@@ -572,6 +654,7 @@ export function useAccountDialog() {
           // password; sending "" would blank it. Only an explicitly typed
           // password replaces what the keychain already holds.
           ...(editing && reconnectId && !form.password ? {} : { password: form.password }),
+          ...(onlineAccountId && !form.password ? { online_account_id: onlineAccountId } : {}),
           tls: form.imap_security === 'tls',
           starttls: form.imap_security === 'starttls',
           smtp_tls: form.smtp_security === 'tls',
@@ -640,7 +723,7 @@ export function useAccountDialog() {
       ? !exchangedTokens
       : mode === 'rss'
         ? !form.display_name
-        : !form.email || (!form.password && !(editing && reconnectIdFor(form.email))))
+        : !form.email || (!form.password && !onlineAccountId && !(editing && reconnectIdFor(form.email))))
 
   return {
     mode,
@@ -670,6 +753,8 @@ export function useAccountDialog() {
     reconnectAccount,
     editing,
     fixedHosts,
+    onlineAccountId,
+    pickOnlineAccount,
   }
 }
 
