@@ -81,7 +81,12 @@ fn sync_due_calendars(engine: &Engine) -> anyhow::Result<Value> {
     // background hosts' logs; the others still sync.
     let mut errors = Vec::new();
     for account in accounts {
-        if account.sync_interval <= 0 || account.last_sync_at + account.sync_interval * 60 > now {
+        let due = if account.is_feed() {
+            account.feed_due(now)
+        } else {
+            account.sync_interval > 0 && account.last_sync_at + account.sync_interval * 60 <= now
+        };
+        if !due {
             continue;
         }
         let report = crate::caldav::service::sync(engine, Some(&account.id), true)?;
@@ -166,7 +171,8 @@ fn announce(method: &str, result: &Value) {
             "caldav.add" | "caldav.addGoogle" | "caldav.setPassword" | "caldav.setSyncInterval" => {
                 &["caldav.changed"]
             }
-            "caldav.createCalendar"
+            "caldav.subscribe"
+            | "caldav.createCalendar"
             | "caldav.updateCalendar"
             | "caldav.deleteCalendar"
             | "caldav.remove" => &["caldav.changed", "calendar.changed", "tasks.changed"],

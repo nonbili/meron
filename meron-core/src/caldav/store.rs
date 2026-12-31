@@ -35,9 +35,30 @@ pub struct DavAccount {
     /// Unix deadline for a Google throttle, shared by all sync entry points.
     pub retry_at: i64,
     pub throttle_count: u32,
+    /// When a subscription was last asked for, whatever came of it.
+    pub tried_at: i64,
 }
 
 impl DavAccount {
+    /// A calendar subscribed to by its address rather than an account on a
+    /// server (see [`super::feed`]).
+    pub fn is_feed(&self) -> bool {
+        super::feed::is_feed(&self.server_url)
+    }
+
+    /// Whether a subscription should be read again unasked: its interval
+    /// counts from the last attempt, since each may be the whole file and a
+    /// broken one stays broken.
+    pub fn feed_due(&self, now: i64) -> bool {
+        // One still to come was written before the clock was set back.
+        let last = [self.last_sync_at, self.tried_at]
+            .into_iter()
+            .filter(|at| *at <= now)
+            .max()
+            .unwrap_or(0);
+        self.sync_interval > 0 && !self.cooling_down(now) && now - last >= self.sync_interval * 60
+    }
+
     /// Discard implausible deadlines after a backward system clock jump.
     pub fn cooling_down(&self, now: i64) -> bool {
         let remaining = self.retry_at.saturating_sub(now);
@@ -121,7 +142,7 @@ pub struct DavObject {
 const ACCOUNT_COLUMNS: &str = "id, server_url, username, display_name, home, last_sync_at,
     last_error, json_extract(json, '$.sync_interval'), json_extract(json, '$.google'),
     json_extract(json, '$.retry_at'), json_extract(json, '$.throttle_count'),
-    json_extract(json, '$.google_calendar_list_disabled')";
+    json_extract(json, '$.google_calendar_list_disabled'), json_extract(json, '$.tried_at')";
 
 fn read_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<DavAccount> {
     Ok(DavAccount {
@@ -139,6 +160,7 @@ fn read_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<DavAccount> {
             .unwrap_or(DEFAULT_SYNC_INTERVAL),
         retry_at: row.get::<_, Option<i64>>(9)?.unwrap_or(0),
         throttle_count: row.get::<_, Option<u32>>(10)?.unwrap_or(0),
+        tried_at: row.get::<_, Option<i64>>(12)?.unwrap_or(0),
     })
 }
 
@@ -165,7 +187,9 @@ pub fn own_addresses(
         "SELECT c.id, c.url, a.username,
                 COALESCE(json_extract(a.json, '$.google'), 0),
                 (SELECT m.id FROM accounts m WHERE lower(trim(m.email)) = lower(trim(a.username)))
-           FROM dav_calendars c JOIN dav_accounts a ON a.id = c.account",
+           FROM dav_calendars c JOIN dav_accounts a ON a.id = c.account
+          -- A subscription has no login, and so is no one's in particular.
+          WHERE trim(a.username) <> ''",
     )?;
     let rows = stmt.query_map([], |row| {
         Ok((
@@ -268,6 +292,25 @@ pub(super) fn record_sync_with_retry(
     Ok(())
 }
 
+/// Note that a subscription is being asked for now.
+pub(super) fn record_attempt(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE dav_accounts SET json = json_set(json, '$.tried_at', ?2) WHERE id = ?1",
+        params![id, now_unix()],
+    )?;
+    Ok(())
+}
+
+/// Have a subscription read again at the next chance.
+pub(crate) fn make_due(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE dav_accounts SET last_sync_at = 0, json = json_remove(json, '$.tried_at')
+         WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// Remove an account and everything synced from it. The server keeps its
 /// copy; only this device forgets.
 pub fn delete_account(conn: &Connection, id: &str) -> Result<()> {
@@ -285,10 +328,16 @@ const CALENDAR_COLUMNS: &str = "id, account, url, name, color, components, ctag,
 
 fn read_calendar(row: &rusqlite::Row<'_>) -> rusqlite::Result<DavCalendar> {
     let components: String = row.get(5)?;
+    let url: String = row.get(2)?;
+    // One device sync brought here says what it is only by its address until
+    // it is first read: events alone, and not to be written.
+    let feed = super::feed::is_feed(&url);
+    let components = if feed { "VEVENT".into() } else { components };
     Ok(DavCalendar {
         id: row.get(0)?,
         account: row.get(1)?,
-        url: row.get(2)?,
+        read_only: feed || row.get::<_, i64>(8)? != 0,
+        url,
         name: row.get(3)?,
         color: row.get(4)?,
         components: components
@@ -298,11 +347,10 @@ fn read_calendar(row: &rusqlite::Row<'_>) -> rusqlite::Result<DavCalendar> {
             .collect(),
         ctag: row.get(6)?,
         sync_token: row.get(7)?,
-        read_only: row.get::<_, i64>(8)? != 0,
         enabled: row.get::<_, i64>(9)? != 0,
         listed_at: row.get(10)?,
         local_color: row.get(11)?,
-        tasks_enabled: row.get(12)?,
+        tasks_enabled: !feed && row.get(12)?,
     })
 }
 
@@ -544,7 +592,7 @@ fn keep_unsent_here(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
-fn forget_events(conn: &Connection, id: &str) -> Result<()> {
+pub(crate) fn forget_events(conn: &Connection, id: &str) -> Result<()> {
     // Moves into this calendar that never got here are called off: the
     // calendars they left keep the event, and list everything again on
     // their next sync to show it once more.

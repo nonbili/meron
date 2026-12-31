@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Rss, Trash2 } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
@@ -13,6 +13,7 @@ import {
   createCalendar,
   deleteCalendar,
   discoverCalendarServer,
+  dropSubscription,
   setSyncInterval,
   updateCalendar,
   type CalendarAccountCalendar,
@@ -23,6 +24,7 @@ import {
   setCalendarEnabled,
   setCalendarTasksEnabled,
   setCalendarPassword,
+  subscribeCalendar,
   syncCalendarAccount,
   type CalendarAccount,
 } from '../../states/caldav'
@@ -50,6 +52,7 @@ export function CalendarAccountsPanel() {
   const { t } = useTranslation()
   const accounts = useValue(caldav$.accounts)
   const [adding, setAdding] = useState<null | { initial?: CalendarFormValues }>(null)
+  const [subscribing, setSubscribing] = useState(false)
   const [newAccountId, setNewAccountId] = useState<string>()
   const [pickingAccountId, setPickingAccountId] = useState<string>()
   const [mailboxId, setMailboxId] = useState('')
@@ -147,7 +150,7 @@ export function CalendarAccountsPanel() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <p className="max-w-lg text-xs text-secondary">{t('settings.calendars.intro')}</p>
-        {!adding && googleEmail === null && !locked && (
+        {!adding && !subscribing && googleEmail === null && !locked && (
           <div className="flex flex-wrap gap-2">
             {/* A Google account needs no mailbox here: sign in to add its
                 calendars, then switch on its tasks in the card. */}
@@ -156,6 +159,9 @@ export function CalendarAccountsPanel() {
                 {t('accounts.oauth.signInWith', { provider: 'Google' })}
               </Button>
             )}
+            <Button size="sm" variant="secondary" leftIcon={Rss} disabled={busy} onClick={() => setSubscribing(true)}>
+              {t('settings.calendars.subscribe')}
+            </Button>
             <Button size="sm" leftIcon={Plus} disabled={busy} onClick={() => setAdding({})}>
               {t('settings.calendars.add')}
             </Button>
@@ -206,7 +212,7 @@ export function CalendarAccountsPanel() {
           </Button>
         </div>
       )}
-      {mailbox && !adding && !locked && (
+      {mailbox && !adding && !subscribing && !locked && (
         <SettingsGroup title={t('settings.calendars.findForMailbox')}>
           <Form
             className="flex flex-wrap items-center gap-2 p-3.5"
@@ -254,7 +260,17 @@ export function CalendarAccountsPanel() {
           />
         </SettingsGroup>
       )}
-      {accounts.length === 0 && !adding && (
+      {subscribing && (
+        <SettingsGroup title={t('settings.calendars.subscribe')}>
+          <SubscribeForm
+            onDone={(id) => {
+              if (id) setNewAccountId(id)
+              setSubscribing(false)
+            }}
+          />
+        </SettingsGroup>
+      )}
+      {accounts.length === 0 && !adding && !subscribing && (
         <p className="rounded-2xl border border-dashed border-border/70 px-4 py-6 text-center text-xs text-secondary">
           {t('settings.calendars.none')}
         </p>
@@ -423,6 +439,107 @@ export function CalendarAccountForm({
   )
 }
 
+/** The address last asked for and not called off since. Outlives the form: an
+ * attempt cancelled in one may be made again in the next. */
+let wantedSubscription = ''
+
+/** An address without what may differ between spellings of the same one. Plain
+ * http is another. */
+const bareAddress = (address: string) =>
+  address
+    .trim()
+    .replace(/^(https|webcals?):\/\//i, '')
+    .replace(/#.*$/, '')
+    .toLowerCase()
+
+/** Subscribe to a calendar by its address: read before it is kept, so a
+ * wrong address is said here. */
+function SubscribeForm({ onDone }: { onDone: (accountId?: string) => void }) {
+  const { t } = useTranslation()
+  const [url, setUrl] = useState('')
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  // Bumped when cancelled: what a slow server still brings is dropped again,
+  // unless the same address has been asked for since.
+  const attempt = useRef(0)
+
+  const submit = async () => {
+    const address = url.trim()
+    if (!address || busy) return
+    const before = caldav$.accounts.peek().map((account) => account.id)
+    wantedSubscription = bareAddress(address)
+    const current = ++attempt.current
+    const live = () => attempt.current === current
+    setBusy(true)
+    setError('')
+    try {
+      const id = await subscribeCalendar(address, name.trim())
+      if (live()) onDone(id)
+      else if (id && wantedSubscription !== bareAddress(address) && !before.includes(id)) await dropSubscription(id)
+    } catch (err) {
+      if (!live()) return
+      // Said to have failed: an earlier attempt must not add it after all.
+      wantedSubscription = ''
+      setError(errorMessage(err, t('settings.calendars.subscribeFailed')))
+    } finally {
+      if (live()) setBusy(false)
+    }
+  }
+
+  return (
+    <Form
+      className="flex flex-col gap-3 p-3.5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+    >
+      <TextInput
+        fieldSize="md"
+        autoFocus
+        placeholder="https://…/calendar.ics"
+        aria-label={t('settings.calendars.subscribeUrl')}
+        value={url}
+        onChange={(event) => setUrl(event.target.value)}
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+      <p className="text-[0.6875rem] text-secondary">{t('settings.calendars.subscribeHint')}</p>
+      <TextInput
+        fieldSize="md"
+        placeholder={t('settings.calendars.accountNameOptional')}
+        aria-label={t('settings.calendars.accountName')}
+        value={name}
+        onChange={(event) => setName(event.target.value)}
+      />
+      {error && (
+        <p role="alert" className="text-xs text-rose-500 select-text">
+          {error}
+        </p>
+      )}
+      <div className="flex justify-end gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          // While connecting, stop and keep the form to fix it; then close.
+          onClick={() => {
+            if (!busy) return onDone()
+            attempt.current++
+            wantedSubscription = ''
+            setBusy(false)
+          }}
+        >
+          {t('buttons.cancel')}
+        </Button>
+        <Button type="submit" size="sm" disabled={!url.trim() || busy}>
+          {t(busy ? 'settings.calendars.connecting' : 'settings.calendars.subscribeAction')}
+        </Button>
+      </div>
+    </Form>
+  )
+}
+
 function AccountCard({
   account,
   newlyAdded,
@@ -444,6 +561,8 @@ function AccountCard({
   const { t } = useTranslation()
   const id = useId()
   const name = account.name
+  // A CalDAV server, whose calendars are made, renamed and deleted from here.
+  const ownServer = !account.google && !account.subscription
   const tasksEnabled = useValue(settings$.tasksEnabled)
   // Google Tasks rides on a Google account's card; while Tasks is off it rests.
   const tasksAccount = account.google && tasksEnabled ? googleTasks.find(account.username) : undefined
@@ -543,12 +662,12 @@ function AccountCard({
           <h3 className="px-2 pb-1 pt-1 text-[0.6875rem] font-semibold text-secondary">{t('calendar.calendars')}</h3>
           {eventCalendars.length ? (
             eventCalendars.map((calendar) => (
-              <CalendarRow key={calendar.id} calendar={calendar} manageCollection={!account.google} />
+              <CalendarRow key={calendar.id} calendar={calendar} manageCollection={ownServer} />
             ))
           ) : (
             <p className="px-2 py-1.5 text-xs text-secondary">{t('settings.calendars.noEventCalendars')}</p>
           )}
-          {!account.google && <NewCalendar accountId={account.id} />}
+          {ownServer && <NewCalendar accountId={account.id} />}
         </div>
         {taskCalendars.length > 0 && (
           <div className="border-t border-border/40 px-1.5 py-1.5">
@@ -569,9 +688,19 @@ function AccountCard({
           <GoogleTasksSwitch tasks={googleTasks} email={account.username} canConnect={googleConfigured} />
         )}
         <div className="divide-rows-border/40 border-t border-border/40">
+          {account.subscription && (
+            <SettingRow
+              title={t('settings.calendars.subscribeUrl')}
+              control={
+                <span className="block max-w-64 truncate text-xs text-secondary select-text" title={account.server_url}>
+                  {account.server_url}
+                </span>
+              }
+            />
+          )}
           <SettingRow
             title={t('settings.calendars.accountName')}
-            hint={t('settings.calendars.accountNameHint')}
+            hint={account.subscription ? undefined : t('settings.calendars.accountNameHint')}
             control={<AccountName accountId={account.id} name={name} />}
           />
           <SettingRow
@@ -625,7 +754,7 @@ function AccountCard({
           <Button variant="secondary" size="sm" leftIcon={RefreshCw} disabled={syncing} onClick={() => void sync()}>
             {t('settings.calendars.syncNow')}
           </Button>
-          {locked ? null : account.google ? (
+          {locked || account.subscription ? null : account.google ? (
             onReconnect && (
               <Button variant="ghost" size="sm" leftIcon={KeyRound} disabled={connectingGoogle} onClick={onReconnect}>
                 {t('accounts.actions.reconnectAccount')}
@@ -644,7 +773,7 @@ function AccountCard({
               className="ms-auto text-rose-600 hover:text-rose-600 dark:text-rose-400"
               onClick={() => void removeCalendarAccount(account)}
             >
-              {t('settings.calendars.remove')}
+              {t(account.subscription ? 'settings.calendars.unsubscribe' : 'settings.calendars.remove')}
             </Button>
           )}
         </div>

@@ -8,9 +8,9 @@
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
 
-use super::Client;
 use super::store::{self, DavAccount, DavCalendar};
 use super::sync::{self, Report};
+use super::{Client, feed};
 use crate::engine::{Engine, default_oauth_client};
 use crate::google_grant::Connected;
 use crate::oauth::{self, GOOGLE_CALENDAR_PROVIDER, GOOGLE_CALENDAR_SCOPE};
@@ -87,6 +87,7 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value> 
                 None => added,
             }
         }
+        "caldav.subscribe" => subscribe(engine, required("url")?, text("name")),
         "caldav.setPassword" => set_password(engine, required("account_id")?, text("password")),
         "caldav.remove" => remove_account(
             engine,
@@ -124,9 +125,10 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value> 
             let mut account = store::account(&conn, id)?
                 .ok_or_else(|| anyhow!("no such CalDAV account: {id}"))?;
             // An empty name goes back to the server's host, as on adding;
-            // a Google account's back to its mailbox's name.
+            // a Google account's back to its mailbox's name, and a
+            // subscription's to its publisher's.
             account.display_name = match text("display_name").trim() {
-                "" if account.google => String::new(),
+                "" if account.google || account.is_feed() => String::new(),
                 "" => super::parse_server_url(&account.server_url)?
                     .host_str()
                     .unwrap_or(&account.username)
@@ -281,6 +283,21 @@ pub fn add_account(engine: &Engine, new: &NewAccount<'_>) -> Result<Value> {
     Ok(json!({ "account_id": id, "accounts": accounts_payload(&*lock(engine)?)? }))
 }
 
+/// Subscribe to a calendar published at an address, which takes no login.
+/// Fails without keeping anything when there is no calendar there.
+fn subscribe(engine: &Engine, url: &str, name: &str) -> Result<Value> {
+    let id = feed::subscribe(&*engine.db, url, name)?;
+    Ok(json!({ "account_id": id, "accounts": accounts_payload(&*lock(engine)?)? }))
+}
+
+/// Changes only a server with a login takes.
+fn refuse_feed(account: &DavAccount) -> Result<()> {
+    if account.is_feed() {
+        bail!("this calendar is a subscription, which is read-only");
+    }
+    Ok(())
+}
+
 /// Connect the signed-in user's calendars, authorized by the account's
 /// Google grant. An existing account keeps its calendar IDs, local settings,
 /// and sync state when reauthorized.
@@ -372,6 +389,7 @@ pub fn set_password(engine: &Engine, account_id: &str, password: &str) -> Result
     if account.google {
         bail!("Reconnect with Google to update this calendar account");
     }
+    refuse_feed(&account)?;
     let client = client(&account.server_url, &account.username, password)?;
     match account.home.as_str() {
         "" => client.discover().map(drop)?,
@@ -420,7 +438,10 @@ pub fn remove_account(engine: &Engine, account_id: &str, discard_unsent: bool) -
     }
     let account = store::account(&conn, account_id)?;
     store::delete_account(&conn, account_id)?;
-    let conn = if engine.host.uses_keychain() {
+    let conn = if account.as_ref().is_some_and(DavAccount::is_feed) {
+        // It never had a secret, so a locked keychain is no obstacle.
+        conn
+    } else if engine.host.uses_keychain() {
         drop(conn);
         crate::secrets::delete(account_id)?;
         let conn = lock(engine)?;
@@ -586,6 +607,7 @@ pub fn create_calendar(
     if account.google {
         bail!("create calendars in Google Calendar");
     }
+    refuse_feed(&account)?;
     let client = account_client(engine, &account)?;
     // No sync of the account in between: one that listed the calendars
     // before this one was made would drop it here when it applied.
@@ -678,7 +700,9 @@ pub fn update_calendar(
             super::todo::ensure_list(&conn, &calendar)?;
         }
     }
-    Ok(json!({ "accounts": accounts_payload(&conn)?, "local": refused }))
+    // A subscription has no server that could have taken the colour.
+    let local = refused && !account.is_feed();
+    Ok(json!({ "accounts": accounts_payload(&conn)?, "local": local }))
 }
 
 /// Delete a calendar on its server, with every event in it, for every
@@ -695,6 +719,7 @@ pub fn delete_calendar(engine: &Engine, calendar_id: &str) -> Result<Value> {
     if account.google {
         bail!("delete calendars in Google Calendar");
     }
+    refuse_feed(&account)?;
     // A sync halfway through would bring the calendar's events back. Waited
     // for before the server is asked, and not for long, so a busy account
     // fails here rather than after the calendar is already gone.
@@ -717,7 +742,8 @@ pub fn delete_calendar(engine: &Engine, calendar_id: &str) -> Result<Value> {
 /// The report counts what every account did and carries the first failure.
 ///
 /// `automatic`: a sync no one asked for (the calendar opening) leaves out
-/// the accounts set to sync only when asked.
+/// the accounts set to sync only when asked, and the subscriptions not due.
+/// One named by its id was found due by a poll already.
 pub fn sync(engine: &Engine, account_id: Option<&str>, automatic: bool) -> Result<Report> {
     let accounts = store::accounts(&*lock(engine)?)?;
     let mut total = Report::default();
@@ -725,6 +751,10 @@ pub fn sync(engine: &Engine, account_id: Option<&str>, automatic: bool) -> Resul
         .iter()
         .filter(|a| account_id.is_none_or(|id| a.id == id))
         .filter(|a| !automatic || a.sync_interval > 0)
+        .filter(|a| {
+            let opening = automatic && account_id.is_none();
+            !opening || !a.is_feed() || a.feed_due(crate::store::now_unix())
+        })
     {
         let report = match SyncGuard::claim(engine, &account.id) {
             None => Report {
@@ -742,6 +772,8 @@ pub fn sync(engine: &Engine, account_id: Option<&str>, automatic: bool) -> Resul
                         error,
                         ..Default::default()
                     }
+                } else if account.is_feed() {
+                    feed::sync_account(&*engine.db, &account)
                 } else {
                     match account_client(engine, &account) {
                         Ok(client) => sync::sync_account(&*engine.db, &client, &account.id),
@@ -782,6 +814,19 @@ pub(crate) fn account_identity(
     account: &DavAccount,
 ) -> AccountIdentity {
     let saved = account.display_name.trim();
+    if account.is_feed() && saved.is_empty() {
+        let published: Option<String> = conn
+            .query_row(
+                "SELECT name FROM dav_calendars WHERE account = ?1 AND name <> '' LIMIT 1",
+                [&account.id],
+                |row| row.get(0),
+            )
+            .ok();
+        return AccountIdentity {
+            name: published.unwrap_or_else(|| feed::host(&account.server_url)),
+            avatar_url: String::new(),
+        };
+    }
     if !account.google {
         let name = if saved.is_empty() {
             account.server_url.as_str()
@@ -812,13 +857,14 @@ pub(crate) fn account_identity(
 }
 
 /// Google's primary calendar is named after the account's address, which
-/// reads better as the account's own name.
+/// reads better as the account's own name. A subscription is its one calendar,
+/// so the name given to it is that calendar's too.
 fn calendar_name(
     account: &DavAccount,
     identity: &AccountIdentity,
     calendar: &DavCalendar,
 ) -> String {
-    if is_primary(account, calendar) {
+    if account.is_feed() || is_primary(account, calendar) {
         identity.name.clone()
     } else {
         calendar.name.clone()
@@ -853,9 +899,15 @@ pub fn accounts_payload(conn: &rusqlite::Connection) -> Result<Value> {
             .collect();
         out.push(json!({
             "id": account.id,
-            "server_url": account.server_url,
+            "server_url": if account.is_feed() {
+                feed::shown_url(&account.server_url)
+            } else {
+                account.server_url.clone()
+            },
             "username": account.username,
             "google": account.google,
+            "subscription": account.is_feed(),
+            "due": account.is_feed() && account.feed_due(crate::store::now_unix()),
             "display_name": account.display_name,
             "name": identity.name,
             "avatar_url": identity.avatar_url,
@@ -898,6 +950,7 @@ pub fn calendars_payload(conn: &rusqlite::Connection) -> Result<Value> {
                 "account_name": account.map(|(_, i)| i.name.as_str()).unwrap_or_default(),
                 "account_avatar_url": account.map(|(_, i)| i.avatar_url.as_str()).unwrap_or_default(),
                 "account_google": account.is_some_and(|(a, _)| a.google),
+                "account_subscription": account.is_some_and(|(a, _)| a.is_feed()),
             })
         })
         .collect();

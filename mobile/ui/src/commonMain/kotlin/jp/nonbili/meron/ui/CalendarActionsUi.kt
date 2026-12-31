@@ -347,7 +347,12 @@ private fun CalendarFilterDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 FilterRow(tr("calendar.onThisDevice"), null, LOCAL_CALENDAR !in hiddenCalendars) { toggle(LOCAL_CALENDAR) }
-                syncedCalendars.groupBy { it.accountId }.values.forEach { group ->
+                val (subscriptions, onAccounts) = syncedCalendars.partition { it.accountSubscription }
+                // Each its own account, whose name would only say the calendar's again.
+                subscriptions.forEach { calendar ->
+                    FilterRow(calendar.name, calendarColor(calendar.color), calendar.id !in hiddenCalendars) { toggle(calendar.id) }
+                }
+                onAccounts.groupBy { it.accountId }.values.forEach { group ->
                     Text(
                         group.first().accountName,
                         style = MaterialTheme.typography.labelMedium,

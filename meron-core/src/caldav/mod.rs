@@ -11,6 +11,7 @@
 //! Nextcloud, Stalwart, Radicale, Fastmail and iCloud all answer one of these.
 
 pub(crate) mod discovery;
+pub mod feed;
 pub mod ics;
 pub mod service;
 pub mod store;

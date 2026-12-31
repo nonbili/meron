@@ -85,6 +85,22 @@ class SyncServicesTest {
         assertEquals(1_700_000_000, account.lastSyncAt)
         assertTrue(account.calendars.single().readOnly)
         assertFalse(account.calendars.single().tasksEnabled)
+        assertFalse(account.subscription)
+    }
+
+    @Test
+    fun parsesASubscription() {
+        val answer = """{"accounts":[{"id":"a2","server_url":"https://cal.example.test/town.ics","subscription":true,"due":true,"name":"Town"}]}"""
+        val account = parseDavAccounts(Json.parseToJsonElement(answer).jsonObject).single()
+        assertTrue(account.subscription && account.due)
+    }
+
+    @Test
+    fun spellingsOfOneAddressAreTheSame() {
+        for (address in listOf("webcal://Cal.example.test/a.ics", " https://cal.example.test/a.ics#x ", "cal.example.test/a.ics")) {
+            assertEquals("cal.example.test/a.ics", bareAddress(address))
+        }
+        assertEquals("http://cal.example.test/a.ics", bareAddress("http://cal.example.test/a.ics"))
     }
 }
 

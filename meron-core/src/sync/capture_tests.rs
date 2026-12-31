@@ -285,7 +285,7 @@ fn bookkeeping_and_oauth_refresh_are_silent() {
         UPDATE subscriptions SET url = url, title = title, etag = 'etag', last_modified = 'date',
             site_url = 'site', feed_title = 'feed title', last_sync_at = 10, last_error = 'error', updated_at = 11;
         UPDATE dav_accounts SET home = '/discovered',
-            json = json_set(json, '$.retry_at', 100, '$.throttle_count', 2, '$.google_calendar_list_disabled', true);
+            json = json_set(json, '$.retry_at', 100, '$.throttle_count', 2, '$.tried_at', 100, '$.google_calendar_list_disabled', true);
         UPDATE dav_calendars SET name = 'Discovered name', color = '#000000', read_only = 1, sort_order = 2;
         UPDATE carddav_books SET name = 'Discovered name', sync_token = 'updated';
         UPDATE openpgp_peer_keys SET last_seen = 10;

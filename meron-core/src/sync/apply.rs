@@ -303,7 +303,21 @@ fn collection(conn: &Connection, record: &Record, ids: &Identities, card: bool) 
         let mut json = json_column(conn, table, "json", &id)?;
         set_fields(&mut json, &p["json"], &["tasks_enabled", "local_color"]);
         p["json"] = json;
+        use crate::caldav::store as dav;
+        let enabled = || -> Result<Option<bool>> {
+            Ok(dav::calendar(conn, &id)?.map(|calendar| calendar.enabled))
+        };
+        let before = enabled()?;
         upsert(conn, table, "id", &id, project::DAV_CALENDAR, &p)?;
+        // Turned off or on elsewhere: a subscription's events go or come here
+        // as they did there. None of them can be waiting to be sent.
+        if crate::caldav::feed::is_feed(&url) {
+            match (before, enabled()?) {
+                (_, Some(false)) => dav::forget_events(conn, &id)?,
+                (Some(false), Some(true)) => dav::make_due(conn, account)?,
+                _ => {}
+            }
+        }
     }
     Ok(())
 }

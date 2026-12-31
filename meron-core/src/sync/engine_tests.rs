@@ -181,6 +181,50 @@ fn joins_into_legacy_mail_feed_and_dav_identities() -> Result<()> {
 }
 
 #[test]
+fn a_subscription_turned_off_elsewhere_takes_its_events_along() -> Result<()> {
+    let mut a = Device::new("desktop", Platform::Desktop)?;
+    let mut b = Device::new("phone", Platform::Mobile)?;
+    a.db().execute_batch(
+        "INSERT INTO dav_accounts(id,server_url) VALUES('town','webcals://cal.example.test/town.ics');
+         INSERT INTO dav_calendars(id,account,url) VALUES('fairs','town','webcals://cal.example.test/town.ics');",
+    )?;
+    let mut log = MemoryStore::default();
+    a.sync(&mut log, 1)?;
+    b.sync(&mut log, 2)?;
+    b.db().execute(
+        "INSERT INTO events(id,title,start_at,end_at,calendar) SELECT 'fair','Fair',100,200,id FROM dav_calendars",
+        [],
+    )?;
+    let events = "SELECT CAST(count(*) AS TEXT) FROM events";
+    b.sync(&mut log, 3)?;
+    assert_eq!(b.value(events), "1");
+    crate::caldav::store::set_enabled(&a.db(), "fairs", false)?;
+    a.sync(&mut log, 4)?;
+    b.sync(&mut log, 5)?;
+    assert_eq!(
+        b.value("SELECT CAST(enabled AS TEXT) FROM dav_calendars"),
+        "0"
+    );
+    assert_eq!(b.value(events), "0");
+    b.assert_no_echo();
+
+    // Back on: read again at once, however recent the last look at it.
+    let due = |device: &Device| -> Result<bool> {
+        let account = crate::caldav::store::accounts(&device.db())?.remove(0);
+        Ok(account.feed_due(store::now_unix()))
+    };
+    let id = b.value("SELECT id FROM dav_accounts");
+    crate::caldav::store::record_sync(&b.db(), &id, "")?;
+    assert!(!due(&b)?);
+    crate::caldav::store::set_enabled(&a.db(), "fairs", true)?;
+    a.sync(&mut log, 6)?;
+    b.sync(&mut log, 7)?;
+    assert!(due(&b)?);
+    b.assert_no_echo();
+    Ok(())
+}
+
+#[test]
 fn rules_merge_by_id_and_forwarding_follows_the_elected_device() -> Result<()> {
     let mut a = Device::new("desktop", Platform::Desktop)?;
     let mut b = Device::new("phone", Platform::Mobile)?;

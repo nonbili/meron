@@ -134,6 +134,101 @@ describe('finding calendars for existing mail accounts', () => {
     expect(calls.some(({ method }) => method === 'caldav.connectGoogle')).toBe(false)
   })
 
+  const holidays: CalendarAccount = {
+    id: 'holidays',
+    server_url: 'https://cal.example.test/holidays.ics',
+    username: '',
+    google: false,
+    subscription: true,
+    display_name: '',
+    name: 'Town holidays',
+    last_sync_at: 1,
+    last_error: '',
+    sync_interval: 60,
+    calendars: [
+      {
+        id: 'days',
+        name: 'Town holidays',
+        color: '#12ab34',
+        read_only: true,
+        enabled: true,
+        events: true,
+        tasks: false,
+      },
+    ],
+  }
+
+  it('subscribes to a calendar by its address and shows its card', async () => {
+    const invoke = (window as any).go.main.App.Invoke
+    let refuse = true
+    ;(window as any).go.main.App.Invoke = async (method: string, payload: unknown) => {
+      if (method !== 'caldav.subscribe') return invoke(method, payload)
+      calls.push({ method, payload })
+      if (refuse) throw new Error('There is no calendar at this address (404)')
+      calendarAccounts = [holidays]
+      return { account_id: holidays.id, accounts: calendarAccounts }
+    }
+    render(<CalendarAccountsPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Subscribe to calendar' }))
+    const address = screen.getByRole('textbox', { name: 'Calendar address' })
+    fireEvent.change(address, { target: { value: ' webcal://cal.example.test/holidays.ics ' } })
+    const subscribe = () => act(async () => fireEvent.click(screen.getByRole('button', { name: 'Subscribe' })))
+    await subscribe()
+    expect(screen.getByRole('alert').textContent).toContain('no calendar at this address')
+    refuse = false
+    await subscribe()
+    expect(calls.filter(({ method }) => method === 'caldav.subscribe').at(-1)?.payload).toEqual({
+      url: 'webcal://cal.example.test/holidays.ics',
+      name: '',
+    })
+    // Opened, with what a subscription has and nothing only a server takes.
+    expect(screen.getByText(holidays.server_url)).toBeTruthy()
+    expect(screen.getByText('Read-only')).toBeTruthy()
+    for (const name of ['New calendar', 'Edit calendar', 'Update password', 'Remove account']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Unsubscribe' })))
+    await act(async () => settleConfirm(true))
+    expect(calls.filter(({ method }) => method === 'caldav.remove').at(-1)?.payload).toEqual({
+      account_id: holidays.id,
+    })
+  })
+
+  it('drops a subscription that arrives after it was cancelled', async () => {
+    const invoke = (window as any).go.main.App.Invoke
+    const answers: ((value: unknown) => void)[] = []
+    ;(window as any).go.main.App.Invoke = (method: string, payload: unknown) =>
+      method === 'caldav.subscribe' ? new Promise((resolve) => answers.push(resolve)) : invoke(method, payload)
+    render(<CalendarAccountsPanel />)
+    fireEvent.click(screen.getByRole('button', { name: 'Subscribe to calendar' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Calendar address' }), {
+      target: { value: holidays.server_url },
+    })
+    const press = (name: string) => act(async () => fireEvent.click(screen.getByRole('button', { name })))
+    const removals = () => calls.filter(({ method }) => method === 'caldav.remove')
+    const arrive = (index: number) => act(async () => answers[index]({ account_id: holidays.id, accounts: [holidays] }))
+    const type = () =>
+      fireEvent.change(screen.getByRole('textbox', { name: 'Calendar address' }), {
+        target: { value: holidays.server_url.replace('https:', 'webcal:') },
+      })
+    // Asked for again, from a new form and spelt another way: the first answer is the wanted calendar.
+    await press('Subscribe')
+    await press('Cancel')
+    await press('Cancel')
+    await press('Subscribe to calendar')
+    type()
+    await press('Subscribe')
+    await arrive(0)
+    expect(removals()).toEqual([])
+    caldav$.accounts.set([])
+    await press('Cancel')
+    await press('Subscribe')
+    await press('Cancel')
+    await press('Cancel')
+    await arrive(2)
+    expect(removals().map(({ payload }) => payload)).toEqual([{ account_id: holidays.id }])
+  })
+
   function withGoogleTasks(account: Record<string, unknown>) {
     const invoke = (window as any).go.main.App.Invoke
     ;(window as any).go.main.App.Invoke = async (method: string, payload: unknown) =>

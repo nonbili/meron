@@ -52,6 +52,7 @@ var accountChangingCommands = map[string]bool{
 	"oauth.completeRedirect":  true,
 	"caldav.discoverServer":   true,
 	"caldav.add":              true,
+	"caldav.subscribe":        true,
 	"caldav.addGoogle":        true,
 	"caldav.connectGoogle":    true,
 	"caldav.setPassword":      true,

@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow, bail, ensure};
 use calcard::icalendar::{
     ICalendar, ICalendarComponentType as Kind, ICalendarEntry, ICalendarParameterName,
     ICalendarParameterValue, ICalendarProperty as Prop, ICalendarStatus, ICalendarValue,
+    timezone::TzResolver,
 };
 use rusqlite::Connection;
 use serde::Serialize;
@@ -20,6 +21,9 @@ use super::{parse_ical, text_of};
 
 pub const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 
+/// A published calendar once each event is an object with its own time zones.
+const MAX_PUBLISHED_BYTES: usize = 64 * 1024 * 1024;
+
 #[derive(Debug, Default, Serialize)]
 pub struct ImportSummary {
     pub imported: usize,
@@ -27,8 +31,9 @@ pub struct ImportSummary {
     pub skipped: usize,
 }
 
-pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<ImportSummary> {
-    ensure!(input.len() <= MAX_FILE_BYTES, "Calendar file exceeds 8 MiB");
+/// A whole iCalendar file. One cut short, or that is something else (a sign-in
+/// page), is refused.
+fn parse_file(input: &str) -> Result<ICalendar> {
     let input = input.trim_start_matches('\u{feff}').trim();
     ensure!(
         input
@@ -41,7 +46,372 @@ pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<Impor
                 .is_some_and(|line| line.trim().eq_ignore_ascii_case("END:VCALENDAR")),
         "Expected an iCalendar file"
     );
-    let calendar = parse_ical(input).ok_or_else(|| anyhow!("Invalid iCalendar file"))?;
+    parse_ical(input).ok_or_else(|| anyhow!("Invalid iCalendar file"))
+}
+
+/// The calendar's time zone definitions, by TZID.
+fn zones_of(calendar: &ICalendar) -> HashMap<String, u32> {
+    calendar.components[0]
+        .component_ids
+        .iter()
+        .map(|&id| (&calendar.components[id as usize], id))
+        .filter(|(component, _)| component.component_type == Kind::VTimezone)
+        .map(|(component, id)| (text_of(component, Prop::Tzid), id))
+        .collect()
+}
+
+/// These components as a calendar object of their own, with the time zones
+/// they name. `None` when a zone cannot be told.
+fn object_of(
+    calendar: &ICalendar,
+    ids: &[u32],
+    zones: &HashMap<String, u32>,
+    resolver: &TzResolver<&str>,
+) -> Option<String> {
+    let mut object = empty_calendar();
+    for &id in ids {
+        append_component(&mut object, calendar, id);
+    }
+    let used_zones = object
+        .components
+        .iter()
+        .flat_map(|component| component.entries.iter().filter_map(|entry| entry.tz_id()))
+        .collect::<std::collections::BTreeSet<_>>();
+    if used_zones.iter().any(|id| resolver.resolve(id).is_none()) {
+        return None;
+    }
+    let zone_ids: Vec<_> = used_zones
+        .iter()
+        .filter_map(|id| zones.get(*id).copied())
+        .collect();
+    for id in zone_ids {
+        append_component(&mut object, calendar, id);
+    }
+    Some(object.to_string())
+}
+
+/// A calendar published at an address, taken apart.
+#[derive(Debug, Default)]
+pub(crate) struct Published {
+    /// What it calls itself (`X-WR-CALNAME` or `NAME`), or empty.
+    pub name: String,
+    /// The colour it asks for, as written, or empty.
+    pub color: String,
+    /// Each event or series as an object of its own, under a key that stays
+    /// the same from one reading to the next.
+    pub objects: BTreeMap<String, String>,
+}
+
+/// Take a published calendar apart. More forgiving than [`import`]: UIDs used
+/// twice and changed dates without their series are common in what sites
+/// publish, and each such event is kept on its own. So are several calendars
+/// in one file, and time zones no one can tell.
+pub(crate) fn published(input: &str) -> Result<Published> {
+    let mut calendar = parse_file(input)?;
+    settle_zones(&mut calendar);
+    let mut parser = calcard::Parser::new(input.trim_start_matches('\u{feff}'));
+    let _first = parser.entry();
+    loop {
+        match parser.entry() {
+            calcard::Entry::ICalendar(mut next) => {
+                settle_zones(&mut next);
+                for &id in &next.components[0].component_ids {
+                    append_component(&mut calendar, &next, id);
+                }
+            }
+            calcard::Entry::Eof => break,
+            _ => {}
+        }
+    }
+    drop_inline_files(&mut calendar);
+    let root = &calendar.components[0];
+    let property = |names: &[&str]| {
+        names
+            .iter()
+            .find_map(|name| {
+                root.entries
+                    .iter()
+                    .find(|entry| entry.name.as_str().eq_ignore_ascii_case(name))
+                    .and_then(|entry| entry.values.first()?.as_text())
+                    .map(|text| text.trim().to_string())
+                    .filter(|text| !text.is_empty())
+            })
+            .unwrap_or_default()
+    };
+    let mut out = Published {
+        name: property(&["X-WR-CALNAME", "NAME"]),
+        color: property(&["X-APPLE-CALENDAR-COLOR", "COLOR"]),
+        ..Default::default()
+    };
+    let zones = zones_of(&calendar);
+    let resolver = calendar.build_tz_resolver();
+    let mut groups = BTreeMap::<String, Vec<u32>>::new();
+    for &id in &root.component_ids {
+        let component = &calendar.components[id as usize];
+        if component.component_type == Kind::VEvent {
+            groups
+                .entry(text_of(component, Prop::Uid))
+                .or_default()
+                .push(id);
+        }
+    }
+    let mut bytes = 0;
+    for (uid, ids) in groups {
+        // The same event given twice, as when calendars are joined, is one.
+        let mut seen = HashSet::new();
+        let several = ids.len() > 1;
+        let (overrides, masters): (Vec<u32>, Vec<u32>) = ids
+            .into_iter()
+            .filter(|&id| {
+                !several
+                    || object_of(&calendar, &[id], &zones, &resolver)
+                        .is_none_or(|object| seen.insert(fingerprint(&object)))
+            })
+            .partition(|&id| calendar.components[id as usize].is_recurrence_override());
+        // Changed dates belong to a series; without one each stands alone, as
+        // do several events claiming the UID.
+        let series = if uid.is_empty() {
+            None
+        } else if masters.len() == 1 {
+            Some(0)
+        } else {
+            masters.iter().rposition(|&id| {
+                calendar.components[id as usize]
+                    .property(&Prop::Rrule)
+                    .is_some()
+            })
+        };
+        let mut parts: Vec<Vec<u32>> = masters.into_iter().map(|id| vec![id]).collect();
+        match series {
+            Some(series) => parts[series].extend(overrides),
+            None => parts.extend(overrides.into_iter().map(|id| vec![id])),
+        }
+        // The earliest event of a UID goes by it alone, so another added
+        // later leaves it as it was.
+        let own = |part: &[u32]| {
+            let first = &calendar.components[part[0] as usize];
+            let start = first
+                .property(&Prop::Dtstart)
+                .and_then(|entry| entry.values.first()?.as_partial_date_time())
+                .cloned();
+            (first.is_recurrence_override(), start)
+        };
+        parts.sort_by_cached_key(|part| own(part));
+        for (at, part) in parts.into_iter().enumerate() {
+            let first = &calendar.components[part[0] as usize];
+            if first.status() == Some(&ICalendarStatus::Cancelled) {
+                continue;
+            }
+            let Some(object) = object_of(&calendar, &part, &zones, &resolver) else {
+                continue;
+            };
+            bytes += object.len();
+            ensure!(
+                bytes <= MAX_PUBLISHED_BYTES,
+                "The calendar is too large to subscribe to"
+            );
+            let mut key = uid.clone();
+            if at > 0 || uid.is_empty() || first.is_recurrence_override() {
+                key = format!("{uid}#{}", occasion(&object));
+                let same = (2..).map(|n| format!("{key}#{n}"));
+                key = std::iter::once(key.clone())
+                    .chain(same)
+                    .find(|key| !out.objects.contains_key(key))
+                    .unwrap_or(key);
+            }
+            out.objects.insert(key, object);
+        }
+    }
+    Ok(out)
+}
+
+/// What tells an event from others when its UID does not: when it is and what
+/// it is called. Its other details can change without it becoming another.
+fn occasion(object: &str) -> String {
+    let told: Vec<&str> = object
+        .lines()
+        .skip_while(|line| *line != "BEGIN:VEVENT")
+        .take_while(|line| *line != "END:VEVENT")
+        .filter(|line| {
+            ["DTSTART", "RECURRENCE-ID", "SUMMARY"]
+                .iter()
+                .any(|name| line.starts_with(name))
+        })
+        .collect();
+    fingerprint(&told.join("\n"))
+}
+
+/// Leave out files carried inside events, which are not shown and can make an
+/// event too large to read. Links to files stay.
+fn drop_inline_files(calendar: &mut ICalendar) {
+    for component in &mut calendar.components {
+        component.entries.retain(|entry| {
+            entry.name != Prop::Attach
+                || !entry.values.iter().any(|value| match value {
+                    ICalendarValue::Binary(_) => true,
+                    ICalendarValue::Uri(uri) => {
+                        !matches!(uri, calcard::icalendar::Uri::Location(_))
+                    }
+                    _ => false,
+                })
+        });
+    }
+}
+
+/// Give times in a zone whose name says nothing a zone that can be told: the
+/// one its definition describes, else the calendar's own (`X-WR-TIMEZONE`),
+/// else this device's, which is better than not showing them.
+fn settle_zones(calendar: &mut ICalendar) {
+    let resolver = calendar.build_tz_resolver();
+    let own = calendar.components[0]
+        .entries
+        .iter()
+        .find(|entry| entry.name.as_str().eq_ignore_ascii_case("X-WR-TIMEZONE"))
+        .and_then(|entry| entry.values.first()?.as_text())
+        .map(|name| name.trim().to_string())
+        .filter(|name| resolver.resolve(name).is_some());
+    let defined = zones_of(calendar);
+    let settled: HashMap<String, Option<String>> = calendar
+        .components
+        .iter()
+        .flat_map(|component| component.entries.iter().filter_map(|entry| entry.tz_id()))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .filter(|name| resolver.resolve(name).is_none())
+        .map(|name| {
+            let zone = defined
+                .get(name)
+                .and_then(|&zone| described_zone(calendar, zone))
+                .or_else(|| own.clone());
+            (name.to_string(), zone)
+        })
+        .collect();
+    drop(resolver);
+    for entry in calendar
+        .components
+        .iter_mut()
+        .flat_map(|component| &mut component.entries)
+    {
+        let Some(zone) = entry.tz_id().and_then(|name| settled.get(name)) else {
+            continue;
+        };
+        entry
+            .params
+            .retain(|param| param.name != ICalendarParameterName::Tzid || zone.is_some());
+        for param in &mut entry.params {
+            if let Some(zone) = zone
+                && param.name == ICalendarParameterName::Tzid
+            {
+                param.value = ICalendarParameterValue::Text(zone.clone());
+            }
+        }
+    }
+}
+
+/// A known zone keeping the time a VTIMEZONE's latest rules describe: the same
+/// offsets, with daylight saving over the same months.
+fn described_zone(calendar: &ICalendar, zone: u32) -> Option<String> {
+    use chrono::{Datelike as _, Offset as _, TimeZone as _};
+    let year = chrono::Utc::now().year();
+    // The latest rule of a kind: its offset in seconds, the month it starts in
+    // and whether it still comes round each year.
+    let latest = |kind: Kind| {
+        calendar.components[zone as usize]
+            .component_ids
+            .iter()
+            .map(|&id| &calendar.components[id as usize])
+            .filter(|rule| rule.component_type == kind)
+            .filter_map(|rule| {
+                let time = |prop| rule.property(&prop)?.values.first()?.as_partial_date_time();
+                let onset = time(Prop::Dtstart)?;
+                let to = time(Prop::Tzoffsetto)?;
+                let offset =
+                    i32::from(to.tz_hour?) * 3600 + i32::from(to.tz_minute.unwrap_or(0)) * 60;
+                let offset = if to.tz_minus { -offset } else { offset };
+                let since = onset.year?;
+                let recurs =
+                    rule.property(&Prop::Rrule)
+                        .and_then(|entry| match entry.values.first()? {
+                            ICalendarValue::RecurrenceRule(recurs) => Some(recurs),
+                            _ => None,
+                        });
+                // Exchange dates every rule 1 January 1601 and gives the month
+                // here only.
+                let month = recurs
+                    .and_then(|recurs| recurs.bymonth.first())
+                    .map_or(onset.month?, |month| month.month());
+                // Without a rule the onsets are listed one by one, year by year.
+                let last = match recurs {
+                    Some(recurs) => recurs
+                        .until
+                        .as_ref()
+                        .map_or(Some(year), |until| until.year.map(i32::from))?,
+                    None => {
+                        let listed = rule
+                            .properties(&Prop::Rdate)
+                            .flat_map(|entry| &entry.values)
+                            .filter_map(|value| value.as_partial_date_time()?.year);
+                        i32::from(listed.max().unwrap_or(since).max(since)) + 1
+                    }
+                };
+                Some((since, u32::from(month), offset, last >= year))
+            })
+            .max()
+            .map(|(_, month, offset, current)| (month, offset, current))
+    };
+    let standard = latest(Kind::Standard).or_else(|| latest(Kind::Daylight))?;
+    let daylight = latest(Kind::Daylight).filter(|daylight| daylight.2 && daylight.1 != standard.1);
+    // Offsets on the first of each month, before any change made in it.
+    let expected = |month: u32| match daylight {
+        Some((from, offset, _)) => {
+            let saving = if from < standard.0 {
+                from < month && month <= standard.0
+            } else {
+                month > from || month <= standard.0
+            };
+            if saving { offset } else { standard.1 }
+        }
+        None => standard.1,
+    };
+    let keeps = |tz: &chrono_tz::Tz| {
+        (1..=12).all(|month| {
+            chrono::NaiveDate::from_ymd_opt(year, month, 1)
+                .and_then(|day| day.and_hms_opt(0, 0, 0))
+                .and_then(|time| tz.from_local_datetime(&time).earliest())
+                .is_some_and(|time| time.offset().fix().local_minus_utc() == expected(month))
+        })
+    };
+    // A fixed offset is best said as one: places on it now may not always
+    // have been.
+    let fixed = || {
+        chrono_tz::TZ_VARIANTS
+            .iter()
+            .filter(|tz| daylight.is_none() && tz.name().starts_with("Etc/"))
+    };
+    fixed()
+        .chain(chrono_tz::TZ_VARIANTS.iter())
+        .find(|tz| keeps(tz))
+        .map(|tz| tz.name().to_string())
+}
+
+/// A calendar object's content without when it was written out, which many
+/// publishers set to the time of the request.
+pub(crate) fn fingerprint(object: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for line in object.lines().filter(|line| !line.starts_with("DTSTAMP")) {
+        hash.update(line.as_bytes());
+        hash.update(b"\n");
+    }
+    hash.finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<ImportSummary> {
+    ensure!(input.len() <= MAX_FILE_BYTES, "Calendar file exceeds 8 MiB");
+    let calendar = parse_file(input)?;
 
     let tx = conn.transaction_with_behavior(if preview {
         rusqlite::TransactionBehavior::Deferred
@@ -55,7 +425,7 @@ pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<Impor
         .collect();
     let mut summary = ImportSummary::default();
     let mut groups = BTreeMap::<String, Vec<u32>>::new();
-    let mut zones = HashMap::new();
+    let zones = zones_of(&calendar);
     for &id in &calendar.components[0].component_ids {
         let component = &calendar.components[id as usize];
         match component.component_type {
@@ -67,9 +437,7 @@ pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<Impor
                     groups.entry(uid).or_default().push(id);
                 }
             }
-            Kind::VTimezone => {
-                zones.insert(text_of(component, Prop::Tzid), id);
-            }
+            Kind::VTimezone => {}
             _ => summary.skipped += 1,
         }
     }
@@ -95,27 +463,9 @@ pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<Impor
             continue;
         }
 
-        let mut object = empty_calendar();
-        for id in ids {
-            append_component(&mut object, &calendar, id);
-        }
-        let used_zones = object
-            .components
-            .iter()
-            .flat_map(|component| component.entries.iter().filter_map(|entry| entry.tz_id()))
-            .collect::<std::collections::BTreeSet<_>>();
-        let zone_ids: Vec<_> = used_zones
-            .iter()
-            .filter_map(|id| zones.get(*id).copied())
-            .collect();
-        if used_zones.iter().any(|id| resolver.resolve(id).is_none()) {
-            summary.skipped += 1;
-            continue;
-        }
-        for id in zone_ids {
-            append_component(&mut object, &calendar, id);
-        }
-        let Some(mut event) = ics::event_from_ics(&object.to_string()) else {
+        let Some(mut event) = object_of(&calendar, &ids, &zones, &resolver)
+            .and_then(|object| ics::event_from_ics(&object))
+        else {
             summary.skipped += 1;
             continue;
         };

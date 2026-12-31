@@ -63,8 +63,10 @@ export function CalendarList() {
   const { t } = useTranslation()
   const calendars = useValue(calendar$.calendars)
   const hidden = useValue(calendar$.hiddenCalendars)
+  const subscriptions = calendars.filter((calendar) => calendar.account_subscription)
   const accounts = new Map<string, { name: string; avatar?: string; google: boolean; calendars: SyncedCalendar[] }>()
   for (const calendar of calendars) {
+    if (calendar.account_subscription) continue
     const account = accounts.get(calendar.account_id) ?? {
       name: calendar.account_name,
       avatar: calendar.account_avatar_url,
@@ -82,6 +84,17 @@ export function CalendarList() {
         shown={!hidden.includes(LOCAL_CALENDAR)}
         onToggle={() => toggleCalendarShown(LOCAL_CALENDAR)}
       />
+      {/* Each its own account, whose name would only say the calendar's again. */}
+      {subscriptions.map((calendar) => (
+        <CalendarRow
+          key={calendar.id}
+          name={calendar.name}
+          color={calendar.color}
+          calendarId={calendar.id}
+          shown={!hidden.includes(calendar.id)}
+          onToggle={() => toggleCalendarShown(calendar.id)}
+        />
+      ))}
       {[...accounts.entries()].map(([id, account]) => (
         <div key={id} className="flex flex-col gap-0.5">
           <span className="mt-1.5 flex min-w-0 items-center gap-1.5 px-2 text-[0.6875rem] font-semibold text-secondary">

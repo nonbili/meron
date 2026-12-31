@@ -33,6 +33,8 @@ export type SyncedCalendar = {
   account_name: string
   account_avatar_url?: string
   account_google?: boolean
+  /** Subscribed to by its address: a calendar with no account around it. */
+  account_subscription?: boolean
 }
 
 /** One occurrence in a calendar range, as `calendar.events` shapes it (see

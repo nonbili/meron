@@ -3851,6 +3851,8 @@ dependencies = [
  "calcard",
  "charset",
  "chrono",
+ "chrono-tz",
+ "cssparser 0.37.0",
  "dbus-secret-service",
  "ego-tree",
  "feed-rs",

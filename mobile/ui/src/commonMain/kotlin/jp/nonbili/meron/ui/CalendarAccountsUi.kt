@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +95,9 @@ private sealed interface CalendarDialog {
         val username: String = "",
         val discovered: Boolean? = null,
     ) : CalendarDialog
+
+    /** Subscribe to a calendar by its address. */
+    data object Subscribe : CalendarDialog
 
     data object GoogleEmail : CalendarDialog
 
@@ -389,6 +393,13 @@ internal fun CalendarsTasksPage(
                     onClick = { if (!busy) dialog = CalendarDialog.AddCalDav() },
                 )
             }
+            item {
+                SettingsRow(
+                    icon = Icons.Filled.RssFeed,
+                    title = tr("settings.calendars.subscribe"),
+                    onClick = { if (!busy) dialog = CalendarDialog.Subscribe },
+                )
+            }
             if (calendarAccounts.isEmpty()) {
                 plain { SettingsEmptyLabel(tr("settings.calendars.none")) }
             }
@@ -422,11 +433,13 @@ internal fun CalendarsTasksPage(
                             }
                         },
                         onRemove = {
+                            val remove = trs(if (account.subscription) "settings.calendars.unsubscribe" else "settings.calendars.remove")
+                            val question = if (account.subscription) "settings.calendars.unsubscribeConfirm" else "settings.calendars.removeConfirm"
                             confirm =
                                 Confirm(
-                                    title = trs("settings.calendars.remove"),
-                                    message = trs("settings.calendars.removeConfirm", mapOf("name" to account.name)),
-                                    confirmLabel = trs("settings.calendars.remove"),
+                                    title = remove,
+                                    message = trs(question, mapOf("name" to account.name)),
+                                    confirmLabel = remove,
                                 ) { dropping("caldav.remove", buildJsonObject { put("account_id", account.id) }) }
                         },
                         onAct = ::act,
@@ -456,6 +469,17 @@ internal fun CalendarsTasksPage(
                 CalDavAccountDialog(
                     state = state,
                     initial = open,
+                    onDismiss = { dialog = null },
+                    onAdded = { id ->
+                        dialog = null
+                        newCalendarAccountId = id
+                    },
+                )
+            }
+
+            CalendarDialog.Subscribe -> {
+                SubscribeDialog(
+                    state = state,
                     onDismiss = { dialog = null },
                     onAdded = { id ->
                         dialog = null
@@ -517,18 +541,21 @@ internal fun CalendarsTasksPage(
                 TextValueDialog(
                     title = tr("settings.calendars.accountName"),
                     label = tr("settings.calendars.accountName"),
-                    hint = tr("settings.calendars.accountNameHint"),
+                    hint = if (open.account.subscription) "" else tr("settings.calendars.accountNameHint"),
                     initial = open.account.name,
                     allowBlank = true,
                     onDismiss = { dialog = null },
                     onSave = { name ->
-                        coreCall(
-                            "caldav.renameAccount",
-                            buildJsonObject {
-                                put("account_id", open.account.id)
-                                put("display_name", name.trim())
-                            },
-                        )
+                        // Left as it was, it goes on following where it came from.
+                        if (name.trim() != open.account.name) {
+                            coreCall(
+                                "caldav.renameAccount",
+                                buildJsonObject {
+                                    put("account_id", open.account.id)
+                                    put("display_name", name.trim())
+                                },
+                            )
+                        }
                         dialog = null
                         afterCalendarChange()
                     },
@@ -677,6 +704,8 @@ private fun CalendarAccountCard(
     LaunchedEffect(account.lastError, tasksError, newlyAdded) {
         if (account.lastError.isNotBlank() || tasksError.isNotBlank() || newlyAdded) expanded = true
     }
+    // A CalDAV server, whose calendars are made, renamed and deleted from here.
+    val ownServer = !account.google && !account.subscription
     var syncing by remember { mutableStateOf(false) }
     var intervalMenu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -758,7 +787,7 @@ private fun CalendarAccountCard(
                     modifier = Modifier.weight(1f),
                 )
                 if (calendar.readOnly) ReadOnlyChip()
-                if (!account.google) {
+                if (ownServer) {
                     IconButton(onClick = { onDialog(CalendarDialog.EditCalendar(calendar)) }) {
                         Icon(Icons.Filled.Edit, contentDescription = tr("settings.calendars.edit"), tint = colors.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
@@ -766,7 +795,7 @@ private fun CalendarAccountCard(
                 Switch(checked = calendar.enabled, onCheckedChange = { onToggleCalendar(calendar, it) }, colors = settingsSwitchColors())
             }
         }
-        if (!account.google) {
+        if (ownServer) {
             TextButton(onClick = { onDialog(CalendarDialog.NewCalendar(account)) }, modifier = Modifier.padding(start = 8.dp)) {
                 Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
@@ -785,6 +814,12 @@ private fun CalendarAccountCard(
             GoogleTasksSwitch(state, account.username, tasksAccount, busy, onConfirm, onAct)
         }
         HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.5f))
+        if (account.subscription) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(tr("settings.calendars.subscribeUrl"))
+                Text(account.serverUrl, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
         CardValueRow(tr("settings.calendars.accountName"), account.name) { onDialog(CalendarDialog.Rename(account)) }
         Box {
             CardValueRow(
@@ -847,10 +882,12 @@ private fun CalendarAccountCard(
                         Text(tr("accounts.actions.reconnectAccount"))
                     }
                 }
-            } else {
+            } else if (ownServer) {
                 TextButton(onClick = { onDialog(CalendarDialog.Password(account)) }) { Text(tr("settings.calendars.updatePassword")) }
             }
-            TextButton(onClick = onRemove) { Text(tr("settings.calendars.remove"), color = colors.error) }
+            TextButton(onClick = onRemove) {
+                Text(tr(if (account.subscription) "settings.calendars.unsubscribe" else "settings.calendars.remove"), color = colors.error)
+            }
         }
     }
 }
@@ -1177,6 +1214,118 @@ private fun CalDavAccountDialog(
             TextButton(onClick = {
                 if (busy) {
                     attempt++
+                    busy = false
+                } else {
+                    onDismiss()
+                }
+            }) { Text(tr("buttons.cancel")) }
+        },
+    )
+}
+
+/** The address last asked for and not called off since. Outlives the dialog:
+ *  an attempt cancelled in one may be made again in the next. */
+private var wantedSubscription = ""
+
+/** An address without what may differ between spellings of the same one. Plain
+ *  http is another. */
+internal fun bareAddress(address: String): String =
+    address
+        .trim()
+        .replace(Regex("^(https|webcals?)://", RegexOption.IGNORE_CASE), "")
+        .substringBefore('#')
+        .lowercase()
+
+/** Subscribe to a calendar by its address: read before it is kept, so a wrong
+ *  address is said here. */
+@Composable
+private fun SubscribeDialog(
+    state: MeronMobileState,
+    onDismiss: () -> Unit,
+    onAdded: (String) -> Unit,
+) = with(state) {
+    var url by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    // Bumped when cancelled: what a slow server still brings is dropped again,
+    // unless the same address has been asked for since.
+    var attempt by remember { mutableStateOf(0) }
+    MeronAlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(tr("settings.calendars.subscribe")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text(tr("settings.calendars.subscribeUrl")) },
+                    placeholder = { Text("https://…/calendar.ics") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
+                )
+                Text(tr("settings.calendars.subscribeHint"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(tr("settings.calendars.accountNameOptional")) },
+                    singleLine = true,
+                )
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = url.isNotBlank() && !busy,
+                onClick = {
+                    val current = ++attempt
+                    busy = true
+                    error = ""
+                    val address = url.trim()
+                    wantedSubscription = bareAddress(address)
+                    val before = calendarAccounts.map { it.id }.toSet()
+                    // Not in the dialog's scope: closing it must not leave a
+                    // cancelled subscription behind.
+                    scope.launch {
+                        runCatching {
+                            coreCall(
+                                "caldav.subscribe",
+                                buildJsonObject {
+                                    put("url", address)
+                                    put("name", name.trim())
+                                },
+                            )
+                        }.onSuccess { answer ->
+                            val id = answer.text("account_id")
+                            if (current != attempt) {
+                                if (wantedSubscription != bareAddress(address) && id !in before) {
+                                    runCatching { coreCall("caldav.remove", buildJsonObject { put("account_id", id) }) }
+                                }
+                                afterCalendarChange()
+                                return@onSuccess
+                            }
+                            busy = false
+                            calendarAccounts = parseDavAccounts(answer)
+                            onAdded(id)
+                            afterCalendarChange()
+                        }.onFailure {
+                            if (it is CancellationException) throw it
+                            if (current != attempt) return@onFailure
+                            busy = false
+                            // Said to have failed: an earlier attempt must not add it after all.
+                            wantedSubscription = ""
+                            error = it.message ?: trs("settings.calendars.subscribeFailed")
+                        }
+                    }
+                },
+            ) { Text(tr(if (busy) "settings.calendars.connecting" else "settings.calendars.subscribeAction")) }
+        },
+        dismissButton = {
+            // While connecting, stop and keep the form to fix it; then close.
+            TextButton(onClick = {
+                if (busy) {
+                    attempt++
+                    wantedSubscription = ""
                     busy = false
                 } else {
                     onDismiss()

@@ -27,8 +27,11 @@ export type CalendarAccount = {
   server_url: string
   username: string
   google: boolean
+  /** A calendar subscribed to by its address (`server_url`): no login, one
+   * read-only calendar, called by the account's name. */
+  subscription?: boolean
   /** The name the user gave; empty for a Google account that goes by its
-   * mailbox's. */
+   * mailbox's, or a subscription that goes by its publisher's. */
   display_name: string
   /** What the account is called everywhere. */
   name: string
@@ -91,6 +94,20 @@ export async function addCalendarAccount(input: {
   refreshCalendars()
 }
 
+/** Subscribe to a calendar published at an address (.ics or webcal). Throws
+ * with the reason when there is none there. Returns its account's id. */
+export async function subscribeCalendar(url: string, name: string) {
+  const res = await invoke<{ account_id: string; accounts?: CalendarAccount[] }>('caldav.subscribe', { url, name })
+  setAccounts(res)
+  refreshCalendars()
+  return res?.account_id
+}
+
+/** Drop a subscription that arrived after it was called off. */
+export async function dropSubscription(accountId: string) {
+  await dropping('caldav.remove', { account_id: accountId })
+}
+
 export async function connectGoogleCalendar({ accountId, email }: { accountId?: string; email: string }) {
   const res = await invoke<{ account_id: string; accounts?: CalendarAccount[] }>('caldav.connectGoogle', {
     account_id: accountId,
@@ -140,10 +157,13 @@ async function dropping(method: string, params: Record<string, unknown>): Promis
 }
 
 export async function removeCalendarAccount(account: CalendarAccount) {
+  const remove = t(account.subscription ? 'settings.calendars.unsubscribe' : 'settings.calendars.remove')
   const confirmed = await confirmAction({
-    title: t('settings.calendars.remove'),
-    message: t('settings.calendars.removeConfirm', { name: account.name }),
-    confirmLabel: t('settings.calendars.remove'),
+    title: remove,
+    message: t(account.subscription ? 'settings.calendars.unsubscribeConfirm' : 'settings.calendars.removeConfirm', {
+      name: account.name,
+    }),
+    confirmLabel: remove,
     tone: 'danger',
   })
   if (!confirmed) return

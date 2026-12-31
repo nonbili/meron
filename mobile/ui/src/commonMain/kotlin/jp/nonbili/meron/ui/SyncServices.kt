@@ -52,6 +52,11 @@ internal data class DavAccount(
     val serverUrl: String,
     val username: String,
     val google: Boolean,
+    /** A calendar subscribed to by its address ([serverUrl]): no login, one
+     *  read-only calendar, called by the account's name. */
+    val subscription: Boolean,
+    /** Whether a subscription should be read again now, as the core has it. */
+    val due: Boolean = false,
     /** What the account is called everywhere. */
     val name: String,
     /** Its mailbox's picture, for a Google account. */
@@ -74,6 +79,8 @@ internal data class SyncedCalendar(
     val writable: Boolean,
     val accountId: String,
     val accountName: String,
+    /** Subscribed to by its address: a calendar with no account around it. */
+    val accountSubscription: Boolean = false,
 )
 
 internal data class GoogleTasksAccount(
@@ -156,6 +163,8 @@ internal fun parseDavAccounts(result: JsonObject): List<DavAccount> =
             serverUrl = account.text("server_url"),
             username = account.text("username"),
             google = account.flag("google"),
+            subscription = account.flag("subscription"),
+            due = account.flag("due"),
             name = account.text("name").ifBlank { account.text("display_name") },
             avatarUrl = account.text("avatar_url"),
             lastSyncAt = account.long("last_sync_at"),
@@ -187,6 +196,7 @@ internal fun parseSyncedCalendars(result: JsonObject): List<SyncedCalendar> =
             writable = it.flag("writable"),
             accountId = it.text("account_id"),
             accountName = it.text("account_name"),
+            accountSubscription = it.flag("account_subscription"),
         )
     }
 
@@ -635,7 +645,8 @@ internal suspend fun MeronMobileState.pollSyncServices(
         if (account.syncInterval <= 0) continue
         val key = "caldav:${account.id}"
         val last = lastRun[key]
-        if (last != null && nowMillis - last < account.syncInterval * 60_000L) continue
+        val waiting = if (account.subscription) !account.due else last != null && nowMillis - last < account.syncInterval * 60_000L
+        if (waiting) continue
         lastRun[key] = nowMillis
         runCatching {
             coreCall(

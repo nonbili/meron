@@ -45,7 +45,11 @@ pub(crate) async fn dispatch(
             spawn_sync(engine.clone(), out.clone(), account);
             emit(out, "caldav.changed", json!({})).await;
         }
-        "caldav.createCalendar" | "caldav.updateCalendar" | "caldav.deleteCalendar" => {
+        // A subscription's events came with it.
+        "caldav.subscribe"
+        | "caldav.createCalendar"
+        | "caldav.updateCalendar"
+        | "caldav.deleteCalendar" => {
             emit(out, "caldav.changed", json!({})).await;
             emit(out, "calendar.changed", json!({ "method": req.method })).await;
             emit(out, "tasks.changed", json!({ "method": req.method })).await;
@@ -156,10 +160,15 @@ pub(crate) async fn poll(engine: Arc<Engine>, out: Writer) {
                 continue;
             }
             let interval = Duration::from_secs(account.sync_interval as u64 * 60);
-            let due = last_run.get(&account.id).is_none_or(|(at, timestamp)| {
-                at.elapsed() >= interval
-                    || (*timestamp < account.retry_at && account.retry_at <= now)
-            });
+            let due = if account.is_feed() {
+                // Its own record of attempts also covers those made elsewhere.
+                account.feed_due(now)
+            } else {
+                last_run.get(&account.id).is_none_or(|(at, timestamp)| {
+                    at.elapsed() >= interval
+                        || (*timestamp < account.retry_at && account.retry_at <= now)
+                })
+            };
             if due {
                 last_run.insert(account.id.clone(), (std::time::Instant::now(), now));
                 spawn_sync(engine.clone(), out.clone(), Some(account.id));
