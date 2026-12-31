@@ -999,7 +999,7 @@
   "kanban.actions.dragToReorderColumn": "ลากเพื่อเรียงลำดับคอลัมน์ใหม่",
   "kanban.actions.editSearch": "แก้ไขการค้นหา",
   "kanban.actions.expand": "ขยาย",
-  "kanban.actions.hideColumn": "ซ่อนคอลัมน์",
+  "kanban.actions.hideColumn": "นำคอลัมน์ออก",
   "kanban.actions.markAllColumnsRead": "ทำเครื่องหมายทุกคอลัมน์ว่าอ่านแล้ว",
   "kanban.actions.minimize": "ย่อ",
   "kanban.actions.minimizeColumn": "ย่อคอลัมน์",

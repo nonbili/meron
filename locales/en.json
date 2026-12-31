@@ -999,7 +999,7 @@
   "kanban.actions.dragToReorderColumn": "Drag to reorder column",
   "kanban.actions.editSearch": "Edit search",
   "kanban.actions.expand": "Expand",
-  "kanban.actions.hideColumn": "Hide column",
+  "kanban.actions.hideColumn": "Remove column",
   "kanban.actions.markAllColumnsRead": "Mark all columns as read",
   "kanban.actions.minimize": "Minimize",
   "kanban.actions.minimizeColumn": "Minimize column",

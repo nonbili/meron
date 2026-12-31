@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "Sleep om kolom te verplaatsen",
   "kanban.actions.editSearch": "Zoekopdracht bewerken",
   "kanban.actions.expand": "Uitvouwen",
-  "kanban.actions.hideColumn": "Kolom verbergen",
+  "kanban.actions.hideColumn": "Kolom verwijderen",
   "kanban.actions.markAllColumnsRead": "Alle kolommen als gelezen markeren",
   "kanban.actions.minimize": "Minimaliseren",
   "kanban.actions.minimizeColumn": "Kolom minimaliseren",

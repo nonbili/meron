@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "اسحب لإعادة ترتيب العمود",
   "kanban.actions.editSearch": "تعديل البحث",
   "kanban.actions.expand": "توسيع",
-  "kanban.actions.hideColumn": "إخفاء العمود",
+  "kanban.actions.hideColumn": "إزالة العمود",
   "kanban.actions.markAllColumnsRead": "وضع علامة مقروء على جميع الأعمدة",
   "kanban.actions.minimize": "تصغير",
   "kanban.actions.minimizeColumn": "تصغير العمود",

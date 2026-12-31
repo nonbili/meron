@@ -14,7 +14,6 @@ import {
   Check,
   CheckCheck,
   Download,
-  EyeOff,
   FolderPen,
   FolderPlus,
   FolderX,
@@ -22,6 +21,7 @@ import {
   Search,
   Settings2,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import type { FilterMode } from '../../states/ui'
@@ -276,7 +276,7 @@ export function ThreadActionsMenuItems({
           {onRemove && (
             <MenuItem
               className="flex-nowrap"
-              icon={<EyeOff size={13} className="text-secondary shrink-0" />}
+              icon={<X size={13} className="text-secondary shrink-0" />}
               label={<span className="whitespace-nowrap shrink-0">{t('kanban.actions.hideColumn')}</span>}
               onClick={() => {
                 onRemove()

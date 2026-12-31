@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "Trascina per riordinare la colonna",
   "kanban.actions.editSearch": "Modifica ricerca",
   "kanban.actions.expand": "Espandi",
-  "kanban.actions.hideColumn": "Nascondi colonna",
+  "kanban.actions.hideColumn": "Rimuovi colonna",
   "kanban.actions.markAllColumnsRead": "Segna tutte le colonne come lette",
   "kanban.actions.minimize": "Riduci a icona",
   "kanban.actions.minimizeColumn": "Riduci a icona la colonna",

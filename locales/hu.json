@@ -999,7 +999,7 @@
   "kanban.actions.dragToReorderColumn": "Húzza az oszlop átrendezéséhez",
   "kanban.actions.editSearch": "Keresés szerkesztése",
   "kanban.actions.expand": "Kibontás",
-  "kanban.actions.hideColumn": "Oszlop elrejtése",
+  "kanban.actions.hideColumn": "Oszlop eltávolítása",
   "kanban.actions.markAllColumnsRead": "Összes oszlop megjelölése olvasottként",
   "kanban.actions.minimize": "Kis méret",
   "kanban.actions.minimizeColumn": "Oszlop összecsukása",

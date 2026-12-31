@@ -19,10 +19,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Person
@@ -390,7 +390,7 @@ private fun ChatColumnHeader(
                 }
                 DropdownMenuItem(
                     text = { Text(tr("kanban.actions.hideColumn")) },
-                    leadingIcon = { Icon(Icons.Filled.VisibilityOff, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Filled.Close, contentDescription = null) },
                     onClick = {
                         menuOpen = false
                         onRemove()

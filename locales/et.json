@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "Lohista veeru ümberjärjestamiseks",
   "kanban.actions.editSearch": "Muuda otsingut",
   "kanban.actions.expand": "Laienda",
-  "kanban.actions.hideColumn": "Peida veerg",
+  "kanban.actions.hideColumn": "Eemalda veerg",
   "kanban.actions.markAllColumnsRead": "Märgi kõik veerud loetuks",
   "kanban.actions.minimize": "Minimeeri",
   "kanban.actions.minimizeColumn": "Minimeeri veerg",

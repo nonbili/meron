@@ -92,7 +92,7 @@ it('narrows with the board search, and goes when hidden', () => {
   act(() => kanban$.searchQuery.set('gra'))
   expect(whole.getByText('Grace')).toBeTruthy()
   expect(whole.queryByText('Hike')).toBeNull()
-  fireEvent.click(whole.getByRole('button', { name: 'Hide column' }))
+  fireEvent.click(whole.getByRole('button', { name: 'Remove column' }))
   expect(getKanbanColumns('b')).toEqual([space])
 })
 

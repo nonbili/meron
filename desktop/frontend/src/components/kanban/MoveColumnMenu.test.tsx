@@ -48,6 +48,6 @@ it('moves the column to the board picked from the flyout, and closes the menu', 
 it('has nowhere to move a column of the only board', () => {
   settings$.kanbanBoards.set([{ id: 'b1', name: 'Mail', columns: [inbox] }])
   const view = openMenu()
-  expect(view.getByText('Hide column')).toBeTruthy()
+  expect(view.getByText('Remove column')).toBeTruthy()
   expect(view.queryByText('Move to...')).toBeNull()
 })

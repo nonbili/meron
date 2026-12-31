@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "Tarik untuk menyusun ulang kolom",
   "kanban.actions.editSearch": "Edit pencarian",
   "kanban.actions.expand": "Perluas",
-  "kanban.actions.hideColumn": "Sembunyikan kolom",
+  "kanban.actions.hideColumn": "Hapus kolom",
   "kanban.actions.markAllColumnsRead": "Tandai semua kolom sebagai sudah dibaca",
   "kanban.actions.minimize": "Minimalkan",
   "kanban.actions.minimizeColumn": "Minimalkan kolom",

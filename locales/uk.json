@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "Перетягніть для зміни порядку колонок",
   "kanban.actions.editSearch": "Редагувати умови пошуку",
   "kanban.actions.expand": "Розгорнути",
-  "kanban.actions.hideColumn": "Сховати колонку",
+  "kanban.actions.hideColumn": "Прибрати колонку",
   "kanban.actions.markAllColumnsRead": "Позначити всі колонки як прочитані",
   "kanban.actions.minimize": "Згорнути",
   "kanban.actions.minimizeColumn": "Згорнути колонку",

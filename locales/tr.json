@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "Sütunu yeniden sıralamak için sürükleyin",
   "kanban.actions.editSearch": "Aramayı düzenle",
   "kanban.actions.expand": "Genişlet",
-  "kanban.actions.hideColumn": "Sütunu gizle",
+  "kanban.actions.hideColumn": "Sütunu kaldır",
   "kanban.actions.markAllColumnsRead": "Tüm sütunları okundu olarak işaretle",
   "kanban.actions.minimize": "Küçült",
   "kanban.actions.minimizeColumn": "Sütunu simge durumuna küçült",

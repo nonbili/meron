@@ -802,7 +802,7 @@
   "kanban.actions.dragToReorderColumn": "Перетащите, чтобы изменить порядок столбцов",
   "kanban.actions.editSearch": "Изменить поисковый запрос",
   "kanban.actions.expand": "Развернуть",
-  "kanban.actions.hideColumn": "Скрыть столбец",
+  "kanban.actions.hideColumn": "Убрать столбец",
   "kanban.actions.markAllColumnsRead": "Отметить все столбцы прочитанными",
   "kanban.actions.minimize": "Свернуть",
   "kanban.actions.minimizeColumn": "Свернуть столбец",

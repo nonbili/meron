@@ -77,7 +77,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewKanban
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
@@ -1308,7 +1307,7 @@ internal fun KanbanColumnHeader(
                     })
                 }
                 DropdownMenuItem(text = { Text(tr("kanban.actions.hideColumn")) }, leadingIcon = {
-                    Icon(Icons.Filled.VisibilityOff, contentDescription = null)
+                    Icon(Icons.Filled.Close, contentDescription = null)
                 }, onClick = {
                     menuOpen = false
                     onRemove()

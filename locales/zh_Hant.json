@@ -1007,7 +1007,7 @@
   "kanban.actions.dragToReorderColumn": "拖曳以重新排列欄位",
   "kanban.actions.editSearch": "編輯搜尋",
   "kanban.actions.expand": "展開",
-  "kanban.actions.hideColumn": "隱藏欄位",
+  "kanban.actions.hideColumn": "移除欄位",
   "kanban.actions.markAllColumnsRead": "將所有欄位標為已讀",
   "kanban.actions.minimize": "最小化",
   "kanban.actions.minimizeColumn": "最小化列",
