@@ -487,7 +487,7 @@ async fn serve_canned(listener: tokio::net::TcpListener, fetch_reply: &'static s
                 let _ = writer.write_all(fetch_reply.as_bytes()).await;
                 return;
             }
-            "FETCH" => fetch_reply.replace("{tag}", &tag),
+            "FETCH" | "UID" => fetch_reply.replace("{tag}", &tag),
             _ => format!("{tag} OK {cmd} completed\r\n"),
         };
         if writer.write_all(reply.as_bytes()).await.is_err() {
@@ -1091,4 +1091,57 @@ async fn a_no_about_something_else_is_not_tried_again() {
         assert!(err.to_string().starts_with("login failed: "));
         assert_eq!(logins.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
+}
+
+/// A server can report a flag change amid the replies to a FETCH. Stored as a
+/// message, it would blank the real one's headers, and rules would match it (#372).
+#[tokio::test]
+async fn a_flag_change_amid_a_header_fetch_is_not_a_message() {
+    const REPLY: &str = "* 1 FETCH (UID 1691 FLAGS (\\Seen))\r\n\
+        * 1 FETCH (UID 1691 FLAGS () RFC822.HEADER {44}\r\n\
+        From: ann@client.example\r\nSubject: Hello\r\n\r\n)\r\n\
+        * 1 FETCH (UID 1691 FLAGS (\\Seen))\r\n\
+        {tag} OK FETCH completed\r\n";
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(serve_canned(listener, REPLY));
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let mut client = async_imap::Client::new(super::Stream::plain(tcp));
+    client.read_response().await.unwrap().unwrap();
+    let mut session = client.login("u", "p").await.map_err(|(e, _)| e).unwrap();
+    let batch = super::fetch_recent(&mut session, "INBOX", 50)
+        .await
+        .unwrap();
+    let read: Vec<_> = batch
+        .messages
+        .iter()
+        .map(|message| {
+            (
+                message.uid,
+                message.from_addr.as_str(),
+                message.subject.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(read, [(1691, "ann@client.example", "Hello")]);
+}
+
+/// Nor is it a search hit without a date, which would list a message the
+/// search didn't find.
+#[tokio::test]
+async fn a_flag_change_amid_a_date_fetch_is_not_a_hit() {
+    const REPLY: &str = "* 1 FETCH (UID 1691 FLAGS (\\Seen))\r\n\
+        * 2 FETCH (UID 42 INTERNALDATE \"01-Jan-2026 00:00:00 +0000\")\r\n\
+        {tag} OK FETCH completed\r\n";
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(serve_canned(listener, REPLY));
+    let tcp = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let mut client = async_imap::Client::new(super::Stream::plain(tcp));
+    client.read_response().await.unwrap().unwrap();
+    let mut session = client.login("u", "p").await.map_err(|(e, _)| e).unwrap();
+    let dates = super::fetch_dates_by_uid(&mut session, "INBOX", &[42])
+        .await
+        .unwrap();
+    assert_eq!(dates, [(42, 1_767_225_600)]);
 }
