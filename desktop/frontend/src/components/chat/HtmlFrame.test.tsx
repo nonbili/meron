@@ -52,7 +52,7 @@ it('gives a mail an origin of its own, and no way to run scripts', () => {
   expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
   const srcDoc = frame.getAttribute('srcdoc')!
   // Our script, then the policy that is the last to let one in, then the mail.
-  const order = ['<!--meron-frame-', '<script src="/mail-frame.js"></script>', "script-src 'none'", '<p>Message</p>']
+  const order = ['<!--meron-frame-', '<script></script>', "script-src 'none'", '<p>Message</p>']
   const places = order.map((part) => srcDoc.indexOf(part))
   expect(places).not.toContain(-1)
   expect(places).toEqual([...places].sort((a, b) => a - b))

@@ -69,15 +69,24 @@ test('a script that got into a mail would reach nothing of the app', async ({ pa
     const inline = document.createElement('script')
     inline.textContent = 'window.ran = "inline"'
     const loaded = document.createElement('script')
-    loaded.src = Array.from(document.scripts)[0].src
+    loaded.src = new URL('/meron-sw.js', document.baseURI).href
     let started = false
     loaded.onload = () => (started = true)
     const image = document.createElement('div')
     image.innerHTML = '<img src="data:," onerror="window.ran = 1">'
-    document.head.append(inline, loaded)
+    // Ours again, which the app's policy lets in but the mail's own doesn't.
+    const ours = document.createElement('script')
+    ours.textContent = document.scripts[0].textContent
+    const listen = window.addEventListener
+    window.addEventListener = (...args: unknown[]) => {
+      ;(window as any).ran = 'ours'
+      return Reflect.apply(listen, window, args)
+    }
+    document.head.append(inline, loaded, ours)
     document.body.append(image)
     await new Promise((resolve) => setTimeout(resolve, 500))
     image.remove()
+    window.addEventListener = listen
     return (window as any).ran ?? started
   })
   expect(ran).toBe(false)

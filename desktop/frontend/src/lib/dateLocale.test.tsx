@@ -117,6 +117,13 @@ describe('parseTime', () => {
     expect(parseTime('14 h 30', 'fr-CA')).toBe('14:30')
   })
 
+  it('reads a 24-hour time with the word some languages end it with', () => {
+    expect(parseTime('14:05 น.', 'th')).toBe('14:05')
+    expect(parseTime('02:05น.', 'th-TH')).toBe('02:05')
+    expect(parseTime('14 น.', 'th')).toBe('')
+    expect(parseTime('14:05 น.', 'en-US')).toBe('')
+  })
+
   it('reads back what every language writes', async () => {
     try {
       for (const language of supportedI18nLanguages) {

@@ -44,6 +44,6 @@ export function loadMailFrame(
 export function parseFrame(frame: HTMLIFrameElement): Document {
   // The mail alone: the tests' DOM has our script and policy ahead of it land in
   // the body, where a browser puts them in the head.
-  const mail = frame.getAttribute('srcdoc')!.replace(/^<!--.*?--><script .*?<\/script><meta .*?>/, '')
+  const mail = frame.getAttribute('srcdoc')!.replace(/^<!--.*?--><script.*?<\/script><meta .*?>/, '')
   return new DOMParser().parseFromString(mail, 'text/html')
 }

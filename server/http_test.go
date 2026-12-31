@@ -419,8 +419,9 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 	g := newGateway(t, "/nonexistent")
 	static := t.TempDir()
 	for name, body := range map[string]string{
-		"index.html": "<!doctype html><html><head><title>Meron</title></head></html>",
-		"app.js":     "console.log(1)",
+		"index.html":        "<!doctype html><html><head><title>Meron</title></head></html>",
+		"app.js":            "console.log(1)",
+		"mail-frame.sha256": "sha256-abc=",
 	} {
 		if err := os.WriteFile(filepath.Join(static, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -450,50 +451,24 @@ func TestAppPageIsMarkedAsTheGateways(t *testing.T) {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("%s: %s", path, body)
 		}
+		if policy := response.Header.Get("Content-Security-Policy"); path != "/app.js" && !strings.Contains(policy, "'sha256-abc='") {
+			t.Errorf("%s: policy %s", path, policy)
+		}
 	}
 }
 
-// A mail's frame has an origin of its own and so no session: it gets its
-// script, and nothing else of the app.
-func TestMailFrameScriptNeedsNoSession(t *testing.T) {
-	g := newGateway(t, "/nonexistent")
+// The app writes a script into each mail's frame, and the page's policy has to
+// let that one in.
+func TestPagePolicyAllowsTheMailFrameScript(t *testing.T) {
 	static := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(static, "assets", "mail-frame-dir.js"), 0o700); err != nil {
+	if got := pageSecurityPolicy(static); got != appContentSecurityPolicy {
+		t.Errorf("without a hash: %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(static, "mail-frame.sha256"), []byte("sha256-abc="), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"index.html", "assets/index-1a2b.js", "assets/mail-frame-1a2b.js", "assets/mail-frame-1a2b.js.map"} {
-		if err := os.WriteFile(filepath.Join(static, name), []byte("of "+name), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	g.cfg.Static = static
-	server := httptest.NewServer(newServer(g.cfg, newSessions(time.Hour, nil, nil), g.users, g.pool, newHub()).routes())
-	defer server.Close()
-	get := func(path string) (*http.Response, string) {
-		response, err := http.Get(server.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, _ := io.ReadAll(response.Body)
-		_ = response.Body.Close()
-		return response, string(body)
-	}
-	response, body := get("/assets/mail-frame-1a2b.js")
-	if response.StatusCode != http.StatusOK || body != "of assets/mail-frame-1a2b.js" ||
-		!strings.HasPrefix(response.Header.Get("Content-Type"), "text/javascript") {
-		t.Errorf("the script: %d %s %q", response.StatusCode, response.Header.Get("Content-Type"), body)
-	}
-	for _, path := range []string{
-		"/assets/index-1a2b.js",
-		"/assets/mail-frame-1a2b.js.map",
-		"/assets/mail-frame-gone.js",
-		"/assets/mail-frame-dir.js",
-		"/assets/mail-frame-/../index-1a2b.js",
-		"/assets/mail-frame-%2f..%2findex-1a2b.js",
-	} {
-		if response, body := get(path); response.StatusCode != http.StatusUnauthorized || strings.Contains(body, "of ") {
-			t.Errorf("%s: %d %q", path, response.StatusCode, body)
-		}
+	if got := pageSecurityPolicy(static); !strings.Contains(got, "; script-src 'self' 'sha256-abc='; ") {
+		t.Errorf("with a hash: %s", got)
 	}
 }
 

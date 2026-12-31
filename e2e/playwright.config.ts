@@ -39,10 +39,8 @@ export default defineConfig({
       },
     },
     // The multi-user gateway (server/): only the tests of what it does itself,
-    // as the app it serves is the same. In Chromium: Playwright's WebKit sends
-    // the session's cookie from a mail's frame, which hides a script the
-    // gateway wrongly keeps from it, and freezes once the page registers its
-    // service worker.
+    // as the app it serves is the same. In Chromium: Playwright's WebKit freezes
+    // once the page registers its service worker.
     {
       name: 'server',
       testMatch: ['mail-frame.spec.ts', 'sign-out.spec.ts', 'server/**'],

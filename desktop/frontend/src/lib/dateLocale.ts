@@ -58,7 +58,17 @@ export function parseTime(text: string, locale = dateLocale()): string {
   const time = typed.match(/(\d{1,2})\s*[:.h時时시]\s*(\d{2})(?!\d)|(\d{2})(\d{2})(?!\d)|(\d{1,2})(?!\d)/)
   if (!time) return ''
   const letters = (part: string) => part.replace(/[\s.]/g, '')
-  const half = letters(typed.replace(time[0], ' '))
+  const rest = letters(typed.replace(time[0], ' '))
+  // Some languages end a 24-hour time with a word of its own, as Thai's "14:05 น.",
+  // which not every engine's locale data has.
+  const parts24 = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(2000, 0, 1))
+  const last = parts24[parts24.length - 1]
+  const ends24 = [last.type === 'literal' ? letters(plain(last.value)) : '', language(locale) === 'th' ? 'น' : '']
+  const half = ends24.includes(rest) ? '' : rest
   const names = (hour: number) => {
     const parts = new Intl.DateTimeFormat(locale, { hour: 'numeric', hour12: true }).formatToParts(
       new Date(2000, 0, 1, hour),
