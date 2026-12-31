@@ -229,20 +229,30 @@ export async function setAccountInviteCalendar(accountId: string, value: string 
 
 // In order: each edit of a field saves, and an older one must not land last.
 let composeDefaultsWrites: Promise<void> = Promise.resolve()
+// What the core last accepted, for the accounts with edits still being saved.
+const savedComposeDefaults = new Map<string, { value: ComposeDefaults | null; pending: number }>()
 
 /** Set the Reply-To, Cc and Bcc an account's new mail starts with, or null for none. */
 export function setAccountComposeDefaults(accountId: string, defaults: ComposeDefaults | null): Promise<void> {
-  const previous = accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults ?? null
+  const saved = savedComposeDefaults.get(accountId) ?? {
+    value: accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults ?? null,
+    pending: 0,
+  }
+  saved.pending++
+  savedComposeDefaults.set(accountId, saved)
   const show = (value: ComposeDefaults | null) =>
     accounts$.set(accounts$.peek().map((acc) => (acc.id === accountId ? { ...acc, compose_defaults: value } : acc)))
   show(defaults)
   composeDefaultsWrites = composeDefaultsWrites.then(async () => {
     try {
       await invoke('account.setComposeDefaults', { id: accountId, ...(defaults ?? { reply_to: '', cc: '', bcc: '' }) })
+      saved.value = defaults
     } catch (error) {
       // Unless a later edit is already shown.
-      if (accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults === defaults) show(previous)
+      if (accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults === defaults) show(saved.value)
       showToast(error instanceof Error ? error.message : t('accounts.toast.failedToUpdateComposeDefaults'), 'error')
+    } finally {
+      if (--saved.pending === 0) savedComposeDefaults.delete(accountId)
     }
   })
   return composeDefaultsWrites

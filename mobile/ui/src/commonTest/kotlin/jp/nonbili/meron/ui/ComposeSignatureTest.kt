@@ -857,7 +857,7 @@ class ComposeSignatureTest {
             assertTrue("> Bob's point" in saved, saved)
 
             // Line endings and trailing space don't survive mail.
-            state.hydrateFrom("Agreed\n\nFrom A\n\n${bobsQuote()} \n", inReplyTo = "<older@example.com>")
+            state.hydrateFrom("Agreed\n\nFrom A\n\n${bobsQuote()} \n", inReplyTo = "<older@example.com>", to = "bob@example.com")
             assertEquals("older", state.quickReplyTarget?.id)
             assertEquals("Agreed", state.quickReplyBody)
             assertEquals(QuickReplySignature.On, state.quickReplySignature)
@@ -884,7 +884,7 @@ class ComposeSignatureTest {
         state.messages = listOf(older) + state.messages.drop(1)
 
         assertEquals("Agreed", withDraftReplyQuote("Agreed", older))
-        state.hydrateFrom("Agreed", inReplyTo = "older@example.com")
+        state.hydrateFrom("Agreed", inReplyTo = "older@example.com", to = "bob@example.com")
         assertEquals("older", state.quickReplyTarget?.id)
     }
 
@@ -981,7 +981,7 @@ class ComposeSignatureTest {
             )
 
         // One of them taken out in the full composer: the bar would add it again.
-        for (edited in listOf(draft.copy(cc = ""), draft.copy(bcc = ""), draft.copy(replyTo = ""), draft.copy(bcc = "other@example.com"))) {
+        for (edited in listOf(draft.copy(cc = ""), draft.copy(bcc = ""), draft.copy(replyTo = ""), draft.copy(bcc = "other@example.com"), draft.copy(cc = "${draft.cc}, more@example.com"))) {
             state.hydrateQuickReplyFromTailDraft(state.quickReplyThreadId, state.messages + edited)
             assertEquals("", state.quickReplyDraftId)
         }
@@ -1013,6 +1013,7 @@ class ComposeSignatureTest {
         quoteStart: Int? = null,
         attachments: Boolean = false,
         inReplyTo: String = "",
+        to: String = "them@example.com",
     ) {
         clearQuickReplyText()
         quickReplyDraftId = ""
@@ -1021,7 +1022,7 @@ class ComposeSignatureTest {
                 id = "draft-row",
                 folderId = "Drafts",
                 from = "Me",
-                to = "them@example.com",
+                to = to,
                 subject = "Re: Subject",
                 body = saved,
                 messageId = "draft-1",

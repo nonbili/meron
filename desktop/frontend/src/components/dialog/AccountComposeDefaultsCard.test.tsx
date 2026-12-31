@@ -34,6 +34,11 @@ it('saves the finished addresses only, and clears them', async () => {
   await waitFor(() => expect(calls).toEqual([{ id: 'work', reply_to: '', cc: 'ada@example.com', bcc: '' }]))
   expect((cc as HTMLInputElement).value).toBe('ada@example.com, gra')
 
+  fireEvent.change(cc, { target: { value: 'ada@example.com, grace, ' } })
+  fireEvent.blur(cc)
+  expect(calls).toHaveLength(1)
+  expect(screen.getByLabelText('Cc').closest('[title]')).not.toBeNull()
+
   fireEvent.change(cc, { target: { value: '' } })
   await waitFor(() => expect(calls.at(-1)).toEqual({ id: 'work', reply_to: '', cc: '', bcc: '' }))
   expect(accounts$[0].compose_defaults.peek()).toBeNull()

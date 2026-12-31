@@ -1185,6 +1185,29 @@ pub(crate) fn set_mobile_account_invite_calendar(
     })
 }
 
+pub(crate) fn set_mobile_account_compose_defaults(
+    data_dir: &str,
+    params: &Value,
+) -> Result<Value, String> {
+    let id = req_account_pref_id(params)?;
+    // Anything but a string is an error, never a cleared list.
+    let list = |key: &str| match params.get(key) {
+        None | Some(Value::Null) => Ok(String::new()),
+        Some(Value::String(value)) => Ok(value.clone()),
+        Some(_) => Err(format!("bad account.setComposeDefaults params: {key}")),
+    };
+    let defaults = store::ComposeDefaults {
+        reply_to: list("reply_to")?,
+        cc: list("cc")?,
+        bcc: list("bcc")?,
+    };
+    with_mobile_db(data_dir, |conn| {
+        store::set_account_compose_defaults(&conn, &id, &defaults)
+            .map_err(|err| err.to_string())?;
+        Ok(json!({ "ok": true }))
+    })
+}
+
 pub(crate) fn set_mobile_account_rss_sync_interval(
     data_dir: &str,
     params: &Value,

@@ -9,8 +9,9 @@ import { joinRecipients, settledRecipients } from './recipientInput'
 type Addressing = Pick<ComposeDraft, 'to' | 'cc' | 'bcc' | 'replyTo'>
 
 /** What a draft got from its account's defaults, as opposed to what it was
- * seeded with or the user typed. */
-export type AddedDefaults = { replyTo: string; cc: string[]; bcc: string[] }
+ * seeded with or the user typed. A null `replyTo` is the user's own choice,
+ * a cleared one included. */
+export type AddedDefaults = { replyTo: string | null; cc: string[]; bcc: string[] }
 
 function join(entries: string[], tail: string): string {
   return tail ? joinRecipients(entries, tail) : joinRecipients(entries.slice(0, -1), entries.at(-1) ?? '')
@@ -51,7 +52,7 @@ export function withComposeDefaults(
       return true
     })
   const added = {
-    replyTo: replyTo.trim() ? '' : (defaults?.reply_to ?? ''),
+    replyTo: replyTo.trim() ? null : (defaults?.reply_to ?? ''),
     cc: missing(defaults?.cc),
     bcc: missing(defaults?.bcc),
   }
@@ -95,7 +96,7 @@ export function withDefaultsForAccount(
   )
   if (!untouched) {
     next.replyTo = updated.replyTo
-    added.replyTo = ''
+    added.replyTo = null
   }
   return {
     ...partial,

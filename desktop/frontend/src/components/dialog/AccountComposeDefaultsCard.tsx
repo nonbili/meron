@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
-import { joinRecipients, settledRecipients } from '../../lib/recipientInput'
+import { isCompleteRecipient, joinRecipients, settledRecipients } from '../../lib/recipientInput'
 import { setAccountComposeDefaults } from '../../states/accounts'
 import type { Account, ComposeDefaults } from '../../types'
 import { RecipientInput } from '../composer/RecipientInput'
@@ -8,9 +8,9 @@ import { SettingRow, SettingsGroup } from './AccountSettingsRows'
 
 const NONE: ComposeDefaults = { reply_to: '', cc: '', bcc: '' }
 
-/** The whole addresses in a field: one still being typed isn't saved. */
+/** The whole addresses in a field: one still being typed, or that is no address, isn't saved. */
 function finished(value: string): string {
-  const { entries } = settledRecipients(value)
+  const entries = settledRecipients(value).entries.filter(isCompleteRecipient)
   return joinRecipients(entries.slice(0, -1), entries.at(-1) ?? '')
 }
 
@@ -37,7 +37,8 @@ export function AccountComposeDefaultsCard({ account }: { account: Account }) {
   }
 
   const row = (field: keyof ComposeDefaults, title: string, hint: string) => {
-    const unfinished = focused !== field && !!settledRecipients(values[field]).tail.trim()
+    const { entries, tail } = settledRecipients(values[field])
+    const unfinished = focused !== field && (!!tail.trim() || !entries.every(isCompleteRecipient))
     return (
       <SettingRow
         title={title}

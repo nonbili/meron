@@ -40,8 +40,9 @@ class ComposeDefaultsTest {
         assertEquals(listOf("new@example.com"), nextAdded.cc)
         // One the user cleared stays cleared.
         val cleared = addressed.copy(replyTo = "")
-        val (kept, _) = cleared.withDefaultsSwapped(added, ComposeDefaults(replyTo = "other@example.com"))
+        val (kept, keptAdded) = cleared.withDefaultsSwapped(added, ComposeDefaults(replyTo = "other@example.com"))
         assertEquals("", kept.replyTo)
+        assertEquals("", kept.withDefaultsSwapped(keptAdded, defaults).first.replyTo)
     }
 
     @Test

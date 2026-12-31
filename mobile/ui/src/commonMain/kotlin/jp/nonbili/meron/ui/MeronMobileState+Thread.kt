@@ -13,6 +13,7 @@ import jp.nonbili.meron.shared.ThreadReadParams
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.attachmentToDraftAttachment
 import jp.nonbili.meron.shared.bareAddress
+import jp.nonbili.meron.shared.buildReplyRecipients
 import jp.nonbili.meron.shared.decryptFailed
 import jp.nonbili.meron.shared.folderIsDrafts
 import jp.nonbili.meron.shared.forwardInlineImages
@@ -404,6 +405,20 @@ internal fun MeronMobileState.readCoreThread(
     }
 }
 
+/** Whether the bar's reply to [answered] goes to just the people [draft] does. */
+private fun MeronMobileState.quickReplyWouldAddress(
+    answered: MessageBody,
+    draft: MessageBody,
+): Boolean {
+    val recipients = buildReplyRecipients(answered)
+    val defaults = coreAccounts.firstOrNull { it.id == quickReplyAccountId() }?.composeDefaults
+    val (expected, _) = Addressing(to = recipients.to, cc = recipients.cc).withDefaults(defaults)
+    return sameRecipients(draft.to, expected.to) &&
+        sameRecipients(draft.cc, expected.cc) &&
+        sameRecipients(draft.bcc, expected.bcc) &&
+        sameRecipients(draft.replyTo, expected.replyTo)
+}
+
 // Pre-fills the quick-reply bar from an already-saved draft reply sitting at
 // the tail of the conversation, so the user can continue and send it inline
 // instead of being forced into the full editor. No-op when the tail message
@@ -439,14 +454,14 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     // empty while holding the draft's id, so a keystroke's autosave would
     // replace it, or Back would discard it, without the user ever seeing it.
     if (tail.bodyMissing || tail.crypto.decryptFailed()) return
-    // Nor one whose Reply-To, Cc or Bcc isn't what the bar would give it. The
-    // bar adds its account's defaults and has no fields for anything else, so
-    // leaving the thread would quietly rewrite the draft, unseen: drop a Bcc
-    // written in the full composer, or bring back a default removed there.
-    // Edit on the draft opens it there.
-    val defaults = coreAccounts.firstOrNull { it.id == quickReplyAccountId() }?.composeDefaults
-    val (expected, added) = Addressing(to = tail.to, cc = tail.cc).withDefaults(defaults)
-    if (added.cc.isNotEmpty() || !sameRecipients(tail.bcc, expected.bcc) || !sameRecipients(tail.replyTo, expected.replyTo)) return
+    // Nor one addressed otherwise than the bar would. Its saves take the
+    // recipients from the message answered and the account's defaults, so
+    // leaving the thread would quietly rewrite the draft, unseen: drop someone
+    // added in the full composer, or bring back a default removed there. Edit
+    // on the draft opens it there.
+    val chosen = savedReplyTarget(tail, mergedMessages)
+    val answered = chosen?.message ?: quickReplyParent(messages = mergedMessages) ?: return
+    if (!quickReplyWouldAddress(answered, tail)) return
     // Nor a forward: saved from the bar it would become a reply, and lose the
     // message it forwards.
     if (tail.draftForwards != null) return
@@ -459,7 +474,6 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     ++quickReplyGeneration
     quickReplyDraftId = tailDraftId
     quickReplyLoadedAttachments = emptyList()
-    val chosen = savedReplyTarget(tail, mergedMessages)
     quickReplyTarget = chosen?.message
     if (chosen == null) {
         loadQuickReplyDraftText(tail.body, tailDraftId, tail.bodyQuoteStart)

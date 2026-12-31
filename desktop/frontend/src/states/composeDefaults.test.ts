@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'bun:test'
 import { testAccount } from '../test/account'
 import type { Message } from '../types'
 import { withComposeDefaults } from '../lib/composeDefaults'
-import { accounts$ } from './accounts'
+import { accounts$, setAccountComposeDefaults } from './accounts'
 import { forwardMessage, isUnwrittenNewMessage, openComposeTab, openReplyInFullEditor, replyToMessage } from './compose'
 import { updateComposeDraft } from './messageTabs'
 import { quickReplyRecipients } from './composeReply'
@@ -148,7 +148,10 @@ describe("an account's default addresses in the full editor", () => {
     updateComposeDraft(id, { replyTo: '' })
     updateComposeDraft(id, { accountId: 'home' })
     expect(draftOf(id).replyTo).toBe('')
+    updateComposeDraft(id, { accountId: 'work' })
+    expect(draftOf(id).replyTo).toBe('')
     updateComposeDraft(id, { replyTo: 'mine@example.com' })
+    updateComposeDraft(id, { accountId: 'home' })
     updateComposeDraft(id, { accountId: 'work' })
     expect(draftOf(id).replyTo).toBe('mine@example.com')
   })
@@ -182,6 +185,18 @@ describe("an account's default addresses in the quick reply", () => {
     await saveQuickReplyDraft()
     const saved = calls.find((call) => call.command === 'mail.saveDraft')?.payload
     expect(saved).toMatchObject({ bcc: DEFAULTS.bcc, reply_to: DEFAULTS.reply_to })
+  })
+})
+
+describe('saving the defaults', () => {
+  it('goes back to what was last saved when several edits fail', async () => {
+    const before = accounts$[0].compose_defaults.peek()
+    const bridge = (window as any).go
+    ;(window as any).go = { main: { App: { Invoke: async () => Promise.reject(new Error('unavailable')) } } }
+    void setAccountComposeDefaults('work', { reply_to: '', cc: 'one@example.com', bcc: '' })
+    await setAccountComposeDefaults('work', { reply_to: '', cc: 'two@example.com', bcc: '' })
+    ;(window as any).go = bridge
+    expect(accounts$[0].compose_defaults.peek()).toEqual(before)
   })
 })
 

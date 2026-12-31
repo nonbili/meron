@@ -15,9 +15,10 @@ data class Addressing(
 )
 
 /** What a draft got from its account's defaults, as opposed to what it was
- *  seeded with or the user typed. */
+ *  seeded with or the user typed. A null [replyTo] is the user's own choice,
+ *  a cleared one included. */
 data class AddedDefaults(
-    val replyTo: String = "",
+    val replyTo: String? = "",
     val cc: List<String> = emptyList(),
     val bcc: List<String> = emptyList(),
 )
@@ -70,14 +71,14 @@ fun Addressing.withDefaults(defaults: ComposeDefaults?): Pair<Addressing, AddedD
 
     val added =
         AddedDefaults(
-            replyTo = if (replyTo.isBlank()) defaults.replyTo else "",
+            replyTo = if (replyTo.isBlank()) defaults.replyTo else null,
             cc = missing(defaults.cc),
             bcc = missing(defaults.bcc),
         )
     return copy(
         cc = withEntries(cc, added.cc),
         bcc = withEntries(bcc, added.bcc),
-        replyTo = added.replyTo.ifBlank { replyTo },
+        replyTo = added.replyTo?.ifBlank { null } ?: replyTo,
     ) to added
 }
 
@@ -91,7 +92,7 @@ fun Addressing.withDefaultsSwapped(
     val untouched = replyTo == before.replyTo
     val own = copy(cc = withoutEntries(cc, before.cc), bcc = withoutEntries(bcc, before.bcc), replyTo = "")
     val (next, added) = own.withDefaults(defaults)
-    return if (untouched) next to added else next.copy(replyTo = replyTo) to added.copy(replyTo = "")
+    return if (untouched) next to added else next.copy(replyTo = replyTo) to added.copy(replyTo = null)
 }
 
 /** A reply that goes out without passing the composer, with the defaults of
