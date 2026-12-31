@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useValue } from '@legendapp/state/react'
 import { accounts$ } from '../../states/accounts'
 import { testAccount } from '../../test/account'
@@ -66,4 +66,20 @@ it('shows the saved addresses again when a change fails', async () => {
   fireEvent.blur(bcc)
   await waitFor(() => expect(bcc.value).toBe('archive@example.com'))
   expect(accounts$[0].compose_defaults.bcc.peek()).toBe('archive@example.com')
+})
+
+it('leaves alone what changed elsewhere while it was open', async () => {
+  accounts$[0].compose_defaults.set({ reply_to: '', cc: '', bcc: 'archive@example.com' })
+  const { unmount } = render(<Card />)
+  act(() => accounts$[0].compose_defaults.set({ reply_to: 'team@example.com', cc: '', bcc: '' }))
+  expect((screen.getByLabelText('Bcc') as HTMLInputElement).value).toBe('')
+
+  fireEvent.change(screen.getByLabelText('Cc'), { target: { value: 'ada@example.com' } })
+  unmount()
+  await waitFor(() =>
+    expect(calls).toEqual([{ id: 'work', reply_to: 'team@example.com', cc: 'ada@example.com', bcc: '' }]),
+  )
+
+  render(<Card />).unmount()
+  expect(calls).toHaveLength(1)
 })

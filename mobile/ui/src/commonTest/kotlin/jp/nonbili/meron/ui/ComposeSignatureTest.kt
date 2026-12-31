@@ -994,6 +994,8 @@ class ComposeSignatureTest {
         assertTrue(areCompleteRecipients(""))
         assertTrue(areCompleteRecipients("Records <records@example.com>, ada@example.com, "))
         assertFalse(areCompleteRecipients("archive@"))
+        assertFalse(areCompleteRecipients("Records <records@example.com"))
+        assertFalse(areCompleteRecipients("Records <records@example.com> unfinished"))
         assertFalse(areCompleteRecipients("alice, ada@example.com"))
         assertEquals("ada@example.com, bob@example.com", finishedRecipients("ada@example.com, bob@example.com, "))
     }

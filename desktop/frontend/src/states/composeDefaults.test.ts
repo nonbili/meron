@@ -273,6 +273,17 @@ describe('the default format', () => {
     expect(lastDraft().html).toContain('Original text')
   })
 
+  it('takes the text of an HTML original whose text part is empty', async () => {
+    settings$.composeFormat.set('plain')
+    settings$.quoteReplies.set(true)
+    const original = incoming({ body: '', body_html: '<p>Only <b>in HTML</b></p>' })
+    openThread(original)
+    await forwardMessage(original)
+    expect(lastDraft().text).toContain('Only in HTML')
+    replyToMessage(original)
+    expect(JSON.stringify(lastDraft())).toContain('> Only in HTML')
+  })
+
   it('follows the original and the account when automatic', async () => {
     accounts$[2].conversation_html.set(false)
     expect(draftOf(openComposeTab({ accountId: 'plain' })).rich).toBe(false)

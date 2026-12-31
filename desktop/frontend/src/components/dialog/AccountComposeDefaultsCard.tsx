@@ -14,26 +14,39 @@ function finished(value: string): string {
   return joinRecipients(entries.slice(0, -1), entries.at(-1) ?? '')
 }
 
+function isFinished(value: string): boolean {
+  const { entries, tail } = settledRecipients(value)
+  return !tail.trim() && entries.every(isCompleteRecipient)
+}
+
 // The Reply-To, Cc and Bcc the account's new mail starts with. Saved once the
 // user leaves a field or the card goes, never while typing: `ada@example.co` is
 // a whole address on the way to `ada@example.com`. Mount with the account as key.
 export function AccountComposeDefaultsCard({ account }: { account: Account }) {
   const { t } = useTranslation()
-  const [values, setValues] = useState(account.compose_defaults ?? NONE)
+  // The fields typed in; the others show the account's, wherever it changes.
+  const [edits, setEdits] = useState<Partial<ComposeDefaults>>({})
+  const unsaved = useRef(new Set<keyof ComposeDefaults>())
   const [focused, setFocused] = useState<keyof ComposeDefaults | null>(null)
+  const values = { ...(account.compose_defaults ?? NONE), ...edits }
 
   const save = () => {
-    const saved = { reply_to: finished(values.reply_to), cc: finished(values.cc), bcc: finished(values.bcc) }
+    const fields = [...unsaved.current]
+    unsaved.current.clear()
     const current = accounts$.peek().find((acc) => acc.id === account.id)
-    if (!current) return
+    if (!current || fields.length === 0) return
     const before = current.compose_defaults ?? NONE
-    if (saved.reply_to === before.reply_to && saved.cc === before.cc && saved.bcc === before.bcc) return
-    void setAccountComposeDefaults(account.id, saved.reply_to || saved.cc || saved.bcc ? saved : null).then((ok) => {
-      if (ok) return
-      // Show what new mail still gets, unless something was typed since.
-      const kept = accounts$.peek().find((acc) => acc.id === account.id)?.compose_defaults ?? NONE
-      setValues((now) => (now === values ? kept : now))
+    const saved = { ...before }
+    for (const field of fields) saved[field] = finished(values[field])
+    // What is whole shows as the account has it from here on, a failed save
+    // included; anything unfinished stays to be corrected.
+    setEdits((now) => {
+      const kept = { ...now }
+      for (const field of fields) if (now[field] === values[field] && isFinished(values[field])) delete kept[field]
+      return kept
     })
+    if (saved.reply_to === before.reply_to && saved.cc === before.cc && saved.bcc === before.bcc) return
+    void setAccountComposeDefaults(account.id, saved.reply_to || saved.cc || saved.bcc ? saved : null)
   }
 
   // Closed with the keyboard, a field goes without a blur.
@@ -42,8 +55,7 @@ export function AccountComposeDefaultsCard({ account }: { account: Account }) {
   useEffect(() => () => saveRef.current(), [])
 
   const row = (field: keyof ComposeDefaults, title: string, hint: string) => {
-    const { entries, tail } = settledRecipients(values[field])
-    const unfinished = focused !== field && (!!tail.trim() || !entries.every(isCompleteRecipient))
+    const unfinished = focused !== field && !isFinished(values[field])
     return (
       <SettingRow
         title={title}
@@ -61,7 +73,10 @@ export function AccountComposeDefaultsCard({ account }: { account: Account }) {
           >
             <RecipientInput
               value={values[field]}
-              onChange={(value) => setValues((now) => ({ ...now, [field]: value }))}
+              onChange={(value) => {
+                unsaved.current.add(field)
+                setEdits((now) => ({ ...now, [field]: value }))
+              }}
               accountId={account.id}
               label={title}
               placeholder="name@example.com"

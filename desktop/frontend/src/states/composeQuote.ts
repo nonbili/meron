@@ -2,7 +2,7 @@ import { t } from '../lib/i18n'
 import { linkifyLine } from '../lib/linkify'
 import type { ComposeDraft, Message } from '../types'
 import { mayQuoteOriginal } from '../lib/crypto'
-import { embeddableMailHtml, htmlToText } from '../lib/html'
+import { embeddableMailHtml, htmlToText, mailHtmlToText } from '../lib/html'
 import { type ComposeBody, FORWARDED_MESSAGE_MARKER } from '../lib/signature'
 import { settings$ } from './settings'
 import { formatFullTimestamp } from '../components/chat/messageHelpers'
@@ -34,6 +34,12 @@ export function forwardedSubject(subject: string): string {
   return /^fwd?:/i.test(trimmed) ? trimmed : `Fwd: ${trimmed}`
 }
 
+/** The message as plain text: its HTML's where its own text part is empty. */
+function plainBody(message: Message): string {
+  const body = message.body ?? ''
+  return body.trim() || !message.body_html ? body : mailHtmlToText(message.body_html)
+}
+
 export function forwardedPlainBody(message: Message): string {
   const header = [
     FORWARDED_MESSAGE_MARKER,
@@ -43,7 +49,7 @@ export function forwardedPlainBody(message: Message): string {
     headerLine('To', message.to),
     headerLine('Cc', message.cc),
   ].filter(Boolean)
-  return `\n\n${header.join('\n')}\n\n${message.body ?? ''}`
+  return `\n\n${header.join('\n')}\n\n${plainBody(message)}`
 }
 
 export function forwardedHtmlBody(message: Message): string {
@@ -86,7 +92,7 @@ export function replyQuote(original: Message, chosen = false): ComposeBody | und
   if (!chosen && !settings$.quoteReplies.peek()) return undefined
   const message = chosen ? withoutQuotedTail(original) : original
   if (!mayQuoteOriginal(message.crypto)) return undefined
-  const body = message.body ?? ''
+  const body = plainBody(message)
   if (!message.body_html && !body.trim()) return undefined
   const attribution = `On ${formatFullTimestamp(message.date)}, ${formatMessageFrom(message)} wrote:`
   const quoted = body

@@ -599,7 +599,7 @@ fun joinRecipientEntries(entries: List<String>): String {
     return entries.joinToString(separator)
 }
 
-private val namedRecipientPattern = Regex("^.*<([^\\s<>@,;\"\\\\]+@[^\\s<>@,;\"\\\\]+)>$")
+internal val namedRecipientPattern = Regex("^.*<([^\\s<>@,;\"\\\\]+@[^\\s<>@,;\"\\\\]+)>$")
 
 /**
  * A rule's From or To with each `Name <address>` as its address alone, and the

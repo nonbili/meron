@@ -25,7 +25,7 @@ data class AddedDefaults(
 
 /** Whether [entry] is a whole address, with or without a name: one that isn't
  *  is never added as a default. */
-fun isCompleteRecipient(entry: String): Boolean = isBareRecipientEmail(bareAddress(entry))
+fun isCompleteRecipient(entry: String): Boolean = entry.trim().let { isBareRecipientEmail(it) || namedRecipientPattern.matches(it) }
 
 /** A field's whole recipients, and what is still being typed after them. */
 private fun settledRecipients(value: String): Pair<List<String>, String> {
