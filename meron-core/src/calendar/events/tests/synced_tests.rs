@@ -18,7 +18,7 @@ fn a_synced_custom_repeat_is_kept_or_dropped_on_purpose() {
     update_event(&conn, &id, &edit(CUSTOM_REPEAT, "Daily sync")).unwrap();
     let kept = store::event(&conn, &id).unwrap().unwrap();
     assert!(kept.recurring);
-    assert!(kept.ics.contains("RRULE:FREQ=MONTHLY;BYDAY=-1MO,-1WE"));
+    assert!(kept.ics.contains("RRULE:FREQ=MONTHLY;BYDAY=-1MO,-2WE"));
     assert!(kept.ics.contains("SUMMARY:Daily sync"));
     let object = crate::caldav::store::object_for_event(&conn, &id)
         .unwrap()
@@ -93,7 +93,7 @@ fn events_move_between_calendars() {
     update_event(&conn, &id, &to(&other.id, CUSTOM_REPEAT)).unwrap();
     let moved = store::event(&conn, &id).unwrap().unwrap();
     assert_eq!(moved.calendar, other.id);
-    assert!(moved.ics.contains("UID:standup") && moved.ics.contains("BYDAY=-1MO,-1WE"));
+    assert!(moved.ics.contains("UID:standup") && moved.ics.contains("BYDAY=-1MO,-2WE"));
     let left = crate::caldav::store::pending(&conn, &home).unwrap();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].state, crate::caldav::store::DELETED);

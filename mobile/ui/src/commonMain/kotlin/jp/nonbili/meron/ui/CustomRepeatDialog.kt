@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -15,10 +17,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -53,15 +61,16 @@ private enum class EndKind { Never, Until, Count }
 /**
  * Every N days, weeks, months or years: on which weekdays, on which day of the
  * month, and until when. Done hands back the rule as the core keeps it (a
- * plain choice when it says no more). [first] is the series' first day, which
- * the choices are offered from. Mirrors desktop's CustomRepeatDialog.
+ * plain choice when it says no more), and the first day it falls on: [first],
+ * the series' own, or the next that the rule has. Mirrors desktop's
+ * CustomRepeatDialog.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CustomRepeatDialog(
     value: String,
     first: CivilDate,
-    onDone: (String) -> Unit,
+    onDone: (String, CivilDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val startWeekday = ruleWeekday(first)
@@ -93,37 +102,13 @@ internal fun CustomRepeatDialog(
         )
     }
     var unitMenu by remember { mutableStateOf(false) }
-    var monthlyMenu by remember { mutableStateOf(false) }
     var pickingUntil by remember { mutableStateOf(false) }
-
-    fun setFreq(freq: RepeatFreq) {
-        rule =
-            rule.copy(
-                freq = freq,
-                weekdays = if (freq == RepeatFreq.Weekly && startWeekday !in rule.weekdays) (rule.weekdays + startWeekday).sorted() else rule.weekdays,
-                monthly = if (freq == RepeatFreq.Monthly && rule.monthly == null) MonthlyOn.Day(first.day) else rule.monthly,
-            )
-    }
 
     val long = weekdayNames(DateStyle.WeekdayLong)
     val narrow = weekdayNames(DateStyle.WeekdayNarrow)
     val order = (0 until 7).map { (weekStart + it) % 7 }
-    val (nth, last) = weekdayPlace(first)
-    val monthlyChoices =
-        buildList {
-            add(MonthlyOn.Day(first.day))
-            add(MonthlyOn.Weekday(nth, startWeekday))
-            if (last) add(MonthlyOn.Weekday(-1, startWeekday))
-            // One a server set, from another day than this event's start, stays offered.
-            rule.monthly?.let { if (it !in this) add(it) }
-        }
-
-    @Composable
-    fun monthlyLabel(monthly: MonthlyOn): String =
-        when (monthly) {
-            is MonthlyOn.Day -> tr("calendar.repeat.onMonthDay", mapOf("day" to monthly.day))
-            is MonthlyOn.Weekday -> tr("calendar.repeat.onWeekday", mapOf("nth" to tr(nthKey(monthly.nth)), "weekday" to long[monthly.weekday]))
-        }
+    // The day the series starts on for the rule to have it, if any month does.
+    val start = remember(rule.freq, rule.place, rule.month, first) { firstDate(rule, first) }
 
     val interval = intervalText.toIntOrNull()
     val count = countText.toIntOrNull()
@@ -138,12 +123,11 @@ internal fun CustomRepeatDialog(
         when (end) {
             RepeatEnd.Never -> true
             is RepeatEnd.Count -> end.count in 1..MAX_REPEAT_COUNT
-            is RepeatEnd.Until -> end.date >= first
+            is RepeatEnd.Until -> end.date >= (start ?: first)
         }
-    val valid = intervalValid && endValid && (rule.freq != RepeatFreq.Weekly || rule.weekdays.isNotEmpty())
+    val valid = start != null && intervalValid && endValid && (rule.freq != RepeatFreq.Weekly || rule.weekdays.isNotEmpty())
     // While a field is being typed into, the summary shows what is valid of it.
     val result = rule.copy(interval = if (intervalValid) interval!! else 1, end = if (endValid) end else RepeatEnd.Never)
-    val locale = LocalAppLocale.current
 
     MeronAlertDialog(
         onDismissRequest = onDismiss,
@@ -171,7 +155,7 @@ internal fun CustomRepeatDialog(
                                         text = { Text(tr(key, mapOf("count" to (if (intervalValid) interval else 1)))) },
                                         onClick = {
                                             unitMenu = false
-                                            setFreq(freq)
+                                            if (freq != rule.freq) rule = withFreq(rule, freq, first)
                                         },
                                     )
                                 }
@@ -212,22 +196,8 @@ internal fun CustomRepeatDialog(
                     }
                 }
 
-                val monthly = rule.monthly
-                if (rule.freq == RepeatFreq.Monthly && monthly != null) {
-                    Box {
-                        TextButton(onClick = { monthlyMenu = true }) { Text(monthlyLabel(monthly)) }
-                        MeronDropdownMenu(expanded = monthlyMenu, onDismissRequest = { monthlyMenu = false }) {
-                            monthlyChoices.forEach { choice ->
-                                DropdownMenuItem(
-                                    text = { Text(monthlyLabel(choice)) },
-                                    onClick = {
-                                        monthlyMenu = false
-                                        rule = rule.copy(monthly = choice)
-                                    },
-                                )
-                            }
-                        }
-                    }
+                if (rule.freq == RepeatFreq.Monthly || rule.freq == RepeatFreq.Yearly) {
+                    RepeatPlaceFields(rule, first, order) { place, month -> rule = rule.copy(place = place, month = month) }
                 }
 
                 Column {
@@ -256,14 +226,19 @@ internal fun CustomRepeatDialog(
                     }
                 }
 
-                Text(
-                    describeRepeat(result) { key, args -> localizedString(locale, key, args) },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (start != null) {
+                    RepeatPreview(result, start)
+                    if (start != first) {
+                        Text(
+                            tr("calendar.repeat.startsOn", mapOf("date" to formatDate(localMidnight(start) * 1000, DateStyle.WeekdayDate))),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
             }
         },
-        confirmButton = { Button(enabled = valid, onClick = { onDone(formatRepeat(result)) }) { Text(tr("buttons.done")) } },
+        confirmButton = { Button(enabled = valid, onClick = { onDone(formatRepeat(result), start ?: first) }) { Text(tr("buttons.done")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("buttons.cancel")) } },
     )
 
@@ -279,6 +254,156 @@ internal fun CustomRepeatDialog(
             },
             dismissButton = { TextButton(onClick = { pickingUntil = false }) { Text(tr("buttons.cancel")) } },
         ) { DatePicker(state = picker) }
+    }
+}
+
+private enum class PlaceMode(
+    val key: String,
+) {
+    Day("calendar.repeat.dayOfMonth"),
+    Weekdays("calendar.repeat.weekdayOfMonth"),
+    FirstBusiness("calendar.repeat.firstBusinessDay"),
+    LastBusiness("calendar.repeat.lastBusinessDay"),
+}
+
+/** Several nth weekdays are enough for any schedule said in words. */
+private const val MAX_WEEKDAYS = 6
+
+/** Where in the month a monthly or yearly rule falls, and a yearly one's
+ *  month: free of the event's own [first] day, which moves to the first date
+ *  chosen here. [order] is the weekdays as this locale's week has them. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RepeatPlaceFields(
+    rule: RepeatRule,
+    first: CivilDate,
+    order: List<Int>,
+    onChange: (RepeatPlace, Int?) -> Unit,
+) {
+    val shown = spelledOut(rule, first)
+    val place = shown.place ?: return
+    val month = shown.month.takeIf { rule.freq == RepeatFreq.Yearly }
+    val names = weekdayNames(DateStyle.WeekdayLong)
+
+    // 2028 is a leap year, so 29 February is offered.
+    fun daysIn(month: Int?) = if (month == null) 31 else daysInMonth(2028, month)
+    val mode =
+        when (place) {
+            is RepeatPlace.Day -> PlaceMode.Day
+            is RepeatPlace.Weekdays -> PlaceMode.Weekdays
+            is RepeatPlace.BusinessDay -> if (place.nth == 1) PlaceMode.FirstBusiness else PlaceMode.LastBusiness
+        }
+    Column {
+        if (month != null) {
+            val months = monthNames()
+            ChoiceMenu(tr("calendar.month"), month, (1..12).toList(), { months[it - 1] }) { picked ->
+                onChange(if (place is RepeatPlace.Day) RepeatPlace.Day(minOf(place.day, daysIn(picked))) else place, picked)
+            }
+        }
+        FlowRow {
+            ChoiceMenu(tr("calendar.repeat.repeatOn"), mode, PlaceMode.entries, { tr(it.key) }) { picked ->
+                onChange(
+                    when (picked) {
+                        PlaceMode.Day -> RepeatPlace.Day(minOf(first.day, daysIn(month)))
+                        PlaceMode.Weekdays -> RepeatPlace.Weekdays(listOf(NthWeekday(weekdayPlace(first).first, ruleWeekday(first))))
+                        PlaceMode.FirstBusiness -> RepeatPlace.BusinessDay(1)
+                        PlaceMode.LastBusiness -> RepeatPlace.BusinessDay(-1)
+                    },
+                    month,
+                )
+            }
+            if (place is RepeatPlace.Day) {
+                val lastDay = tr("calendar.repeat.lastDay")
+                ChoiceMenu(tr("calendar.repeat.dayOfMonth"), place.day, (1..daysIn(month)) + -1, { if (it == -1) lastDay else it.toString() }) {
+                    onChange(RepeatPlace.Day(it), month)
+                }
+            }
+        }
+        if (place is RepeatPlace.Weekdays) {
+            place.days.forEachIndexed { index, day ->
+                fun change(changed: NthWeekday) = onChange(RepeatPlace.Weekdays(place.days.mapIndexed { at, old -> if (at == index) changed else old }), month)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChoiceMenu(tr("calendar.repeat.repeatOn"), day.nth, NTHS, { tr(nthKey(it)) }) { change(day.copy(nth = it)) }
+                    ChoiceMenu(tr("calendar.repeat.weekdayOfMonth"), day.weekday, order, { names[it] }) { change(day.copy(weekday = it)) }
+                    if (place.days.size > 1) {
+                        val label = tr("calendar.repeat.nthWeekday", mapOf("nth" to tr(nthKey(day.nth)), "weekday" to names[day.weekday]))
+                        IconButton(onClick = { onChange(RepeatPlace.Weekdays(place.days.filterIndexed { at, _ -> at != index }), month) }) {
+                            Icon(Icons.Filled.Close, contentDescription = "${tr("buttons.delete")}: $label", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+            if (place.days.size < MAX_WEEKDAYS) {
+                TextButton(onClick = {
+                    // The same weekday again, at a place not taken yet.
+                    val weekday = place.days.last().weekday
+                    val taken = place.days.filter { it.weekday == weekday }.map { it.nth }
+                    onChange(RepeatPlace.Weekdays(place.days + NthWeekday(NTHS.firstOrNull { it !in taken } ?: 1, weekday)), month)
+                }) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(tr("calendar.repeat.addWeekday"), modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+/** A choice shown as text, opening the others in a menu. [label] says what it
+ *  is for to a screen reader. */
+@Composable
+private fun <T> ChoiceMenu(
+    label: String,
+    value: T,
+    options: List<T>,
+    name: @Composable (T) -> String,
+    onPick: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val shown = name(value)
+    Box {
+        TextButton(onClick = { open = true }, modifier = Modifier.semantics { contentDescription = "$label: $shown" }) {
+            Text(shown)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+        }
+        MeronDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(name(option)) },
+                    onClick = {
+                        open = false
+                        if (option != value) onPick(option)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private const val PREVIEW_DATES = 4
+
+/** What a repeat comes to: the rule in words, its next dates, and whether some
+ *  months or years are left out. [first] is the series' first day. */
+@Composable
+internal fun RepeatPreview(
+    rule: RepeatRule,
+    first: CivilDate,
+    modifier: Modifier = Modifier,
+) {
+    val locale = LocalAppLocale.current
+    val dates =
+        remember(rule, first) {
+            val today = localDateParts(currentTimeMillis()).let { CivilDate(it.year, it.month, it.day) }
+            upcomingDates(rule, first, PREVIEW_DATES, maxOf(today, first))
+        }
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val style = MaterialTheme.typography.bodySmall
+        val color = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(describeRepeat(spelledOut(rule, first)) { key, args -> localizedString(locale, key, args) }, style = style, color = color)
+        if (dates.isNotEmpty()) {
+            val shown = dates.joinToString(" · ") { formatDate(localMidnight(it) * 1000, DateStyle.MonthDayYear) }
+            Text(tr("calendar.repeat.upcoming", mapOf("dates" to shown)), style = style, color = color)
+        }
+        if (skipsDates(rule, first)) Text(tr("calendar.repeat.skipsDates"), style = style, color = color)
     }
 }
 

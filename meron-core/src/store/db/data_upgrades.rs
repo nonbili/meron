@@ -19,7 +19,9 @@ const BODY_CACHE: (&str, &str) = ("body_cache_version", "1");
 /// out for synced events (see `calendar::rrule`).
 /// 5: a series with dates skipped or changed on their own keeps its rule,
 /// imported ones on this device included.
-const SYNCED_RULES: (&str, &str) = ("synced_rules_version", "5");
+/// 6: several nth weekdays, the last day, business days, and a yearly
+/// rule's place in a month.
+const SYNCED_RULES: (&str, &str) = ("synced_rules_version", "6");
 
 /// Rows rewritten per batch, bounding how much is held in memory at once.
 const BATCH: i64 = 200;

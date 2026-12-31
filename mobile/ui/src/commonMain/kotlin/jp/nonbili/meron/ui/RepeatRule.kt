@@ -1,5 +1,7 @@
 package jp.nonbili.meron.ui
 
+import kotlin.math.abs
+
 /*
  * The repeat rules the custom repeat editor can say, as the core keeps them in
  * an event's `repeat` (see meron-core/src/calendar/rrule.rs): a plain choice
@@ -24,16 +26,27 @@ internal sealed interface RepeatEnd {
     ) : RepeatEnd
 }
 
-/** A monthly rule's day of the month, or its nth weekday (-1 the last). */
-internal sealed interface MonthlyOn {
+/** An nth weekday of a month: 1–5, or -1 for the last. */
+internal data class NthWeekday(
+    val nth: Int,
+    val weekday: Int,
+)
+
+/** Where in its month a monthly or yearly rule falls. */
+internal sealed interface RepeatPlace {
+    /** A day of the month, -1 the last. */
     data class Day(
         val day: Int,
-    ) : MonthlyOn
+    ) : RepeatPlace
 
-    data class Weekday(
+    data class Weekdays(
+        val days: List<NthWeekday>,
+    ) : RepeatPlace
+
+    /** The first (1) or last (-1) business day. */
+    data class BusinessDay(
         val nth: Int,
-        val weekday: Int,
-    ) : MonthlyOn
+    ) : RepeatPlace
 }
 
 internal data class RepeatRule(
@@ -41,7 +54,11 @@ internal data class RepeatRule(
     val interval: Int = 1,
     /** A weekly rule's days, sorted. */
     val weekdays: List<Int> = emptyList(),
-    val monthly: MonthlyOn? = null,
+    /** Where in the month a monthly or yearly rule falls; null for the date
+     *  the series starts on. */
+    val place: RepeatPlace? = null,
+    /** A yearly rule's month (1–12), always with a [place] in it. */
+    val month: Int? = null,
     /** The day weeks start on, which picks the weeks an every-other-week rule
      *  on several days skips; Monday, RFC 5545's default, otherwise. */
     val weekStart: Int? = null,
@@ -51,9 +68,53 @@ internal data class RepeatRule(
 internal const val MAX_REPEAT_INTERVAL = 999
 internal const val MAX_REPEAT_COUNT = 999
 private val CODES = listOf("MO", "TU", "WE", "TH", "FR", "SA", "SU")
+private const val BUSINESS_DAYS = "MO,TU,WE,TH,FR"
+
+/** The nth weekdays a rule can name, in the order the core keeps them. */
+internal val NTHS = listOf(1, 2, 3, 4, 5, -1)
 private val PLAIN = mapOf("daily" to RepeatFreq.Daily, "weekly" to RepeatFreq.Weekly, "monthly" to RepeatFreq.Monthly, "yearly" to RepeatFreq.Yearly)
 
 internal fun isPlainRepeat(value: String): Boolean = value in PLAIN
+
+private fun sortedPlaces(days: List<NthWeekday>): List<NthWeekday> = days.distinct().sortedBy { NTHS.indexOf(it.nth) * 7 + it.weekday }
+
+private val NTH_WEEKDAY = Regex("^\\+?(-1|[1-5])(MO|TU|WE|TH|FR|SA|SU)$")
+
+/** A BYDAY within a month, as the core keeps it. */
+private fun parsePlaces(
+    byDay: String,
+    setPos: String?,
+): RepeatPlace? {
+    if (setPos != null) {
+        if (byDay != BUSINESS_DAYS || (setPos != "1" && setPos != "-1")) return null
+        return RepeatPlace.BusinessDay(setPos.toInt())
+    }
+    val days =
+        byDay.split(',').map { token ->
+            val match = NTH_WEEKDAY.find(token) ?: return null
+            NthWeekday(match.groupValues[1].toInt(), CODES.indexOf(match.groupValues[2]))
+        }
+    return RepeatPlace.Weekdays(sortedPlaces(days))
+}
+
+/** A monthly or yearly rule with where in the month its parts say it falls. */
+private fun withPlace(
+    rule: RepeatRule,
+    byDay: String?,
+    monthDay: String?,
+    setPos: String?,
+    month: String?,
+): RepeatRule? {
+    if (rule.freq != RepeatFreq.Monthly && rule.freq != RepeatFreq.Yearly) return null
+    if ((rule.freq == RepeatFreq.Yearly) != (month != null)) return null
+    val place =
+        when {
+            byDay != null && monthDay == null -> parsePlaces(byDay, setPos)
+            monthDay != null && byDay == null && setPos == null -> monthDay.toIntOrNull()?.takeIf { it == -1 || it in 1..31 }?.let { RepeatPlace.Day(it) }
+            else -> null
+        } ?: return null
+    return rule.copy(place = place, month = month?.let { value -> value.toIntOrNull()?.takeIf { it in 1..12 } ?: return null })
+}
 
 /** A stored repeat (plain or RRULE) as a rule, or null for none or for one
  *  outside what the editor says. */
@@ -72,26 +133,15 @@ internal fun parseRepeat(value: String): RepeatRule? {
     var rule = RepeatRule(freq, interval)
     val byDay = parts["BYDAY"]
     val monthDay = parts["BYMONTHDAY"]
-    when {
-        byDay != null && freq == RepeatFreq.Weekly -> {
-            val days = byDay.split(',').map { CODES.indexOf(it) }
-            if (days.any { it < 0 }) return null
-            val weekStart = parts["WKST"]?.let { code -> CODES.indexOf(code).takeIf { it >= 0 } ?: return null }
-            rule = rule.copy(weekdays = days.distinct().sorted(), weekStart = weekStart)
-        }
-
-        byDay != null && freq == RepeatFreq.Monthly -> {
-            val match = Regex("^([+-]?\\d)(MO|TU|WE|TH|FR|SA|SU)$").find(byDay) ?: return null
-            rule = rule.copy(monthly = MonthlyOn.Weekday(match.groupValues[1].toInt(), CODES.indexOf(match.groupValues[2])))
-        }
-
-        monthDay != null && freq == RepeatFreq.Monthly -> {
-            rule = rule.copy(monthly = MonthlyOn.Day(monthDay.toIntOrNull() ?: return null))
-        }
-
-        byDay != null || monthDay != null -> {
-            return null
-        }
+    val setPos = parts["BYSETPOS"]
+    val month = parts["BYMONTH"]
+    if (byDay != null && freq == RepeatFreq.Weekly && monthDay == null && setPos == null && month == null) {
+        val days = byDay.split(',').map { CODES.indexOf(it) }
+        if (days.any { it < 0 }) return null
+        val weekStart = parts["WKST"]?.let { code -> CODES.indexOf(code).takeIf { it >= 0 } ?: return null }
+        rule = rule.copy(weekdays = days.distinct().sorted(), weekStart = weekStart)
+    } else if (byDay != null || monthDay != null || setPos != null || month != null) {
+        rule = withPlace(rule, byDay, monthDay, setPos, month) ?: return null
     }
     val count = parts["COUNT"]
     val until = parts["UNTIL"]
@@ -136,19 +186,26 @@ internal fun parseIsoDate(value: String): CivilDate? {
 /** The rule as the core keeps it: a plain choice when it says no more. */
 internal fun formatRepeat(rule: RepeatRule): String {
     val weekdays = if (rule.freq == RepeatFreq.Weekly) rule.weekdays else emptyList()
-    val monthly = if (rule.freq == RepeatFreq.Monthly) rule.monthly else null
+    val month = if (rule.freq == RepeatFreq.Yearly) rule.month else null
+    val place = if (rule.freq == RepeatFreq.Monthly || month != null) rule.place else null
     val freq = rule.freq.name.lowercase()
-    if (rule.interval == 1 && weekdays.isEmpty() && monthly == null && rule.end == RepeatEnd.Never) return freq
+    if (rule.interval == 1 && weekdays.isEmpty() && place == null && rule.end == RepeatEnd.Never) return freq
     val parts = mutableListOf("FREQ=${freq.uppercase()}")
     if (rule.interval != 1) parts += "INTERVAL=${rule.interval}"
     if (weekdays.isNotEmpty()) parts += "BYDAY=" + weekdays.sorted().joinToString(",") { CODES[it] }
-    when (monthly) {
-        is MonthlyOn.Weekday -> {
-            parts += "BYDAY=${monthly.nth}${CODES[monthly.weekday]}"
+    if (place != null && month != null) parts += "BYMONTH=$month"
+    when (place) {
+        is RepeatPlace.Day -> {
+            parts += "BYMONTHDAY=${place.day}"
         }
 
-        is MonthlyOn.Day -> {
-            parts += "BYMONTHDAY=${monthly.day}"
+        is RepeatPlace.Weekdays -> {
+            parts += "BYDAY=" + sortedPlaces(place.days).joinToString(",") { "${it.nth}${CODES[it.weekday]}" }
+        }
+
+        is RepeatPlace.BusinessDay -> {
+            parts += "BYDAY=$BUSINESS_DAYS"
+            parts += "BYSETPOS=${place.nth}"
         }
 
         null -> {}
@@ -173,7 +230,7 @@ internal fun formatRepeat(rule: RepeatRule): String {
 /** A date's weekday, Monday 0. */
 internal fun ruleWeekday(date: CivilDate): Int = (date.weekday + 6) % 7
 
-private fun daysInMonth(
+internal fun daysInMonth(
     year: Int,
     month: Int,
 ): Int {
@@ -185,15 +242,165 @@ private fun daysInMonth(
  *  last of them. */
 internal fun weekdayPlace(date: CivilDate): Pair<Int, Boolean> = ((date.day + 6) / 7) to (date.day + 7 > daysInMonth(date.year, date.month))
 
+private fun CivilDate.isOn(day: NthWeekday): Boolean {
+    val (nth, last) = weekdayPlace(this)
+    return ruleWeekday(this) == day.weekday && (if (day.nth == -1) last else nth == day.nth)
+}
+
+/** Whether a date is at [place] in its month. */
+private fun CivilDate.isAt(place: RepeatPlace): Boolean {
+    val inMonth = daysInMonth(year, month)
+    return when (place) {
+        is RepeatPlace.Day -> {
+            day == (if (place.day == -1) inMonth else place.day)
+        }
+
+        is RepeatPlace.Weekdays -> {
+            place.days.any { isOn(it) }
+        }
+
+        is RepeatPlace.BusinessDay -> {
+            val weekday = ruleWeekday(this)
+            val left = inMonth - day
+            // The month's end day, or the business day nearest it over a weekend.
+            weekday < 5 && (if (place.nth == 1) day == 1 || (weekday == 0 && day <= 3) else left == 0 || (weekday == 4 && left <= 2))
+        }
+    }
+}
+
+/** A moved place, or the nearest week free if [taken] has its weekday there
+ *  already, so that a series keeps as many dates. A fifth is also the last. */
+private fun freePlace(
+    place: NthWeekday,
+    taken: List<NthWeekday>,
+): NthWeekday {
+    fun week(nth: Int) = if (nth == -1) 5 else nth
+
+    fun isFree(nth: Int) = taken.none { it.weekday == place.weekday && week(it.nth) == week(nth) }
+    if (isFree(place.nth)) return place
+    val nearest = listOf(1, 2, 3, 4, -1).filter { isFree(it) }.minByOrNull { abs(week(it) - week(place.nth)) }
+    return NthWeekday(nearest ?: place.nth, place.weekday)
+}
+
+/** A place in the month moved with its series, as the core moves it: one that
+ *  holds the new start already stays. */
+private fun movedPlace(
+    place: RepeatPlace,
+    from: CivilDate,
+    to: CivilDate,
+): RepeatPlace {
+    if (to.isAt(place)) return place
+    if (place !is RepeatPlace.Weekdays) return RepeatPlace.Day(to.day)
+    val weekday = ruleWeekday(to)
+    val (nth, last) = weekdayPlace(to)
+    // A lone one is where the series starts, whatever it said.
+    if (place.days.size == 1 && !from.isOn(place.days[0])) return RepeatPlace.Weekdays(listOf(NthWeekday(nth, weekday)))
+    // All of them move as far as the start does, so that any date of the
+    // series dragged elsewhere is what lands there.
+    // Into another month, by the weeks between if that is less: the last
+    // Thursday is one week back from the first.
+    val within = nth - weekdayPlace(from).first
+    val across = ((to.epochDay - from.epochDay) / 7).toInt()
+    val sameMonth = to.year == from.year && to.month == from.month
+    val weeks = if (sameMonth || abs(within) <= abs(across)) within else across
+    val shift = weekday + 7 - ruleWeekday(from)
+    // The one it starts on goes first, to where the start is.
+    val (atStart, others) = place.days.partition { from.isOn(it) }
+    val moved =
+        atStart.map { NthWeekday(if (it.nth == -1 && last) -1 else nth, weekday) } +
+            others.map {
+                val week = if (it.nth == -1 || it.nth + weeks > 5) -1 else maxOf(it.nth + weeks, 1)
+                NthWeekday(week, (it.weekday + shift) % 7)
+            }
+    val days = moved.fold(emptyList<NthWeekday>()) { taken, day -> taken + freePlace(day, taken) }
+    return RepeatPlace.Weekdays(sortedPlaces(if (days.any { to.isOn(it) }) days else days + NthWeekday(nth, weekday)))
+}
+
+/** Whether a series starting on [first] falls on [date], its end aside. */
+private fun RepeatRule.fallsOn(
+    first: CivilDate,
+    date: CivilDate,
+): Boolean {
+    val years = date.year - first.year
+    return when (freq) {
+        RepeatFreq.Daily -> {
+            (date.epochDay - first.epochDay) % interval == 0L
+        }
+
+        RepeatFreq.Weekly -> {
+            // 1 January 1970 was a Thursday.
+            fun week(day: CivilDate) = (day.epochDay + 3 - (weekStart ?: 0)).floorDiv(7L)
+            val on = if (weekdays.isEmpty()) ruleWeekday(date) == ruleWeekday(first) else ruleWeekday(date) in weekdays
+            on && (week(date) - week(first)) % interval == 0L
+        }
+
+        RepeatFreq.Monthly -> {
+            (years * 12 + date.month - first.month) % interval == 0 && date.isAt(place ?: RepeatPlace.Day(first.day))
+        }
+
+        RepeatFreq.Yearly -> {
+            years % interval == 0 && date.month == (month ?: first.month) && date.isAt(place ?: RepeatPlace.Day(first.day))
+        }
+    }
+}
+
+/** How far ahead a rule's dates are looked for. */
+private const val LOOK_AHEAD_DAYS = 366L * 40
+
+/** The first date on or after [from] the rule can start on, or null for one no
+ *  month has (31 April): RFC 5545 leaves a start its rule leaves out to each
+ *  client to read its own way, so the editor never makes one. */
+internal fun firstDate(
+    rule: RepeatRule,
+    from: CivilDate,
+): CivilDate? {
+    // Every start is one of the rule's own but at a place in the month.
+    val place = rule.place.takeIf { rule.freq == RepeatFreq.Monthly || (rule.freq == RepeatFreq.Yearly && rule.month != null) } ?: return from
+    // A fifth weekday in February can be 28 years off.
+    return (0..LOOK_AHEAD_DAYS).asSequence().map { from.plusDays(it) }.firstOrNull { date ->
+        (rule.freq != RepeatFreq.Yearly || date.month == rule.month) && date.isAt(place)
+    }
+}
+
+/** The next dates, at most [limit], of a series starting on [first], from
+ *  [after] on. Dates of its own that a saved series skips are not known here. */
+internal fun upcomingDates(
+    rule: RepeatRule,
+    first: CivilDate,
+    limit: Int,
+    after: CivilDate = first,
+): List<CivilDate> {
+    var dates = (0..(after.epochDay - first.epochDay).coerceAtLeast(0) + LOOK_AHEAD_DAYS).asSequence().map { first.plusDays(it) }
+    (rule.end as? RepeatEnd.Until)?.let { end -> dates = dates.takeWhile { it <= end.date } }
+    dates = dates.filter { rule.fallsOn(first, it) }
+    (rule.end as? RepeatEnd.Count)?.let { dates = dates.take(it.count) }
+    return dates.filter { it >= after }.take(limit).toList()
+}
+
+/** Whether some months or years have no such date (a 31st, 29 February, a
+ *  fifth Friday), and so are skipped. */
+internal fun skipsDates(
+    rule: RepeatRule,
+    first: CivilDate,
+): Boolean {
+    if (rule.freq != RepeatFreq.Monthly && rule.freq != RepeatFreq.Yearly) return false
+    return when (val place = rule.place ?: RepeatPlace.Day(first.day)) {
+        is RepeatPlace.Weekdays -> place.days.any { it.nth == 5 }
+        is RepeatPlace.BusinessDay -> false
+        is RepeatPlace.Day -> if (rule.freq == RepeatFreq.Yearly) place.day == 29 && (rule.month ?: first.month) == 2 else place.day > 28
+    }
+}
+
 /** A stored repeat moved with its series, from starting on [from] to [to]:
- *  weekly days move by as many days, a monthly day or weekday becomes the new
- *  start's, as the core moves an existing series'. */
+ *  weekly days move by as many days, a place in the month becomes the new
+ *  start's, as the core moves an existing series'. One that has not moved is
+ *  left as it is, even if its rule leaves its start out. */
 internal fun alignRepeat(
     value: String,
     from: CivilDate,
     to: CivilDate,
 ): String {
-    var rule = (if (isPlainRepeat(value)) null else parseRepeat(value)) ?: return value
+    var rule = (if (isPlainRepeat(value) || from == to) null else parseRepeat(value)) ?: return value
     val weekday = ruleWeekday(to)
     if (rule.freq == RepeatFreq.Weekly && rule.weekdays.isNotEmpty()) {
         val shift = (to.epochDay - from.epochDay).mod(7L).toInt()
@@ -204,12 +411,7 @@ internal fun alignRepeat(
         days += weekday
         rule = rule.copy(weekdays = days.sorted())
     }
-    val monthly = rule.monthly
-    if (rule.freq == RepeatFreq.Monthly && monthly is MonthlyOn.Day) rule = rule.copy(monthly = MonthlyOn.Day(to.day))
-    if (rule.freq == RepeatFreq.Monthly && monthly is MonthlyOn.Weekday) {
-        val (nth, last) = weekdayPlace(to)
-        rule = rule.copy(monthly = MonthlyOn.Weekday(if (monthly.nth == -1 && last) -1 else nth, weekday))
-    }
+    rule = rule.copy(place = rule.place?.let { movedPlace(it, from, to) }, month = rule.month?.let { to.month })
     return formatRepeat(rule)
 }
 
@@ -221,12 +423,58 @@ internal fun initialRule(
 ): RepeatRule {
     var rule = parseRepeat(value) ?: RepeatRule(RepeatFreq.Weekly)
     if (rule.freq == RepeatFreq.Weekly && rule.weekdays.isEmpty()) rule = rule.copy(weekdays = listOf(ruleWeekday(first)))
-    if (rule.freq == RepeatFreq.Monthly && rule.monthly == null) rule = rule.copy(monthly = MonthlyOn.Day(first.day))
+    if (rule.freq == RepeatFreq.Monthly && rule.place == null) rule = rule.copy(place = RepeatPlace.Day(first.day))
     return rule
 }
 
+/** The rule repeating by another unit, from the event's first day on: a weekly
+ *  one always has that day, and a place chosen in the month is kept between
+ *  months and years. */
+internal fun withFreq(
+    rule: RepeatRule,
+    freq: RepeatFreq,
+    first: CivilDate,
+): RepeatRule =
+    when (freq) {
+        RepeatFreq.Daily -> {
+            rule.copy(freq = freq, month = null)
+        }
+
+        RepeatFreq.Weekly -> {
+            rule.copy(freq = freq, weekdays = (rule.weekdays + ruleWeekday(first)).distinct().sorted(), month = null)
+        }
+
+        RepeatFreq.Monthly -> {
+            rule.copy(freq = freq, place = rule.place ?: RepeatPlace.Day(first.day), month = null)
+        }
+
+        RepeatFreq.Yearly -> {
+            // Every year on the event's own date needs no saying; another day
+            // may be one its month does not have, so only the end of the month
+            // is kept.
+            val kept = rule.place?.takeIf { it !is RepeatPlace.Day || it.day == -1 }
+            rule.copy(freq = freq, place = kept, month = kept?.let { first.month })
+        }
+    }
+
+/** The rule with the parts it leaves to the series' first day said: "every
+ *  month" on the 20th is every month on day 20. */
+internal fun spelledOut(
+    rule: RepeatRule,
+    first: CivilDate,
+): RepeatRule =
+    when {
+        rule.freq == RepeatFreq.Weekly && rule.weekdays.isEmpty() -> rule.copy(weekdays = listOf(ruleWeekday(first)))
+        rule.freq == RepeatFreq.Monthly && rule.place == null -> rule.copy(place = RepeatPlace.Day(first.day))
+        rule.freq == RepeatFreq.Yearly && rule.place == null -> rule.copy(place = RepeatPlace.Day(first.day), month = first.month)
+        else -> rule
+    }
+
 /** Weekday names, Monday first: 5 January 1970 was a Monday. */
 internal fun weekdayNames(style: DateStyle): List<String> = (0 until 7).map { formatDate(localMidnight(CivilDate(1970, 1, 5 + it)) * 1000, style) }
+
+/** Month names, January first. */
+internal fun monthNames(): List<String> = (1..12).map { formatDate(localMidnight(CivilDate(1970, it, 1)) * 1000, DateStyle.Month) }
 
 /** The word for which of its weekday in the month: "third", "last". */
 internal fun nthKey(nth: Int): String = if (nth in 1..5) "calendar.repeat.nth$nth" else "calendar.repeat.nthLast"
@@ -239,26 +487,55 @@ private fun everyKey(freq: RepeatFreq): String =
         RepeatFreq.Yearly -> "calendar.repeat.everyYears"
     }
 
+/** [text] with where in the month: "Every year on the fourth Thursday of
+ *  November". */
+private fun describePlace(
+    text: String,
+    place: RepeatPlace,
+    month: Int?,
+    t: (String, Map<String, Any?>) -> String,
+): String {
+    val placed =
+        when (place) {
+            is RepeatPlace.Day -> {
+                if (place.day != -1) {
+                    if (month == null) return t("calendar.repeat.summaryOnMonthDay", mapOf("rule" to text, "day" to place.day))
+                    // A leap year, so 29 February is a date in it.
+                    val date = formatDate(localMidnight(CivilDate(2028, month, place.day)) * 1000, DateStyle.YearlyDay)
+                    return t("calendar.repeat.summaryOnDate", mapOf("rule" to text, "date" to date))
+                }
+                t("calendar.repeat.summaryLastDay", mapOf("rule" to text))
+            }
+
+            is RepeatPlace.BusinessDay -> {
+                t(if (place.nth == 1) "calendar.repeat.summaryFirstBusinessDay" else "calendar.repeat.summaryLastBusinessDay", mapOf("rule" to text))
+            }
+
+            is RepeatPlace.Weekdays -> {
+                val names = weekdayNames(DateStyle.WeekdayLong)
+                val days =
+                    sortedPlaces(place.days).joinToString(", ") {
+                        t("calendar.repeat.nthWeekday", mapOf("nth" to t(nthKey(it.nth), emptyMap()), "weekday" to names[it.weekday]))
+                    }
+                t("calendar.repeat.summaryOnNthWeekdays", mapOf("rule" to text, "days" to days))
+            }
+        }
+    return if (month == null) placed else t("calendar.repeat.summaryInMonth", mapOf("rule" to placed, "month" to monthNames()[month - 1]))
+}
+
 /** The rule in words: "Every 2 weeks on Mon, Wed, until Jun 30, 2027". */
 internal fun describeRepeat(
     rule: RepeatRule,
     t: (String, Map<String, Any?>) -> String,
 ): String {
     var text = t(everyKey(rule.freq), mapOf("count" to rule.interval))
-    val monthly = rule.monthly
+    val place = rule.place
     if (rule.freq == RepeatFreq.Weekly && rule.weekdays.isNotEmpty()) {
         val names = weekdayNames(DateStyle.Weekday)
         text = t("calendar.repeat.summaryOnDays", mapOf("rule" to text, "days" to rule.weekdays.sorted().joinToString(", ") { names[it] }))
     }
-    if (rule.freq == RepeatFreq.Monthly && monthly is MonthlyOn.Day) {
-        text = t("calendar.repeat.summaryOnMonthDay", mapOf("rule" to text, "day" to monthly.day))
-    }
-    if (rule.freq == RepeatFreq.Monthly && monthly is MonthlyOn.Weekday) {
-        text =
-            t(
-                "calendar.repeat.summaryOnWeekday",
-                mapOf("rule" to text, "nth" to t(nthKey(monthly.nth), emptyMap()), "weekday" to weekdayNames(DateStyle.WeekdayLong)[monthly.weekday]),
-            )
+    if (place != null && (rule.freq == RepeatFreq.Monthly || rule.freq == RepeatFreq.Yearly)) {
+        text = describePlace(text, place, rule.month.takeIf { rule.freq == RepeatFreq.Yearly }, t)
     }
     when (val end = rule.end) {
         is RepeatEnd.Count -> {

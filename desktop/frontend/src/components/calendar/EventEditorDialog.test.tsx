@@ -50,7 +50,7 @@ describe('custom repeat', () => {
     fireEvent.click(custom.getByRole('button', { name: 'Monday' }))
     fireEvent.click(custom.getByRole('radio', { name: 'After' }))
     fireEvent.change(custom.getByRole('spinbutton', { name: 'After' }), { target: { value: '5' } })
-    expect(custom.getByRole('status').textContent).toBe('Every 2 weeks on Mon, Fri, 5 times')
+    expect(custom.getByRole('status').firstElementChild?.textContent).toBe('Every 2 weeks on Mon, Fri, 5 times')
 
     // The series' own first day stays one of them.
     expect(custom.getByRole<HTMLButtonElement>('button', { name: 'Friday' }).disabled).toBe(true)
@@ -62,7 +62,7 @@ describe('custom repeat', () => {
     fireEvent.click(custom.getByRole('radio', { name: 'Never' }))
     fireEvent.click(custom.getByRole('radio', { name: 'On' }))
     expect(custom.getByRole<HTMLButtonElement>('button', { name: 'Done' }).disabled).toBe(true)
-    expect(custom.getByRole('status').textContent).toBe('Every 2 weeks on Mon, Fri')
+    expect(custom.getByRole('status').firstElementChild?.textContent).toBe('Every 2 weeks on Mon, Fri')
     fireEvent.click(custom.getByRole('radio', { name: 'After' }))
 
     await act(async () => fireEvent.click(custom.getByRole('button', { name: 'Done' })))
@@ -161,13 +161,190 @@ describe('custom repeat', () => {
       target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
     })
     const custom = within(screen.getByRole('dialog', { name: 'Custom repeat' }))
-    const monthly = custom.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat on' })
-    expect([...monthly.options].map((option) => option.textContent)).toEqual([
-      'Monthly on day 5',
-      'Monthly on the first Monday',
-    ])
+    expect(custom.getByRole<HTMLSelectElement>('combobox', { name: 'Day of the month' }).value).toBe('5')
+    fireEvent.change(custom.getByRole('combobox', { name: 'Repeat on' }), { target: { value: 'weekdays' } })
+    expect(custom.getByRole('group', { name: 'first Monday' })).toBeTruthy()
     fireEvent.click(custom.getByRole('radio', { name: 'On' }))
     expect(custom.getByLabelText<HTMLInputElement>('On', { selector: 'input[type=date]' }).min).toBe('2026-10-05')
+  })
+
+  it('places a custom repeat chosen again from the day the event was set to', () => {
+    // Tuesday 3 November 2099: the first Tuesday.
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2099, 10, 3).getTime() }} />)
+    const repeat = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat' })
+    const starts = screen.getByLabelText<HTMLInputElement>('Starts', { selector: 'input[type=date]' })
+    const customize = (fill: (dialog: HTMLElement) => void) => {
+      fireEvent.change(repeat, {
+        target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
+      })
+      const dialog = screen.getByRole('dialog', { name: 'Custom repeat' })
+      fill(dialog)
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    }
+    const pick = (scope: HTMLElement, name: string, value: string) =>
+      fireEvent.change(within(scope).getByRole('combobox', { name }), { target: { value } })
+    customize((dialog) => {
+      pick(dialog, 'Repeat', 'monthly')
+      pick(dialog, 'Repeat on', 'weekdays')
+      pick(within(dialog).getByRole('group', { name: 'first Tuesday' }), 'Repeat on', '3')
+    })
+    expect(starts.value).toBe('2099-11-17')
+    customize((dialog) => pick(within(dialog).getByRole('group', { name: 'third Tuesday' }), 'Repeat on', '1'))
+    expect(starts.value).toBe('2099-11-03')
+  })
+
+  it('shows a date of the rule when it is chosen on a later occurrence', async () => {
+    const start = Math.floor(new Date(2026, 11, 15, 9).getTime() / 1000)
+    const item = {
+      id: 'e1',
+      key: 'e1@1',
+      source: 'event' as const,
+      title: 'Review',
+      notes: '',
+      location: '',
+      start,
+      end: start + 3600,
+      all_day: false,
+      recurring: true,
+      repeat: 'monthly',
+      series_date: '2024-01-15',
+      // Moved here on its own, from the 14th.
+      occurrence: start - 86_400,
+      account: '',
+      thread_id: '',
+      message_id: '',
+      response: '',
+    }
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    const repeat = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat' })
+    fireEvent.change(repeat, {
+      target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
+    })
+    const custom = within(screen.getByRole('dialog', { name: 'Custom repeat' }))
+    fireEvent.change(custom.getByRole('combobox', { name: 'Repeat on' }), { target: { value: 'weekdays' } })
+    const third = within(custom.getByRole('group', { name: 'third Monday' }))
+    fireEvent.change(third.getByRole('combobox', { name: 'Day of the week' }), { target: { value: '4' } })
+    fireEvent.click(custom.getByRole('button', { name: 'Done' }))
+    // The series now starts on 19 January 2024, 4 days later; the third
+    // Friday from the open occurrence on is 18 December 2026, not the 19th.
+    const starts = screen.getByLabelText<HTMLInputElement>('Starts', { selector: 'input[type=date]' })
+    expect(starts.value).toBe('2026-12-18')
+    // Another repeat is of the day the event was on.
+    const own = repeat.value
+    fireEvent.change(repeat, { target: { value: 'weekly' } })
+    expect(starts.value).toBe('2026-12-15')
+    fireEvent.change(repeat, {
+      target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
+    })
+    const again = within(screen.getByRole('dialog', { name: 'Custom repeat' }))
+    fireEvent.change(again.getByRole('combobox', { name: 'Repeat' }), { target: { value: 'monthly' } })
+    fireEvent.change(again.getByRole('combobox', { name: 'Repeat on' }), { target: { value: 'weekdays' } })
+    const friday = within(again.getByRole('group', { name: 'third Monday' }))
+    fireEvent.change(friday.getByRole('combobox', { name: 'Day of the week' }), { target: { value: '4' } })
+    fireEvent.click(again.getByRole('button', { name: 'Done' }))
+    expect([repeat.value, starts.value]).toEqual([own, '2026-12-18'])
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    const update = calls.find(({ method }) => method === 'calendar.update')
+    expect(update?.payload).toMatchObject({
+      repeat: 'FREQ=MONTHLY;BYDAY=3FR',
+      occurrence_start: start,
+      start: Math.floor(new Date(2026, 11, 19, 9).getTime() / 1000),
+      end: Math.floor(new Date(2026, 11, 19, 10).getTime() / 1000),
+    })
+  })
+
+  it('keeps where a series starts when its custom repeat is opened again', async () => {
+    const start = Math.floor(new Date(2026, 10, 12, 9).getTime() / 1000)
+    const item = {
+      id: 'e1',
+      key: 'e1@1',
+      source: 'event' as const,
+      title: 'Review',
+      notes: '',
+      location: '',
+      start,
+      end: start + 3600,
+      all_day: false,
+      recurring: true,
+      repeat: 'weekly',
+      series_date: '2026-01-08',
+      account: '',
+      thread_id: '',
+      message_id: '',
+      response: '',
+    }
+    render(<EventEditorDialog editor={{ mode: 'edit', item }} />)
+    const repeat = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat' })
+    const starts = screen.getByLabelText<HTMLInputElement>('Starts', { selector: 'input[type=date]' })
+    const customize = (fill?: (dialog: HTMLElement) => void) => {
+      fireEvent.change(repeat, {
+        target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
+      })
+      const dialog = screen.getByRole('dialog', { name: 'Custom repeat' })
+      fill?.(dialog)
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }))
+    }
+    // On the 31st, the series starts on 31 January 2026, and the first from
+    // the open occurrence on is 31 December.
+    customize((dialog) => {
+      const pick = (name: string, value: string) =>
+        fireEvent.change(within(dialog).getByRole('combobox', { name }), { target: { value } })
+      pick('Repeat', 'monthly')
+      pick('Repeat on', 'day')
+      pick('Day of the month', '31')
+    })
+    expect(starts.value).toBe('2026-12-31')
+    // Then a day later: the series starts on 1 February.
+    fireEvent.change(starts, { target: { value: '2027-01-01' } })
+    const moved = 'FREQ=MONTHLY;BYMONTHDAY=1'
+    expect(repeat.value).toBe(moved)
+    // Done with nothing changed, as often as it is opened.
+    customize()
+    customize()
+    expect([repeat.value, starts.value]).toEqual([moved, '2027-01-01'])
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    const update = calls.find(({ method }) => method === 'calendar.update')
+    // As far from 12 November as 1 February is from 8 January.
+    expect(update?.payload).toMatchObject({
+      repeat: moved,
+      start: Math.floor(new Date(2026, 11, 6, 9).getTime() / 1000),
+    })
+  })
+
+  it('starts a new event on the first date of a rule that leaves its own day out', async () => {
+    // Tuesday 3 November 2099, to repeat on third Fridays and last Mondays.
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2099, 10, 3).getTime() }} />)
+    const repeat = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat' })
+    fireEvent.change(repeat, {
+      target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
+    })
+    const custom = within(screen.getByRole('dialog', { name: 'Custom repeat' }))
+    const pick = (scope: typeof custom, name: string, value: string) =>
+      fireEvent.change(scope.getByRole('combobox', { name }), { target: { value } })
+    fireEvent.change(custom.getByRole('combobox', { name: 'Repeat' }), { target: { value: 'monthly' } })
+    pick(custom, 'Repeat on', 'weekdays')
+    pick(within(custom.getByRole('group', { name: 'first Tuesday' })), 'Day of the week', '4')
+    pick(within(custom.getByRole('group', { name: 'first Friday' })), 'Repeat on', '3')
+    fireEvent.click(custom.getByRole('button', { name: 'Add another day' }))
+    pick(within(custom.getByRole('group', { name: 'first Friday' })), 'Day of the week', '0')
+    pick(within(custom.getByRole('group', { name: 'first Monday' })), 'Repeat on', '-1')
+    expect(custom.getByRole('status').textContent).toContain('Every month on the third Friday and last Monday')
+    expect(custom.getByRole('status').textContent).toContain('Upcoming: Nov 20, 2099 · Nov 30, 2099')
+    expect(custom.getByText('The event will start on Friday, November 20, 2099.')).toBeTruthy()
+    fireEvent.click(custom.getByRole('button', { name: 'Done' }))
+
+    expect(repeat.value).toBe('FREQ=MONTHLY;BYDAY=3FR,-1MO')
+    expect(screen.getByLabelText<HTMLInputElement>('Starts').value).toBe('2099-11-20')
+    expect(screen.getByLabelText<HTMLInputElement>('Ends').value).toBe('2099-11-20')
+  })
+
+  it('says what a plain choice comes to', () => {
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2099, 11, 31).getTime() }} />)
+    fireEvent.change(screen.getByRole('combobox', { name: 'Repeat' }), { target: { value: 'monthly' } })
+    const preview = screen.getByRole('status').textContent
+    expect(preview).toContain('Every month on day 31')
+    expect(preview).toContain('Dec 31, 2099 · Jan 31, 2100 · Mar 31, 2100')
+    expect(preview).toContain('Months and years without that date are skipped.')
   })
 
   it('moves an existing series’ rule with its start, as far as it moves in the series’ zone', async () => {

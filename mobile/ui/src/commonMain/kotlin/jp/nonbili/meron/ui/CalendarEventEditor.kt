@@ -178,7 +178,13 @@ internal fun CalendarEventEditor(
     val openedStartDay = remember { startDay }
     val openedSeriesDay = remember { item?.seriesDate?.let(::parseIsoDate) }
 
-    fun seriesDayOf(day: CivilDate): CivilDate = openedSeriesDay?.plusDays(day.epochDay - openedStartDay.epochDay) ?: day
+    // How many days the start shown is past the one saved. The core moves the
+    // series as far as the occurrence that was opened moves, which for a rule
+    // chosen on a later one is seldom to a date of that rule: the start shown
+    // is one that is.
+    var ahead by remember { mutableStateOf(0L) }
+
+    fun seriesDayOf(day: CivilDate): CivilDate = openedSeriesDay?.plusDays(day.epochDay - ahead - openedStartDay.epochDay) ?: day
 
     // A rule chosen in this edit, and the first day it was chosen for: each
     // move of the start moves it, so moving back restores it exactly. The
@@ -186,16 +192,64 @@ internal fun CalendarEventEditor(
     // series' zone, where a time change can cross midnight.
     var anchor by remember { mutableStateOf<Pair<String, CivilDate>?>(null) }
 
+    // The start as it was set, before a rule chosen here moved it, and how far
+    // it was past the one saved.
+    var ownStart by remember { mutableStateOf<Pair<CivilDate, Long>?>(null) }
+
+    fun showStartDay(day: CivilDate) {
+        endDay = endDay.plusDays(day.epochDay - startDay.epochDay)
+        startDay = day
+    }
+
     /** Move the start's day, a custom repeat chosen here moving with it. */
     fun moveStartDay(day: CivilDate) {
+        if (day != startDay) ownStart = null
         startDay = day
         anchor?.let { (rule, from) -> repeat = alignRepeat(rule, from, seriesDayOf(day)) }
     }
 
+    /** Repeat by [value], on the start as it was set. */
     fun chooseRepeat(value: String) {
+        ownStart?.let { (day, _) -> showStartDay(day) }
+        ownStart = null
+        ahead = 0
         // The event's own rule picked again is the one left as it was: the
         // core moves it with the series, wherever the start now is.
         anchor = if (item != null && value == item.repeat) null else value to seriesDayOf(startDay)
+        repeat = value
+    }
+
+    /** The series' first day a custom rule is chosen for: by the start as it
+     *  was set. */
+    fun unplacedDay(): CivilDate {
+        val (day, past) = ownStart ?: (startDay to ahead)
+        return seriesDayOf(day.plusDays(ahead - past))
+    }
+
+    /** Repeat by [value], for a series starting on [first]: [unplacedDay], or
+     *  the next the rule has. */
+    fun chooseCustom(
+        value: String,
+        first: CivilDate,
+    ) {
+        val days = first.epochDay - unplacedDay().epochDay
+        val (own, past) = ownStart ?: (startDay to ahead)
+        if (days == 0L && past == 0L) return chooseRepeat(value)
+        val saved = own.plusDays(days - past)
+        // The open occurrence's date in the series' own zone, which may be
+        // another than this device names.
+        val opens =
+            item?.takeUnless { it.allDay }?.let { localDateParts(it.start * 1000, it.seriesZone) }?.let { CivilDate(it.year, it.month, it.day) } ?: openedStartDay
+        val apart = openedStartDay.epochDay - opens.epochDay
+        val shown =
+            parseRepeat(value)
+                ?.takeIf { openedSeriesDay != null && openedSeriesDay != opens }
+                ?.let { upcomingDates(it, first, 1, own.plusDays(-apart)).firstOrNull() }
+                ?.plusDays(apart) ?: saved
+        showStartDay(shown)
+        ownStart = own to past
+        ahead = shown.epochDay - saved.epochDay
+        anchor = if (item != null && value == item.repeat) null else value to first
         repeat = value
     }
     var alert by remember { mutableStateOf(firstAlert(item?.alerts)) }
@@ -209,6 +263,8 @@ internal fun CalendarEventEditor(
         }
 
     fun params(): CalendarEventParams {
+        val startDay = startDay.plusDays(-ahead)
+        val endDay = endDay.plusDays(-ahead)
         val (start, end) =
             if (allDay) {
                 startDay.utcSeconds to maxOf(startDay, endDay).utcSeconds + DAY_SECONDS
@@ -381,8 +437,25 @@ internal fun CalendarEventEditor(
                     value = repeatLabels.firstOrNull { it.first == repeat }?.second.orEmpty(),
                     options = repeatLabels,
                     optionLabel = { it.second },
-                    onPick = { if (it.first == CUSTOMIZE) customizing = true else chooseRepeat(it.first) },
+                    onPick = {
+                        when (it.first) {
+                            CUSTOMIZE -> {
+                                customizing = true
+                            }
+
+                            repeat -> {}
+
+                            else -> {
+                                chooseRepeat(it.first)
+                            }
+                        }
+                    },
                 )
+                // What a repeat being chosen comes to. A saved one's dates are in
+                // the calendar already, without those skipped or moved.
+                if (item == null || anchor != null) {
+                    parseRepeat(repeat)?.let { RepeatPreview(it, seriesDayOf(startDay), Modifier.padding(start = 24.dp + EditorIconColumn, end = 20.dp, bottom = 8.dp)) }
+                }
                 if (showCalendarPicker) CalendarPicker()
                 FieldRow(
                     icon = Icons.Outlined.Place,
@@ -542,9 +615,9 @@ internal fun CalendarEventEditor(
                     anchor == null && openedSeriesDay != null -> alignRepeat(repeat, openedSeriesDay, seriesDayOf(startDay))
                     else -> repeat
                 },
-            first = seriesDayOf(startDay),
-            onDone = {
-                chooseRepeat(it)
+            first = unplacedDay(),
+            onDone = { value, first ->
+                chooseCustom(value, first)
                 customizing = false
             },
             onDismiss = { customizing = false },

@@ -1,17 +1,16 @@
 import { useId, useMemo, useState } from 'react'
-import { firstDayOfWeek, parseDateValue } from '../../lib/calendarGrid'
+import { dateValue, firstDayOfWeek, parseDateValue } from '../../lib/calendarGrid'
 import { useTranslation } from '../../lib/i18n'
 import {
   MAX_COUNT,
   MAX_INTERVAL,
-  describeRepeat,
+  firstDate,
   formatRepeat,
   initialRule,
   parseRepeat,
-  nthKey,
   ruleWeekday,
   weekdayNames,
-  weekdayPlace,
+  withFreq,
   type RepeatEnd,
   type RepeatFreq,
   type RepeatRule,
@@ -22,6 +21,8 @@ import { Button } from '../button/Button'
 import { SelectInput, TextInput } from '../field/Field'
 import { Dialog } from '../dialog/Dialog'
 import { Form } from '../field/Form'
+import { RepeatPlaceFields } from './RepeatPlaceFields'
+import { RepeatPreview } from './RepeatPreview'
 
 const UNITS: { freq: RepeatFreq; key: string }[] = [
   { freq: 'daily', key: 'calendar.repeat.unitDays' },
@@ -30,14 +31,10 @@ const UNITS: { freq: RepeatFreq; key: string }[] = [
   { freq: 'yearly', key: 'calendar.repeat.unitYears' },
 ]
 
-type Monthly = NonNullable<RepeatRule['monthly']>
-const monthlyValue = (monthly: Monthly) =>
-  monthly.kind === 'day' ? `day:${monthly.day}` : `weekday:${monthly.nth}:${monthly.weekday}`
-
 /** Every N days, weeks, months or years: on which weekdays, on which day of
  * the month, and until when. Done hands back the rule as the core keeps it
- * (a plain choice when it says no more). `startDate` is the event's first
- * day, `YYYY-MM-DD`, which the choices are offered from. */
+ * (a plain choice when it says no more), and the first day it falls on:
+ * `startDate`, the event's own (`YYYY-MM-DD`), or the next that the rule has. */
 export function CustomRepeatDialog({
   value,
   startDate,
@@ -46,7 +43,7 @@ export function CustomRepeatDialog({
 }: {
   value: string
   startDate: string
-  onDone: (repeat: string) => void
+  onDone: (repeat: string, startDate: string) => void
   onClose: () => void
 }) {
   const { t, i18n } = useTranslation()
@@ -73,33 +70,11 @@ export function CustomRepeatDialog({
   const [untilText, setUntilText] = useState(rule.end.kind === 'until' ? rule.end.date : startDate)
 
   const update = (changes: Partial<RepeatRule>) => setRule((current) => ({ ...current, ...changes }))
-  const setFreq = (freq: RepeatFreq) =>
-    setRule((current) => ({
-      ...current,
-      freq,
-      weekdays:
-        freq === 'weekly' && !current.weekdays.includes(startWeekday)
-          ? [...current.weekdays, startWeekday]
-          : current.weekdays,
-      monthly: freq === 'monthly' && !current.monthly ? { kind: 'day', day: first.getDate() } : current.monthly,
-    }))
+  const setFreq = (freq: RepeatFreq) => setRule((current) => withFreq(current, freq, first))
 
   const order = Array.from({ length: 7 }, (_, index) => ((weekStart + index) % 7) as RuleWeekday)
   const narrow = weekdayNames(locale, 'narrow')
   const long = weekdayNames(locale, 'long')
-
-  const place = weekdayPlace(first)
-  const monthlyChoices: Monthly[] = [{ kind: 'day', day: first.getDate() }]
-  monthlyChoices.push({ kind: 'weekday', nth: place.nth, weekday: ruleWeekday(first) })
-  if (place.last) monthlyChoices.push({ kind: 'weekday', nth: -1, weekday: ruleWeekday(first) })
-  // One a server set, from another day than this event's start, stays offered.
-  if (rule.monthly && !monthlyChoices.some((choice) => monthlyValue(choice) === monthlyValue(rule.monthly!))) {
-    monthlyChoices.push(rule.monthly)
-  }
-  const monthlyLabel = (monthly: Monthly) =>
-    monthly.kind === 'day'
-      ? t('calendar.repeat.onMonthDay', { day: monthly.day })
-      : t('calendar.repeat.onWeekday', { nth: t(nthKey(monthly.nth)), weekday: long[monthly.weekday] })
 
   const interval = Number(intervalText)
   const count = Number(countText)
@@ -110,11 +85,14 @@ export function CustomRepeatDialog({
       : rule.end.kind === 'until'
         ? { kind: 'until', date: untilText }
         : rule.end
+  // The day the series starts on for the rule to have it, if any month does.
+  const start = firstDate(rule, first)
+  const starts = start ? dateValue(start) : startDate
   const endValid =
     end.kind === 'never' ||
     (end.kind === 'count' && Number.isInteger(count) && count >= 1 && count <= MAX_COUNT) ||
-    (end.kind === 'until' && !!parseDateValue(end.date) && end.date >= startDate)
-  const valid = intervalValid && endValid && (rule.freq !== 'weekly' || rule.weekdays.length > 0)
+    (end.kind === 'until' && !!parseDateValue(end.date) && end.date >= starts)
+  const valid = !!start && intervalValid && endValid && (rule.freq !== 'weekly' || rule.weekdays.length > 0)
   // While a field is being typed into, the summary shows what is valid of it.
   const result: RepeatRule = {
     ...rule,
@@ -154,7 +132,7 @@ export function CustomRepeatDialog({
           // React carries a submit up through the portal to the event
           // editor's own form, which would save the event.
           event.stopPropagation()
-          if (valid) onDone(formatRepeat(result))
+          if (valid) onDone(formatRepeat(result), starts)
         }}
       >
         <h2 id={`${id}-title`} className="text-base font-bold">
@@ -223,20 +201,8 @@ export function CustomRepeatDialog({
           </div>
         )}
 
-        {rule.freq === 'monthly' && rule.monthly && (
-          <SelectInput
-            aria-label={t('calendar.repeat.repeatOn')}
-            value={monthlyValue(rule.monthly)}
-            onChange={(event) =>
-              update({ monthly: monthlyChoices.find((choice) => monthlyValue(choice) === event.target.value) })
-            }
-          >
-            {monthlyChoices.map((choice) => (
-              <option key={monthlyValue(choice)} value={monthlyValue(choice)}>
-                {monthlyLabel(choice)}
-              </option>
-            ))}
-          </SelectInput>
+        {(rule.freq === 'monthly' || rule.freq === 'yearly') && (
+          <RepeatPlaceFields rule={rule} first={first} order={order} onChange={update} />
         )}
 
         <fieldset className="flex flex-col gap-2">
@@ -247,7 +213,7 @@ export function CustomRepeatDialog({
             <TextInput
               type="date"
               className="flex-1"
-              min={startDate}
+              min={starts}
               disabled={rule.end.kind !== 'until'}
               invalid={rule.end.kind === 'until' && !endValid}
               aria-label={t('calendar.repeat.endOn')}
@@ -275,9 +241,14 @@ export function CustomRepeatDialog({
           </div>
         </fieldset>
 
-        <p role="status" className="text-xs text-secondary">
-          {describeRepeat(result, t, locale)}
-        </p>
+        {start && <RepeatPreview rule={result} first={start} />}
+        {start && starts !== startDate && (
+          <p className="text-xs font-medium text-primary">
+            {t('calendar.repeat.startsOn', {
+              date: new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(start),
+            })}
+          </p>
+        )}
 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>

@@ -29,8 +29,9 @@ import { Checkbox } from '../field/Checkbox'
 import { LinkifiedText } from '../field/LinkifiedText'
 import { SelectInput, TextInput } from '../field/Field'
 import { TimeInput } from '../field/TimeInput'
-import { alignRepeat, describeRepeat, isPlainRepeat, parseRepeat } from '../../lib/repeatRule'
+import { alignRepeat, describeRepeat, isPlainRepeat, parseRepeat, upcomingDates } from '../../lib/repeatRule'
 import { CustomRepeatDialog } from './CustomRepeatDialog'
+import { RepeatPreview } from './RepeatPreview'
 import { EventActions } from './EventActions'
 import { EventLocation } from './EventLocation'
 import { Form } from '../field/Form'
@@ -386,7 +387,17 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   // open, nor this device's date for it), moved as far as the start has been
   // here.
   const [opened] = useState(() => initialForm(editor))
-  const seriesDateOf = (form: Form): string => {
+  // How many days the start shown is past the one saved. The core moves the
+  // series as far as the occurrence that was opened moves, which for a rule
+  // chosen on a later one is seldom to a date of that rule: the start shown
+  // is one that is.
+  const [ahead, setAhead] = useState(0)
+  const back = (form: Form, days: number): Form =>
+    days && parseDateValue(form.startDate) ? movedStart(form, shiftDate(form.startDate, -days), form.startTime) : form
+  /** The form as it is saved. */
+  const savedForm = (form: Form): Form => back(form, ahead)
+  const seriesDateOf = (form: Form): string => savedSeriesDate(savedForm(form))
+  const savedSeriesDate = (form: Form): string => {
     if (!item?.series_date) return form.startDate
     // The series moves by as many days as the open occurrence moves on the
     // calendar of the series' own zone, where an hour's change can cross
@@ -408,12 +419,49 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
       const to = parseDateValue(seriesDateOf(next))
       return from && to ? { ...next, repeat: alignRepeat(anchor.current.repeat, from, to) } : next
     })
-  /** A repeat chosen here, as of the start shown. */
+  // The start as it was set, before a rule chosen here moved it, and how far
+  // it was past the one saved.
+  const [ownStart, setOwnStart] = useState<{ date: string; ahead: number } | null>(null)
+  const own = ownStart ?? { date: form.startDate, ahead }
+  const ownForm = ownStart ? movedStart(form, own.date, form.startTime) : form
+  const ownDate = savedSeriesDate(ownForm)
+  // The form a custom rule is chosen for: where the series starts by then.
+  const unplaced = back(ownForm, own.ahead)
+  const unplacedDate = savedSeriesDate(unplaced)
+  /** A repeat chosen here, on the start as it is set. */
   const chooseRepeat = (repeat: string) => {
-    anchor.current = { repeat, date: seriesDateOf(form) }
-    set('repeat', repeat)
+    anchor.current = { repeat, date: ownDate }
+    setOwnStart(null)
+    setAhead(0)
+    setForm({ ...ownForm, repeat })
+  }
+  /** A custom repeat for a series starting on `starts`: `unplacedDate`, or
+   * the next the repeat has. */
+  const chooseCustom = (repeat: string, starts: string) => {
+    const days = daysBetween(unplacedDate, starts)
+    if (!days && !own.ahead) return chooseRepeat(repeat)
+    anchor.current = { repeat, date: starts }
+    // A start being typed is left to be finished.
+    if (!parseDateValue(unplaced.startDate)) return setForm({ ...form, repeat })
+    const saved = movedStart(unplaced, shiftDate(unplaced.startDate, days), form.startTime)
+    let shown = saved
+    // This device may name another date than the series' zone does.
+    const opens = item?.all_day ? opened.startDate : zoneDate(item?.start ?? 0, item?.series_zone || undefined)
+    if (item?.series_date && opens !== item.series_date) {
+      const apart = daysBetween(opens, opened.startDate)
+      const from = parseDateValue(shiftDate(own.date, -apart))!
+      const [next] = upcomingDates(parseRepeat(repeat)!, parseDateValue(starts)!, 1, from)
+      if (next) shown = movedStart(saved, shiftDate(dateValue(next), apart), saved.startTime)
+    }
+    setOwnStart(own)
+    setAhead(daysBetween(saved.startDate, shown.startDate))
+    setForm({ ...shown, repeat })
   }
   const seriesDate = seriesDateOf(form)
+  // What a repeat being chosen comes to. A saved one's dates are in the
+  // calendar already, without those skipped or moved on their own.
+  const previewed = !item || form.repeat !== opened.repeat ? parseRepeat(form.repeat) : null
+  const seriesDay = parseDateValue(seriesDate)
   const locale = i18n.language.replace('_', '-')
   // The plain choices, then the event's own rule and the one being made, and
   // last the way to make one.
@@ -425,7 +473,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
     })
   // The event's own rule is offered as it opened only while its first day
   // has not moved; moved, the rule shown is it moved along.
-  const ownRule = item?.repeat && seriesDate === item.series_date ? item.repeat : ''
+  const ownRule = item?.repeat && ownDate === item.series_date ? item.repeat : ''
   for (const value of new Set([ownRule, form.repeat])) {
     const rule = isPlainRepeat(value) ? null : parseRepeat(value)
     if (rule) repeatOptions.push({ value, label: describeRepeat(rule, t, locale) })
@@ -435,13 +483,15 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }))
   // Moving the start moves the end with it, keeping the event's length.
-  const moveStart = (startDate: string, startTime: string) =>
+  const moveStart = (startDate: string, startTime: string) => {
+    if (startDate !== form.startDate) setOwnStart(null)
     change((current) => movedStart(current, startDate, startTime))
+  }
   const canSave = !!parseDateValue(form.startDate) && !saving && !readOnly
 
   const save = async () => {
     if (!canSave) return
-    const input = toInput(form)
+    const input = toInput(savedForm(form))
     // One date of a series can be changed on its own, so long as its repeat,
     // calendar and alerts, which are the series', are left as they were. The
     // repeat as chosen, that is: a rule realigned to a moved date by itself
@@ -455,17 +505,20 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
       form.secondAlert === opened.secondAlert
     const scope = ownOccurrence ? await askOccurrenceScope(item, 'change') : 'series'
     if (!scope) return
+    // Counted from where the rule puts this date: one moved on its own moves
+    // the series to where it is put now. A repeat chosen here was placed by
+    // the date shown instead.
+    const counted = anchor.current.repeat === opened.repeat ? (item?.occurrence ?? item?.start) : item?.start
+    const occurrence_start = item?.recurring ? counted : undefined
     setSaving(true)
     const saved = !item
       ? await createEvent(input)
       : scope === 'occurrence'
-        ? await updateEvent(item.id, { ...input, recurrence_id: item.occurrence })
+        ? await updateEvent(item.id, { ...toInput(form), recurrence_id: item.occurrence })
         : await updateEvent(item.id, {
             ...input,
-            // Counted from where the rule puts this date: one moved on its
-            // own moves the series to where it is put now.
-            occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined,
-            original: { ...original, occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined },
+            occurrence_start,
+            original: { ...original, occurrence_start },
           })
     setSaving(false)
     if (saved) close()
@@ -581,6 +634,11 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                   </option>
                 ))}
               </SelectInput>
+              {previewed && seriesDay && (
+                <div className="col-span-2 col-start-2">
+                  <RepeatPreview rule={previewed} first={seriesDay} />
+                </div>
+              )}
               {showPicker && (
                 <>
                   <span className={label}>{t('calendar.fields.calendar')}</span>
@@ -626,9 +684,9 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
         <CustomRepeatDialog
           // A server's rule cannot be opened; the editor starts afresh.
           value={form.repeat === SERVER_REPEAT ? '' : form.repeat}
-          startDate={seriesDate}
-          onDone={(repeat) => {
-            chooseRepeat(repeat)
+          startDate={unplacedDate}
+          onDone={(repeat, starts) => {
+            chooseCustom(repeat, starts)
             setCustomizing(false)
           }}
           onClose={() => setCustomizing(false)}
