@@ -28,9 +28,8 @@ pub(crate) async fn dispatch(
             if engine.is_paused(&account) {
                 return Ok(json!({ "ok": true, "paused": true }));
             }
-            set_view_watch(&account, &folder, true);
-            let started = start_idle_watch(engine.clone(), out.clone(), account, folder);
-            Ok(json!({ "ok": true, "already": !started }))
+            let (started, polled) = start_view_watch(engine, out, &account, &folder);
+            Ok(json!({ "ok": true, "already": !started && !polled, "polled": polled }))
         }
 
         "watch.stop" => {

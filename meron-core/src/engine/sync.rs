@@ -976,8 +976,8 @@ pub async fn sync_messages(
     .await
 }
 
-/// Automatic desktop refresh: bounded network work, respecting pause state.
-/// IDLE recovery and explicit mobile refresh retain their original policy.
+/// Automatic desktop refresh, IDLE's included: queued per account, bounded
+/// network work, respecting pause state. Mobile refreshes use [`sync_messages`].
 pub async fn sync_background_messages(
     engine: &Arc<Engine>,
     account: &str,
@@ -1076,6 +1076,13 @@ async fn sync_messages_with_policy(
     catchup_budget: Duration,
     missed_budget: Duration,
 ) -> anyhow::Result<SyncMessagesResult> {
+    // Before anything is read here: what it says must not age in the queue.
+    // Held to the end, as what follows the main read uses sessions too.
+    let _sync_slot = if background {
+        Some(engine.connection_slots.sync(account).await?)
+    } else {
+        None
+    };
     // Read the prior sync position before any network I/O so we can ask the
     // server for only the flag changes since then (CONDSTORE CHANGEDSINCE).
     // Callers must await this operation rather than timing out the whole sync;

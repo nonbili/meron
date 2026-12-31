@@ -26,6 +26,11 @@ const PREFETCH_MAX_FAILURES: usize = 3;
 /// How long a prefetch download may go without receiving bytes.
 const PREFETCH_IDLE: Duration = Duration::from_secs(120);
 
+/// How long one run may spend on the server before the next trigger takes over.
+/// Waiting for other folders' downloads is not on this clock, or a slow folder
+/// would use up everyone's.
+const PREFETCH_BUDGET: Duration = Duration::from_secs(600);
+
 #[derive(Clone, Debug)]
 pub struct BodyPrefetchOptions {
     pub days: u32,
@@ -76,13 +81,20 @@ pub async fn prefetch_bodies_with_options(
     options: BodyPrefetchOptions,
 ) -> anyhow::Result<usize> {
     let _snapshot_guard = MessageSyncGuard::begin(engine)?;
-    let uids = engine
-        .with_read_session(account, |session| {
-            let folder = folder.to_string();
-            let days = options.days;
-            Box::pin(async move { imap::search_prefetch_uids(session, &folder, days).await })
-        })
-        .await?;
+    let search_slot = engine.connection_slots.prefetch(account).await?;
+    // Paused while queued.
+    if engine.is_paused(account) {
+        return Ok(0);
+    }
+    let search = engine.with_read_session(account, |session| {
+        let folder = folder.to_string();
+        let days = options.days;
+        Box::pin(async move { imap::search_prefetch_uids(session, &folder, days).await })
+    });
+    let uids = tokio::time::timeout(PREFETCH_BUDGET, search)
+        .await
+        .map_err(|_| anyhow::anyhow!("prefetch search timed out"))??;
+    drop(search_slot);
     let wanted: Vec<u32> = {
         let db = engine.db.lock().unwrap();
         // Encrypted mail never decrypted keeps a placeholder subject until its
@@ -123,6 +135,7 @@ pub async fn prefetch_bodies_with_options(
         account,
         folder,
         media_root: &options.media_root,
+        spent: Default::default(),
     };
 
     // Newest first. A batch that fails hands what it did not deliver to
@@ -134,6 +147,14 @@ pub async fn prefetch_bodies_with_options(
     let mut failures = 0usize;
     let mut probed = false;
     loop {
+        if engine.is_paused(account) {
+            break;
+        }
+        if *run.spent.lock().unwrap() >= PREFETCH_BUDGET {
+            // What arrived is kept; the next trigger resumes the rest.
+            crate::elog!("meron-core: prefetch {folder}: out of time (will resume)");
+            break;
+        }
         if failures >= PREFETCH_MAX_FAILURES {
             // Nothing but failures: an expired login, a folder that is gone or
             // a dead network — or the newest few messages all being ones that
@@ -229,20 +250,36 @@ struct PrefetchRun<'a> {
     account: &'a str,
     folder: &'a str,
     media_root: &'a std::path::Path,
+    /// Time spent downloading, see [`PREFETCH_BUDGET`].
+    spent: std::sync::Mutex<Duration>,
 }
 
 impl PrefetchRun<'_> {
     /// Download and cache `uids` on one session checkout. Returns the UIDs
     /// saved, which on a failure are the ones that arrived before it.
     async fn download(&self, uids: &[u32]) -> (Vec<u32>, anyhow::Result<()>) {
-        prefetch_batch(
+        // One batch at a time, so the account's folders take turns.
+        let _slot = match self.engine.connection_slots.prefetch(self.account).await {
+            Ok(slot) => slot,
+            Err(err) => return (Vec::new(), Err(err)),
+        };
+        // Paused while queued: the run ends on seeing the same.
+        if self.engine.is_paused(self.account) {
+            return (Vec::new(), Err(BackgroundSyncCancelled.into()));
+        }
+        // Checked between downloads, not cutting one short: that would count
+        // against a message that is only slow.
+        let started = tokio::time::Instant::now();
+        let result = prefetch_batch(
             self.engine,
             self.account,
             self.folder,
             uids,
             self.media_root,
         )
-        .await
+        .await;
+        *self.spent.lock().unwrap() += started.elapsed();
+        result
     }
 
     /// Called straight after a download completed cleanly, the one moment
@@ -258,6 +295,10 @@ impl PrefetchRun<'_> {
         }
         let mut arrived = 0;
         for uid in std::mem::take(&mut blame.suspects) {
+            // Out of time says nothing about the ones left.
+            if *self.spent.lock().unwrap() >= PREFETCH_BUDGET {
+                break;
+            }
             let (saved, result) = self.download(&[uid]).await;
             arrived += saved.len();
             if let Err(err) = result
@@ -498,17 +539,10 @@ pub fn spawn_body_prefetch(engine: Arc<Engine>, account: String, folder: String)
         return;
     }
     tokio::spawn(async move {
-        let result = tokio::time::timeout(
-            Duration::from_secs(600),
-            prefetch_bodies(&engine, &account, &folder),
-        )
-        .await;
+        let result = prefetch_bodies(&engine, &account, &folder).await;
         engine.syncing.lock().unwrap().remove(&key);
-        match result {
-            Ok(Ok(_)) => {}
-            Ok(Err(e)) => crate::elog!("meron-core: prefetch {folder}: {e:#}"),
-            // Partial progress persisted; the next trigger resumes the rest.
-            Err(_) => crate::elog!("meron-core: prefetch {folder}: timed out (will resume)"),
+        if let Err(e) = result {
+            crate::elog!("meron-core: prefetch {folder}: {e:#}");
         }
     });
 }
