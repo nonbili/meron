@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { isCompleteRecipient, joinRecipients, settledRecipients } from '../../lib/recipientInput'
 import { accounts$, setAccountComposeDefaults } from '../../states/accounts'
@@ -14,32 +14,32 @@ function finished(value: string): string {
   return joinRecipients(entries.slice(0, -1), entries.at(-1) ?? '')
 }
 
-// The Reply-To, Cc and Bcc the account's new mail starts with. Keeps what is
-// typed locally and saves the finished addresses on every change.
+// The Reply-To, Cc and Bcc the account's new mail starts with. Saved once the
+// user leaves a field or the card goes, never while typing: `ada@example.co` is
+// a whole address on the way to `ada@example.com`. Mount with the account as key.
 export function AccountComposeDefaultsCard({ account }: { account: Account }) {
   const { t } = useTranslation()
   const [values, setValues] = useState(account.compose_defaults ?? NONE)
   const [focused, setFocused] = useState<keyof ComposeDefaults | null>(null)
 
-  // Seed when switching accounts only, so an address half typed isn't wiped by
-  // the saved list coming back.
-  useEffect(() => {
-    setValues(account.compose_defaults ?? NONE)
-  }, [account.id])
-
-  const change = (field: keyof ComposeDefaults, value: string) => {
-    const next = { ...values, [field]: value }
-    setValues(next)
-    const saved = { reply_to: finished(next.reply_to), cc: finished(next.cc), bcc: finished(next.bcc) }
-    const before = account.compose_defaults ?? NONE
+  const save = () => {
+    const saved = { reply_to: finished(values.reply_to), cc: finished(values.cc), bcc: finished(values.bcc) }
+    const current = accounts$.peek().find((acc) => acc.id === account.id)
+    if (!current) return
+    const before = current.compose_defaults ?? NONE
     if (saved.reply_to === before.reply_to && saved.cc === before.cc && saved.bcc === before.bcc) return
     void setAccountComposeDefaults(account.id, saved.reply_to || saved.cc || saved.bcc ? saved : null).then((ok) => {
       if (ok) return
       // Show what new mail still gets, unless something was typed since.
       const kept = accounts$.peek().find((acc) => acc.id === account.id)?.compose_defaults ?? NONE
-      setValues((current) => (current === next ? kept : current))
+      setValues((now) => (now === values ? kept : now))
     })
   }
+
+  // Closed with the keyboard, a field goes without a blur.
+  const saveRef = useRef(save)
+  saveRef.current = save
+  useEffect(() => () => saveRef.current(), [])
 
   const row = (field: keyof ComposeDefaults, title: string, hint: string) => {
     const { entries, tail } = settledRecipients(values[field])
@@ -53,11 +53,15 @@ export function AccountComposeDefaultsCard({ account }: { account: Account }) {
             className="w-64"
             title={unfinished ? t('composer.invalidRecipient.title') : undefined}
             onFocus={() => setFocused(field)}
-            onBlur={() => setFocused(null)}
+            onBlur={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget)) return
+              setFocused(null)
+              save()
+            }}
           >
             <RecipientInput
               value={values[field]}
-              onChange={(value) => change(field, value)}
+              onChange={(value) => setValues((now) => ({ ...now, [field]: value }))}
               accountId={account.id}
               label={title}
               placeholder="name@example.com"

@@ -23,12 +23,16 @@ data class AddedDefaults(
     val bcc: List<String> = emptyList(),
 )
 
+/** Whether [entry] is a whole address, with or without a name: one that isn't
+ *  is never added as a default. */
+fun isCompleteRecipient(entry: String): Boolean = isBareRecipientEmail(bareAddress(entry))
+
 /** A field's whole recipients, and what is still being typed after them. */
 private fun settledRecipients(value: String): Pair<List<String>, String> {
     val parts = splitRecipientEntries(value)
     val entries = parts.dropLast(1).map { it.trim() }.filter { it.isNotEmpty() }
     val tail = parts.last().trim()
-    return if (isBareRecipientEmail(bareAddress(tail))) entries + tail to "" else entries to tail
+    return if (isCompleteRecipient(tail)) entries + tail to "" else entries to tail
 }
 
 private fun recipientKeys(value: String): List<String> {
@@ -67,7 +71,7 @@ fun Addressing.withDefaults(defaults: ComposeDefaults?): Pair<Addressing, AddedD
     if (defaults == null) return this to AddedDefaults()
     val reached = listOf(to, cc, bcc).flatMap(::recipientKeys).toMutableSet()
 
-    fun missing(list: String) = settledRecipients(list).first.filter { reached.add(bareAddress(it).lowercase()) }
+    fun missing(list: String) = settledRecipients(list).first.filter { isCompleteRecipient(it) && reached.add(bareAddress(it).lowercase()) }
 
     val added =
         AddedDefaults(

@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import jp.nonbili.meron.shared.isCompleteRecipient
 import jp.nonbili.meron.shared.joinRecipientEntries
 import jp.nonbili.meron.shared.protocol.ComposeDefaults
 
@@ -72,7 +73,7 @@ private fun DefaultAddressesRow(
     )
     if (editing) {
         var text by remember { mutableStateOf(value) }
-        val incomplete = incompleteRecipients(text).isNotEmpty()
+        val incomplete = !areCompleteRecipients(text)
         MeronAlertDialog(
             onDismissRequest = { editing = false },
             title = { Text(title) },
@@ -102,6 +103,9 @@ private fun DefaultAddressesRow(
         )
     }
 }
+
+/** Whether everything typed is an address new mail can be given. */
+internal fun areCompleteRecipients(value: String): Boolean = recipientEntries(value).all(::isCompleteRecipient)
 
 /** What was typed as a plain address list, without a separator left at its end. */
 internal fun finishedRecipients(value: String): String = joinRecipientEntries(recipientEntries(value))

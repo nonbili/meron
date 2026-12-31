@@ -990,6 +990,15 @@ class ComposeSignatureTest {
     }
 
     @Test
+    fun onlyWholeAddressesCanBeSavedAsDefaults() {
+        assertTrue(areCompleteRecipients(""))
+        assertTrue(areCompleteRecipients("Records <records@example.com>, ada@example.com, "))
+        assertFalse(areCompleteRecipients("archive@"))
+        assertFalse(areCompleteRecipients("alice, ada@example.com"))
+        assertEquals("ada@example.com, bob@example.com", finishedRecipients("ada@example.com, bob@example.com, "))
+    }
+
+    @Test
     fun aFailedSaveGoesBackToTheAddressesLastSaved() =
         runBlocking {
             var writes = 0

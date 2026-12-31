@@ -256,7 +256,7 @@ export function AccountPanel({ account }: { account: Account }) {
       {!isRSS && !isLocal && <AccountEncryptionCard account={account} />}
       {!isRSS && !isLocal && !locked && <AccountProxyCard account={account} />}
       {!isRSS && !isLocal && <AccountAliasesCard account={account} />}
-      {!isRSS && !isLocal && <AccountComposeDefaultsCard account={account} />}
+      {!isRSS && !isLocal && <AccountComposeDefaultsCard key={`defaults:${account.id}`} account={account} />}
       {!isRSS && !isLocal && <AccountSignatureCard account={account} />}
       {isRSS && <OpmlGroup account={account.id} />}
 

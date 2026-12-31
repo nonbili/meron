@@ -27,10 +27,14 @@ function Card() {
   return <AccountComposeDefaultsCard account={useValue(accounts$)[0]} />
 }
 
-it('saves the finished addresses only, and clears them', async () => {
+it('saves the finished addresses when a field is left, and clears them', async () => {
   render(<Card />)
   const cc = screen.getByLabelText('Cc')
-  fireEvent.change(cc, { target: { value: 'ada@example.com, gra' } })
+  for (const value of ['ada@example.co', 'ada@example.com', 'ada@example.com, gra']) {
+    fireEvent.change(cc, { target: { value } })
+  }
+  expect(calls).toEqual([])
+  fireEvent.blur(cc)
   await waitFor(() => expect(calls).toEqual([{ id: 'work', reply_to: '', cc: 'ada@example.com', bcc: '' }]))
   expect((cc as HTMLInputElement).value).toBe('ada@example.com, gra')
 
@@ -40,8 +44,16 @@ it('saves the finished addresses only, and clears them', async () => {
   expect(screen.getByLabelText('Cc').closest('[title]')).not.toBeNull()
 
   fireEvent.change(cc, { target: { value: '' } })
+  fireEvent.blur(cc)
   await waitFor(() => expect(calls.at(-1)).toEqual({ id: 'work', reply_to: '', cc: '', bcc: '' }))
   expect(accounts$[0].compose_defaults.peek()).toBeNull()
+})
+
+it('saves what was typed when the settings close', async () => {
+  const { unmount } = render(<Card />)
+  fireEvent.change(screen.getByLabelText('Bcc'), { target: { value: 'archive@example.com' } })
+  unmount()
+  await waitFor(() => expect(calls).toEqual([{ id: 'work', reply_to: '', cc: '', bcc: 'archive@example.com' }]))
 })
 
 it('shows the saved addresses again when a change fails', async () => {
@@ -51,6 +63,7 @@ it('shows the saved addresses again when a change fails', async () => {
   const bcc = screen.getByLabelText('Bcc') as HTMLInputElement
   fireEvent.change(bcc, { target: { value: '' } })
   expect(bcc.value).toBe('')
+  fireEvent.blur(bcc)
   await waitFor(() => expect(bcc.value).toBe('archive@example.com'))
   expect(accounts$[0].compose_defaults.bcc.peek()).toBe('archive@example.com')
 })
