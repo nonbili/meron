@@ -20,6 +20,10 @@ const unfolded = new Set<string>()
 // Bodies the reader folded where the whole body shows by default: the reader
 // asked for full messages, and double-clicked a header to make room.
 const collapsed = new Set<string>()
+// Bodies the reader showed whole where a long one scrolls inside its box. Kept
+// apart from `unfolded`: a search or a quote fills that one, and a body that
+// scrolls inside has no button to cap it again.
+const expanded = new Set<string>()
 // Bodies whose quote was opened while unfolded: "Show less" closes it again.
 const quoteOpenedWhileUnfolded = new Set<string>()
 
@@ -39,6 +43,15 @@ export function isBodyCollapsed(key: string): boolean {
 export function setBodyCollapsed(key: string, fold: boolean) {
   if (fold) collapsed.add(key)
   else collapsed.delete(key)
+}
+
+export function isBodyExpanded(key: string): boolean {
+  return expanded.has(key)
+}
+
+export function setBodyExpanded(key: string, open: boolean) {
+  if (open) expanded.add(key)
+  else expanded.delete(key)
 }
 
 export function markQuoteOpenedWhileUnfolded(key: string) {

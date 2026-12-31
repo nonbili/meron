@@ -32,10 +32,12 @@ import {
   FOLDED_BODY_MASK,
   foldedLineCount,
   isBodyCollapsed,
+  isBodyExpanded,
   isBodyUnfolded,
   lineHeightOf,
   markQuoteOpenedWhileUnfolded,
   setBodyCollapsed,
+  setBodyExpanded,
   setBodyUnfolded,
   takeQuoteOpenedWhileUnfolded,
 } from './longBodyFold'
@@ -349,8 +351,8 @@ function useBodyToggle(toggle: () => void) {
 function ScrollingBody({ messageId, boxRef, className = '', children }: Parameters<typeof FoldableBody>[0]) {
   const holdMessage = useContext(ConversationHoldContext)
   const foldKey = messageRenderKey(messageId)
-  const [expanded, setExpandedState] = useState(() => isBodyUnfolded(foldKey))
-  useEffect(() => setExpandedState(isBodyUnfolded(foldKey)), [foldKey])
+  const [expanded, setExpandedState] = useState(() => isBodyExpanded(foldKey))
+  useEffect(() => setExpandedState(isBodyExpanded(foldKey)), [foldKey])
   // The bottom fades out while there is more to scroll to, as a folded body's
   // does: an overlay scrollbar shows nothing until the reader scrolls.
   const ownRef = useRef<HTMLDivElement | null>(null)
@@ -385,7 +387,7 @@ function ScrollingBody({ messageId, boxRef, className = '', children }: Paramete
     ownRef.current?.scrollIntoView({ block: 'nearest' })
   }, [expanded])
   const setExpanded = (open: boolean) => {
-    setBodyUnfolded(foldKey, open)
+    setBodyExpanded(foldKey, open)
     setExpandedState(open)
     // Growing, the bubble keeps its place, as an unfolded body does.
     if (open) holdMessage?.(messageId)

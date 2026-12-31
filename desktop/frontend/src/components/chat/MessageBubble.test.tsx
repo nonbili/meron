@@ -1,6 +1,6 @@
 import { testAccount } from '../../test/account'
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { accounts$ } from '../../states/accounts'
 import { mail$ } from '../../states/mail'
 import { settings$ } from '../../states/settings'
@@ -243,6 +243,22 @@ describe('MessageBubble long messages', () => {
       fireEvent.doubleClick(header)
       expect(box().style.maxHeight).toBe('360px')
       expect(box().classList.contains('overflow-y-auto')).toBe(true)
+    })
+
+    it('caps a body to scroll inside even when it was opened while folding, and the other way around', () => {
+      const { view, header, box } = renderBubble('dbl-switch')
+      fireEvent.click(view.getByText(/more lines/))
+      expect(box().style.maxHeight).toBe('')
+      act(() => settings$.chatScrollLongMessages.set(true))
+      expect(box().style.maxHeight).toBe('360px')
+      fireEvent.doubleClick(header)
+      expect(box().style.maxHeight).toBe('')
+      act(() => settings$.chatScrollLongMessages.set(false))
+      fireEvent.click(view.getByText('Show less'))
+      act(() => settings$.chatScrollLongMessages.set(true))
+      expect(box().style.maxHeight).toBe('')
+      act(() => settings$.chatScrollLongMessages.set(false))
+      expect(box().style.maxHeight).toBe('360px')
     })
 
     it('folds a full body behind its "more lines" button, which shows it whole again', () => {
