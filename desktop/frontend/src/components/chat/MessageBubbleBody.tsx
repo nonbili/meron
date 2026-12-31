@@ -28,11 +28,16 @@ import { FOLDED_SCROLL_ATTR, paneScrolls } from './messagePaging'
 import {
   BodyFoldContext,
   type BodyFoldControl,
+  BodyToggleContext,
   FOLDED_BODY_MASK,
   foldedLineCount,
+  isBodyCollapsed,
+  isBodyExpanded,
   isBodyUnfolded,
   lineHeightOf,
   markQuoteOpenedWhileUnfolded,
+  setBodyCollapsed,
+  setBodyExpanded,
   setBodyUnfolded,
   takeQuoteOpenedWhileUnfolded,
 } from './longBodyFold'
@@ -325,12 +330,33 @@ function assignRef(ref: Ref<HTMLDivElement> | undefined, node: HTMLDivElement | 
   else if (ref) (ref as { current: HTMLDivElement | null }).current = node
 }
 
+// Hands the bubble's header the body's way to open or close itself.
+function useBodyToggle(toggle: () => void) {
+  const slot = useContext(BodyToggleContext)
+  const toggleRef = useRef(toggle)
+  toggleRef.current = toggle
+  useLayoutEffect(() => {
+    if (!slot) return
+    const call = () => toggleRef.current()
+    slot.current = call
+    return () => {
+      if (slot.current === call) slot.current = null
+    }
+  }, [slot])
+}
+
 // A long body in a capped box that scrolls inside the bubble, for readers who
 // chose that over folding: no fold, so a quote or a search opens nothing around it.
-function ScrollingBody({ boxRef, className = '', children }: Parameters<typeof FoldableBody>[0]) {
+// A double-click on the header shows it whole, and another caps it again.
+function ScrollingBody({ messageId, boxRef, className = '', children }: Parameters<typeof FoldableBody>[0]) {
+  const holdMessage = useContext(ConversationHoldContext)
+  const foldKey = messageRenderKey(messageId)
+  const [expanded, setExpandedState] = useState(() => isBodyExpanded(foldKey))
+  useEffect(() => setExpandedState(isBodyExpanded(foldKey)), [foldKey])
   // The bottom fades out while there is more to scroll to, as a folded body's
   // does: an overlay scrollbar shows nothing until the reader scrolls.
   const ownRef = useRef<HTMLDivElement | null>(null)
+  const recappedRef = useRef(false)
   const [more, setMore] = useState(false)
   const setRefs = useCallback(
     (node: HTMLDivElement | null) => {
@@ -354,15 +380,37 @@ function ScrollingBody({ boxRef, className = '', children }: Parameters<typeof F
     if (box.firstElementChild) observer.observe(box.firstElementChild)
     return () => observer.disconnect()
   }, [measure])
+  // Capped again, the reader may be looking at whatever came after the body.
+  useLayoutEffect(() => {
+    if (expanded || !recappedRef.current) return
+    recappedRef.current = false
+    ownRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [expanded])
+  const setExpanded = (open: boolean) => {
+    setBodyExpanded(foldKey, open)
+    setExpandedState(open)
+    // Growing, the bubble keeps its place, as an unfolded body does.
+    if (open) holdMessage?.(messageId)
+    else recappedRef.current = true
+  }
+  useBodyToggle(() => {
+    const box = ownRef.current
+    if (expanded) setExpanded(false)
+    else if (box && box.scrollHeight - box.clientHeight > 1) setExpanded(true)
+  })
   return (
     <div
       ref={setRefs}
-      onScroll={measure}
-      className={`relative -mr-3.5 overflow-y-auto pr-3.5 ${className}`}
-      style={{
-        maxHeight: MESSAGE_BODY_MAX_HEIGHT,
-        ...(more ? { maskImage: FOLDED_BODY_MASK, WebkitMaskImage: FOLDED_BODY_MASK } : {}),
-      }}
+      onScroll={expanded ? undefined : measure}
+      className={`relative -mr-3.5 pr-3.5 ${expanded ? '' : 'overflow-y-auto'} ${className}`}
+      style={
+        expanded
+          ? undefined
+          : {
+              maxHeight: MESSAGE_BODY_MAX_HEIGHT,
+              ...(more ? { maskImage: FOLDED_BODY_MASK, WebkitMaskImage: FOLDED_BODY_MASK } : {}),
+            }
+      }
     >
       <div>{children}</div>
     </div>
@@ -412,6 +460,8 @@ function QuoteToggle({
 // full height and the conversation scrolls through it like a long page; the
 // button to fold it again sticks to the bottom of the view while the body
 // runs past it, so it is always at hand.
+// With `fullHeight` the body shows whole, unless the reader folds it with a
+// double-click on the bubble's header: its button then shows it whole again.
 function FoldableBody({
   messageId,
   fullHeight,
@@ -441,6 +491,13 @@ function FoldableBody({
   const foldKey = messageRenderKey(messageId)
   const [unfolded, setUnfoldedState] = useState(() => isBodyUnfolded(foldKey))
   useEffect(() => setUnfoldedState(isBodyUnfolded(foldKey)), [foldKey])
+  // Only a chat bubble's header folds a full-height body: the same mail in a
+  // traditional layout or its own tab still shows whole.
+  const inBubble = useContext(BodyToggleContext) !== null
+  const [collapsed, setCollapsedState] = useState(() => inBubble && isBodyCollapsed(foldKey))
+  useEffect(() => setCollapsedState(inBubble && isBodyCollapsed(foldKey)), [inBubble, foldKey])
+  // Whether this body folds at all: a full-height one only once folded.
+  const foldable = !fullHeight || collapsed
   const refoldedRef = useRef(false)
   // The search match the reader folded the body over: "Show less" wins over
   // the search until it moves on to another match.
@@ -448,8 +505,10 @@ function FoldableBody({
   if (searchFocus === null && dismissedFocus !== null) setDismissedFocus(null)
   const searchOpen = searchFocus !== null && searchFocus !== dismissedFocus
   // In a conversation that fits the view, the wheel and the arrow keys have
-  // nothing else to move: the folded body scrolls inside itself then. Checked
-  // as the pointer or focus comes to it, before the wheel or a key does.
+  // nothing else to move: the folded body scrolls inside itself then, so the
+  // reader reads on without a click first. Only then: a box scrolling inside
+  // a conversation that scrolls too is hard to steer, both under one wheel.
+  // Checked as the pointer or focus comes to it, before the wheel or a key does.
   const [scrollsInside, setScrollsInside] = useState(false)
   const [moreBelow, setMoreBelow] = useState(true)
   const boxElRef = useRef<HTMLDivElement | null>(null)
@@ -469,19 +528,23 @@ function FoldableBody({
     if (box) setMoreBelow(box.scrollHeight - box.scrollTop - box.clientHeight > 1)
   }
 
+  const countHiddenLines = () => {
+    const content = contentRef.current
+    return content ? foldedLineCount(content.offsetHeight, lineHeightOf(content)) : 0
+  }
   useLayoutEffect(() => {
     const content = contentRef.current
-    if (fullHeight || !content) return
-    const measure = () => setHiddenLines(foldedLineCount(content.offsetHeight, lineHeightOf(content)))
+    if (!foldable || !content) return
+    const measure = () => setHiddenLines(countHiddenLines())
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(measure)
     observer.observe(content)
     return () => observer.disconnect()
-  }, [fullHeight])
+  }, [foldable])
 
-  const long = !fullHeight && hiddenLines !== 0
-  const folded = long && !unfolded && !searchOpen
+  const long = foldable && hiddenLines !== 0
+  const folded = long && (fullHeight || !unfolded) && !searchOpen
   const foldScrolls = folded && scrollsInside
   // Folded again, it starts at its top, faded out below.
   useLayoutEffect(() => {
@@ -490,14 +553,27 @@ function FoldableBody({
   const foldedRef = useRef(folded)
   foldedRef.current = folded
 
+  // Opens or folds the body, the way its view does: a full-height body that
+  // opens shows whole again, with no "Show less".
+  const applyOpen = useCallback(
+    (open: boolean) => {
+      if (fullHeight) {
+        setBodyCollapsed(foldKey, !open)
+        setCollapsedState(!open)
+      } else {
+        setBodyUnfolded(foldKey, open)
+        setUnfoldedState(open)
+      }
+    },
+    [fullHeight, foldKey],
+  )
+
   // A body the search opened stays open when the search closes, so the reader
   // can read on from the match.
-  // A full-height view has nothing to open.
   useLayoutEffect(() => {
-    if (fullHeight || !searchOpen || isBodyUnfolded(foldKey)) return
-    setBodyUnfolded(foldKey, true)
-    setUnfoldedState(true)
-  }, [fullHeight, searchOpen, foldKey])
+    if (!searchOpen || (fullHeight ? !collapsed : isBodyUnfolded(foldKey))) return
+    applyOpen(true)
+  }, [fullHeight, collapsed, searchOpen, foldKey, applyOpen])
 
   // Folding a body the reader has scrolled into leaves them looking at
   // whatever came after it: bring the folded bubble back into view.
@@ -509,14 +585,13 @@ function FoldableBody({
 
   const setUnfolded = useCallback(
     (open: boolean) => {
-      setBodyUnfolded(foldKey, open)
-      setUnfoldedState(open)
+      applyOpen(open)
       // Unfolding grows the bubble downwards from where it sits; otherwise a
       // thread parked at its end would follow the body's end instead.
       if (open) holdMessage?.(messageId)
       else refoldedRef.current = true
     },
-    [foldKey, messageId, holdMessage],
+    [applyOpen, messageId, holdMessage],
   )
   // "Show less" undoes whatever unfolded the body: a quote opened since then
   // closes again.
@@ -524,9 +599,12 @@ function FoldableBody({
   const bodyFold = useMemo<BodyFoldControl>(
     () => ({
       quoteOpened: () => {
-        // A full-height view has no fold to open, and must not open the
-        // capped bubble's.
-        if (fullHeight) return
+        // A full-height view has no "Show less" to close the quote with, and
+        // must not open the capped bubble's fold.
+        if (fullHeight) {
+          if (collapsed) setUnfolded(true)
+          return
+        }
         markQuoteOpenedWhileUnfolded(foldKey)
         if (!isBodyUnfolded(foldKey)) setUnfolded(true)
       },
@@ -542,21 +620,29 @@ function FoldableBody({
         // Moving focus is the reader moving through the thread: nothing holds
         // the bubble in place, and once it is laid out unfolded the view goes
         // to what has focus (the browser went there while it was cut off).
-        setBodyUnfolded(foldKey, true)
-        setUnfoldedState(true)
+        applyOpen(true)
         requestAnimationFrame(() => {
           releasePinForUserScroll?.()
           reveal()
         })
       },
     }),
-    [foldKey, fullHeight, setUnfolded, releasePinForUserScroll],
+    [foldKey, fullHeight, collapsed, applyOpen, setUnfolded, releasePinForUserScroll],
   )
   const showLess = () => {
     if (takeQuoteOpenedWhileUnfolded(foldKey)) quoteCloserRef.current?.()
     setDismissedFocus(searchFocus)
     setUnfolded(false)
   }
+  const showsLess = long && !fullHeight && unfolded
+  useBodyToggle(() => {
+    if (folded) setUnfolded(true)
+    else if (showsLess) showLess()
+    else if (fullHeight && countHiddenLines() > 0) {
+      setDismissedFocus(searchFocus)
+      setUnfolded(false)
+    }
+  })
 
   const buttonClass =
     'flex cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-header/95 px-2.5 py-0.5 font-sans text-[0.6875rem] font-semibold whitespace-nowrap text-secondary shadow-sm transition-colors hover:text-primary'
@@ -605,7 +691,7 @@ function FoldableBody({
           {t('chat.moreLines', { count: hiddenLines })}
         </button>
       )}
-      {long && unfolded && (
+      {showsLess && (
         <div
           // Stuck, the row lies over the body: only its button takes clicks.
           // It sticks inside the conversation's padding, which already keeps

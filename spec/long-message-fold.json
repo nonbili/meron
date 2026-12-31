@@ -1,6 +1,6 @@
 {
   "about": [
-    "How a long message folds in its chat bubble, in every frontend. Each",
+    "How a long message shows in its chat bubble, in every frontend. Each",
     "frontend's tests replay these scenarios, so a change here is a change for",
     "all of them. \"desktop\" is the desktop app and the web version, which share",
     "their code; \"mobile\" is the Android and iOS app; \"gnome\" is the GNOME app",
@@ -11,21 +11,42 @@
     "on its own (\"long\") or not (\"short\"). `quoteOpen` says the quote starts",
     "open, as when the reader opened it earlier, in the message's own tab.",
     "",
+    "The reader chooses how a long mail shows: folded to its first lines, as by",
+    "default, scrolling inside its capped bubble, or in full. `longMessages` is",
+    "the scenario's choice: \"fold\" when left out, \"scroll\" or \"full\".",
+    "`conversation` is \"fits\" when the whole conversation fits the view, so it",
+    "has nothing to scroll; left out, it doesn't fit.",
+    "",
+    "Why folding, and why a folded mail scrolls only in a conversation that fits",
+    "the view: scrolling is pleasant, but scrolling a box inside a conversation",
+    "that scrolls too is hard to coordinate, as the two move under the same",
+    "wheel. So a long mail doesn't scroll inside its bubble by default; it folds,",
+    "and the conversation scrolls through it once it is open. Only where the",
+    "conversation has nothing to scroll, as in a short thread, does a folded mail",
+    "scroll inside its bubble: the wheel turned over \"… N more lines\" then reads",
+    "on, with no click on the button first. The app decides this by itself,",
+    "from the conversation at hand; no setting is needed for it.",
+    "",
     "Steps: more = click \"… N more lines\"; less = click \"Show less\"; quote =",
-    "click the quote's \"•••\"; search = the search parks on match `match` in this",
-    "mail; searchAway = the search moves on to another mail; searchEnd = the",
-    "search closes; sentCopy = the server's copy of a sent reply takes the",
-    "bubble's place under a new id; focusBelow / focusAbove = keyboard focus",
-    "lands on a link below / above the fold.",
+    "click the quote's \"•••\"; header = double-click the bubble's header,",
+    "anywhere along the top of the bubble except its buttons; search = the",
+    "search parks on match `match` in this mail; searchAway = the search moves",
+    "on to another mail; searchEnd = the search closes; sentCopy = the server's",
+    "copy of a sent reply takes the bubble's place under a new id; focusBelow /",
+    "focusAbove = keyboard focus lands on a link below / above the fold;",
+    "scrollAway = the bubble scrolls out of view and back; ownTab = the reader",
+    "looks at the same mail in its own tab; bubble = back to the bubble.",
     "",
     "After a step, `body` is \"folded\" (\"… N more lines\" shown), \"open\" (\"Show",
-    "less\" shown) or \"whole\" (short enough, no button), and `quote` is \"open\" or",
-    "\"closed\". A step or scenario listing `frontends` applies to those only;",
-    "`why` says why the others differ.",
-    "",
-    "All of this is the default. The reader may instead choose to scroll a",
-    "long body inside its capped bubble, as before folding, or to show it in",
-    "full; then nothing folds, and none of these scenarios apply."
+    "less\" shown), \"capped\" (cut off at the bubble's height, scrolling inside,",
+    "no button) or \"whole\" (all of it shows, no button), and `quote` is \"open\"",
+    "or \"closed\". `scrolls` says what the wheel over the mail and the arrow",
+    "and page keys move: the \"bubble\" or the \"conversation\". `place` says how",
+    "the conversation follows the mail's change of size: \"kept\", the mail's",
+    "start stays where it is as it grows downwards, or \"revealed\", the folded",
+    "mail is brought back into view, as the reader may have read on past it. A",
+    "step or scenario listing `frontends` applies to those only; `why` says why",
+    "the others differ."
   ],
   "scenarios": [
     {
@@ -121,6 +142,218 @@
       "steps": [
         { "do": "focusAbove", "body": "folded" },
         { "do": "focusBelow", "body": "open" }
+      ]
+    },
+    {
+      "name": "the mail's own tab shows it whole, and opening its quote there leaves the bubble folded",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile's replay has no step for the mail's own tab yet.",
+      "mail": { "answer": "long", "quote": "long" },
+      "start": { "body": "folded", "quote": "closed" },
+      "steps": [
+        { "do": "ownTab", "body": "whole", "quote": "closed" },
+        { "do": "quote", "body": "whole", "quote": "open" },
+        { "do": "bubble", "body": "folded", "quote": "open" }
+      ]
+    },
+    {
+      "name": "an opened mail stays open when it scrolls out of view and back",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile's replay has no step for a bubble built again yet.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "more", "body": "open" },
+        { "do": "scrollAway", "body": "open" },
+        { "do": "less", "body": "folded" },
+        { "do": "scrollAway", "body": "folded" }
+      ]
+    },
+    {
+      "name": "unfolding keeps the mail's start in place; folding again brings it back into view",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile's replay doesn't check how the conversation scrolls yet.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "more", "body": "open", "place": "kept" },
+        { "do": "less", "body": "folded", "place": "revealed" }
+      ]
+    },
+    {
+      "name": "a folded mail scrolls inside its bubble when the conversation fits the view",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile moves through a mail by touch; the folded part is cut off and never scrolls.",
+      "conversation": "fits",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded", "scrolls": "bubble" },
+      "steps": [
+        { "do": "more", "body": "open", "scrolls": "conversation" },
+        { "do": "less", "body": "folded", "scrolls": "bubble" }
+      ]
+    },
+    {
+      "name": "a folded mail moves the conversation when the conversation doesn't fit the view",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile moves through a mail by touch; the folded part is cut off and never scrolls.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded", "scrolls": "conversation" },
+      "steps": []
+    },
+    {
+      "name": "a double-click on the header opens a long mail and folds it again",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "header", "body": "open", "place": "kept" },
+        { "do": "header", "body": "folded", "place": "revealed" }
+      ]
+    },
+    {
+      "name": "a double-click on the header undoes what opened the mail, like Show less",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click.",
+      "mail": { "answer": "short", "quote": "long" },
+      "start": { "body": "whole", "quote": "closed" },
+      "steps": [
+        { "do": "quote", "body": "open", "quote": "open" },
+        { "do": "header", "body": "whole", "quote": "closed" }
+      ]
+    },
+    {
+      "name": "a double-click on the header folds a mail the search opened, until the search moves on",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click.",
+      "mail": { "answer": "long" },
+      "start": { "body": "folded" },
+      "steps": [
+        { "do": "search", "match": 0, "body": "open" },
+        { "do": "header", "body": "folded" },
+        { "do": "searchAway", "body": "folded" },
+        { "do": "search", "match": 0, "body": "open" }
+      ]
+    },
+    {
+      "name": "a double-click on a short mail's header changes nothing",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click.",
+      "mail": { "answer": "short" },
+      "start": { "body": "whole" },
+      "steps": [
+        { "do": "header", "body": "whole" }
+      ]
+    },
+    {
+      "name": "scrolling inside, a long mail is capped and opens for nothing",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile follows this setting too, but its replay doesn't model the settings yet.",
+      "longMessages": "scroll",
+      "mail": { "answer": "long", "quote": "long" },
+      "start": { "body": "capped", "quote": "closed", "scrolls": "bubble" },
+      "steps": [
+        { "do": "quote", "body": "capped", "quote": "open" },
+        { "do": "search", "match": 0, "body": "capped" },
+        { "do": "searchEnd", "body": "capped" },
+        { "do": "focusBelow", "body": "capped" }
+      ]
+    },
+    {
+      "name": "scrolling inside, a short mail shows whole",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click, and its replay doesn't model the settings yet.",
+      "longMessages": "scroll",
+      "mail": { "answer": "short" },
+      "start": { "body": "whole" },
+      "steps": [
+        { "do": "header", "body": "whole" }
+      ]
+    },
+    {
+      "name": "scrolling inside, a double-click on the header shows the mail whole and caps it again",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click, and its replay doesn't model the settings yet.",
+      "longMessages": "scroll",
+      "mail": { "answer": "long" },
+      "start": { "body": "capped" },
+      "steps": [
+        { "do": "header", "body": "whole", "place": "kept", "scrolls": "conversation" },
+        { "do": "scrollAway", "body": "whole" },
+        { "do": "header", "body": "capped", "place": "revealed", "scrolls": "bubble" }
+      ]
+    },
+    {
+      "name": "in full, a long mail shows whole and opens for nothing",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile follows this setting too, but its replay doesn't model the settings yet.",
+      "longMessages": "full",
+      "mail": { "answer": "long", "quote": "long" },
+      "start": { "body": "whole", "quote": "closed", "scrolls": "conversation" },
+      "steps": [
+        { "do": "quote", "body": "whole", "quote": "open" },
+        { "do": "search", "match": 0, "body": "whole" },
+        { "do": "searchEnd", "body": "whole" }
+      ]
+    },
+    {
+      "name": "in full, a double-click on the header folds the mail, and more lines shows it whole again",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click, and its replay doesn't model the settings yet.",
+      "longMessages": "full",
+      "mail": { "answer": "long" },
+      "start": { "body": "whole" },
+      "steps": [
+        { "do": "header", "body": "folded", "place": "revealed" },
+        { "do": "scrollAway", "body": "folded" },
+        { "do": "more", "body": "whole", "place": "kept" },
+        { "do": "header", "body": "folded" },
+        { "do": "header", "body": "whole", "place": "kept" }
+      ]
+    },
+    {
+      "name": "in full, a mail folded by a double-click opens for its quote, the search and focus below the fold",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click, and its replay doesn't model the settings yet.",
+      "longMessages": "full",
+      "mail": { "answer": "long", "quote": "long" },
+      "start": { "body": "whole", "quote": "closed" },
+      "steps": [
+        { "do": "header", "body": "folded" },
+        { "do": "quote", "body": "whole", "quote": "open" },
+        { "do": "header", "body": "folded", "quote": "open" },
+        { "do": "search", "match": 0, "body": "whole" },
+        { "do": "searchEnd", "body": "whole" },
+        { "do": "header", "body": "folded" },
+        { "do": "focusAbove", "body": "folded" },
+        { "do": "focusBelow", "body": "whole" }
+      ]
+    },
+    {
+      "name": "in full, a double-click wins over the search until it moves on",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click, and its replay doesn't model the settings yet.",
+      "longMessages": "full",
+      "mail": { "answer": "long" },
+      "start": { "body": "whole" },
+      "steps": [
+        { "do": "search", "match": 0, "body": "whole" },
+        { "do": "header", "body": "folded" },
+        { "do": "searchAway", "body": "folded" },
+        { "do": "search", "match": 0, "body": "whole" }
+      ]
+    },
+    {
+      "name": "in full, the double-click folds the bubble only: the mail's own tab shows it whole",
+      "frontends": ["desktop", "gnome"],
+      "why": "Mobile has no double-click, and its replay doesn't model the settings yet.",
+      "longMessages": "full",
+      "mail": { "answer": "long" },
+      "start": { "body": "whole" },
+      "steps": [
+        { "do": "header", "body": "folded" },
+        { "do": "ownTab", "body": "whole" },
+        { "do": "bubble", "body": "folded" }
       ]
     }
   ]

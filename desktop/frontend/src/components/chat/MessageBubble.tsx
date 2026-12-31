@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import type { MouseEvent } from 'react'
 import { useTranslation } from '../../lib/i18n'
@@ -17,6 +17,7 @@ import { ForwardedMark } from './ForwardedMark'
 import { RemoteContentButton } from './RemoteContentButton'
 import { CryptoBadge } from '../crypto/CryptoBadge'
 import { MessageContent } from './MessageContent'
+import { BodyToggleContext, type BodyToggleSlot } from './longBodyFold'
 import type { SenderGutter } from './senderGutters'
 import { useMessageView } from './useMessageView'
 
@@ -51,6 +52,8 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
   // until the frame has reported, null for a body that fills the bubble.
   const [naturalWidth, setNaturalWidth] = useState<number | null | undefined>(undefined)
   const view = useMessageView(message)
+  // The body's way to open or close itself, for a double-click on the header.
+  const bodyToggle = useRef<BodyToggleSlot['current']>(null)
   const fullHeight = useValue(settings$.chatFullMessages)
   const scrollInside = useValue(settings$.chatScrollLongMessages)
   const {
@@ -85,6 +88,18 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
     const rect = event.currentTarget.getBoundingClientRect()
     thread$.messageContextMenu.set({ x: rect.right, y: rect.bottom + 4, message, reactOnly })
   }
+  const headerRef = useRef<HTMLDivElement | null>(null)
+  // A press on the header, or on the bubble's padding above and beside it:
+  // what reads as the header is all of the bubble's top. The header's
+  // controls and its details panel keep their own double-click.
+  const onHeader = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target
+    const header = headerRef.current
+    if (!(target instanceof Element) || !header) return false
+    if (target.closest('button, a, [data-header-panel]')) return false
+    if (header.contains(target)) return true
+    return target === event.currentTarget && event.clientY < header.getBoundingClientRect().bottom
+  }
   const openMessageOrDraftTab = () => {
     if (isDraft) {
       void openDraftCompose(message)
@@ -103,6 +118,13 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
         </span>
       )}
       <div
+        // A double-click on the header opens or closes the body; it selects no text.
+        onMouseDown={(event) => {
+          if (event.detail > 1 && onHeader(event)) event.preventDefault()
+        }}
+        onDoubleClick={(event) => {
+          if (onHeader(event)) bodyToggle.current?.()
+        }}
         style={
           hugsText && naturalWidth
             ? { width: `calc(${naturalWidth}px + ${BUBBLE_CHROME})` }
@@ -151,7 +173,7 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
         </div>
 
         {/* Header: sender + optional meta toggle on the left, timestamp on the right */}
-        <div className="relative flex items-center justify-between gap-2 mb-1.5">
+        <div ref={headerRef} className="relative flex items-center justify-between gap-2 mb-1.5">
           <div className="relative flex items-center gap-1 min-w-0">
             {!outgoing ? (
               <>
@@ -246,8 +268,9 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
               per line. */}
           {metaOpen && (
             <>
-              <div className="fixed inset-0 z-40" onClick={() => setMetaOpen(false)} />
+              <div data-header-panel className="fixed inset-0 z-40" onClick={() => setMetaOpen(false)} />
               <div
+                data-header-panel
                 className={`absolute top-full mt-1 z-50 w-[460px] max-w-[calc(100vw-48px)] max-h-[260px] overflow-y-auto stack-y-2 rounded-lg border border-border bg-chats p-3 shadow-xl text-secondary select-text ${
                   outgoing ? (useHtmlBody ? 'right-0 max-w-full' : 'right-0') : 'left-0'
                 }`}
@@ -262,15 +285,17 @@ export function MessageBubble({ message, galleryOffset, senderGutter }: MessageB
           )}
         </div>
 
-        <MessageContent
-          message={message}
-          view={view}
-          galleryOffset={galleryOffset}
-          fullHeight={fullHeight}
-          scrollInside={scrollInside}
-          surface={isDraft ? 'draft' : 'bubble'}
-          onNaturalWidth={hugsText ? setNaturalWidth : undefined}
-        />
+        <BodyToggleContext.Provider value={bodyToggle}>
+          <MessageContent
+            message={message}
+            view={view}
+            galleryOffset={galleryOffset}
+            fullHeight={fullHeight}
+            scrollInside={scrollInside}
+            surface={isDraft ? 'draft' : 'bubble'}
+            onNaturalWidth={hugsText ? setNaturalWidth : undefined}
+          />
+        </BodyToggleContext.Provider>
       </div>
     </div>
   )
