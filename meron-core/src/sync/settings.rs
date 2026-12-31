@@ -79,6 +79,7 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "theme_follow_system",
     "theme_id",
     "thread_preview_line",
+    "time_format",
 ];
 
 const LOCAL_SETTINGS: &[&str] = &[

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { Lock } from 'lucide-react'
-import { clockOptions, dateLocale } from '../../lib/dateLocale'
+import { clockOptions, dateLocale, formatDateTime } from '../../lib/dateLocale'
 import { accounts$ } from '../../states/accounts'
 import { invoke } from '../../lib/bridge'
 import { useTranslation } from '../../lib/i18n'
@@ -208,7 +208,7 @@ export function McpApprovalDialog() {
                 <li key={`${message.account}\n${message.folder}\n${message.uid}`}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
                   <p className="break-all text-secondary">
-                    {message.from} · {new Date(message.date * 1000).toLocaleString(dateLocale())}
+                    {message.from} · {formatDateTime(new Date(message.date * 1000))}
                   </p>
                 </li>
               ))}
@@ -228,7 +228,7 @@ export function McpApprovalDialog() {
                 <li key={message.uid}>
                   <p className="break-words font-semibold">{message.subject || t('threads.noSubject')}</p>
                   <p className="break-all text-secondary">
-                    {message.from} · {new Date(message.date * 1000).toLocaleString(dateLocale())} · UID {message.uid}
+                    {message.from} · {formatDateTime(new Date(message.date * 1000))} · UID {message.uid}
                   </p>
                 </li>
               ))}

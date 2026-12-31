@@ -141,7 +141,8 @@ function movedStart(current: Form, startDate: string, startTime: string): Form {
   }
   const before = localInstant(current.startDate, current.startTime)
   const after = localInstant(startDate, startTime)
-  if (!before || !after) return { ...current, startDate, startTime }
+  // An end being typed has no length to keep, and is left to be finished.
+  if (!before || !after || !current.endTime) return { ...current, startDate, startTime }
   const end = new Date((localInstant(current.endDate, current.endTime) + after - before) * 1000)
   return { ...current, startDate, startTime, endDate: dateValue(end), endTime: timeValue(end) }
 }
@@ -540,6 +541,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                 <span />
               ) : (
                 <TimeInput
+                  required
                   aria-label={t('calendar.fields.startTime')}
                   value={form.startTime}
                   onChange={(value) => moveStart(form.startDate, value)}
@@ -557,6 +559,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                 <span />
               ) : (
                 <TimeInput
+                  required
                   aria-label={t('calendar.fields.endTime')}
                   value={form.endTime}
                   onChange={(value) => set('endTime', value)}

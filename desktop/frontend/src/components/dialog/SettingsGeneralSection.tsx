@@ -2,6 +2,7 @@ import { useTranslation } from '../../lib/i18n'
 import {
   CalendarDays,
   CircleUser,
+  Clock,
   Image as ImageIcon,
   Inbox,
   Columns3,
@@ -46,6 +47,7 @@ import { FontSettingsSection } from './FontSettingsSection'
 import { ProxySettingsSection } from './ProxySettingsCard'
 import { ColorSwatchPicker } from '../field/ColorSwatchPicker'
 import { isMac } from '../../lib/shortcuts'
+import type { TimeFormat } from '../../lib/dateLocale'
 import { offersMonochromeTrayIcon } from '../../lib/monochromeTrayIcon'
 import { isWindowsPlatform } from '../../lib/platform'
 import { appIconHintKey, parseAppIconColour } from '../../lib/appIconStyle'
@@ -78,6 +80,7 @@ export function SettingsGeneralSection() {
   const kanbanColumnWidth = useValue(settings$.kanbanColumnWidth)
   const kanbanLockScroll = useValue(settings$.kanbanLockScroll)
   const language = useValue(settings$.language)
+  const timeFormat = useValue(settings$.timeFormat)
 
   return (
     <div className="flex flex-col gap-4">
@@ -98,6 +101,17 @@ export function SettingsGeneralSection() {
           onChange={(value) => {
             settings$.language.set(value === '' ? null : (value as SupportedI18nLanguage))
           }}
+        />
+        <SelectRow
+          icon={<Clock size={15} />}
+          title={t('settings.timeFormat.label')}
+          value={timeFormat}
+          options={[
+            { value: 'system', label: t('settings.timeFormat.system') },
+            { value: '12', label: t('settings.timeFormat.12') },
+            { value: '24', label: t('settings.timeFormat.24') },
+          ]}
+          onChange={(value) => settings$.timeFormat.set(value as TimeFormat)}
         />
         <ToggleRow
           icon={<ImageIcon size={15} />}

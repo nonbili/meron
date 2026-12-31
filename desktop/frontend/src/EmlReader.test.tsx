@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { EmlReader } from './EmlReader'
 import { isMac, setShortcutOverrides } from './lib/shortcuts'
-import { SETTINGS_DB_KEYS } from './states/settings'
+import { SETTINGS_DB_KEYS, settings$ } from './states/settings'
 
 const previousGo = (window as any).go
 afterEach(() => {
@@ -13,6 +13,7 @@ afterEach(() => {
 })
 
 it('reads without an account, saves through its own session and closes from an HTML frame', async () => {
+  let timeFormat = '12'
   window.history.replaceState(null, '', '/?eml=reader-1')
   const calls: { command: string; payload: any }[] = []
   ;(window as any).go = {
@@ -37,7 +38,7 @@ it('reads without an account, saves through its own session and closes from an H
             }
           if (command === 'app.prefsGet') {
             expect(payload).toEqual({ keys: SETTINGS_DB_KEYS })
-            return { prefs: { close_to_tray: false } }
+            return { prefs: { close_to_tray: false, time_format: timeFormat } }
           }
           if (command === 'system.appearance') return { dark: false }
           return { ok: true }
@@ -46,6 +47,11 @@ it('reads without an account, saves through its own session and closes from an H
     },
   }
   const view = render(<EmlReader session="reader-1" />)
+  await waitFor(() => expect(settings$.timeFormat.peek()).toBe('12'))
+  // Changed in the main window meanwhile.
+  timeFormat = '24'
+  fireEvent.focus(window)
+  await waitFor(() => expect(settings$.timeFormat.peek()).toBe('24'))
   await waitFor(() => expect(view.getByRole('heading', { name: 'Saved message' })).toBeTruthy())
   expect(view.getByText('alice@example.com', { exact: false })).toBeTruthy()
   const details = view.getByRole('button', { name: 'Show details' })

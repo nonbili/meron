@@ -39,6 +39,7 @@ import {
 } from '../lib/shortcuts'
 import type { Account, ChatWallpaper } from '../types'
 import { normalizeI18nLanguage, resolveI18nLanguageFromWebLocale, type SupportedI18nLanguage } from '../lib/i18n'
+import { setSystemHour24, setTimeFormat, TIME_FORMATS, type TimeFormat } from '../lib/dateLocale'
 import { setTrayStyle } from '../lib/trayStyle'
 import { DEFAULT_APP_ICON_COLOUR, parseAppIconColour, setAppIcon } from '../lib/appIconStyle'
 import {
@@ -280,6 +281,8 @@ export type Settings = {
   /** Version whose update banner the user dismissed, so it doesn't nag. */
   dismissedUpdateVersion: string | null
   language: SupportedI18nLanguage | null
+  /** The clock times are written on, 12 or 24 hours. */
+  timeFormat: TimeFormat
   /** Rebound keyboard shortcuts, keyed by shortcut id (see lib/shortcuts.ts). */
   shortcutOverrides: ShortcutOverrides
   /**
@@ -358,6 +361,7 @@ const DB_KEY = {
   autoUpdateCheck: 'auto_update_check',
   dismissedUpdateVersion: 'dismissed_update_version',
   language: 'language',
+  timeFormat: 'time_format',
   shortcutOverrides: 'shortcut_overrides',
   proxy: 'proxy',
   translationTarget: 'translation_target',
@@ -625,6 +629,7 @@ export const settings$ = observable<Settings>({
   autoUpdateCheck: true,
   dismissedUpdateVersion: null,
   language: null,
+  timeFormat: 'system',
   shortcutOverrides: {},
   proxy: EMPTY_PROXY,
   translationTarget: '',
@@ -661,6 +666,9 @@ export const appIconPlatform$ = observable('')
 // lib/shortcuts resolves chords from a local mirror, so keep it in step with the
 // persisted overrides (hydration included — onChange fires for those too).
 settings$.shortcutOverrides.onChange(({ value }) => setShortcutOverrides(value))
+
+// lib/dateLocale writes the times, from a mirror like the shortcuts'.
+settings$.timeFormat.onChange(({ value }) => setTimeFormat(value))
 
 /** Repaint typography and refresh its paint-time cache. */
 function syncFonts() {
@@ -847,7 +855,7 @@ settings$.customThemes.onChange(applyActiveTheme)
  * one, a desktop without the settings portal, a plain browser), the webview's
  * media query stands in. Returns the unsubscribe.
  */
-export function watchSystemAppearance(): () => void {
+function watchSystemAppearance(): () => void {
   let fromBackend = false
   const report = (detail: unknown) => {
     const dark = (detail as { dark?: unknown } | null)?.dark
@@ -880,6 +888,29 @@ export function watchSystemAppearance(): () => void {
     media?.removeEventListener('change', onMedia)
     if (typeof unsubscribe === 'function') unsubscribe()
   }
+}
+
+/** Keep the "System" time format on the desktop's clock, where the backend can
+ * read it. Returns the unsubscribe. */
+function watchSystemClock(): () => void {
+  const report = (detail: unknown) => {
+    const hour24 = (detail as { hour24?: unknown } | null)?.hour24
+    if (typeof hour24 === 'boolean') setSystemHour24(hour24)
+  }
+  const eventsOn = (window as any).runtime?.EventsOn
+  const unsubscribe = typeof eventsOn === 'function' ? eventsOn('system.clock', report) : null
+  void invoke('system.clock')
+    .then(report)
+    .catch(() => {})
+  return () => {
+    if (typeof unsubscribe === 'function') unsubscribe()
+  }
+}
+
+/** Follow what Meron takes from the desktop: light or dark, and the clock. */
+export function watchSystemPreferences(): () => void {
+  const stops = [watchSystemAppearance(), watchSystemClock()]
+  return () => stops.forEach((stop) => stop())
 }
 
 /**
@@ -1354,6 +1385,9 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
       settings$.language.set(language)
     }
     settingsRead$.set(true)
+
+    const timeFormat = prefs[DB_KEY.timeFormat] as TimeFormat
+    if (TIME_FORMATS.includes(timeFormat)) settings$.timeFormat.set(timeFormat)
 
     const shortcutOverrides = sanitizeShortcutOverrides(prefs[DB_KEY.shortcutOverrides])
     if (shortcutOverrides) settings$.shortcutOverrides.set(shortcutOverrides)

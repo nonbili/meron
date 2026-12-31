@@ -72,6 +72,7 @@ const browserAnswers: Record<string, (payload: any) => unknown> = {
   'appIcon.get': () => ({ custom: false, colour: '', supported: false, platform: 'web' }),
   // Unknown here: the page follows the browser's prefers-color-scheme, live.
   'system.appearance': () => ({ dark: null }),
+  'system.clock': () => ({ hour24: null }),
   // No local store to migrate, no links handed over by the system, no other
   // windows of the app. A notification clicked while no page was open
   // opened this one, which carries its thread.

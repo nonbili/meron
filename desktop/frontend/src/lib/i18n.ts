@@ -38,6 +38,8 @@ const messages: Partial<Record<SupportedI18nLanguage, Record<string, string>>> &
 let currentLanguage: SupportedI18nLanguage = 'en'
 // The language asked for last, which may still be loading.
 let wantedLanguage: SupportedI18nLanguage = 'en'
+// Counts the changes to how texts are written: the language, or the clock.
+let revision = 0
 
 async function loadMessages(language: SupportedI18nLanguage) {
   if (language === 'en' || messages[language]) return
@@ -45,6 +47,7 @@ async function loadMessages(language: SupportedI18nLanguage) {
 }
 
 function notify() {
+  revision++
   for (const listener of listeners) listener()
 }
 
@@ -100,9 +103,13 @@ export function translationTemplate(key: string): string {
 
 export function useTranslation() {
   const [language, setLanguage] = useState(currentLanguage)
+  const [shownRevision, setShownRevision] = useState(revision)
 
   useEffect(() => {
-    const listener = () => setLanguage(currentLanguage)
+    const listener = () => {
+      setLanguage(currentLanguage)
+      setShownRevision(revision)
+    }
     listeners.add(listener)
     return () => void listeners.delete(listener)
   }, [])
@@ -115,7 +122,8 @@ export function useTranslation() {
       },
       i18n,
     }),
-    [language],
+    // A new `t` for a new clock too, for the times memoized with it.
+    [language, shownRevision],
   )
 }
 
@@ -153,6 +161,8 @@ const i18n = {
   get language() {
     return currentLanguage
   },
+  /** Renders again what is on screen, for times whose clock changed. */
+  refresh: notify,
   /** Loads the language's texts, then shows them. When they can't be loaded, or
    * another language was asked for meanwhile, the shown language stays. Resolves
    * with the language shown. */

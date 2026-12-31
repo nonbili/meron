@@ -5,7 +5,7 @@ import { invoke } from './lib/bridge'
 import { copyText } from './lib/native'
 import i18n, { useTranslation } from './lib/i18n'
 import { isMac } from './lib/shortcuts'
-import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemPreferences } from './states/settings'
 import { formatFileSize } from './components/chat/messageHelpers'
 
 type MessageSource = {
@@ -77,7 +77,7 @@ export function SourceWindow({ session }: { session: string }) {
         if (!cancelled) hydrateSettings(prefs)
       })
       .catch(console.error)
-    const stopAppearance = watchSystemAppearance()
+    const stopPreferences = watchSystemPreferences()
     const keydown = (event: KeyboardEvent) => {
       if (
         (isMac ? event.metaKey : event.ctrlKey) &&
@@ -92,7 +92,7 @@ export function SourceWindow({ session }: { session: string }) {
     window.addEventListener('keydown', keydown)
     return () => {
       cancelled = true
-      stopAppearance()
+      stopPreferences()
       window.removeEventListener('keydown', keydown)
       window.clearTimeout(copiedTimer.current)
     }

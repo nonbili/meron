@@ -15,7 +15,7 @@ import { closeTopEscapeLayer } from './lib/useEscapeKey'
 import { chatKey, chats$, openChat, openChatSearch, timeline$, titleOf, watchChats } from './states/chats'
 import { addAttachments } from './states/chatFiles'
 import { saveDrafts } from './states/chatDrafts'
-import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemPreferences } from './states/settings'
 import { modalOpen, ui$ } from './states/ui'
 
 /** A chat in a window of its own. */
@@ -68,7 +68,7 @@ export function ChatWindow({ session }: { session: string }) {
     const eventsOn = (window as any).runtime?.EventsOn
     const stops = [
       watchChats(),
-      watchSystemAppearance(),
+      watchSystemPreferences(),
       eventsOn?.('threadWindow.showChat', (detail?: { session?: string; chat?: ChatWindowRef }) => {
         if (detail?.session === session && detail.chat) show(detail.chat)
       }),

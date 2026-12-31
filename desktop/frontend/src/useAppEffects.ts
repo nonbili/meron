@@ -40,7 +40,7 @@ import {
   settings$,
   appLanguage,
   applyDocumentLanguage,
-  watchSystemAppearance,
+  watchSystemPreferences,
   applyThreadWindowSetting,
   setRemoteImageSender,
   SETTINGS_DB_KEYS,
@@ -179,7 +179,7 @@ export function useAppEffects() {
       offDiscard?.()
     }
   }, [])
-  useEffect(() => watchSystemAppearance(), [])
+  useEffect(() => watchSystemPreferences(), [])
   useEffect(() => {
     const eventsOn = (window as any).runtime?.EventsOn
     if (typeof eventsOn !== 'function') return

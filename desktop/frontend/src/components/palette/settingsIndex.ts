@@ -34,6 +34,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // General
   { page: 'general', titleKey: 'common.theme', keywords: 'appearance dark light color colour mode' },
   { page: 'general', titleKey: 'settings.language.label', keywords: 'locale translation' },
+  { page: 'general', titleKey: 'settings.timeFormat.label', keywords: 'clock 12 24 hour am pm' },
   { page: 'general', titleKey: 'settings.appearance.showSenderImages', keywords: 'avatars pictures photos' },
   { page: 'general', titleKey: 'settings.appearance.showThreadAvatars', keywords: 'gravatar compact density' },
   { page: 'general', titleKey: 'settings.appearance.threadPreviewLine', keywords: 'gmail three lines snippet subject' },

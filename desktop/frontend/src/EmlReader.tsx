@@ -3,7 +3,7 @@ import { Download, FolderOpen } from 'lucide-react'
 import { invoke } from './lib/bridge'
 import { openEmlFile } from './lib/eml'
 import i18n, { useTranslation } from './lib/i18n'
-import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, settings$, watchSystemPreferences } from './states/settings'
 import { HtmlMessageView } from './components/chat/HtmlMessageView'
 import { ReaderCorrespondents } from './components/chat/ReaderCorrespondents'
 import { ReaderViewMode } from './components/chat/ReaderViewMode'
@@ -59,12 +59,16 @@ export function EmlReader({ session }: { session: string }) {
       .catch((reason) => {
         if (!cancelled) setError(String(reason))
       })
-    void invoke<{ prefs: Record<string, unknown> }>('app.prefsGet', { keys: SETTINGS_DB_KEYS })
-      .then(({ prefs }) => {
-        if (!cancelled) hydrateSettings(prefs)
-      })
-      .catch(console.error)
-    const stopAppearance = watchSystemAppearance()
+    const loadSettings = () =>
+      void invoke<{ prefs: Record<string, unknown> }>('app.prefsGet', { keys: SETTINGS_DB_KEYS })
+        .then(({ prefs }) => {
+          if (!cancelled) hydrateSettings(prefs)
+        })
+        .catch(console.error)
+    loadSettings()
+    // This window isn't told of changes made in the main one.
+    window.addEventListener('focus', loadSettings)
+    const stopPreferences = watchSystemPreferences()
     const open = () => void openEmlFile(session).catch((reason) => setError(String(reason)))
     const keydown = (event: KeyboardEvent) => {
       if (matchShortcut(event) === 'eml.open') {
@@ -103,7 +107,8 @@ export function EmlReader({ session }: { session: string }) {
     window.addEventListener('keydown', keydown)
     return () => {
       cancelled = true
-      stopAppearance()
+      stopPreferences()
+      window.removeEventListener('focus', loadSettings)
       window.removeEventListener('keydown', keydown)
       window.removeEventListener('meron.frameKeyDown', frameKeydown)
     }

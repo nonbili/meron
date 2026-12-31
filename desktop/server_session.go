@@ -445,7 +445,7 @@ var localOnServer = map[string]bool{
 	"store.askOtherToQuit": true, "store.openNewer": true,
 	"app.notificationPermission": true, "app.requestNotificationPermission": true,
 	"app.openNotificationSettings": true, "app.quit": true, "app.holdQuit": true, "app.exit": true,
-	"changelog.fetch": true, "system.openURL": true, "system.appearance": true,
+	"changelog.fetch": true, "system.openURL": true, "system.appearance": true, "system.clock": true,
 	// This computer's core, which keeps the profile's token: a store
 	// another Meron has open, or a newer one, is the page's to answer.
 	"core.status":       true,

@@ -11,7 +11,7 @@ import { openComposeTab, updateComposeDraft } from './states/compose'
 import { compose$, newDraftMessageId } from './states/composeState'
 import { closeComposeSessionKeepingDraft } from './states/composeSessions'
 import { loadSendLater } from './states/scheduled'
-import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemPreferences } from './states/settings'
 import type { Account } from './types'
 
 // Deliberately avoid boot(): it restores inbox navigation, claims preference
@@ -88,13 +88,13 @@ export function ComposeWindow() {
       if (!initialized.current) void initialize().then(show).catch(reportError)
       else void refresh().catch(console.error)
     }
-    const stopAppearance = watchSystemAppearance()
+    const stopPreferences = watchSystemPreferences()
     const eventsOn = (window as any).runtime?.EventsOn
     const stopConfiguration = eventsOn?.('configuration.changed', refreshOnFocus)
     window.addEventListener('focus', refreshOnFocus)
     return () => {
       disposed = true
-      stopAppearance()
+      stopPreferences()
       stopConfiguration?.()
       window.removeEventListener('focus', refreshOnFocus)
     }

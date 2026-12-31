@@ -1,7 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
-import { clockOptions, dateLocale } from '../../lib/dateLocale'
+import { createPortal, flushSync } from 'react-dom'
+import { clockOptions, dateLocale, isLocaleClock, parseTime } from '../../lib/dateLocale'
+import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import { menuItemBase } from '../menu/menuStyles'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
@@ -43,8 +44,27 @@ export interface TimeInputProps extends Omit<TextInputProps, 'type' | 'value' | 
  * the native picker: WebKitGTK has none, leaving typing as the only way in.
  * A click opens the list and leaves focus in the input for typing. Alt+Down
  * opens it with focus in the list, where Up/Down move and Enter picks.
+ *
+ * The webview writes the time on its locale's clock. On the other one this is
+ * a text field instead. It reports a time once it is left or Enter is pressed,
+ * not as it is typed: "3:45" on the way to "3:45 PM" is a time too.
  */
-export function TimeInput({ value, onChange, unstyled, className, onClick, onKeyDown, ...rest }: TimeInputProps) {
+export function TimeInput({
+  value,
+  onChange,
+  unstyled,
+  className,
+  onClick,
+  onKeyDown,
+  onBlur,
+  ...rest
+}: TimeInputProps) {
+  const { t } = useTranslation()
+  // What is being typed, until it is reported.
+  const [draft, setDraft] = useState<string | null>(null)
+  // A clock changed meanwhile waits for that.
+  const native = isLocaleClock() && draft === null
+  const invalid = !!draft && !parseTime(draft)
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -86,10 +106,30 @@ export function TimeInput({ value, onChange, unstyled, className, onClick, onKey
     })
   }
 
+  const commit = () => {
+    if (draft === null) return
+    // What isn't a time stays to be corrected in a form, which it keeps from
+    // being submitted, as does a required field left empty. Elsewhere the field
+    // goes back to its value.
+    const inForm = !!input.current?.form
+    if (invalid || (!draft && (rest.required || !inForm))) {
+      if (!inForm) setDraft(null)
+      return
+    }
+    setDraft(null)
+    const time = parseTime(draft)
+    if (time !== value) onChange(time)
+  }
+
   const pick = (slot: string) => {
+    setDraft(null)
     onChange(slot)
     close()
   }
+
+  useLayoutEffect(() => {
+    input.current?.setCustomValidity(invalid ? t('calendar.timeFormat') : '')
+  }, [invalid, t])
 
   // On opening, centre the current time's slot and take focus if asked.
   useLayoutEffect(() => {
@@ -109,14 +149,23 @@ export function TimeInput({ value, onChange, unstyled, className, onClick, onKey
   const shared = {
     ...rest,
     ref: input,
-    type: 'time',
-    value,
+    type: native ? 'time' : 'text',
+    value: native ? value : (draft ?? (value && slotLabel(value))),
+    ...(native ? {} : { autoComplete: 'off', spellCheck: false }),
     // The slot list stands in for Chromium's own picker (WebView2).
     className: clsx('[&::-webkit-calendar-picker-indicator]:hidden', className),
     'aria-haspopup': 'listbox' as const,
     'aria-expanded': isOpen,
     'aria-controls': isOpen ? `${id}-slots` : undefined,
-    onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+      if (native) return onChange(event.target.value)
+      setDraft(event.target.value)
+    },
+    onBlur: (event: React.FocusEvent<HTMLInputElement>) => {
+      // First, as the owner may put back its saved time.
+      onBlur?.(event)
+      commit()
+    },
     onClick: (event: React.MouseEvent<HTMLInputElement>) => {
       onClick?.(event)
       if (!isOpen) open(false)
@@ -124,6 +173,8 @@ export function TimeInput({ value, onChange, unstyled, className, onClick, onKey
     onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
       onKeyDown?.(event)
       if (event.defaultPrevented) return
+      // Before Enter submits the form, which reads the time.
+      if (event.key === 'Enter' && draft !== null) flushSync(commit)
       if (event.altKey && event.key === 'ArrowDown') {
         event.preventDefault()
         if (isOpen) list.current?.focus()

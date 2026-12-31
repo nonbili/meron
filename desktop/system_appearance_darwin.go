@@ -20,6 +20,15 @@ func goSystemAppearanceChanged(dark C.int) {
 	go globalApp.setSystemAppearance(dark != 0)
 }
 
+//export goSystemClockChanged
+func goSystemClockChanged(format *C.char) {
+	if globalApp == nil {
+		return
+	}
+	pattern := C.GoString(format)
+	go globalApp.setSystemClockFormat(pattern)
+}
+
 func (a *App) setupAppearanceListener() {
 	C.setupAppearanceObserver()
 }

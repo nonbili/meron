@@ -1,4 +1,4 @@
-import { clockOptions, dateLocale } from '../../lib/dateLocale'
+import { clockOptions, dateLocale, formatDateTime } from '../../lib/dateLocale'
 import {
   AlertCircle,
   Check,
@@ -249,10 +249,7 @@ export function ChatBubble({
         )}
         <div className="flex items-center justify-end gap-1 text-[0.625rem] text-secondary">
           {message.edited && <span>{label('edited')}</span>}
-          <time
-            dateTime={new Date(message.date).toISOString()}
-            title={new Date(message.date).toLocaleString(dateLocale())}
-          >
+          <time dateTime={new Date(message.date).toISOString()} title={formatDateTime(new Date(message.date))}>
             {time(message.date)}
           </time>
           <StateMark message={message} />

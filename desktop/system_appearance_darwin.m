@@ -4,6 +4,7 @@
 #import <AppKit/AppKit.h>
 
 extern void goSystemAppearanceChanged(int dark);
+extern void goSystemClockChanged(char *format);
 
 // The system appearance is read from the AppleInterfaceStyle default rather
 // than NSApp.effectiveAppearance: setAppAppearanceDark pins NSApp to the app's
@@ -22,6 +23,17 @@ extern void goSystemAppearanceChanged(int dark);
     NSString *style = [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleInterfaceStyle"];
     goSystemAppearanceChanged([@"Dark" isEqualToString:style] ? 1 : 0);
 }
+
+// The "j" template is the hour as the user has it, the 24-hour time switch in
+// System Settings included.
+- (void)reportClock:(NSNotification *)note {
+    NSString *format = [NSDateFormatter dateFormatFromTemplate:@"j"
+                                                       options:0
+                                                        locale:[NSLocale autoupdatingCurrentLocale]];
+    if (format != nil) {
+        goSystemClockChanged((char *)format.UTF8String);
+    }
+}
 @end
 
 static MeronAppearanceObserver *meronAppearanceObserver = nil;
@@ -36,6 +48,14 @@ void setupAppearanceObserver() {
                selector:@selector(themeChanged:)
                    name:@"AppleInterfaceThemeChangedNotification"
                  object:nil];
+        // Coming back to the app covers a change that wasn't announced.
+        for (NSNotificationName name in @[ NSCurrentLocaleDidChangeNotification, NSApplicationDidBecomeActiveNotification ]) {
+            [[NSNotificationCenter defaultCenter] addObserver:meronAppearanceObserver
+                                                     selector:@selector(reportClock:)
+                                                         name:name
+                                                       object:nil];
+        }
+        [meronAppearanceObserver reportClock:nil];
         [meronAppearanceObserver report];
     });
 }
@@ -45,6 +65,7 @@ void teardownAppearanceObserver() {
         if (meronAppearanceObserver != nil) {
             [[NSDistributedNotificationCenter defaultCenter]
                 removeObserver:meronAppearanceObserver];
+            [[NSNotificationCenter defaultCenter] removeObserver:meronAppearanceObserver];
         }
     });
 }

@@ -1,8 +1,15 @@
-import { afterEach, expect, it, mock } from 'bun:test'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { useState } from 'react'
+import { hydrateSettings } from '../../states/settings'
+import { isMac } from '../../lib/shortcuts'
+import { Form } from './Form'
 import { TimeInput } from './TimeInput'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  hydrateSettings({ time_format: 'system' })
+})
 
 const list = () => document.body.querySelector('[role="listbox"]')
 const options = () => Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
@@ -125,4 +132,126 @@ it('only closes the list on Enter in the input, leaving Enter to the form once t
   fireEvent.click(input)
   fireEvent.keyDown(input, { key: '1' })
   expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(true)
+})
+
+describe("on a clock that isn't the locale's", () => {
+  const localeIs12 = !!new Intl.DateTimeFormat([], { hour: 'numeric' }).resolvedOptions().hour12
+  const label = (input: HTMLInputElement) => input.value.replace(/\s/g, ' ')
+  const type = (input: HTMLInputElement, value: string) => fireEvent.change(input, { target: { value } })
+
+  beforeEach(() => hydrateSettings({ time_format: localeIs12 ? '24' : '12' }))
+
+  function field({
+    inForm = false,
+    required = false,
+    saved,
+  }: {
+    inForm?: boolean
+    required?: boolean
+    saved?: string
+  }) {
+    const onChange = mock((_value: string) => {})
+    const onSubmit = mock((_value: string) => {})
+    const Field = () => {
+      const [value, setValue] = useState('14:00')
+      const input = (
+        <TimeInput
+          aria-label="Starts"
+          required={required}
+          value={value}
+          onChange={(next) => {
+            onChange(next)
+            setValue(next)
+          }}
+          onBlur={() => saved && setValue(saved)}
+        />
+      )
+      if (!inForm) return input
+      return (
+        <Form
+          onSubmit={(event) => {
+            event.preventDefault()
+            onSubmit(value)
+          }}
+        >
+          {input}
+          <button type="submit">Save</button>
+        </Form>
+      )
+    }
+    const view = render(<Field />)
+    return { onChange, onSubmit, input: view.getByLabelText('Starts') as HTMLInputElement }
+  }
+
+  it('shows it, and reports a typed time once, when left', () => {
+    const { input, onChange } = field({ saved: '14:00' })
+    expect(input.type).toBe('text')
+    expect(label(input)).toBe(localeIs12 ? '14:00' : '2:00 PM')
+    for (const typed of ['3', '3:45', '3:45 p', '3:45 pm']) type(input, typed)
+    expect(input.value).toBe('3:45 pm')
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.blur(input)
+    expect(onChange.mock.calls).toEqual([['15:45']])
+    expect(label(input)).toBe(localeIs12 ? '15:45' : '3:45 PM')
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a slot at once', () => {
+    const { input, onChange } = field({})
+    type(input, '3')
+    fireEvent.click(input)
+    fireEvent.click(options()[21])
+    expect(onChange.mock.calls).toEqual([['10:30']])
+    expect(label(input)).toBe(localeIs12 ? '10:30' : '10:30 AM')
+  })
+
+  it('goes back to the native field with the clock', () => {
+    const { input } = field({})
+    act(() => hydrateSettings({ time_format: 'system' }))
+    expect(input.type).toBe('time')
+    expect(input.value).toBe('14:00')
+  })
+
+  it('finishes what is being typed before following the clock', () => {
+    const { input, onChange } = field({})
+    type(input, '3:45 pm')
+    act(() => hydrateSettings({ time_format: 'system' }))
+    expect(input.value).toBe('3:45 pm')
+    fireEvent.blur(input)
+    expect(onChange.mock.calls).toEqual([['15:45']])
+    expect(input.type).toBe('time')
+    expect(input.value).toBe('15:45')
+  })
+
+  it('goes back to its time when left with something else, outside a form', () => {
+    const { input, onChange } = field({ saved: '14:00' })
+    for (const typed of ['15:7', '']) {
+      type(input, typed)
+      fireEvent.blur(input)
+      expect(label(input)).toBe(localeIs12 ? '14:00' : '2:00 PM')
+      expect(input.validity.customError).toBe(false)
+    }
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('submits the time just typed', () => {
+    const { input, onSubmit } = field({ inForm: true })
+    type(input, '3:45 pm')
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: !isMac, metaKey: isMac })
+    expect(onSubmit.mock.calls).toEqual([['15:45']])
+  })
+
+  it('keeps a form from being submitted with what is not a time', () => {
+    const { input, onChange } = field({ inForm: true, required: true })
+    for (const typed of ['15:7', '  ', '']) {
+      type(input, typed)
+      fireEvent.blur(input)
+      expect(input.value).toBe(typed)
+      expect(input.form!.checkValidity()).toBe(false)
+    }
+    expect(onChange).not.toHaveBeenCalled()
+    type(input, '15:07')
+    expect(input.form!.checkValidity()).toBe(true)
+  })
 })

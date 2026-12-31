@@ -412,7 +412,8 @@ export function CalendarView() {
   )
 }
 
-const WEEK_COLUMNS = 'grid grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]'
+/** The week grid's hours column fits the longest label (10:00 p.m.) on a line. */
+const WEEK_COLUMNS = 'grid grid-cols-[4.25rem_repeat(7,minmax(0,1fr))]'
 /** The month grid with a narrow leading column for week numbers. */
 const MONTH_COLUMNS_NUMBERED = 'grid-cols-[1.75rem_repeat(7,minmax(0,1fr))]'
 
@@ -610,7 +611,7 @@ function CalendarWeekGrid({
             <div
               key={hour}
               ref={hour === 8 ? morning : undefined}
-              className="h-9 border-b border-border/40 px-1 py-1 text-center text-[0.6875rem] tabular-nums text-secondary"
+              className="h-9 whitespace-nowrap border-b border-border/40 px-1 py-1 text-center text-[0.6875rem] tabular-nums text-secondary"
             >
               {timeLabel.format(new Date(2000, 0, 1, hour))}
             </div>

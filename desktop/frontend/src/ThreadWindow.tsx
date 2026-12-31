@@ -27,7 +27,7 @@ import { loadThread, mail$, normalizeMessageId } from './states/mail'
 import { settleReactions } from './states/reactions'
 import { ensureThreadData } from './states/threadData'
 import { loadSendLater } from './states/scheduled'
-import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemAppearance } from './states/settings'
+import { appLanguage, hydrateSettings, SETTINGS_DB_KEYS, watchSystemPreferences } from './states/settings'
 import { openThreadSearch } from './states/thread'
 import { restoreThreadView, type ThreadViewSnapshot } from './states/threadView'
 import { modalOpen, ui$ } from './states/ui'
@@ -250,7 +250,7 @@ export function ThreadWindow({ session }: { session: string }) {
         void refreshConfiguration.refresh(detail).catch(console.error)
       }),
     )
-    const stopAppearance = watchSystemAppearance()
+    const stopPreferences = watchSystemPreferences()
     // This window has one root conversation, including while an editor tab is
     // in front. Removing it must also retire the remembered Current tab.
     const stopSelection = ui$.selectedThread.onChange(({ value }) => compose$.conversationThread.set(value))
@@ -258,7 +258,7 @@ export function ThreadWindow({ session }: { session: string }) {
     return () => {
       disposed = true
       clearTimeout(timer)
-      stopAppearance()
+      stopPreferences()
       stopSelection()
       stopRestoreView?.()
       stopJump?.()

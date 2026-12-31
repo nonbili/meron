@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { dateValue, timeValue } from '../../lib/calendarGrid'
 import { calendar$, type CalendarItem } from '../../states/calendar'
-import { settings$ } from '../../states/settings'
+import { hydrateSettings, settings$ } from '../../states/settings'
 import { settleConfirm, ui$ } from '../../states/ui'
 import { EventEditorDialog } from './EventEditorDialog'
 
@@ -603,4 +603,23 @@ describe('one occurrence of a series', () => {
     const remove = calls.find((call) => call.method === 'calendar.delete')!.payload
     expect(remove).toEqual({ event_id: 'standup', recurrence_id: start })
   })
+})
+
+it('leaves an end time that is not one to be corrected when the start moves', () => {
+  const localeIs12 = !!new Intl.DateTimeFormat([], { hour: 'numeric' }).resolvedOptions().hour12
+  hydrateSettings({ time_format: localeIs12 ? '24' : '12' })
+  try {
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+    const end = screen.getByLabelText<HTMLInputElement>('End time')
+    fireEvent.change(end, { target: { value: '15:7' } })
+    fireEvent.blur(end)
+    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '14:00' } })
+    expect(end.value).toBe('15:7')
+    expect(end.form!.checkValidity()).toBe(false)
+    fireEvent.change(end, { target: { value: '15:07' } })
+    expect(end.validity.valid).toBe(true)
+  } finally {
+    cleanup()
+    hydrateSettings({ time_format: 'system' })
+  }
 })

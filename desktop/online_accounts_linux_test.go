@@ -3,12 +3,9 @@
 package meron
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
-	"os/exec"
-	"strings"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -71,29 +68,7 @@ func goaDavObject(id, kind string) map[string]map[string]dbus.Variant {
 
 func startFakeGoa(t *testing.T, objects goaObjects, passwords map[dbus.ObjectPath]fakeGoaPasswords) {
 	t.Helper()
-	daemon, err := exec.LookPath("dbus-daemon")
-	if err != nil {
-		t.Skip("no dbus-daemon")
-	}
-	cmd := exec.Command(daemon, "--session", "--nofork", "--print-address")
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Skipf("dbus-daemon: %v", err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	address, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil {
-		t.Skipf("dbus-daemon gave no address: %v", err)
-	}
-	t.Setenv("DBUS_SESSION_BUS_ADDRESS", strings.TrimSpace(address))
-	conn, err := dbus.ConnectSessionBus()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := startTestBus(t)
 	if err := conn.Export(fakeGoa{objects}, goaPath, "org.freedesktop.DBus.ObjectManager"); err != nil {
 		t.Fatal(err)
 	}
