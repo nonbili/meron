@@ -54,6 +54,14 @@ pub(crate) async fn dispatch(
             emit(out, "calendar.changed", json!({ "method": req.method })).await;
             emit(out, "tasks.changed", json!({ "method": req.method })).await;
         }
+        // Calendars the new address does not have are gone at once.
+        "caldav.updateConnection" => {
+            let account = req.params["account_id"].as_str().map(str::to_string);
+            spawn_sync(engine.clone(), out.clone(), account);
+            emit(out, "caldav.changed", json!({})).await;
+            emit(out, "calendar.changed", json!({ "method": req.method })).await;
+            emit(out, "tasks.changed", json!({ "method": req.method })).await;
+        }
         "caldav.setSyncInterval" => emit(out, "caldav.changed", json!({})).await,
         // The editor's picker names calendars by their account.
         "caldav.renameAccount" => {

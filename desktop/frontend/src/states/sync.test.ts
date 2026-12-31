@@ -182,6 +182,11 @@ test('applySyncChanges refreshes accounts, settings, rules, openpgp, contacts, a
   expect(sync$.joinSummary.peek()?.feedsRefetched).toEqual(['https://example.test/feed.xml'])
 })
 
+test('a calendar removed elsewhere reloads the task lists', async () => {
+  await applySyncChanges({ kinds: ['dav_account'], accounts: [], feeds_refetched: [] })
+  expect(calls.some((c) => c.command === 'tasks.lists')).toBe(true)
+})
+
 test('removing a synced account offers everywhere vs only on this device and switches All to Selected', async () => {
   const work = mailAccount('work@example.test', 'work@example.test')
   const home = mailAccount('home@example.test', 'home@example.test')

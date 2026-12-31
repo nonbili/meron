@@ -10,6 +10,8 @@ export type CalendarAccountCalendar = {
   id: string
   name: string
   color: string
+  /** Its collection's address on the server. */
+  url?: string
   read_only: boolean
   enabled: boolean
   /** Google's primary calendar, which `name` calls by the account's name. */
@@ -25,6 +27,8 @@ export type CalendarAccountCalendar = {
 export type CalendarAccount = {
   id: string
   server_url: string
+  /** Where a CalDAV server keeps the account's calendars, once found. */
+  home?: string
   username: string
   google: boolean
   /** A calendar subscribed to by its address (`server_url`): no login, one
@@ -125,6 +129,17 @@ export async function setCalendarPassword(accountId: string, password: string) {
   setAccounts(await invoke<{ accounts?: CalendarAccount[] }>('caldav.setPassword', { account_id: accountId, password }))
 }
 
+/** Reach an account's server at another address or by another login, keeping
+ * the calendars it still has. A blank password keeps the one stored, for the
+ * same server only. Throws with the reason when the server does not answer;
+ * false when the user would rather keep changes that would be lost. */
+export async function updateCalendarConnection(
+  accountId: string,
+  connection: { server_url: string; username: string; password: string },
+): Promise<boolean> {
+  return invokeDropping('caldav.updateConnection', { account_id: accountId, ...connection })
+}
+
 type AccountsAnswer = {
   accounts?: CalendarAccount[]
   /** Set when nothing was done: this many local changes could not be sent
@@ -135,23 +150,28 @@ type AccountsAnswer = {
 /** Run a change that drops a calendar's events from this device. When some
  * of them were changed here and cannot reach the server yet, ask before
  * throwing those changes away. */
+async function invokeDropping(method: string, params: Record<string, unknown>): Promise<boolean> {
+  let res = await invoke<AccountsAnswer>(method, params)
+  if (res?.unsent) {
+    setAccounts(res)
+    const confirmed = await confirmAction({
+      title: t('settings.calendars.unsentTitle'),
+      message: t('settings.calendars.unsentConfirm', { count: res.unsent }),
+      confirmLabel: t('settings.calendars.discardUnsent'),
+      tone: 'danger',
+    })
+    if (!confirmed) return false
+    res = await invoke<AccountsAnswer>(method, { ...params, discard_unsent: true })
+  }
+  setAccounts(res)
+  refreshCalendars()
+  return true
+}
+
+/** The same, saying what went wrong in a toast. */
 async function dropping(method: string, params: Record<string, unknown>): Promise<boolean> {
   try {
-    let res = await invoke<AccountsAnswer>(method, params)
-    if (res?.unsent) {
-      setAccounts(res)
-      const confirmed = await confirmAction({
-        title: t('settings.calendars.unsentTitle'),
-        message: t('settings.calendars.unsentConfirm', { count: res.unsent }),
-        confirmLabel: t('settings.calendars.discardUnsent'),
-        tone: 'danger',
-      })
-      if (!confirmed) return false
-      res = await invoke<AccountsAnswer>(method, { ...params, discard_unsent: true })
-    }
-    setAccounts(res)
-    refreshCalendars()
-    return true
+    return await invokeDropping(method, params)
   } catch (error) {
     showToast(errorMessage(error, t('settings.calendars.saveFailed')), 'error')
     return false

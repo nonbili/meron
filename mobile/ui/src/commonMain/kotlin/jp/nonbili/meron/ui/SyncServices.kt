@@ -44,12 +44,16 @@ internal data class DavCalendar(
     /** Holds to-dos (VTODO). */
     val tasks: Boolean,
     val tasksEnabled: Boolean,
+    /** Its collection's address on the server. */
+    val url: String = "",
 )
 
 /** A CalDAV account (see meron-core/src/caldav/service.rs). */
 internal data class DavAccount(
     val id: String,
     val serverUrl: String,
+    /** Where a CalDAV server keeps the account's calendars, once found. */
+    val home: String = "",
     val username: String,
     val google: Boolean,
     /** A calendar subscribed to by its address ([serverUrl]): no login, one
@@ -161,6 +165,7 @@ internal fun parseDavAccounts(result: JsonObject): List<DavAccount> =
         DavAccount(
             id = account.text("id"),
             serverUrl = account.text("server_url"),
+            home = account.text("home"),
             username = account.text("username"),
             google = account.flag("google"),
             subscription = account.flag("subscription"),
@@ -182,6 +187,7 @@ internal fun parseDavAccounts(result: JsonObject): List<DavAccount> =
                         events = calendar.flag("events"),
                         tasks = calendar.flag("tasks"),
                         tasksEnabled = calendar.flag("tasks_enabled"),
+                        url = calendar.text("url"),
                     )
                 },
         )

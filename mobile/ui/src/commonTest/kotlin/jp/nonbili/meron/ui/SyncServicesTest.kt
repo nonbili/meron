@@ -119,6 +119,50 @@ class SyncServicesTest {
     }
 }
 
+class CalendarConnectionTest {
+    private val t = { key: String, _: Map<String, Any?> -> key }
+
+    private fun account(more: String) = parseDavAccounts(Json.parseToJsonElement("""{"accounts":[{"id":"a1","name":"Work","username":"ada",$more}]}""").jsonObject).single()
+
+    @Test
+    fun readsAnAddressAsTyped() {
+        val typed = parseWebAddress(" https://ada:secret@Cloud.example.test:8443/dav?x=1 ")!!
+        assertEquals("https://cloud.example.test:8443", typed.origin)
+        assertEquals("https://Cloud.example.test:8443/dav?x=1", typed.shown)
+        assertEquals(parseWebAddress("https://cloud.example.test/dav")!!.origin, parseWebAddress("cloud.example.test")!!.origin)
+        assertEquals("http://[::1]:80", parseWebAddress("http://[::1]/dav")!!.origin)
+        assertNull(parseWebAddress(""))
+        assertNull(parseWebAddress("https://cloud.example.test:port/"))
+    }
+
+    @Test
+    fun saysHowAnAccountConnectsWithoutItsLogin() {
+        val details =
+            connectionDetails(
+                account(
+                    """"server_url":"https://ada:secret@cloud.example.test:8443/dav","home":"https://ada:secret@cloud.example.test:8443/dav/ada/",
+                    "calendars":[{"id":"c1","name":"Team","read_only":true,"url":"https://cloud.example.test:8443/dav/ada/team/"}]""",
+                ),
+                t,
+            )
+        assertTrue(details.none { "secret" in it.value || "secret" in it.copied })
+        val shown = details.associate { it.label to it.value }
+        assertEquals("8443", shown["accounts.fields.port"])
+        assertEquals("https://cloud.example.test:8443/dav/ada/", shown["settings.calendars.home"])
+        assertEquals("settings.calendars.password", shown["settings.account.signInMethod"])
+        assertEquals("calendar.readOnly · https://cloud.example.test:8443/dav/ada/team/", shown["Team"])
+    }
+
+    @Test
+    fun copiesNoSubscriptionAddress() {
+        val address = "https://cal.example.test/private-0123abcd/basic.ics"
+        val details = connectionDetails(account(""""server_url":"$address","subscription":true,"calendars":[{"id":"c1","name":"Town","url":"$address"}]"""), t)
+        assertEquals(address, details.first { it.label == "settings.calendars.server" }.value)
+        assertTrue(details.none { "0123abcd" in it.copied })
+        assertTrue(details.any { it.copied == "https://cal.example.test/…" })
+    }
+}
+
 class RepeatRuleTest {
     @Test
     fun keepsTheCanonicalFormTheCoreStores() {

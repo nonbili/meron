@@ -405,6 +405,21 @@ fn unsent_events_outlive_a_calendar_gone_from_its_server() {
 }
 
 #[test]
+fn an_unsent_move_to_a_calendar_that_goes_leaves_one_copy() {
+    let conn = conn();
+    let (id, work, home) = two_calendars(&conn);
+    move_to(&conn, &id, &home);
+    crate::caldav::store::drop_calendar(&conn, &home).unwrap();
+    let kept = store::event(&conn, &id).unwrap().unwrap();
+    assert_eq!(kept.calendar, "");
+    // Work lets go of its copy, rather than listing it again beside this one.
+    let left = crate::caldav::store::pending(&conn, &work).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].state, crate::caldav::store::DELETED);
+    assert_eq!(left[0].moved_to, "");
+}
+
+#[test]
 fn moving_back_before_a_sync_updates_the_original() {
     let conn = conn();
     let (id, work, home) = two_calendars(&conn);

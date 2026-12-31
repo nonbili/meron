@@ -122,6 +122,28 @@ fn local_metadata(conn: &Connection, calendar: &str) -> Result<HashMap<String, L
         .unwrap_or_default())
 }
 
+/// What was kept for a calendar's tasks, at the addresses they moved to.
+pub(super) fn rehome_local_metadata(
+    conn: &Connection,
+    calendar: &str,
+    from: &str,
+    to: &str,
+) -> Result<()> {
+    let metadata = local_metadata(conn, calendar)?;
+    if metadata.is_empty() {
+        return Ok(());
+    }
+    let moved: HashMap<_, _> = metadata
+        .into_iter()
+        .map(|(url, kept)| (super::moved_member(from, to, &url).unwrap_or(url), kept))
+        .collect();
+    conn.execute(
+        "UPDATE dav_calendars SET json = json_set(json, '$.task_metadata', json(?2)) WHERE id = ?1",
+        params![calendar, serde_json::to_string(&moved)?],
+    )?;
+    Ok(())
+}
+
 pub(super) fn clear_local_metadata(conn: &Connection, calendar: &str) -> Result<()> {
     conn.execute(
         "UPDATE dav_calendars SET json = json_remove(json, '$.task_metadata') WHERE id = ?1",
@@ -148,6 +170,21 @@ pub(super) fn forget(conn: &Connection, calendar: &str, keep_unsent: bool) -> Re
                    (SELECT local_id FROM dav_objects WHERE calendar = ?2 AND state IN ('created', 'changed'))",
                 params![id, calendar, local.id],
             )?;
+            // As for events: one moved here from a list on this device needs
+            // another ID to be back on it (see `keep_unsent_here`).
+            let known: Vec<String> = conn
+                .prepare(
+                    "SELECT id FROM tasks WHERE list_id = ?1
+                     AND id IN (SELECT id FROM sync_records WHERE kind = 'task' AND deleted <> 0)",
+                )?
+                .query_map([&local.id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for task in known {
+                conn.execute(
+                    "UPDATE tasks SET id = ?2 WHERE id = ?1",
+                    params![task, crate::tasks::new_id("task")],
+                )?;
+            }
         }
     }
     conn.execute("DELETE FROM tasks WHERE list_id = ?1", [&id])?;

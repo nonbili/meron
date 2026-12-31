@@ -903,8 +903,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		if strings.HasPrefix(command, "pgp.") {
 			return a.pgpInvoke(ctx, command, payload)
 		}
-		// Synced calendar accounts; the password in caldav.add and
-		// caldav.setPassword is never logged (Invoke logs only the name).
+		// Synced calendar accounts; the password in caldav.add, caldav.setPassword
+		// and caldav.updateConnection is never logged (Invoke logs only the name).
 		if strings.HasPrefix(command, "caldav.") && command != "caldav.addGoogle" {
 			return a.calendarInvoke(command, payload)
 		}

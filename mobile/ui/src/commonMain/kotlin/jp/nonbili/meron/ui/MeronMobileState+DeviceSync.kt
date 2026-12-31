@@ -15,7 +15,9 @@ internal suspend fun MeronMobileState.applyDeviceSync(applied: DeviceSyncApplied
         if ("rule" in kinds || "rule_order" in kinds) syncedRulesRevision++
         if (kinds.any { it.startsWith("pgp_") }) syncedEncryptionRevision++
         if ("carddav_account" in kinds || "carddav_book" in kinds) addressBooksVersion++
-        if ("task" in kinds || "task_list" in kinds) reloadTaskListsAndTasks()
+        // A calendar removed elsewhere takes its task list along, what was not
+        // sent from it going to a list of this device's.
+        if (kinds.any { it in setOf("task", "task_list", "dav_account", "dav_calendar") }) reloadTaskListsAndTasks()
         if ("dav_account" in kinds || "dav_calendar" in kinds) {
             loadCalendarAccounts()
             loadSyncedCalendars()

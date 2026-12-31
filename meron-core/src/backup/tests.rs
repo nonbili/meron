@@ -1044,6 +1044,13 @@ fn an_unsent_floating_series_keeps_its_wall_times_in_a_backup() {
     let events = backup_events(&conn).unwrap();
     assert!(events[0].ics.is_empty() && events[0].calendar.is_empty());
     assert_eq!(Some(events[0].tzid.clone()), crate::calendar::local_tzid());
+    // One with a date skipped keeps the object that says so.
+    conn.execute(
+        "UPDATE events SET ics = replace(ics, 'END:VEVENT', 'EXDATE:20261012T003000' || char(13, 10) || 'END:VEVENT')",
+        [],
+    )
+    .unwrap();
+    assert!(backup_events(&conn).unwrap()[0].ics.contains("20261012"));
 }
 
 #[test]

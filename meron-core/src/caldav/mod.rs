@@ -1423,12 +1423,28 @@ fn redacted(url: &Url) -> String {
 /// Two URLs for the same member, whether or not they encode its path alike
 /// (`alice%40x` and `alice@x`).
 fn same_member(a: &Url, b: &Url) -> bool {
-    let path = |u: &Url| {
-        percent_encoding::percent_decode_str(u.path())
-            .decode_utf8_lossy()
-            .into_owned()
-    };
-    a.origin() == b.origin() && path(a) == path(b)
+    a.origin() == b.origin() && decoded_path(a) == decoded_path(b)
+}
+
+fn decoded_path(url: &Url) -> String {
+    percent_encoding::percent_decode_str(url.path())
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+/// Where under `home` a collection is, however either address is encoded or
+/// ends; `None` for one elsewhere, or for the home itself.
+fn place_under(home: &str, url: &str) -> Option<String> {
+    let (home, url) = (Url::parse(home).ok()?, Url::parse(url).ok()?);
+    if home.origin() != url.origin() {
+        return None;
+    }
+    let path = decoded_path(&url);
+    let place = path
+        .strip_prefix(decoded_path(&home).trim_end_matches('/'))?
+        .strip_prefix('/')?
+        .trim_matches('/');
+    (!place.is_empty()).then(|| place.to_string())
 }
 
 fn google_collection(mut url: Url, id: &str) -> Result<Url> {
@@ -1440,6 +1456,22 @@ fn google_collection(mut url: Url, id: &str) -> Result<Url> {
         .clear()
         .extend(["caldav", "v2", id, "events"]);
     Ok(url)
+}
+
+/// Whether two addresses are on one server, `http` and `https` alike.
+fn same_server(a: &str, b: &str) -> bool {
+    matches!((Url::parse(a), Url::parse(b)), (Ok(a), Ok(b))
+        if a.host() == b.host() && a.port() == b.port())
+}
+
+/// The address of `url`, a member of the collection `from`, once that is `to`;
+/// `None` for one that is not in it.
+fn moved_member(from: &str, to: &str, url: &str) -> Option<String> {
+    place_under(from, url)?;
+    let (from, member) = (Url::parse(from).ok()?, Url::parse(url).ok()?);
+    let depth = from.path().trim_end_matches('/').matches('/').count();
+    let name = member.path().splitn(depth + 2, '/').nth(depth + 1)?;
+    Some(format!("{}/{name}", to.trim_end_matches('/')))
 }
 
 fn clean_google_url(url: &Url) -> bool {

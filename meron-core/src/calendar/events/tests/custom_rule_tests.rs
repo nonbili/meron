@@ -536,6 +536,27 @@ fn an_unsent_floating_series_keeps_its_wall_times_when_its_calendar_goes() {
 }
 
 #[test]
+fn an_unsent_series_keeps_its_skipped_dates_when_its_calendar_goes() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s\r\nDTSTART;VALUE=DATE:20261001\r\n\
+         DTEND;VALUE=DATE:20261002\r\nRRULE:FREQ=MONTHLY;BYDAY=1TH,3TH\r\n\
+         EXDATE;VALUE=DATE:20261015\r\nSUMMARY:Review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    conn.execute(
+        "UPDATE dav_objects SET state = ?1",
+        [crate::caldav::store::CHANGED],
+    )
+    .unwrap();
+    crate::caldav::store::reconcile_calendars(&conn, "dav-1", &[]).unwrap();
+    let here = store::event(&conn, &id).unwrap().unwrap();
+    assert!(here.calendar.is_empty());
+    assert_eq!(here.rrule, "FREQ=MONTHLY;BYDAY=1TH,3TH");
+    assert!(here.ics.contains("20261015"));
+}
+
+#[test]
 fn a_series_zone_is_named_as_a_browser_knows_it() {
     let event = CalendarEvent {
         recurring: true,

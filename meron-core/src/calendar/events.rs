@@ -17,7 +17,7 @@ pub use invitations::{
 };
 pub(crate) use recurrence::{
     OCCURRENCE_RESPONSE, date_lines, early_occurrence_start, excludes_occurrence, first_day,
-    keep_floating_times, rrule_ics, rule_tz,
+    has_exceptions, keep_floating_times, rrule_ics, rule_tz,
 };
 use recurrence::{occurrences, place_rule, series_zone, settle_rule};
 

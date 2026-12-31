@@ -365,10 +365,13 @@ fn backup_events(conn: &Connection) -> Result<Vec<store::CalendarEvent>> {
             if !event.calendar.is_empty() {
                 event.calendar.clear();
                 // A repeat the editor names is kept by `rrule`; a server's
-                // own rule only by its object.
+                // own rule, and dates excluded or changed on their own, only
+                // by its object.
                 if !(event.recurring && event.rrule.is_empty()) {
                     crate::calendar::events::keep_floating_times(&mut event);
-                    event.ics.clear();
+                    if !(event.recurring && crate::calendar::events::has_exceptions(&event.ics)) {
+                        event.ics.clear();
+                    }
                 }
             }
             event

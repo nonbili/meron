@@ -884,7 +884,7 @@ pub(super) fn without_overrides(ics: &str) -> String {
 }
 
 /// Whether `ics` changes or leaves out any single occurrence of its series.
-pub(super) fn has_exceptions(ics: &str) -> bool {
+pub(crate) fn has_exceptions(ics: &str) -> bool {
     calendar::parse_ical(ics)
         .is_some_and(|ical| overrides(&ical).next().is_some() || !exdates(&ical).is_empty())
 }

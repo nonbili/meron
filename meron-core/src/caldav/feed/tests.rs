@@ -597,6 +597,13 @@ fn settings_treat_a_subscription_as_one_read_only_calendar() {
             serde_json::json!({ "account_id": id, "password": "pw" }),
         ),
         (
+            "caldav.updateConnection",
+            serde_json::json!({
+                "account_id": id, "server_url": "https://dav.example.test/",
+                "username": "ada", "password": "pw",
+            }),
+        ),
+        (
             "caldav.createCalendar",
             serde_json::json!({ "account_id": id, "name": "New" }),
         ),
