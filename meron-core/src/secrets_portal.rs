@@ -307,6 +307,11 @@ fn worker(receiver: mpsc::Receiver<Request>) {
                         Err(error) => result = Err(format!("{error:#}")),
                     }
                 }
+                // The keyring keeps a change it could not write to disk, so read
+                // the file again rather than serve or later save that change.
+                if result.is_err() {
+                    backend = None;
+                }
                 let _ = reply.send(result);
             }
             Request::Load {
@@ -349,6 +354,10 @@ fn worker(receiver: mpsc::Receiver<Request>) {
                         }
                         Err(error) => result = Err(format!("{error:#}")),
                     }
+                }
+                // As for a failed store.
+                if result.is_err() {
+                    backend = None;
                 }
                 let _ = reply.send(result);
             }
@@ -422,7 +431,7 @@ async fn open_backend(timeout: Duration) -> Result<Backend> {
 async fn open_local() -> Result<oo7::file::UnlockedKeyring> {
     let dir = local_dir()?;
     let secret = local_secret(&dir)?;
-    oo7::file::UnlockedKeyring::load(dir.join("meron.keyring"), Some(oo7::Secret::text(&secret)))
+    oo7::file::UnlockedKeyring::load(dir.join("meron.keyring"), oo7::Secret::text(&secret))
         .await
         .context("open local file keyring")
 }
@@ -525,7 +534,7 @@ async fn load_async(backend: &Backend, account: &str) -> Result<Option<String>> 
             let Some(item) = keyring.search_items(&attributes(account)).await?.pop() else {
                 return Ok(None);
             };
-            item.secret().as_bytes().to_vec()
+            item.as_unlocked().secret().as_bytes().to_vec()
         }
     };
     String::from_utf8(bytes)

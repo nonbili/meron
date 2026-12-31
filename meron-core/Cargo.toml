@@ -108,7 +108,9 @@ schemars = { version = "1", optional = true }
 # The Secret portal and the local file keyring on Linux; on macOS only the
 # local file keyring, for MERON_KEYRING=file (the web version).
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
-oo7 = { version = "0.7.3", default-features = false, features = ["tokio", "native_crypto"] }
+# Not oo7 0.7: its zbus 6 sends the whole D-Bus handshake at once, which the
+# xdg-dbus-proxy before 0.1.6 on a Flatpak host answers by hanging up (#371).
+oo7 = { version = "0.6.0", default-features = false, features = ["tokio", "native_crypto"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Only to choose keyring's cipher backend: keyring's own crypto-rust feature
