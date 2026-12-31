@@ -111,6 +111,12 @@ export function ComposerHeaderFields({
     },
   })
   const accounts = useValue(accounts$)
+  // Reply-To shows for a message that has one, or whose account sets one, and
+  // stays once shown, so clearing it doesn't take the field away.
+  const hasReplyTo =
+    !!draft.replyTo.trim() || !!accounts.find((acc) => acc.id === draft.accountId)?.compose_defaults?.reply_to
+  const [replyToShown, setReplyToShown] = useState(hasReplyTo)
+  if (hasReplyTo && !replyToShown) setReplyToShown(true)
   const spellCheck = useValue(settings$.spellCheck)
   const sendable = accounts.filter(isSendableAccount)
   // Each account contributes its primary plus any aliases as pickable From
@@ -206,6 +212,19 @@ export function ComposerHeaderFields({
               placeholder={t('composer.placeholders.commaSeparated')}
             />
           </div>
+        </div>
+      )}
+
+      {replyToShown && (
+        <div className={recipientRowClass}>
+          <span className={recipientLabelClass}>{t('chat.replyTo')}</span>
+          <RecipientInput
+            value={draft.replyTo}
+            onChange={(replyTo) => update({ replyTo })}
+            accountId={draft.accountId}
+            chips
+            placeholder={t('composer.placeholders.recipient')}
+          />
         </div>
       )}
 

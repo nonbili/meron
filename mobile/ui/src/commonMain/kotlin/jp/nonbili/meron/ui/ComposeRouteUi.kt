@@ -67,6 +67,9 @@ internal fun ComposeRouteContent(
                 bcc = it
                 loadRecipientSuggestions("bcc", it)
             },
+            replyTo = replyTo,
+            onReplyToChange = { replyTo = it },
+            offersReplyTo = !composeDefaults()?.replyTo.isNullOrBlank(),
             subject = subject,
             onSubjectChange = { subject = it },
             body = body,

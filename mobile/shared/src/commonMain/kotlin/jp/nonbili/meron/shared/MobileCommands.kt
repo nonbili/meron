@@ -29,6 +29,7 @@ object MobileCommand {
     const val AccountSetPaused = "account.setPaused"
     const val AccountSetSaveSentCopy = "account.setSaveSentCopy"
     const val AccountSetInviteCalendar = "account.setInviteCalendar"
+    const val AccountSetComposeDefaults = "account.setComposeDefaults"
     const val AccountSetRssSyncInterval = "account.setRSSSyncInterval"
     const val AccountSetRssRetention = "account.setRSSRetention"
     const val AccountSetAliases = "account.setAliases"

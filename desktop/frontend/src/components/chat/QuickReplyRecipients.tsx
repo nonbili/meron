@@ -25,14 +25,15 @@ function summarize(items: AddressItem[]): string {
 // this reply, without leaving the box, and the line then names them in its Cc.
 export function QuickReplyRecipients() {
   const { t } = useTranslation()
-  const { to, cc } = useValue(quickReplyRecipients)
+  const { to, cc, bcc } = useValue(quickReplyRecipients)
   const addable = useValue(quickReplyAddable)
   const toItems = parseAddressList(to)
   const ccItems = parseAddressList(cc)
+  const bccItems = parseAddressList(bcc)
 
   if (toItems.length === 0) return null
 
-  const full = [to, cc].filter(Boolean).join(', ')
+  const full = [to, cc, bcc].filter(Boolean).join(', ')
 
   return (
     // The list sits above the line, joined to it by its bottom padding so the
@@ -49,6 +50,12 @@ export function QuickReplyRecipients() {
           <>
             <span className="font-semibold shrink-0">{t('composer.fields.cc')}</span>
             <span className="truncate">{summarize(ccItems)}</span>
+          </>
+        )}
+        {bccItems.length > 0 && (
+          <>
+            <span className="font-semibold shrink-0">{t('composer.fields.bcc')}</span>
+            <span className="truncate">{summarize(bccItems)}</span>
           </>
         )}
       </button>

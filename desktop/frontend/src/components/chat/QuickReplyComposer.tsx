@@ -47,7 +47,7 @@ export function QuickReplyComposer() {
   // is rendered below, so every keystroke re-renders this and re-evaluates it.
   const target = useValue(quickReplyTarget)
   const link = usePlainTextLink(textareaRef, target?.thread_id)
-  const { to, cc } = useValue(quickReplyRecipients)
+  const { to, cc, bcc } = useValue(quickReplyRecipients)
   const encrypt = useValue(quickReplyEncrypts)
   const sign = useValue(quickReplySigns)
   const offByUser = useValue(() => {
@@ -55,7 +55,7 @@ export function QuickReplyComposer() {
     return !!target && choice?.threadId === target.thread_id && !choice.on && !!choice.byUser
   })
   const from = useValue(() => quickReplyFromState().selected?.email)
-  const keys = useRecipientKeys(target?.account_id ?? '', recipientAddresses(to, cc), from)
+  const keys = useRecipientKeys(target?.account_id ?? '', recipientAddresses(to, cc, bcc), from)
   const encryptedDraft = useValue(() => quickReplyHoldsEncryptedDraft(target?.thread_id))
   const sensitive = target?.crypto?.encrypted ? ('reply' as const) : undefined
   // Subscribed so the tooltip follows the setting; the helper peeks.

@@ -131,6 +131,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // Composer
   { page: 'composer', titleKey: 'settings.composer.spellCheck', keywords: 'spelling' },
   { page: 'composer', titleKey: 'settings.composer.quoteReplies', keywords: 'quoted' },
+  { page: 'composer', titleKey: 'settings.composer.format', keywords: 'plain rich text html default' },
   {
     page: 'composer',
     titleKey: 'settings.composer.suggestFrom',

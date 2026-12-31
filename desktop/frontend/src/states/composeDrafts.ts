@@ -80,6 +80,7 @@ function composeFromDraftMessage(message: Message): ComposeSeed {
     },
     title: message.subject || t('notify.newMessage'),
     noSignature: true,
+    noDefaults: true,
     // An encrypted draft reopens encrypted, and its quote (if any) came from
     // an encrypted conversation, so it stays guarded the same way.
     // A plain draft carrying a sign switch was switched off on purpose (the
@@ -176,6 +177,7 @@ async function openDraftMessageInCompose(draft: Message) {
         ...recovery,
         attachments: kept ? recovery.attachments : [],
         noSignature: true,
+        noDefaults: true,
         quote: recovery.quote && { rich: recovery.rich, ...recovery.quote },
         sourceDraft: { threadId: draft.thread_id, messageId: draft.id, folderId: draft.folder_id },
       })

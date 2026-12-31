@@ -182,6 +182,8 @@ export type Settings = {
   spellCheck: boolean
   /** Whether replies carry the message they answer, quoted under the reply text. */
   quoteReplies: boolean
+  /** The format new messages, replies and forwards start in. */
+  composeFormat: ComposeFormat
   /** Recipient autocomplete offers only contacts saved in an address book. */
   suggestContactsFrom: SuggestContactsFrom
   /** End-to-end encryption: encrypt by default when every recipient has a key
@@ -329,6 +331,7 @@ const DB_KEY = {
   chatScrollLongMessages: 'chat_scroll_long_messages',
   spellCheck: 'spell_check',
   quoteReplies: 'quote_replies',
+  composeFormat: 'compose_format',
   suggestContactsFrom: 'suggest_contacts_from',
   encryptWhenPossible: 'encrypt_when_possible',
   signature: 'signature',
@@ -375,6 +378,10 @@ export const SETTINGS_DB_KEYS = Object.values(DB_KEY)
 const isMac = /mac|iphone|ipad|ipod/i.test(navigator.userAgent + ' ' + (navigator.platform ?? ''))
 
 /** Human-readable key combo for a send shortcut, e.g. "Enter" or "⌘+Enter". */
+/** The format the full editor starts in: `auto` follows the account for a new
+ * message and the original for a reply or forward. */
+export type ComposeFormat = 'auto' | 'rich' | 'plain'
+
 /** Which addresses from mail recipient autocomplete offers, besides the
  * address books: every one, those mail was sent to, or none. */
 export type SuggestContactsFrom = 'everyone' | 'written' | 'none'
@@ -593,6 +600,7 @@ export const settings$ = observable<Settings>({
   chatScrollLongMessages: false,
   spellCheck: true,
   quoteReplies: false,
+  composeFormat: 'auto',
   suggestContactsFrom: 'everyone',
   encryptWhenPossible: true,
   signature: '',
@@ -1240,6 +1248,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.quoteReplies] === 'boolean') {
       settings$.quoteReplies.set(prefs[DB_KEY.quoteReplies] as boolean)
+    }
+    const composeFormat = prefs[DB_KEY.composeFormat]
+    if (composeFormat === 'auto' || composeFormat === 'rich' || composeFormat === 'plain') {
+      settings$.composeFormat.set(composeFormat)
     }
     const suggestContactsFrom = prefs[DB_KEY.suggestContactsFrom]
     if (suggestContactsFrom === 'everyone' || suggestContactsFrom === 'written' || suggestContactsFrom === 'none') {

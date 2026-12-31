@@ -56,7 +56,7 @@ func TestAccountListPassesTheCoreAccountsThroughUnchanged(t *testing.T) {
 		 "smtp_host":"smtp.example.com","smtp_port":587,"tls":true,"starttls":false,"smtp_tls":false,"smtp_starttls":true,
 		 "load_remote_images":false,"included_in_unified":true,"muted":false,"paused":false,"conversation_html":true,
 		 "save_sent_copy":null,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":null,"from_sync":false,
-		 "sort_order":0,"invite_calendar":"","aliases":[{"email":"a@example.com","name":""},
+		 "sort_order":0,"invite_calendar":"","compose_defaults":{"reply_to":"team@example.com","cc":"","bcc":"a@example.com"},"aliases":[{"email":"a@example.com","name":""},
 		 {"email":"b@example.com","name":"B","send_via":"other","smtp":{"host":"relay","port":587,"security":"starttls","user":""}}],
 		 "signature":{"mode":"custom","html":"<p>A</p>","signatures":[{"id":"1","name":"","html":"<p>A</p>"}],"defaultId":"1"},
 		 "proxy":{"mode":"socks5","host":"127.0.0.1","port":9050,"username":"","password":""},
@@ -65,13 +65,13 @@ func TestAccountListPassesTheCoreAccountsThroughUnchanged(t *testing.T) {
 		 "auth_type":"rss","imap_host":"","imap_port":0,"smtp_host":"","smtp_port":0,"tls":false,"load_remote_images":true,
 		 "included_in_unified":true,"muted":false,"paused":false,"conversation_html":true,"save_sent_copy":null,
 		 "chat_wallpaper":{"kind":"custom","url":"file:///w.png"},"color":"#3b82f6","from_sync":true,"sort_order":1,
-		 "rss_sync_interval_minutes":60,"rss_retention_limit":0,"invite_calendar":null,"signature":null,
+		 "rss_sync_interval_minutes":60,"rss_retention_limit":0,"invite_calendar":null,"compose_defaults":null,"signature":null,
 		 "cert_pin":null,"smtp_cert_pin":null},
 		{"id":"local","email":"","display_name":"Local Folders","sender_name":"","avatar_url":"","provider":"local",
 		 "auth_type":"local","imap_host":"","imap_port":0,"smtp_host":"","smtp_port":0,"tls":false,
 		 "load_remote_images":false,"included_in_unified":false,"muted":false,"paused":false,"conversation_html":true,
 		 "save_sent_copy":false,"chat_wallpaper":null,"color":null,"from_sync":false,"sort_order":2,
-		 "invite_calendar":null,"signature":null,"proxy":{"mode":"global"},"cert_pin":null,"smtp_cert_pin":null}
+		 "invite_calendar":null,"compose_defaults":null,"signature":null,"proxy":{"mode":"global"},"cert_pin":null,"smtp_cert_pin":null}
 	]}`
 	var sent map[string]any
 	if err := json.Unmarshal([]byte(core), &sent); err != nil {

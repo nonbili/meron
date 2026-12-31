@@ -375,6 +375,7 @@ const ACCOUNTS: &[&str] = &[
     "account.setSignature",
     "account.setSaveSentCopy",
     "account.setInviteCalendar",
+    "account.setComposeDefaults",
     "account.setChatWallpaper",
     "account.setRSSSyncInterval",
     "account.setRSSRetention",

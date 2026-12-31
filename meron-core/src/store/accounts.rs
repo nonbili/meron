@@ -418,6 +418,22 @@ struct AccountPrefs {
     /// empty for this device; unset follows the app-wide choice.
     #[serde(deserialize_with = "lenient_pref")]
     invite_calendar: Option<String>,
+    /// What its new mail starts with; unset adds nothing.
+    #[serde(deserialize_with = "lenient_pref")]
+    compose_defaults: Option<ComposeDefaults>,
+}
+
+/// The addresses an account's new messages, replies and forwards start with,
+/// as address lists. An empty one adds nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ComposeDefaults {
+    #[serde(default)]
+    pub reply_to: String,
+    #[serde(default)]
+    pub cc: String,
+    #[serde(default)]
+    pub bcc: String,
 }
 
 impl AccountPrefs {
@@ -859,6 +875,22 @@ pub fn set_account_signature(
     let signature = AccountSignature::merged(value, existing.as_ref())?;
     set_account_pref_json(conn, id, "signature", signature.map(|sig| json!(sig)))
         .map_err(|err| err.to_string())
+}
+
+/// Set the addresses an account's new mail starts with, trimmed; all empty
+/// clears them.
+pub fn set_account_compose_defaults(
+    conn: &Connection,
+    id: &str,
+    defaults: &ComposeDefaults,
+) -> Result<()> {
+    let defaults = ComposeDefaults {
+        reply_to: defaults.reply_to.trim().to_string(),
+        cc: defaults.cc.trim().to_string(),
+        bcc: defaults.bcc.trim().to_string(),
+    };
+    let value = (defaults != ComposeDefaults::default()).then(|| json!(defaults));
+    set_account_pref_json(conn, id, "compose_defaults", value)
 }
 
 /// An account's configured send-as aliases, for validating/labelling an outgoing
@@ -1432,6 +1464,8 @@ pub struct Account {
     /// The synced calendar its accepted invitations go in: empty for this
     /// device, null to follow the app-wide choice.
     pub invite_calendar: Option<String>,
+    /// The Reply-To, Cc and Bcc its new mail starts with; null adds none.
+    pub compose_defaults: Option<ComposeDefaults>,
     /// Send-as addresses besides `email`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<Alias>,
@@ -1542,6 +1576,7 @@ pub fn list_account_records(conn: &Connection) -> Result<Vec<Account>> {
             rss_sync_interval_minutes: None,
             rss_retention_limit: None,
             invite_calendar: None,
+            compose_defaults: None,
             aliases: Vec::new(),
             signature: None,
             proxy: None,
@@ -1597,6 +1632,7 @@ pub fn list_account_records(conn: &Connection) -> Result<Vec<Account>> {
                     smtp_tls: Some(c.smtp_tls),
                     smtp_starttls: Some(c.smtp_starttls),
                     invite_calendar: p.invite_calendar.clone(),
+                    compose_defaults: p.compose_defaults.clone(),
                     aliases: p.aliases(),
                     signature: p.signature.clone(),
                     proxy: Some(c.proxy.to_wire()),

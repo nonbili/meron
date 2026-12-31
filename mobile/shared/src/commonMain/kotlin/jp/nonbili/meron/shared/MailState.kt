@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.protocol.MessageReaction
 import jp.nonbili.meron.shared.protocol.MessageReply
@@ -35,6 +36,8 @@ data class AccountSummary(
     /** The synced calendar this account's accepted invitations go in; "" for
      *  this device, null to follow the app-wide choice. */
     val inviteCalendar: String? = null,
+    /** The Reply-To, Cc and Bcc its new mail starts with; null adds none. */
+    val composeDefaults: ComposeDefaults? = null,
     val rssSyncIntervalMinutes: Int = 60,
     /** How many articles each feed keeps unless it sets its own; 0 keeps all. */
     val rssRetentionLimit: Long = 0,
@@ -342,6 +345,7 @@ data class ComposeDraft(
     val body: String = "",
     val attachments: List<DraftAttachment> = emptyList(),
     val html: String = "",
+    val replyTo: String = "",
 ) {
     constructor(to: String, subject: String, body: String) : this(to, "", "", subject, body, emptyList())
 
@@ -352,6 +356,8 @@ data class ComposeDraft(
 data class ReplyRecipients(
     val to: String,
     val cc: String,
+    /** Only ever the account's own default. */
+    val bcc: String = "",
 )
 
 /** One attendee of a calendar invitation; [partstat] is the lowercase
@@ -506,7 +512,7 @@ fun formatContactSuggestion(contact: ContactSuggestion): String {
 // quoted display names and angle-bracket addresses remain intact.
 private val bareRecipientEmailPattern = Regex("^[^\\s<>@,;\"\\\\]+@[^\\s<>@,;\"\\\\]+$")
 
-private fun isBareRecipientEmail(value: String): Boolean = bareRecipientEmailPattern.matches(value)
+internal fun isBareRecipientEmail(value: String): Boolean = bareRecipientEmailPattern.matches(value)
 
 private fun recipientSeparatorIndices(value: String): List<Int> {
     var inQuotes = false

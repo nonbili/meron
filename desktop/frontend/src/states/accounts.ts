@@ -3,7 +3,15 @@ import { t } from '../lib/i18n'
 import { invoke } from '../lib/bridge'
 import { onMeronServer } from '../lib/gateway'
 import { boot } from '../boot'
-import type { Account, AccountProxy, AccountSignature, Alias, AliasSmtp, ChatWallpaper } from '../types'
+import type {
+  Account,
+  AccountProxy,
+  AccountSignature,
+  Alias,
+  AliasSmtp,
+  ChatWallpaper,
+  ComposeDefaults,
+} from '../types'
 import { forgetThreadViews } from './threadView'
 import { chooseAction, confirmAction, ui$, showToast } from './ui'
 import { isAccountSynced, isSyncableAccount, saveSyncChoices, sync$, syncNaturalAccountId } from './sync'
@@ -217,6 +225,27 @@ export async function setAccountInviteCalendar(accountId: string, value: string 
     accounts$.set(previous)
     showToast(error instanceof Error ? error.message : t('accounts.toast.failedToUpdateInviteCalendar'), 'error')
   }
+}
+
+// In order: each edit of a field saves, and an older one must not land last.
+let composeDefaultsWrites: Promise<void> = Promise.resolve()
+
+/** Set the Reply-To, Cc and Bcc an account's new mail starts with, or null for none. */
+export function setAccountComposeDefaults(accountId: string, defaults: ComposeDefaults | null): Promise<void> {
+  const previous = accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults ?? null
+  const show = (value: ComposeDefaults | null) =>
+    accounts$.set(accounts$.peek().map((acc) => (acc.id === accountId ? { ...acc, compose_defaults: value } : acc)))
+  show(defaults)
+  composeDefaultsWrites = composeDefaultsWrites.then(async () => {
+    try {
+      await invoke('account.setComposeDefaults', { id: accountId, ...(defaults ?? { reply_to: '', cc: '', bcc: '' }) })
+    } catch (error) {
+      // Unless a later edit is already shown.
+      if (accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults === defaults) show(previous)
+      showToast(error instanceof Error ? error.message : t('accounts.toast.failedToUpdateComposeDefaults'), 'error')
+    }
+  })
+  return composeDefaultsWrites
 }
 
 export async function setRSSSyncInterval(accountId: string, minutes: number) {

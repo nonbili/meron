@@ -164,11 +164,16 @@ export function useQuickReply() {
             await sendReply(sendAt)
             break
           }
-          const { to, cc } = quickReplyRecipients()
-          if (!(await confirmKeyChanges(target.account_id, recipientAddresses(to, cc)))) break
+          const { to, cc, bcc } = quickReplyRecipients()
+          if (!(await confirmKeyChanges(target.account_id, recipientAddresses(to, cc, bcc)))) break
           if (scope !== quickReplyScope) break
           const current = quickReplyRecipients()
-          if (quickReplyTarget()?.account_id === target.account_id && current.to === to && current.cc === cc) {
+          if (
+            quickReplyTarget()?.account_id === target.account_id &&
+            current.to === to &&
+            current.cc === cc &&
+            current.bcc === bcc
+          ) {
             await sendReply(sendAt)
             break
           }

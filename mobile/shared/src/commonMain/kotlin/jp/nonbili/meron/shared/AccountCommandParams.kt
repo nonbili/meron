@@ -439,6 +439,23 @@ data class AccountInviteCalendarParams(
         )
 }
 
+/** The Reply-To, Cc and Bcc an account's new mail starts with, as address
+ *  lists; blank ones add nothing. */
+data class AccountComposeDefaultsParams(
+    val accountId: String,
+    val replyTo: String,
+    val cc: String,
+    val bcc: String,
+) {
+    fun toJson(): String =
+        jsonObject(
+            "id" to accountId.jsonString(),
+            "reply_to" to replyTo.jsonString(),
+            "cc" to cc.jsonString(),
+            "bcc" to bcc.jsonString(),
+        )
+}
+
 data class AccountRssRetentionParams(
     val accountId: String,
     /** 0 keeps all. */

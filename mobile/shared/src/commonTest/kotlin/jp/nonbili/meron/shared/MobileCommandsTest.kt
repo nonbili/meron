@@ -429,6 +429,10 @@ class MobileCommandsTest {
         runSuspend { client.setAccountInviteCalendar(AccountInviteCalendarParams(accountId = "acc1", value = null)) }
         assertEquals("""{"id":"acc1","value":null}""", core.lastPayloadJson)
 
+        runSuspend { client.setAccountComposeDefaults(AccountComposeDefaultsParams("acc1", replyTo = "team@example.com", cc = "", bcc = "archive@example.com")) }
+        assertEquals(MobileCommand.AccountSetComposeDefaults, core.lastCommand)
+        assertEquals("""{"id":"acc1","reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}""", core.lastPayloadJson)
+
         runSuspend { client.setAccountAvatar(AccountAvatarParams(accountId = "acc1", avatarUrl = "https://example.com/avatar.png")) }
         assertEquals(MobileCommand.AccountSetAvatar, core.lastCommand)
         assertEquals("""{"id":"acc1","avatar_url":"https://example.com/avatar.png"}""", core.lastPayloadJson)

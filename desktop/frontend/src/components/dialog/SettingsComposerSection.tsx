@@ -1,7 +1,13 @@
 import { useTranslation } from '../../lib/i18n'
-import { BookUser, Send, SpellCheck, Quote } from 'lucide-react'
+import { BookUser, Send, SpellCheck, Quote, Type } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
-import { settings$, sendShortcutLabel, type SendShortcut, type SuggestContactsFrom } from '../../states/settings'
+import {
+  settings$,
+  sendShortcutLabel,
+  type ComposeFormat,
+  type SendShortcut,
+  type SuggestContactsFrom,
+} from '../../states/settings'
 import { SegmentedRow, SelectRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
 import { SignatureSettingsSection } from './SignatureSettingsCard'
 
@@ -15,6 +21,7 @@ export function SettingsComposerSection() {
   const sendShortcut = useValue(settings$.sendShortcut)
   const spellCheck = useValue(settings$.spellCheck)
   const quoteReplies = useValue(settings$.quoteReplies)
+  const composeFormat = useValue(settings$.composeFormat)
   const suggestFrom = useValue(settings$.suggestContactsFrom)
 
   return (
@@ -33,6 +40,18 @@ export function SettingsComposerSection() {
           hint={t('settings.composer.quoteRepliesHint')}
           checked={quoteReplies}
           onChange={() => settings$.quoteReplies.set(!quoteReplies)}
+        />
+        <SelectRow
+          icon={<Type size={15} />}
+          title={t('settings.composer.format')}
+          hint={t('settings.composer.formatHint')}
+          value={composeFormat}
+          options={[
+            { value: 'auto', label: t('settings.composer.formatAuto') },
+            { value: 'rich', label: t('composer.modes.richText') },
+            { value: 'plain', label: t('composer.modes.plainText') },
+          ]}
+          onChange={(value) => settings$.composeFormat.set(value as ComposeFormat)}
         />
         <SelectRow
           icon={<BookUser size={15} />}

@@ -42,6 +42,7 @@ internal data class UnsentMail(
     val to: String = "",
     val cc: String = "",
     val bcc: String = "",
+    val replyTo: String = "",
     val subject: String = "",
     val body: String = "",
     val inReplyTo: String = "",
@@ -73,6 +74,7 @@ internal data class UnsentMail(
             put("to", to)
             put("cc", cc)
             put("bcc", bcc)
+            put("reply_to", replyTo)
             put("subject", subject)
             put("body", body)
             put("in_reply_to", inReplyTo)
@@ -107,6 +109,7 @@ internal data class UnsentMail(
                 to = value.text("to"),
                 cc = value.text("cc"),
                 bcc = value.text("bcc"),
+                replyTo = value.text("reply_to"),
                 subject = value.text("subject"),
                 body = value.text("body"),
                 inReplyTo = value.text("in_reply_to"),
@@ -356,6 +359,7 @@ internal fun MeronMobileState.composeUnsent(): UnsentMail? {
         to = to,
         cc = cc,
         bcc = bcc,
+        replyTo = replyTo,
         subject = subject,
         body = draft.body,
         inReplyTo = composeInReplyTo,
@@ -413,6 +417,8 @@ private fun MeronMobileState.fillComposer(mail: UnsentMail) {
     to = mail.to
     cc = mail.cc
     bcc = mail.bcc
+    replyTo = mail.replyTo
+    composeAddedDefaults = null
     subject = mail.subject
     val overDraft = composeDraftSaved && composeDraftAccountId == mail.accountId && composeDraftId.normalizedComposeDraftId() == mail.draftId.normalizedComposeDraftId()
     // The signature it was written with is part of the text by now, and so is

@@ -2,6 +2,7 @@
 // both the state modules and the UI; no runtime code lives here.
 
 import type { MessageCrypto, Trust } from './lib/crypto'
+import type { AddedDefaults } from './lib/composeDefaults'
 import type { SignatureMark } from './lib/signature'
 import type {
   Attachment as GeneratedAttachment,
@@ -26,6 +27,7 @@ export type {
   AliasSmtp,
   MessageInvite as Invite,
   ChatWallpaper,
+  ComposeDefaults,
   NamedSignature,
   SignatureMode,
 } from './generated/protocol'
@@ -235,6 +237,9 @@ export type ComposeDraft = {
   html: string // body when rich
   text: string // body when plaintext
   showCcBcc: boolean
+  /** The part of its Reply-To, Cc and Bcc that is its account's defaults (see
+   * lib/composeDefaults). Absent for a draft that takes none: a reopened one. */
+  addedDefaults?: AddedDefaults
   /** Parent message's bare Message-ID, used to set In-Reply-To/References on send. */
   inReplyTo: string
   /** Parent's References chain (space-separated bare ids) plus parent's Message-ID. */

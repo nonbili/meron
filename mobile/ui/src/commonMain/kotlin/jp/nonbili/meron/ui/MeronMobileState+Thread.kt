@@ -2,6 +2,7 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.key
+import jp.nonbili.meron.shared.Addressing
 import jp.nonbili.meron.shared.AttachmentReadParams
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MobileMailCommandClient
@@ -24,8 +25,10 @@ import jp.nonbili.meron.shared.parseAccountListResponse
 import jp.nonbili.meron.shared.parseAttachmentDataResponse
 import jp.nonbili.meron.shared.parseThreadReadPage
 import jp.nonbili.meron.shared.rewriteMediaRefsToCid
+import jp.nonbili.meron.shared.sameRecipients
 import jp.nonbili.meron.shared.splitAddressList
 import jp.nonbili.meron.shared.threadIdIsRss
+import jp.nonbili.meron.shared.withDefaults
 import jp.nonbili.meron.shared.withoutQuotedTail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -138,6 +141,7 @@ internal fun MeronMobileState.openDraftCompose(
             to = message.to
             cc = message.cc
             bcc = message.bcc
+            replyTo = message.replyTo
             subject = message.subject
             body = message.body
             // A draft written earlier already carries whatever signature it was
@@ -435,11 +439,14 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     // empty while holding the draft's id, so a keystroke's autosave would
     // replace it, or Back would discard it, without the user ever seeing it.
     if (tail.bodyMissing || tail.crypto.decryptFailed()) return
-    // Nor one carrying what the bar can neither show nor save: a Bcc or a
-    // Reply-To. Its saves rebuild the reply from the parent, so leaving the
-    // thread would quietly rewrite the draft without them, unseen. Edit on the
-    // draft shows what the full composer keeps (a Bcc, though not a Reply-To).
-    if (tail.bcc.isNotBlank() || tail.replyTo.isNotBlank()) return
+    // Nor one whose Reply-To, Cc or Bcc isn't what the bar would give it. The
+    // bar adds its account's defaults and has no fields for anything else, so
+    // leaving the thread would quietly rewrite the draft, unseen: drop a Bcc
+    // written in the full composer, or bring back a default removed there.
+    // Edit on the draft opens it there.
+    val defaults = coreAccounts.firstOrNull { it.id == quickReplyAccountId() }?.composeDefaults
+    val (expected, added) = Addressing(to = tail.to, cc = tail.cc).withDefaults(defaults)
+    if (added.cc.isNotEmpty() || !sameRecipients(tail.bcc, expected.bcc) || !sameRecipients(tail.replyTo, expected.replyTo)) return
     // Nor a forward: saved from the bar it would become a reply, and lose the
     // message it forwards.
     if (tail.draftForwards != null) return

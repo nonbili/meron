@@ -10,6 +10,7 @@ import type {
   AccountSetCertPinParams,
   AccountSetChatWallpaperParams,
   AccountSetColorParams,
+  AccountSetComposeDefaultsParams,
   AccountSetInviteCalendarParams,
   AccountSetNameParams,
   AccountSetProxyParams,
@@ -158,6 +159,7 @@ export const coreCommands = [
   'account.setSignature',
   'account.setSaveSentCopy',
   'account.setInviteCalendar',
+  'account.setComposeDefaults',
   'account.setChatWallpaper',
   'account.setRSSSyncInterval',
   'account.setRSSRetention',
@@ -296,6 +298,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'account.setSignature',
   'account.setSaveSentCopy',
   'account.setInviteCalendar',
+  'account.setComposeDefaults',
   'account.setRSSSyncInterval',
   'account.setRSSRetention',
   'account.setAliases',
@@ -397,6 +400,7 @@ export type CoreCommandParams = {
   'account.setSignature': AccountSetSignatureParams
   'account.setSaveSentCopy': AccountSetSaveSentCopyParams
   'account.setInviteCalendar': AccountSetInviteCalendarParams
+  'account.setComposeDefaults': AccountSetComposeDefaultsParams
   'account.setChatWallpaper': AccountSetChatWallpaperParams
   'account.setRSSSyncInterval': AccountSetRssSyncIntervalParams
   'account.setRSSRetention': AccountSetRssRetentionParams

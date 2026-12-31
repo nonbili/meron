@@ -7,6 +7,7 @@ import jp.nonbili.meron.shared.AccountAliasesParams
 import jp.nonbili.meron.shared.AccountAvatarParams
 import jp.nonbili.meron.shared.AccountChatWallpaperParams
 import jp.nonbili.meron.shared.AccountColorParams
+import jp.nonbili.meron.shared.AccountComposeDefaultsParams
 import jp.nonbili.meron.shared.AccountFlagParams
 import jp.nonbili.meron.shared.AccountIdParams
 import jp.nonbili.meron.shared.AccountInviteCalendarParams
@@ -42,6 +43,7 @@ import jp.nonbili.meron.shared.parseOpmlExportResponse
 import jp.nonbili.meron.shared.parseProxyResponse
 import jp.nonbili.meron.shared.parseQuietHoursPref
 import jp.nonbili.meron.shared.parseStorageUsageResponse
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.quietHoursJson
 import jp.nonbili.meron.shared.requireCoreOk
 import jp.nonbili.meron.shared.sanitizeRemoteSenders
@@ -765,6 +767,43 @@ internal fun MeronMobileState.saveAccountInviteCalendar(
         }.onFailure {
             coreAccounts = previous
             status = trsError("mobile.status.inviteCalendarUpdateFailed", it)
+        }
+    }
+}
+
+/** Set the Reply-To, Cc and Bcc [account]'s new mail starts with. */
+internal fun MeronMobileState.saveAccountComposeDefaults(
+    account: AccountSummary,
+    defaults: ComposeDefaults,
+) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = account.composeDefaults
+    val chosen = defaults.takeUnless { it == ComposeDefaults() }
+    if (chosen == previous) return
+
+    fun show(value: ComposeDefaults?) {
+        coreAccounts = coreAccounts.map { if (it.id == account.id) it.copy(composeDefaults = value) else it }
+    }
+    show(chosen)
+    scope.launch {
+        runCatching {
+            withContext(ioDispatcher) {
+                val client = MobileMailCommandClient(core)
+                requireCoreOk(
+                    client.setAccountComposeDefaults(
+                        AccountComposeDefaultsParams(account.id, replyTo = defaults.replyTo, cc = defaults.cc, bcc = defaults.bcc),
+                    ),
+                )
+                client.listAccounts()
+            }
+        }.onSuccess {
+            applyAccounts(it)
+        }.onFailure {
+            show(previous)
+            status = trsError("accounts.toast.failedToUpdateComposeDefaults", it)
         }
     }
 }

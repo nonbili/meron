@@ -28,6 +28,7 @@ import {
 } from './pendingSends'
 import { attachmentSrc, releaseComposerFiles } from '../lib/composerMedia'
 import { offerCertificateTrust } from './certificateTrust'
+import { settings$ } from './settings'
 import { deliveryOf, warnUndelivered } from './undelivered'
 import { settleReactions } from './reactions'
 import {
@@ -257,9 +258,9 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
   const chosen = chosenReplyTarget(activeT.thread_id)
   const addressReply = () => {
     const target = chosen ?? conversationReplyTarget(activeT, tempId)
-    const { to, cc } = addressQuickReply(target, added)
+    const { to, cc, bcc, replyTo } = addressQuickReply(target, added)
     const { in_reply_to, references } = buildReplyThreading(target)
-    return { target, to, cc, in_reply_to, references, from: resolveQuickReplyFrom(target, activeAcc) }
+    return { target, to, cc, bcc, replyTo, in_reply_to, references, from: resolveQuickReplyFrom(target, activeAcc) }
   }
   let addressed = addressReply()
 
@@ -282,6 +283,7 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
     from_addr: addressed.from || activeAcc?.email || '',
     to: addressed.to,
     cc: addressed.cc,
+    bcc: addressed.bcc,
     subject,
     preview: text || (sendAttachments.length > 0 ? `[Attachment: ${sendAttachments[0].filename}]` : ''),
     body: text,
@@ -376,6 +378,8 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
           from: addressed.from,
           to: addressed.to,
           cc: addressed.cc,
+          bcc: addressed.bcc,
+          replyTo: addressed.replyTo,
           subject,
           rich: false,
           content: withDraftReplyQuote(text, chosen),
@@ -508,7 +512,9 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
   // A saved quoted reply carried back into the box already holds its quote.
   if (quote && !bodyHasReplyQuote(text, quote)) {
     const body = text.trim() ? `${text.replace(/\n+$/, '')}\n\n${quote.text}` : quote.text
-    if (!quote.rich && !html) {
+    // The box is plain text: only an HTML original makes the reply HTML, and not
+    // when plain text was chosen.
+    if ((!quote.rich || settings$.composeFormat.peek() === 'plain') && !html) {
       outgoing = { ...outgoing, body }
     } else {
       // The original's inline images are served from the media cache; they go
@@ -534,8 +540,8 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
         from: addressed.from,
         to: addressed.to,
         cc: addressed.cc,
-        bcc: '',
-        reply_to: '',
+        bcc: addressed.bcc,
+        reply_to: addressed.replyTo,
         subject,
         body: outgoing.body,
         html: outgoing.html,
@@ -567,6 +573,8 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
     account_id: replyAccountId,
     to: addressed.to,
     cc: addressed.cc,
+    bcc: addressed.bcc,
+    reply_to: addressed.replyTo,
     subject,
     body: outgoing.body,
     html: outgoing.html,
@@ -592,6 +600,7 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
     references: addressed.references,
     to: addressed.to,
     cc: addressed.cc,
+    bcc: addressed.bcc,
     from_addr: addressed.from || activeAcc?.email || '',
   }
   patchBubble(tempId, identity)

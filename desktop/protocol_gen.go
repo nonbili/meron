@@ -60,6 +60,8 @@ type Account struct {
 	// The synced calendar its accepted invitations go in: empty for this
 	// device, null to follow the app-wide choice.
 	InviteCalendar *string `json:"invite_calendar"`
+	// The Reply-To, Cc and Bcc its new mail starts with; null adds none.
+	ComposeDefaults *ComposeDefaults `json:"compose_defaults"`
 	// Send-as addresses besides `email`.
 	Aliases []Alias `json:"aliases,omitempty"`
 	// Its signature override; null follows the app-wide signature.
@@ -178,6 +180,17 @@ type AccountSetColorParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// `#rrggbb`, or empty for none.
 	Color *string `json:"color,omitempty"`
+}
+
+// `account.setComposeDefaults`: the addresses its new mail starts with, as
+// address lists. One left out or empty adds nothing.
+type AccountSetComposeDefaultsParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	ReplyTo   *string `json:"reply_to,omitempty"`
+	Cc        *string `json:"cc,omitempty"`
+	Bcc       *string `json:"bcc,omitempty"`
 }
 
 // `account.setInviteCalendar`: the calendar its accepted invitations go in.
@@ -1186,6 +1199,14 @@ type ChatWriteToParams struct {
 	AccountID string `json:"account_id"`
 	// As a member or a mention has it, or a Telegram `@name`.
 	Actor string `json:"actor"`
+}
+
+// The addresses an account's new messages, replies and forwards start with,
+// as address lists. An empty one adds nothing.
+type ComposeDefaults struct {
+	ReplyTo string `json:"reply_to"`
+	Cc      string `json:"cc"`
+	Bcc     string `json:"bcc"`
 }
 
 // A correspondent surfaced for recipient autocomplete.

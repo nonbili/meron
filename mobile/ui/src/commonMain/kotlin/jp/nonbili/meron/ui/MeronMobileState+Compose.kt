@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.ui.input.key.key
 import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.AddedDefaults
+import jp.nonbili.meron.shared.Addressing
 import jp.nonbili.meron.shared.AllocateIdentityParams
 import jp.nonbili.meron.shared.AttachmentReadParams
 import jp.nonbili.meron.shared.ComposeDraft
@@ -44,6 +46,7 @@ import jp.nonbili.meron.shared.parseAllocatedMessageId
 import jp.nonbili.meron.shared.parseAttachmentDataResponse
 import jp.nonbili.meron.shared.parseContactSuggestResponse
 import jp.nonbili.meron.shared.plainTextToHtml
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.recipientTail
 import jp.nonbili.meron.shared.replaceRecipientTail
@@ -58,6 +61,8 @@ import jp.nonbili.meron.shared.toReplyMailParams
 import jp.nonbili.meron.shared.toSaveDraftParams
 import jp.nonbili.meron.shared.toSendMailParams
 import jp.nonbili.meron.shared.untrustedCertificateProtocol
+import jp.nonbili.meron.shared.withDefaults
+import jp.nonbili.meron.shared.withDefaultsSwapped
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -133,6 +138,7 @@ internal fun MeronMobileState.changeComposeIdentity(
     composeLostAccountId = ""
     composeFromAccountId = accountId
     composeFromEmail = email
+    if (suggestionsAccountId != accountId) swapComposeDefaults()
     refreshRecipientSuggestionsAfterIdentityChange(suggestionsAccountId)
     val sessionGeneration = composeSessionGeneration
     val identityGeneration = ++composeIdentityGeneration
@@ -157,12 +163,55 @@ private fun MeronMobileState.applyComposeIdentitySignature(accountId: String) {
     composeSignature = swapped.tracking
 }
 
+private fun MeronMobileState.composeAddressing() = Addressing(to = to, cc = cc, bcc = bcc, replyTo = replyTo)
+
+internal fun MeronMobileState.composeDefaults(): ComposeDefaults? {
+    val accountId = selectedComposeIdentity()?.accountId ?: defaultSendAccountId()
+    return coreAccounts.firstOrNull { it.id == accountId }?.composeDefaults
+}
+
+private fun MeronMobileState.applyComposeAddressing(
+    addressed: Addressing,
+    added: AddedDefaults,
+) {
+    cc = addressed.cc
+    bcc = addressed.bcc
+    replyTo = addressed.replyTo
+    composeAddedDefaults = added
+}
+
+/** Start a draft with the Reply-To, Cc and Bcc set for the account it is sent
+ *  from. Called once its own addresses and From are in place. */
+internal fun MeronMobileState.addComposeDefaults() {
+    val (addressed, added) = composeAddressing().withDefaults(composeDefaults())
+    applyComposeAddressing(addressed, added)
+}
+
+/** Trade the old account's defaults for the new one's. Not in a draft opened as
+ *  it was saved, whose addresses are as the user left them. */
+private fun MeronMobileState.swapComposeDefaults() {
+    val before = composeAddedDefaults ?: return
+    val held = currentComposeSeed()
+    val (addressed, added) = composeAddressing().withDefaultsSwapped(before, composeDefaults())
+    applyComposeAddressing(addressed, added)
+    // A field nobody has typed in still counts as untouched, see [composeIsBlank].
+    val now = currentComposeSeed()
+    composeSeed =
+        composeSeed.copy(
+            cc = if (held.cc == composeSeed.cc) now.cc else composeSeed.cc,
+            bcc = if (held.bcc == composeSeed.bcc) now.bcc else composeSeed.bcc,
+            replyTo = if (held.replyTo == composeSeed.replyTo) now.replyTo else composeSeed.replyTo,
+        )
+}
+
 internal fun MeronMobileState.clearComposeDraftState() {
     attachments = emptyList()
     composeSignature = null
     to = ""
     cc = ""
     bcc = ""
+    replyTo = ""
+    composeAddedDefaults = null
     subject = ""
     body = ""
     composeLostAccountId = ""
@@ -225,11 +274,12 @@ private fun MeronMobileState.currentComposeSeed(): ComposeSeed =
         to = recipientEntries(to),
         cc = recipientEntries(cc),
         bcc = recipientEntries(bcc),
+        replyTo = replyTo.trim(),
         subject = subject.trim(),
         attachments = attachments,
     )
 
-private fun recipientEntries(value: String): List<String> {
+internal fun recipientEntries(value: String): List<String> {
     val (completed, active) = parseRecipients(value)
     return (completed + active).map { it.trim() }.filter { it.isNotEmpty() }
 }
@@ -247,6 +297,7 @@ internal fun MeronMobileState.currentComposeDraft(): ComposeDraft {
             to = to.trim(),
             cc = cc.trim(),
             bcc = bcc.trim(),
+            replyTo = replyTo.trim(),
             subject = subject.trim(),
             body = if (own.isBlank()) quote.text.trim() else own + quote.text,
             attachments = if (html.isBlank()) attachments else attachments + quote.inlineAttachments,
@@ -259,6 +310,7 @@ internal fun MeronMobileState.currentComposeDraft(): ComposeDraft {
         to = to.trim(),
         cc = cc.trim(),
         bcc = bcc.trim(),
+        replyTo = replyTo.trim(),
         subject = subject.trim(),
         body = body.trim(),
         // The inline images exist only to back the quote's cid: refs. If the
@@ -920,6 +972,7 @@ internal fun MeronMobileState.replyToMessage(
         composeCryptoLocked = message.crypto?.encrypted == true && quotedSelection.isNotEmpty()
         composeReferences = params.references
         composeReturnScreen = Screen.Thread
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
         status = ""
@@ -1293,6 +1346,7 @@ internal fun MeronMobileState.openMessageCompose(
             composeDraftSaved = false
             composeDraftAccountId = ""
             composeReturnScreen = Screen.Thread
+            addComposeDefaults()
             rememberComposeSeed()
             screen = Screen.Compose
             status = trs(if (forward) "mobile.status.forwardDraftReady" else "mobile.status.copiedIntoCompose")
@@ -1319,6 +1373,7 @@ internal fun MeronMobileState.openComposeTo(
         to = email
         body = seedBodyWithSignature("", accountId.ifBlank { defaultSendAccountId() })
         composeReturnScreen = returnScreen
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
     }
@@ -1345,6 +1400,7 @@ internal fun MeronMobileState.openMailtoCompose(
         attachments = draft.attachments
         body = seedBodyWithSignature(draft.body, defaultSendAccountId())
         composeReturnScreen = if (screen == Screen.Kanban) screen else Screen.Mail
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
         onOpened()
@@ -1361,6 +1417,7 @@ internal fun MeronMobileState.openCompose() {
         clearComposeDraftState()
         body = seedBodyWithSignature("", defaultSendAccountId())
         composeReturnScreen = if (screen == Screen.Kanban) screen else Screen.Mail
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
         restoreUnsentCompose()
@@ -1414,6 +1471,7 @@ private fun MeronMobileState.showLocalDraftInOpenThread() {
             to = draft.to,
             cc = draft.cc,
             bcc = draft.bcc,
+            replyTo = draft.replyTo,
             subject = draft.subject,
             body = draft.body,
             dateEpochSeconds = currentTimeMillis() / 1000,

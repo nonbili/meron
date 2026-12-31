@@ -4,6 +4,7 @@ import { accounts$, isSendableAccount, accountIdentities, sendsThrough } from '.
 import { mail$, getActiveThread } from './mail'
 import { isDraftFolder, isInboxFolder } from './mailFolders'
 import { bareAddr, splitAddressList } from '../lib/address'
+import { withComposeDefaults } from '../lib/composeDefaults'
 import { compose$ } from './composeState'
 
 // Reply addressing: which message to answer, from which identity, and to whom.
@@ -227,17 +228,18 @@ export function quickReplyFromState(): { identities: QuickReplyIdentity[]; selec
   return { identities, selected }
 }
 
-/** Backs the quick reply's recipient line: the To/Cc the box would send to as
- * it stands, as raw address-list strings. Empty for a thread that cannot be
+/** Backs the quick reply's recipient line: the To/Cc/Bcc the box would send to
+ * as it stands, as raw address-list strings. Empty for a thread that cannot be
  * replied to, which hides the line. Reactive: safe to read from a component. */
-export function quickReplyRecipients(): { to: string; cc: string } {
-  const none = { to: '', cc: '' }
+export function quickReplyRecipients(): { to: string; cc: string; bcc: string } {
+  const none = { to: '', cc: '', bcc: '' }
   const thread = getActiveThread()
   if (!thread) return none
   const accounts = accounts$.get()
   const acc = accounts.find((a) => a.id === (thread.account_id || ui$.selectedAccount.get())) ?? accounts[0] ?? null
   if (!isSendableAccount(acc)) return none
-  return addressQuickReply(pickReplyTarget(thread), compose$.quickReplyAdded.get())
+  const { to, cc, bcc } = addressQuickReply(pickReplyTarget(thread), compose$.quickReplyAdded.get())
+  return { to, cc, bcc }
 }
 
 /** The people Reply all would add to a reply to `target`, as address-list
@@ -253,17 +255,37 @@ export function replyAllExtras(target: Message): string[] {
 
 /** The plain reply to `target`, with those of Reply all's extra people whose
  * (bare, lowercased) addresses are in `added` copied as well. */
-export function addressQuickReply(target: Message, added: string[]): { to: string; cc: string } {
+function plainQuickReply(target: Message, added: string[]): { to: string; cc: string } {
   const plain = buildReplyRecipients(target)
   if (added.length === 0) return plain
   const extra = replyAllExtras(target).filter((entry) => added.includes(bareAddr(entry)))
   return { to: plain.to, cc: [plain.cc, ...extra].filter((part) => part.trim()).join(', ') }
 }
 
-/** The To/Cc the quick reply sends to and saves under: the plain reply plus
- * whoever was added from the recipient line. Not reactive. */
-export function quickReplyAddressing(target: Message): { to: string; cc: string } {
+export type QuickReplyAddressing = { to: string; cc: string; bcc: string; replyTo: string }
+
+/** What a quick reply to `target` goes out with: the plain reply, those in
+ * `added` (see above), and its account's default Reply-To, Cc and Bcc. */
+export function addressQuickReply(target: Message, added: string[]): QuickReplyAddressing {
+  const { to, cc } = plainQuickReply(target, added)
+  const accounts = accounts$.get()
+  const accountId = target.account_id || ui$.selectedAccount.get()
+  const account = accounts.find((acc) => acc.id === accountId) ?? accounts[0]
+  const addressed = withComposeDefaults(account, { to, cc, bcc: '', replyTo: '' })
+  return { to, cc: addressed.cc, bcc: addressed.bcc, replyTo: addressed.replyTo }
+}
+
+/** The addresses the quick reply sends to and saves under: the plain reply plus
+ * whoever was added from the recipient line and the account's defaults. Not
+ * reactive. */
+export function quickReplyAddressing(target: Message): QuickReplyAddressing {
   return addressQuickReply(target, compose$.quickReplyAdded.peek())
+}
+
+/** The same without the account's defaults, for the full editor, which adds
+ * them itself. Not reactive. */
+export function quickReplyPlainAddressing(target: Message): { to: string; cc: string } {
+  return plainQuickReply(target, compose$.quickReplyAdded.peek())
 }
 
 /** The people the recipient line offers to add to the quick reply: Reply all's
@@ -274,8 +296,10 @@ export function quickReplyAddable(): string[] {
   const accounts = accounts$.get()
   const acc = accounts.find((a) => a.id === (thread.account_id || ui$.selectedAccount.get())) ?? accounts[0] ?? null
   if (!isSendableAccount(acc)) return []
-  const added = compose$.quickReplyAdded.get()
-  return replyAllExtras(pickReplyTarget(thread)).filter((entry) => !added.includes(bareAddr(entry)))
+  const target = pickReplyTarget(thread)
+  const { cc, bcc } = addressQuickReply(target, compose$.quickReplyAdded.get())
+  const reached = new Set(splitAddressList(`${cc}, ${bcc}`).map(bareAddr))
+  return replyAllExtras(target).filter((entry) => !reached.has(bareAddr(entry)))
 }
 
 /** The To/Cc a reply to this message gets, as the core decided them (see

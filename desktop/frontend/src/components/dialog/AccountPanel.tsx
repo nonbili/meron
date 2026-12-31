@@ -24,6 +24,7 @@ import { AccountProfileGroup } from './AccountProfileGroup'
 import { useAccountAvatar } from './useAccountAvatar'
 import { RemoveImageBadge } from './RemoveImageBadge'
 import { AccountAliasesCard } from './AccountAliasesCard'
+import { AccountComposeDefaultsCard } from './AccountComposeDefaultsCard'
 import { AccountTogglesSection } from './AccountTogglesSection'
 import { AccountWallpaperCard } from './AccountWallpaperCard'
 import { AvatarCropDialog } from './AvatarCropDialog'
@@ -255,6 +256,7 @@ export function AccountPanel({ account }: { account: Account }) {
       {!isRSS && !isLocal && <AccountEncryptionCard account={account} />}
       {!isRSS && !isLocal && !locked && <AccountProxyCard account={account} />}
       {!isRSS && !isLocal && <AccountAliasesCard account={account} />}
+      {!isRSS && !isLocal && <AccountComposeDefaultsCard account={account} />}
       {!isRSS && !isLocal && <AccountSignatureCard account={account} />}
       {isRSS && <OpmlGroup account={account.id} />}
 

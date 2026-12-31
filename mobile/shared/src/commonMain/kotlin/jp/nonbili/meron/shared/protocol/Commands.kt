@@ -45,6 +45,8 @@ object CoreCommands {
         CoreCommand("account.setSaveSentCopy", remote = true, AccountSetSaveSentCopyParams.serializer(), JsonElement.serializer())
     val accountSetInviteCalendar =
         CoreCommand("account.setInviteCalendar", remote = true, AccountSetInviteCalendarParams.serializer(), JsonElement.serializer())
+    val accountSetComposeDefaults =
+        CoreCommand("account.setComposeDefaults", remote = true, AccountSetComposeDefaultsParams.serializer(), JsonElement.serializer())
     val accountSetChatWallpaper =
         CoreCommand("account.setChatWallpaper", remote = false, AccountSetChatWallpaperParams.serializer(), JsonElement.serializer())
     val accountSetRSSSyncInterval =
@@ -301,6 +303,7 @@ object CoreCommands {
             accountSetSignature,
             accountSetSaveSentCopy,
             accountSetInviteCalendar,
+            accountSetComposeDefaults,
             accountSetChatWallpaper,
             accountSetRSSSyncInterval,
             accountSetRSSRetention,

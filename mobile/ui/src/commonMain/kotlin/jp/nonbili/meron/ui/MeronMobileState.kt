@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.AddedDefaults
 import jp.nonbili.meron.shared.CalendarItem
 import jp.nonbili.meron.shared.ChangelogRelease
 import jp.nonbili.meron.shared.ContactSuggestion
@@ -42,6 +43,7 @@ internal data class ComposeSeed(
     val to: List<String> = emptyList(),
     val cc: List<String> = emptyList(),
     val bcc: List<String> = emptyList(),
+    val replyTo: String = "",
     val subject: String = "",
     val attachments: List<DraftAttachment> = emptyList(),
 )
@@ -665,6 +667,11 @@ internal class MeronMobileState(
     var attachments by mutableStateOf(emptyList<DraftAttachment>())
     var cc by mutableStateOf("")
     var bcc by mutableStateOf("")
+    var replyTo by mutableStateOf("")
+
+    /** What of the draft's Reply-To, Cc and Bcc its account put there; null for
+     *  one opened as it was saved. */
+    var composeAddedDefaults: AddedDefaults? = null
     var recipientSuggestionField by mutableStateOf("")
     var recipientSuggestions by mutableStateOf(emptyList<ContactSuggestion>())
     var recipientSuggestionJob: Job? = null

@@ -182,6 +182,7 @@ private fun Account.toSummary(): AccountSummary =
         conversationHtml = conversationHtml,
         saveSentCopy = saveSentCopy,
         inviteCalendar = inviteCalendar,
+        composeDefaults = composeDefaults,
         rssSyncIntervalMinutes = rssSyncIntervalMinutes?.toInt() ?: 60,
         rssRetentionLimit = rssRetentionLimit ?: 0,
         aliases =

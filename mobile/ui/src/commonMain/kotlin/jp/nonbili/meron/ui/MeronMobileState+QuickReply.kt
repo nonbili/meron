@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.automirrored.filled.Reply
 import androidx.compose.material.icons.automirrored.filled.Send
 import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.Addressing
 import jp.nonbili.meron.shared.ComposeDraft
 import jp.nonbili.meron.shared.DiscardDraftParams
 import jp.nonbili.meron.shared.MessageAttachment
@@ -29,6 +30,7 @@ import jp.nonbili.meron.shared.threadIdIsRss
 import jp.nonbili.meron.shared.toReplyMailParams
 import jp.nonbili.meron.shared.toSaveDraftParams
 import jp.nonbili.meron.shared.untrustedCertificateProtocol
+import jp.nonbili.meron.shared.withDefaults
 import jp.nonbili.meron.shared.withReplyQuote
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -128,8 +130,8 @@ internal fun MeronMobileState.quickReplyIdentities(thread: ThreadSummary? = sele
     return if (identities.size < 2) emptyList() else identities
 }
 
-/** Backs the reply bar's recipient row: the To/Cc the bar would send to as it
- * stands. Both blank when the open thread cannot be replied to, which hides the
+/** Backs the reply bar's recipient row: who the bar would send to as it
+ * stands, its account's default Cc and Bcc included. All blank when the open thread cannot be replied to, which hides the
  * row. */
 internal fun MeronMobileState.quickReplyRecipients(
     thread: ThreadSummary? = selectedCoreThread,
@@ -138,7 +140,10 @@ internal fun MeronMobileState.quickReplyRecipients(
     val none = ReplyRecipients("", "")
     if (thread == null || threadIdIsRss(thread.id)) return none
     val parent = quickReplyAnswered(thread, messages) ?: return none
-    return buildReplyRecipients(parent)
+    val recipients = buildReplyRecipients(parent)
+    val defaults = coreAccounts.firstOrNull { it.id == quickReplyAccountId(thread) }?.composeDefaults
+    val (addressed, _) = Addressing(to = recipients.to, cc = recipients.cc).withDefaults(defaults)
+    return ReplyRecipients(to = addressed.to, cc = addressed.cc, bcc = addressed.bcc)
 }
 
 // The identity the reply bar's From row shows as current — the resolved send-as
@@ -162,7 +167,7 @@ internal fun MeronMobileState.selectedQuickReplyIdentity(
  * The account the open thread's quick reply sends from. Blank when there is no
  * thread, or none of the accounts can send.
  */
-private fun MeronMobileState.quickReplyAccountId(thread: ThreadSummary? = selectedCoreThread): String {
+internal fun MeronMobileState.quickReplyAccountId(thread: ThreadSummary? = selectedCoreThread): String {
     if (thread == null) return ""
     if (threadIdIsRss(thread.id)) return ""
     return thread.accountId.ifBlank { defaultSendAccountId() }
@@ -301,12 +306,13 @@ private suspend fun MeronMobileState.saveQuickReplyDraftLocked(showStatus: Boole
     val quote = quickReplyQuote
     val signed = quickReplySignature == QuickReplySignature.On
     val replyParams =
-        parent.toReplyMailParams(
-            accountId = accountId,
-            body = typed,
-            from = replyFrom,
-            attachments = quickReplyAttachments,
-        )
+        parent
+            .toReplyMailParams(
+                accountId = accountId,
+                body = typed,
+                from = replyFrom,
+                attachments = quickReplyAttachments,
+            ).withDefaults(account?.composeDefaults)
     var draftId = quickReplyDraftId.ifBlank { newDraftMessageId(accountId) }
     quickReplyInReplyTo = replyParams.inReplyTo
     quickReplyReferences = replyParams.references
@@ -329,7 +335,7 @@ private suspend fun MeronMobileState.saveQuickReplyDraftLocked(showStatus: Boole
     }
     val savedAttachments = ownAttachments.orEmpty() + pickedAttachments
     val outgoingText = withDraftReplyQuote(signedQuickReplyText(typed, quote, if (signed) signatureTextFor(accountId) else ""), chosen)
-    val draft = ComposeDraft(replyParams.to, replyParams.cc, "", replyParams.subject, outgoingText, savedAttachments)
+    val draft = ComposeDraft(replyParams.to, replyParams.cc, replyParams.bcc, replyParams.subject, outgoingText, savedAttachments, replyTo = replyParams.replyTo)
     // On the device first, in case the server can't be reached.
     val unsent = barUnsent.copy(body = signedQuickReplyText(typed, quote, if (signed) signatureTextFor(accountId) else ""), attachments = savedAttachments)
     unsentMail.busy += unsent.key
@@ -653,6 +659,7 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         to = params.to
         cc = params.cc
         bcc = params.bcc
+        replyTo = ""
         subject = params.subject
         // A quote goes under what was typed, with the signature between the two.
         // A bar holding a saved quoted reply already has both.
@@ -696,6 +703,7 @@ internal fun MeronMobileState.openQuickReplyInFullEditor(replyAll: Boolean = fal
         // back to is a fresh quick reply.
         clearQuickReplyText()
         composeReturnScreen = Screen.Thread
+        addComposeDefaults()
         rememberComposeSeed()
         // The user attached these, so closing the editor keeps them.
         composeSeed = composeSeed.copy(attachments = emptyList())
@@ -774,12 +782,13 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
     val account = coreAccounts.firstOrNull { it.id == accountId }
     val replyFrom = resolveQuickReplyFrom(parent, account)
     val baseParams =
-        parent.toReplyMailParams(
-            accountId = accountId,
-            body = sentBody,
-            from = replyFrom,
-            attachments = sentAttachments,
-        )
+        parent
+            .toReplyMailParams(
+                accountId = accountId,
+                body = sentBody,
+                from = replyFrom,
+                attachments = sentAttachments,
+            ).withDefaults(account?.composeDefaults)
     // Empty the visible bar on the click, not when the send settles. The work
     // below — an autosave still holding the lock, then an identity round trip,
     // then the send itself — runs for seconds against a slow mailbox, and
@@ -813,6 +822,8 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
             fromAddr = replyFrom.ifBlank { account?.email.orEmpty() },
             to = baseParams.to,
             cc = baseParams.cc,
+            bcc = baseParams.bcc,
+            replyTo = baseParams.replyTo,
             subject = baseParams.subject,
             body = sentBody,
             references = baseParams.references,
@@ -836,7 +847,7 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
                 barAttachments = sentAttachments,
                 bubble = bubble,
                 draft =
-                    ComposeDraft(baseParams.to, baseParams.cc, "", baseParams.subject, withDraftReplyQuote(sentBody, chosen), sentAttachments)
+                    ComposeDraft(baseParams.to, baseParams.cc, baseParams.bcc, baseParams.subject, withDraftReplyQuote(sentBody, chosen), sentAttachments, replyTo = baseParams.replyTo)
                         .toSaveDraftParams(accountId = accountId, draftId = "", from = replyFrom)
                         .copy(inReplyTo = baseParams.inReplyTo, references = baseParams.references),
             )

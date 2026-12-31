@@ -11,9 +11,11 @@ import jp.nonbili.meron.shared.MeronCore
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MessageCrypto
 import jp.nonbili.meron.shared.QuickReplySignature
+import jp.nonbili.meron.shared.ReplyRecipients
 import jp.nonbili.meron.shared.SendStatus
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.ThreadSummary
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -893,6 +895,117 @@ class ComposeSignatureTest {
         assertFalse(claimsReplySwipe(dx = -15f, dy = 0f, slop = 10f))
         assertFalse(claimsReplySwipe(dx = -30f, dy = 20f, slop = 10f))
     }
+
+    private fun MeronMobileState.setDefaults(
+        accountId: String,
+        defaults: ComposeDefaults?,
+    ) {
+        coreAccounts = coreAccounts.map { if (it.id == accountId) it.copy(composeDefaults = defaults) else it }
+    }
+
+    private val defaults = ComposeDefaults(replyTo = "team@example.com", cc = "records@example.com", bcc = "archive@example.com")
+
+    @Test
+    fun aNewMessageStartsWithItsAccountsAddressesAndIsStillBlank() {
+        val state = composeState()
+        state.setDefaults("a", defaults)
+        state.setDefaults("b", ComposeDefaults(cc = "b-records@example.com"))
+
+        state.openCompose()
+        assertEquals(listOf("records@example.com"), parseRecipients(state.cc).first)
+        assertEquals(listOf("archive@example.com"), parseRecipients(state.bcc).first)
+        assertEquals("team@example.com", state.replyTo)
+        assertTrue(state.composeIsBlank())
+
+        state.changeComposeIdentity("b", "b@example.com")
+        assertEquals(listOf("b-records@example.com"), parseRecipients(state.cc).first)
+        assertEquals("", state.bcc)
+        assertEquals("", state.replyTo)
+        assertTrue(state.composeIsBlank())
+
+        // Taking one out is a change of the user's own, for this message.
+        state.cc = ""
+        assertFalse(state.composeIsBlank())
+        state.openCompose()
+        assertEquals(listOf("records@example.com"), parseRecipients(state.cc).first)
+    }
+
+    @Test
+    fun aReplyInTheComposerGetsTheAddressesOnce() {
+        val state = quickReplyState()
+        state.setDefaults("a", defaults.copy(cc = "them@example.com"))
+        state.quickReplyBody = "Hello"
+
+        state.openQuickReplyInFullEditor()
+
+        assertEquals("", state.cc)
+        assertEquals(listOf("archive@example.com"), parseRecipients(state.bcc).first)
+        assertEquals("team@example.com", state.replyTo)
+        assertEquals("team@example.com", state.currentComposeDraft().replyTo)
+    }
+
+    @Test
+    fun theReplyBarShowsAndSendsTheAddresses() =
+        runBlocking {
+            val sends = Channel<String>(Channel.UNLIMITED)
+            val state = quickReplyState(this, core = FakeCore { command, payload -> if (command == "mail.send") sends.trySend(payload) })
+            state.setDefaults("a", defaults)
+            assertEquals(ReplyRecipients("them@example.com", "records@example.com", "archive@example.com"), state.quickReplyRecipients().let { it.copy(cc = it.cc.trim(' ', ','), bcc = it.bcc.trim(' ', ',')) })
+            state.quickReplyBody = "Hello"
+
+            state.sendQuickReply()
+
+            assertEquals("archive@example.com", state.messages.last().bcc)
+            val sent = withTimeout(5_000) { sends.receive() }
+            assertTrue("\"cc\":\"records@example.com\"" in sent, sent)
+            assertTrue("\"bcc\":\"archive@example.com\"" in sent, sent)
+            assertTrue("\"reply_to\":\"team@example.com\"" in sent, sent)
+        }
+
+    @Test
+    fun aSavedReplyComesBackToTheBarOnlyWithTheAddressesTheBarWouldGiveIt() {
+        val state = quickReplyState()
+        state.setDefaults("a", defaults)
+        val draft =
+            MessageBody(
+                id = "draft-row",
+                folderId = "Drafts",
+                from = "Me",
+                to = "them@example.com",
+                cc = "Records <records@example.com>",
+                bcc = "archive@example.com",
+                replyTo = "team@example.com",
+                subject = "Re: Subject",
+                body = "Agreed",
+                messageId = "draft-1",
+            )
+
+        // One of them taken out in the full composer: the bar would add it again.
+        for (edited in listOf(draft.copy(cc = ""), draft.copy(bcc = ""), draft.copy(replyTo = ""), draft.copy(bcc = "other@example.com"))) {
+            state.hydrateQuickReplyFromTailDraft(state.quickReplyThreadId, state.messages + edited)
+            assertEquals("", state.quickReplyDraftId)
+        }
+        state.hydrateQuickReplyFromTailDraft(state.quickReplyThreadId, state.messages + draft)
+        assertEquals("draft-1", state.quickReplyDraftId)
+    }
+
+    @Test
+    fun aReopenedDraftKeepsItsOwnAddresses() =
+        runBlocking {
+            val state = quickReplyState(this)
+            state.setDefaults("a", defaults)
+            state.setDefaults("b", defaults)
+            val draft = state.messages.single().copy(id = "d", folderId = "Drafts", cc = "", bcc = "", replyTo = "elsewhere@example.com", messageId = "draft-1")
+
+            state.openDraftCompose(draft, state.selectedCoreThread!!)
+            withTimeout(5_000) { while (state.screen != Screen.Compose) delay(5) }
+
+            assertEquals("", state.cc)
+            assertEquals("elsewhere@example.com", state.replyTo)
+            state.changeComposeIdentity("b", "b@example.com")
+            assertEquals("", state.cc + state.bcc)
+            assertEquals("elsewhere@example.com", state.replyTo)
+        }
 
     /** A draft reply at the tail of the conversation, loaded into the bar. */
     private fun MeronMobileState.hydrateFrom(

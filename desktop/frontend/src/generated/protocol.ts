@@ -66,6 +66,8 @@ export type Account = {
    * device, null to follow the app-wide choice.
    */
   invite_calendar: string | null
+  /** The Reply-To, Cc and Bcc its new mail starts with; null adds none. */
+  compose_defaults: ComposeDefaults | null
   /** Send-as addresses besides `email`. */
   aliases?: Alias[]
   /** Its signature override; null follows the app-wide signature. */
@@ -207,6 +209,19 @@ export type AccountSetColorParams = {
   account_id?: string
   /** `#rrggbb`, or empty for none. */
   color?: string
+}
+
+/**
+ * `account.setComposeDefaults`: the addresses its new mail starts with, as
+ * address lists. One left out or empty adds nothing.
+ */
+export type AccountSetComposeDefaultsParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  reply_to?: string
+  cc?: string
+  bcc?: string
 }
 
 /** `account.setInviteCalendar`: the calendar its accepted invitations go in. */
@@ -1360,6 +1375,16 @@ export type ChatWriteToParams = {
   account_id: string
   /** As a member or a mention has it, or a Telegram `@name`. */
   actor: string
+}
+
+/**
+ * The addresses an account's new messages, replies and forwards start with,
+ * as address lists. An empty one adds nothing.
+ */
+export type ComposeDefaults = {
+  reply_to: string
+  cc: string
+  bcc: string
 }
 
 /** A correspondent surfaced for recipient autocomplete. */

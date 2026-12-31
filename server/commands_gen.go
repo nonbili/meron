@@ -17,6 +17,7 @@ var workerCommands = map[string]bool{
 	"account.setSignature":        true,
 	"account.setSaveSentCopy":     true,
 	"account.setInviteCalendar":   true,
+	"account.setComposeDefaults":  true,
 	"account.setRSSSyncInterval":  true,
 	"account.setRSSRetention":     true,
 	"account.setAliases":          true,

@@ -166,11 +166,11 @@ describe('quick reply recipient line', () => {
     ui$.selectedThread.set('t-1')
 
     // A plain reply: alice is dropped, our own address stays out of the Cc.
-    expect(quickReplyRecipients()).toEqual({ to: 'Them <them@example.com>', cc: 'bob@example.com' })
+    expect(quickReplyRecipients()).toEqual({ to: 'Them <them@example.com>', cc: 'bob@example.com', bcc: '' })
   })
 
   it('reports nothing without an open conversation, which hides the line', () => {
-    expect(quickReplyRecipients()).toEqual({ to: '', cc: '' })
+    expect(quickReplyRecipients()).toEqual({ to: '', cc: '', bcc: '' })
   })
 })
 
@@ -263,7 +263,7 @@ describe('adding people to the quick reply', () => {
 
     addToQuickReply('Bob <bob@example.com>')
 
-    expect(quickReplyRecipients()).toEqual({ to: 'Them <them@example.com>', cc: 'Bob <bob@example.com>' })
+    expect(quickReplyRecipients()).toEqual({ to: 'Them <them@example.com>', cc: 'Bob <bob@example.com>', bcc: '' })
     expect(quickReplyAddable()).toEqual(['Alice <alice@example.com>'])
   })
 

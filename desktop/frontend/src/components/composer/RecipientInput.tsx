@@ -33,6 +33,8 @@ type RecipientInputProps = {
   onChange: (value: string) => void
   accountId: string
   placeholder?: string
+  /** Names the input where no label element does. */
+  label?: string
   autoFocus?: boolean
   inputRef?: React.Ref<HTMLInputElement>
   onTab?: () => void
@@ -85,6 +87,7 @@ export function RecipientInput({
   onChange,
   accountId,
   placeholder,
+  label,
   autoFocus,
   inputRef,
   onTab,
@@ -346,6 +349,7 @@ export function RecipientInput({
 
   const input = (
     <input
+      aria-label={label}
       ref={(node) => {
         ownInput.current = node
         if (typeof inputRef === 'function') inputRef(node)

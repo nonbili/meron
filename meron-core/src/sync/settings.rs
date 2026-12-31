@@ -10,6 +10,7 @@ pub enum SettingLabel {
 const SYNCED_SETTINGS: &[&str] = &[
     "auto_add_invites",
     "calendar_enabled",
+    "compose_format",
     "custom_views",
     "detect_one_time_codes",
     "encrypt_when_possible",

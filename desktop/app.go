@@ -428,6 +428,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"account.setSignature":        waitsForCore,
 	"account.setSaveSentCopy":     waitsForCore,
 	"account.setInviteCalendar":   waitsForCore,
+	"account.setComposeDefaults":  waitsForCore,
 	"account.setChatWallpaper":    waitsForCore,
 	"account.setRSSSyncInterval":  waitsForCore,
 	"account.setRSSRetention":     waitsForCore,

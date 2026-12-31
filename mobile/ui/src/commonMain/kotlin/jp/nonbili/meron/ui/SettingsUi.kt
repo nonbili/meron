@@ -38,6 +38,7 @@ import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.StorageUsage
 import jp.nonbili.meron.shared.protocol.ChatSetAccountParams
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -183,6 +184,7 @@ internal fun SettingsScreen(
     appInviteCalendar: String,
     localCalendarOn: Boolean,
     onSaveAccountInviteCalendar: (AccountSummary, String?) -> Unit,
+    onSaveAccountComposeDefaults: (AccountSummary, ComposeDefaults) -> Unit,
     onSaveAccountRssRetention: (AccountSummary, Long) -> Unit = { _, _ -> },
     onSaveAccountProxy: (AccountSummary, ProxySpec) -> Unit,
     onSaveAccountServerSettings: (AccountSummary, ServerSettingsDraft) -> Unit,
@@ -561,6 +563,7 @@ internal fun SettingsScreen(
                         appInviteCalendar = appInviteCalendar,
                         localCalendarOn = localCalendarOn,
                         onSaveInviteCalendar = { calendar -> onSaveAccountInviteCalendar(account, calendar) },
+                        onSaveComposeDefaults = { defaults -> onSaveAccountComposeDefaults(account, defaults) },
                         onSaveRssRetention = { limit -> onSaveAccountRssRetention(account, limit) },
                         onPickAvatar = { onPickAccountAvatar(account) },
                         onOpenWallpaper = { settingsNavController.navigate(SettingsRoutes.AccountWallpaper) },

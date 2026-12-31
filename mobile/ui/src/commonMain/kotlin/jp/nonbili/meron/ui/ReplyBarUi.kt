@@ -582,6 +582,7 @@ internal fun ReplyRecipientsRow(
     val to = addressChipItems(recipients.to)
     if (to.isEmpty()) return
     val cc = addressChipItems(recipients.cc)
+    val bcc = addressChipItems(recipients.bcc)
     Row(
         modifier
             .clip(RoundedCornerShape(8.dp))
@@ -604,15 +605,15 @@ internal fun ReplyRecipientsRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
-        if (cc.isNotEmpty()) {
+        listOf(tr("composer.fields.cc") to cc, tr("composer.fields.bcc") to bcc).filter { (_, items) -> items.isNotEmpty() }.forEach { (label, items) ->
             Text(
-                tr("composer.fields.cc"),
+                label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                summarizeRecipients(cc),
+                summarizeRecipients(items),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

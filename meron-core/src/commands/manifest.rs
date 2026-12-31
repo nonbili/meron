@@ -110,6 +110,7 @@ manifest! {
     "account.setSignature" => Allowed, AccountSetSignatureParams -> _;
     "account.setSaveSentCopy" => Allowed, AccountSetSaveSentCopyParams -> _;
     "account.setInviteCalendar" => Allowed, AccountSetInviteCalendarParams -> _;
+    "account.setComposeDefaults" => Allowed, AccountSetComposeDefaultsParams -> _;
     // A wallpaper is a file on the host.
     "account.setChatWallpaper" => Refused, AccountSetChatWallpaperParams -> _;
     "account.setRSSSyncInterval" => Allowed, AccountSetRssSyncIntervalParams -> _;

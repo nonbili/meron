@@ -98,6 +98,9 @@ data class Account(
      */
     @SerialName("invite_calendar")
     val inviteCalendar: String? = null,
+    /** The Reply-To, Cc and Bcc its new mail starts with; null adds none. */
+    @SerialName("compose_defaults")
+    val composeDefaults: ComposeDefaults? = null,
     /** Send-as addresses besides `email`. */
     val aliases: List<Alias> = emptyList(),
     /** Its signature override; null follows the app-wide signature. */
@@ -268,6 +271,22 @@ data class AccountSetColorParams(
     val accountId: String = "",
     /** `#rrggbb`, or empty for none. */
     val color: String = "",
+)
+
+/**
+ * `account.setComposeDefaults`: the addresses its new mail starts with, as
+ * address lists. One left out or empty adds nothing.
+ */
+@Serializable
+data class AccountSetComposeDefaultsParams(
+    /** The account; `account_id` names it too. */
+    val id: String = "",
+    @SerialName("account_id")
+    val accountId: String = "",
+    @SerialName("reply_to")
+    val replyTo: String = "",
+    val cc: String = "",
+    val bcc: String = "",
 )
 
 /** `account.setInviteCalendar`: the calendar its accepted invitations go in. */
@@ -1659,6 +1678,18 @@ data class ChatWriteToParams(
     val accountId: String,
     /** As a member or a mention has it, or a Telegram `@name`. */
     val actor: String,
+)
+
+/**
+ * The addresses an account's new messages, replies and forwards start with,
+ * as address lists. An empty one adds nothing.
+ */
+@Serializable
+data class ComposeDefaults(
+    @SerialName("reply_to")
+    val replyTo: String = "",
+    val cc: String = "",
+    val bcc: String = "",
 )
 
 /** A correspondent surfaced for recipient autocomplete. */

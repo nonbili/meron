@@ -76,6 +76,8 @@ class MobileMailCommandClient(
 
     suspend fun setAccountInviteCalendar(params: AccountInviteCalendarParams): String = core.invoke(MobileCommand.AccountSetInviteCalendar, params.toJson())
 
+    suspend fun setAccountComposeDefaults(params: AccountComposeDefaultsParams): String = core.invoke(MobileCommand.AccountSetComposeDefaults, params.toJson())
+
     suspend fun setAccountRssSyncInterval(params: AccountRssSyncIntervalParams): String = core.invoke(MobileCommand.AccountSetRssSyncInterval, params.toJson())
 
     /** Sets the account's article limit; returns how many articles that removed. */
