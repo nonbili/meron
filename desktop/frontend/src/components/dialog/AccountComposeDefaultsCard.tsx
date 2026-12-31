@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from '../../lib/i18n'
 import { isCompleteRecipient, joinRecipients, settledRecipients } from '../../lib/recipientInput'
-import { setAccountComposeDefaults } from '../../states/accounts'
+import { accounts$, setAccountComposeDefaults } from '../../states/accounts'
 import type { Account, ComposeDefaults } from '../../types'
 import { RecipientInput } from '../composer/RecipientInput'
 import { SettingRow, SettingsGroup } from './AccountSettingsRows'
@@ -33,7 +33,12 @@ export function AccountComposeDefaultsCard({ account }: { account: Account }) {
     const saved = { reply_to: finished(next.reply_to), cc: finished(next.cc), bcc: finished(next.bcc) }
     const before = account.compose_defaults ?? NONE
     if (saved.reply_to === before.reply_to && saved.cc === before.cc && saved.bcc === before.bcc) return
-    void setAccountComposeDefaults(account.id, saved.reply_to || saved.cc || saved.bcc ? saved : null)
+    void setAccountComposeDefaults(account.id, saved.reply_to || saved.cc || saved.bcc ? saved : null).then((ok) => {
+      if (ok) return
+      // Show what new mail still gets, unless something was typed since.
+      const kept = accounts$.peek().find((acc) => acc.id === account.id)?.compose_defaults ?? NONE
+      setValues((current) => (current === next ? kept : current))
+    })
   }
 
   const row = (field: keyof ComposeDefaults, title: string, hint: string) => {

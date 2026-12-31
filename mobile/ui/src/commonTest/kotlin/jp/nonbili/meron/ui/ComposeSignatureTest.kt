@@ -990,6 +990,28 @@ class ComposeSignatureTest {
     }
 
     @Test
+    fun aFailedSaveGoesBackToTheAddressesLastSaved() =
+        runBlocking {
+            var writes = 0
+            val core =
+                FakeCore { command, _ ->
+                    if (command == "account.setComposeDefaults" && ++writes > 1) error("unavailable")
+                }
+            val state = composeState(this, core)
+            val first = ComposeDefaults(cc = "one@example.com")
+
+            for (next in listOf(first, first.copy(bcc = "two@example.com"), first.copy(bcc = "three@example.com"))) {
+                state.saveAccountComposeDefaults(state.coreAccounts.first(), next)
+            }
+            val shown = state.coreAccounts.first().composeDefaults
+            assertEquals("three@example.com", shown?.bcc)
+            withTimeout(5_000) { while (state.savedComposeDefaults.isNotEmpty()) delay(5) }
+
+            assertEquals(3, writes)
+            assertEquals(first, state.coreAccounts.first().composeDefaults)
+        }
+
+    @Test
     fun aReopenedDraftKeepsItsOwnAddresses() =
         runBlocking {
             val state = quickReplyState(this)

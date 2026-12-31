@@ -156,6 +156,14 @@ describe("an account's default addresses in the full editor", () => {
     expect(draftOf(id).replyTo).toBe('mine@example.com')
   })
 
+  it('count a Reply-To of the user’s own as something written', () => {
+    const id = openComposeTab()!
+    updateComposeDraft(id, { replyTo: `${DEFAULTS.reply_to}, ` })
+    expect(isUnwrittenNewMessage(draftOf(id))).toBe(true)
+    updateComposeDraft(id, { replyTo: 'mine@example.com' })
+    expect(isUnwrittenNewMessage(draftOf(id))).toBe(false)
+  })
+
   it('match addresses whatever their case', () => {
     const account = testAccount({ compose_defaults: { reply_to: '', cc: 'ADA@example.com', bcc: 'ada@example.com' } })
     const { cc, bcc } = withComposeDefaults(account, { to: 'Ada <ada@Example.com>', cc: '', bcc: '', replyTo: '' })

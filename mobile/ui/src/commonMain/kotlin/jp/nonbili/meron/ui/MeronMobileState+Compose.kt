@@ -506,7 +506,7 @@ internal fun MeronMobileState.sendMail(
             )
         return
     }
-    val incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc)
+    val incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc, draft.replyTo)
     if (incomplete.isNotEmpty() && !addressesConfirmed) {
         val generation = composeSessionGeneration
         scope.launch {

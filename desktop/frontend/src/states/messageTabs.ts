@@ -42,7 +42,7 @@ import {
 } from './composeState'
 import { discardClosedDraft } from './quickReply'
 import { withSignatureForAccount } from './compose'
-import { withDefaultsForAccount, withoutAddedDefaults } from '../lib/composeDefaults'
+import { hasDefaultReplyTo, withDefaultsForAccount, withoutAddedDefaults } from '../lib/composeDefaults'
 import { composedContent } from './composeQuote'
 import { draftIdOfFailedSave, saveComposedDraft } from './composeSend'
 
@@ -812,6 +812,7 @@ export function isUnwrittenNewMessage(draft: ComposeDraft): boolean {
     !draft.to.trim() &&
     !cc.trim() &&
     !bcc.trim() &&
+    (!draft.replyTo.trim() || hasDefaultReplyTo(draft)) &&
     !draft.subject.trim() &&
     draft.attachments.length === 0 &&
     isBodyBlankWithoutSignature(draft, draft.signature)

@@ -1,3 +1,4 @@
+import { accounts$ } from './accounts'
 import { useQuickReplyDraftFixture } from './quickReplyTestFixture'
 import { describe, expect, it, jest } from 'bun:test'
 import type { Message } from '../types'
@@ -227,6 +228,48 @@ describe('quick reply draft sharing', () => {
         subject: 'Re: Notification thread',
         to: ancestor.from_addr,
         from_addr: 'me@example.com',
+        body: 'Our reply\r\n',
+        date: 2000,
+      }),
+    ])
+
+    expect(compose$.composer.peek()).toBe('Our reply, edited since returning')
+    expect(compose$.quickReplyDraftId.peek()).toBe('draft-core@example.com')
+  })
+
+  it('keeps draft ownership when a fresh page first shows its own saved reply with default addresses', async () => {
+    const ancestor = message({
+      account_id: 'acc-1',
+      thread_id: 'first-observation-defaults',
+      message_id: 'ancestor@example.com',
+      date: 1000,
+    })
+    const defaults = { reply_to: 'team@example.com', cc: '', bcc: 'archive@example.com' }
+    accounts$.set(accounts$.peek().map((acc) => (acc.id === 'acc-1' ? { ...acc, compose_defaults: defaults } : acc)))
+    mail$.threads.set([ancestor])
+    mail$.messages.set([ancestor])
+    ui$.selectedThread.set(ancestor.thread_id)
+    compose$.composer.set('Our reply')
+    scheduleQuickReplyDraftSave()
+    ui$.selectedThread.set('another-conversation')
+    await quickReplyDraftSaveInFlight
+    ui$.selectedThread.set(ancestor.thread_id)
+
+    const finishRead = beginQuickReplyDraftRead(ancestor.thread_id)
+    expect(finishRead).toBeDefined()
+    compose$.composer.set('Our reply, edited since returning')
+    await finishRead?.([
+      ancestor,
+      message({
+        ...ancestor,
+        id: 'saved-row',
+        folder_id: 'Drafts',
+        message_id: 'draft-core@example.com',
+        subject: 'Re: Notification thread',
+        to: ancestor.from_addr,
+        from_addr: 'me@example.com',
+        bcc: defaults.bcc,
+        reply_to: defaults.reply_to,
         body: 'Our reply\r\n',
         date: 2000,
       }),

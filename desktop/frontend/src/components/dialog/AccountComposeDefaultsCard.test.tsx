@@ -43,3 +43,14 @@ it('saves the finished addresses only, and clears them', async () => {
   await waitFor(() => expect(calls.at(-1)).toEqual({ id: 'work', reply_to: '', cc: '', bcc: '' }))
   expect(accounts$[0].compose_defaults.peek()).toBeNull()
 })
+
+it('shows the saved addresses again when a change fails', async () => {
+  accounts$[0].compose_defaults.set({ reply_to: '', cc: '', bcc: 'archive@example.com' })
+  ;(window as any).go.main.App.Invoke = async () => Promise.reject(new Error('unavailable'))
+  render(<Card />)
+  const bcc = screen.getByLabelText('Bcc') as HTMLInputElement
+  fireEvent.change(bcc, { target: { value: '' } })
+  expect(bcc.value).toBe('')
+  await waitFor(() => expect(bcc.value).toBe('archive@example.com'))
+  expect(accounts$[0].compose_defaults.bcc.peek()).toBe('archive@example.com')
+})

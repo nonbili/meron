@@ -26,6 +26,7 @@ import jp.nonbili.meron.shared.TaskSummary
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.coercePollIntervalMinutes
 import jp.nonbili.meron.shared.defaultOAuthRedirectUri
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -851,6 +852,12 @@ internal class MeronMobileState(
     val inviteCalendarWrites = Mutex()
     val autoAddInvitesWrites = Mutex()
     val localCalendarWrites = Mutex()
+
+    // And for an account's default addresses. What the core last accepted is
+    // kept per account while later edits are still being saved.
+    val composeDefaultsWrites = Mutex()
+    var composeDefaultsGeneration = 0
+    val savedComposeDefaults = mutableMapOf<String, ComposeDefaults?>()
 
     // What the compose body knows about the signature in it, so changing the From
     // identity can swap it for the new account's. Null means unmanaged — a body

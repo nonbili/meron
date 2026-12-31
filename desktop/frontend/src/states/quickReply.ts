@@ -341,13 +341,13 @@ async function matchesRestoredDraft(snapshot: DraftSaveSnapshot, row: Message) {
     row.body_missing ||
     decryptFailed(row.crypto) ||
     row.body_html?.trim() ||
-    row.bcc?.trim() ||
-    row.reply_to?.trim() ||
     normalizeBody(row.body ?? '') !== normalizeBody(args.content) ||
     row.subject.trim() !== args.subject.trim() ||
     addressesOf(row.from_addr) !== addressesOf(from) ||
     addressesOf(row.to) !== addressesOf(args.to) ||
     addressesOf(row.cc) !== addressesOf(args.cc) ||
+    addressesOf(row.bcc) !== addressesOf(args.bcc) ||
+    addressesOf(row.reply_to) !== addressesOf(args.replyTo) ||
     !!row.crypto?.encrypted !== !!args.encrypt ||
     (row.draft_sign ?? undefined) !== args.sign
   )

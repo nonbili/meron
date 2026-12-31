@@ -780,30 +780,28 @@ internal fun MeronMobileState.saveAccountComposeDefaults(
         status = coreUnavailableMessage
         return
     }
-    val previous = account.composeDefaults
     val chosen = defaults.takeUnless { it == ComposeDefaults() }
-    if (chosen == previous) return
+    val shown = coreAccounts.firstOrNull { it.id == account.id }?.composeDefaults
+    if (chosen == shown) return
 
     fun show(value: ComposeDefaults?) {
         coreAccounts = coreAccounts.map { if (it.id == account.id) it.copy(composeDefaults = value) else it }
     }
+    if (account.id !in savedComposeDefaults) savedComposeDefaults[account.id] = shown
+    val generation = ++composeDefaultsGeneration
     show(chosen)
     scope.launch {
-        runCatching {
-            withContext(ioDispatcher) {
-                val client = MobileMailCommandClient(core)
-                requireCoreOk(
-                    client.setAccountComposeDefaults(
-                        AccountComposeDefaultsParams(account.id, replyTo = defaults.replyTo, cc = defaults.cc, bcc = defaults.bcc),
-                    ),
-                )
-                client.listAccounts()
+        composeDefaultsWrites.withLock {
+            val client = MobileMailCommandClient(core)
+            val params = AccountComposeDefaultsParams(account.id, replyTo = defaults.replyTo, cc = defaults.cc, bcc = defaults.bcc)
+            val saved = runCatching { withContext(ioDispatcher) { requireCoreOk(client.setAccountComposeDefaults(params)) } }
+            if (saved.isSuccess) savedComposeDefaults[account.id] = chosen
+            saved.onFailure {
+                // Unless a later edit is already shown.
+                if (coreAccounts.firstOrNull { it.id == account.id }?.composeDefaults == chosen) show(savedComposeDefaults[account.id])
+                status = trsError("accounts.toast.failedToUpdateComposeDefaults", it)
             }
-        }.onSuccess {
-            applyAccounts(it)
-        }.onFailure {
-            show(previous)
-            status = trsError("accounts.toast.failedToUpdateComposeDefaults", it)
+            if (generation == composeDefaultsGeneration) savedComposeDefaults.clear()
         }
     }
 }

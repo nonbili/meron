@@ -36,6 +36,21 @@ function withoutEntries(list: string, entries: string[]): string {
   return kept.length === own.length ? list : join(kept, tail)
 }
 
+/** Whether the draft's Reply-To is still the one its account's defaults gave it. */
+export function hasDefaultReplyTo({
+  replyTo,
+  addedDefaults,
+}: Pick<ComposeDraft, 'replyTo' | 'addedDefaults'>): boolean {
+  const added = addedDefaults?.replyTo
+  if (added == null) return false
+  // The field may have tidied its separators.
+  const written = (list: string) => {
+    const { entries, tail } = settledRecipients(list)
+    return join(entries, tail.trim())
+  }
+  return written(replyTo) === written(added)
+}
+
 /** A message's addresses with the account's defaults added: nobody it already
  * goes to is added again, and a Reply-To of its own is kept. */
 export function withComposeDefaults(
@@ -89,7 +104,7 @@ export function withDefaultsForAccount(
   const before = draft.addedDefaults
   if (!partial.accountId || partial.accountId === draft.accountId || !before) return partial
   const updated = { ...draft, ...partial }
-  const untouched = updated.replyTo === before.replyTo
+  const untouched = hasDefaultReplyTo({ replyTo: updated.replyTo, addedDefaults: before })
   const { added, ...next } = withComposeDefaults(
     accounts.find((account) => account.id === partial.accountId),
     { to: updated.to, ...withoutAddedDefaults(updated), replyTo: untouched ? '' : updated.replyTo },
