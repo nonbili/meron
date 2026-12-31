@@ -82,6 +82,7 @@ it('imports and exports calendar files from the actions menu', async () => {
         App: {
           Invoke: async (method: string, payload: unknown) => {
             calls.push({ method, payload })
+            if (method === 'caldav.calendars') return { calendars: [work] }
             if (method === 'calendar.previewImport') return { ...summary, ...file }
             if (method === 'calendar.importIcs') return summary
             if (method === 'calendar.exportIcs') return { saved: true }
@@ -91,7 +92,8 @@ it('imports and exports calendar files from the actions menu', async () => {
       },
     },
   })
-  calendar$.set({ ...previous, calendars: [], editor: null })
+  const work = { id: 'work', name: 'Work', color: '', writable: true, account_id: 'a', account_name: 'Personal' }
+  calendar$.set({ ...previous, calendars: [work], editor: null })
   try {
     await act(async () => {
       render(<CalendarView />)
@@ -104,10 +106,20 @@ it('imports and exports calendar files from the actions menu', async () => {
     expect(dialog.getByText(/2 events to import into/)).toBeTruthy()
     expect(calls.some(({ method }) => method === 'calendar.importIcs')).toBe(false)
 
+    // Another calendar is counted again, from the file already chosen.
+    await act(async () =>
+      fireEvent.change(dialog.getByRole('combobox', { name: 'Calendar' }), { target: { value: 'work' } }),
+    )
+    expect(calls.filter(({ method }) => method === 'calendar.previewImport').at(-1)?.payload).toEqual({
+      path: file.path,
+      digest: file.digest,
+      calendar: 'work',
+    })
     await act(async () => fireEvent.click(dialog.getByRole('button', { name: 'Import' })))
     expect(calls.find(({ method }) => method === 'calendar.importIcs')?.payload).toEqual({
       path: file.path,
       digest: file.digest,
+      calendar: 'work',
     })
     expect(screen.queryByRole('dialog', { name: title })).toBeNull()
 

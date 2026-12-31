@@ -13,7 +13,7 @@ import {
   setAccountInviteCalendar,
   setRSSSyncInterval,
 } from '../../states/accounts'
-import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
+import { calendar$, calendarLabel, loadSyncedCalendars, localCalendarOn } from '../../states/calendar'
 import { mail$ } from '../../states/mail'
 import { ensureAccountFolders, isNotifiableFolder, setFolderNotify } from '../../states/mailFolders'
 import { setRssRetention } from '../../states/feeds'
@@ -155,19 +155,20 @@ export function AccountTogglesSection({
   const calendarEnabled = useValue(settings$.calendarEnabled)
   const appInviteCalendar = useValue(settings$.inviteCalendar)
   const writableCalendars = useValue(calendar$.calendars).filter((calendar) => calendar.writable)
+  const localOn = localCalendarOn(useValue(settings$.localCalendarEnabled), writableCalendars)
   const takesInvites = !isRSS && !isLocal && calendarEnabled
   useEffect(() => {
     if (takesInvites) void loadSyncedCalendars()
   }, [takesInvites])
   const calendarName = (id: string) => {
-    const calendar = writableCalendars.find((c) => c.id === id)
+    const calendar = writableCalendars.find((c) => c.id === id) ?? (localOn ? undefined : writableCalendars[0])
     return calendar ? calendarLabel(calendar) : t('calendar.onThisDevice')
   }
-  // One since removed or made read-only follows the app-wide choice, as the
+  // One since removed, made read-only or switched off follows the app-wide choice, as the
   // core then does.
   const ownInviteCalendar = account.invite_calendar
   const inviteCalendarValue =
-    ownInviteCalendar === '' || writableCalendars.some((c) => c.id === ownInviteCalendar)
+    (ownInviteCalendar === '' && localOn) || writableCalendars.some((c) => c.id === ownInviteCalendar)
       ? (ownInviteCalendar as string)
       : FOLLOW_DEFAULT
 
@@ -301,7 +302,7 @@ export function AccountTogglesSection({
                 value: FOLLOW_DEFAULT,
                 label: t('calendar.alert.default', { value: calendarName(appInviteCalendar) }),
               },
-              { value: '', label: t('calendar.onThisDevice') },
+              ...(localOn ? [{ value: '', label: t('calendar.onThisDevice') }] : []),
               ...writableCalendars.map((calendar) => ({ value: calendar.id, label: calendarLabel(calendar) })),
             ]}
             onChange={(value) => void setAccountInviteCalendar(account.id, value === FOLLOW_DEFAULT ? null : value)}

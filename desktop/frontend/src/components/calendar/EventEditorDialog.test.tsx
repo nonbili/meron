@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { dateValue, timeValue } from '../../lib/calendarGrid'
 import { calendar$, type CalendarItem } from '../../states/calendar'
+import { settings$ } from '../../states/settings'
 import { settleConfirm, ui$ } from '../../states/ui'
 import { EventEditorDialog } from './EventEditorDialog'
 
@@ -498,6 +499,19 @@ describe('a new event', () => {
     render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
     const picker = within(screen.getByRole('dialog')).getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
     expect(picker.value).toBe('home')
+  })
+
+  it('is not offered this device while its calendar is off', () => {
+    settings$.localCalendarEnabled.set(false)
+    try {
+      calendar$.calendars.set([synced('work', 'Work')])
+      render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+      const picker = within(screen.getByRole('dialog')).getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
+      expect([...picker.options].map((option) => option.value)).toEqual(['work'])
+      expect(picker.value).toBe('work')
+    } finally {
+      settings$.localCalendarEnabled.set(true)
+    }
   })
 })
 

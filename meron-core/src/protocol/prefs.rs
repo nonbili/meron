@@ -35,7 +35,12 @@ pub(crate) fn set_mobile_pref(data_dir: &str, params: &Value) -> Result<Value, S
             crate::proxy::set_global(crate::proxy::parse_global(&value));
         }
         // Mobile hosts reschedule reminders on calendar changes.
-        if key == crate::reminders::LEAD_SETTING_KEY || key == crate::reminders::ALL_DAY_SETTING_KEY
+        if [
+            crate::reminders::LEAD_SETTING_KEY,
+            crate::reminders::ALL_DAY_SETTING_KEY,
+            crate::calendar::events::LOCAL_CALENDAR_SETTING_KEY,
+        ]
+        .contains(&key.as_str())
         {
             crate::ffi::emit_event("calendar.changed", json!({ "method": "app.prefsSet" }));
         }

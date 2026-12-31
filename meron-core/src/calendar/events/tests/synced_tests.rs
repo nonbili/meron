@@ -514,6 +514,89 @@ fn an_invitation_stays_here_without_a_usable_chosen_calendar() {
     assert_eq!(accept(&conn, Response::Accepted).unwrap().calendar, "");
 }
 
+fn titles(conn: &Connection) -> Vec<String> {
+    let day = 1_791_417_600; // 2026-10-08
+    let payload = events_payload(conn, day, day + 86_400, false).unwrap();
+    payload["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["title"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn this_devices_calendar_switched_off_keeps_its_events_out_of_sight() {
+    let conn = conn();
+    let calendar = invite_calendar(&conn, false);
+    let input = EventInput {
+        title: "Picnic".into(),
+        start: 1_791_450_000,
+        end: 1_791_453_600,
+        ..Default::default()
+    };
+    create_event(&conn, &input).unwrap();
+    store::setting_set(&conn, LOCAL_CALENDAR_SETTING_KEY, &json!(false)).unwrap();
+    assert!(titles(&conn).is_empty());
+
+    // With no calendar to use instead, it is back.
+    conn.execute("UPDATE dav_calendars SET read_only = 1", [])
+        .unwrap();
+    assert_eq!(titles(&conn), ["Picnic"]);
+    conn.execute("UPDATE dav_calendars SET read_only = 0", [])
+        .unwrap();
+
+    // An accepted invitation goes in a synced calendar, though the account
+    // was told to use this device.
+    store::set_account_pref_json(&conn, "acct", "invite_calendar", Some(json!(""))).unwrap();
+    let filed = accept(&conn, Response::Accepted).unwrap();
+    assert_eq!(filed.calendar, calendar.id);
+    assert_eq!(titles(&conn), ["Review"]);
+
+    store::setting_set(&conn, LOCAL_CALENDAR_SETTING_KEY, &json!(true)).unwrap();
+    assert_eq!(titles(&conn), ["Picnic", "Review"]);
+}
+
+#[test]
+fn an_unanswered_invitation_shows_once_with_this_devices_calendar_off() {
+    let conn = conn();
+    let calendar = invite_calendar(&conn, false);
+    store::setting_set(&conn, LOCAL_CALENDAR_SETTING_KEY, &json!(false)).unwrap();
+    let ics = INVITE.replace("METHOD:REQUEST\r\n", "");
+    for (id, calendar, uid, response) in [
+        ("here", "", "inv-cal", "needs-action"),
+        ("there", calendar.id.as_str(), "", ""),
+    ] {
+        let mut event = crate::caldav::ics::event_from_ics(&ics).unwrap();
+        event.id = id.into();
+        event.account = "acct".into();
+        event.calendar = calendar.into();
+        event.invite_uid = uid.into();
+        event.response = response.into();
+        store::save_event(&conn, &event).unwrap();
+        assert_eq!(titles(&conn), ["Review"], "{id}");
+    }
+}
+
+#[test]
+fn one_accepted_date_still_shows_with_this_devices_calendar_off() {
+    let conn = conn();
+    invite_calendar(&conn, false);
+    store::setting_set(&conn, LOCAL_CALENDAR_SETTING_KEY, &json!(false)).unwrap();
+    let mut invite = crate::calendar::parse_invite(INVITE).unwrap();
+    invite.recurrence_id = invite.start;
+    record_invite_event(
+        &conn,
+        "acct",
+        "acct#INBOX#t.1",
+        "inv@x",
+        &invite,
+        Response::Accepted,
+    )
+    .unwrap();
+    assert_eq!(titles(&conn), ["Review"]);
+}
+
 #[test]
 fn the_servers_own_copy_of_an_invitation_becomes_the_filed_one() {
     let conn = conn();

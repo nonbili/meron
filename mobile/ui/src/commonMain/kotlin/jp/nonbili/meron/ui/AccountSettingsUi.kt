@@ -96,6 +96,7 @@ internal fun SettingsAccountDetailPage(
     /** Writable synced calendars this account's invitations can go in. */
     inviteCalendars: List<SyncedCalendar> = emptyList(),
     appInviteCalendar: String = "",
+    localCalendarOn: Boolean = true,
     onSaveInviteCalendar: (String?) -> Unit = {},
     /** An RSS account's article limit for its feeds; 0 keeps all. */
     onSaveRssRetention: (Long) -> Unit = {},
@@ -529,12 +530,16 @@ internal fun SettingsAccountDetailPage(
             item {
                 InviteCalendarRow(
                     calendars = inviteCalendars,
-                    // One since removed or made read-only follows the
-                    // app-wide choice, as the core then does.
-                    selected = account.inviteCalendar?.takeIf { id -> id.isEmpty() || inviteCalendars.any { it.id == id } },
+                    // One since removed, made read-only or switched off
+                    // follows the app-wide choice, as the core then does.
+                    selected =
+                        account.inviteCalendar?.takeIf { id ->
+                            (id.isEmpty() && localCalendarOn) || inviteCalendars.any { it.id == id }
+                        },
                     onChange = onSaveInviteCalendar,
                     hint = tr("settings.account.inviteCalendarHint"),
                     defaultCalendar = appInviteCalendar,
+                    localOn = localCalendarOn,
                 )
             }
         }

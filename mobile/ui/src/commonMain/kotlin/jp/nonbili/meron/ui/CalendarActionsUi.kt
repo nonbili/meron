@@ -58,6 +58,8 @@ private data class IcsImport(
     val imported: Int,
     val duplicates: Int,
     val skipped: Int,
+    /** The synced calendar it goes in; empty for this device. */
+    val calendar: String,
 )
 
 private fun JsonObject.count(key: String): Int = text(key).toIntOrNull() ?: 0
@@ -74,6 +76,23 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
         var busy by remember { mutableStateOf(false) }
         var error by remember { mutableStateOf("") }
         val failed = tr("calendar.file.failed")
+        val localOn = localCalendarOn(localCalendarEnabled, syncedCalendars)
+
+        suspend fun previewImport(
+            name: String,
+            ics: String,
+            calendar: String,
+        ): IcsImport {
+            val preview =
+                coreCall(
+                    "calendar.previewImport",
+                    buildJsonObject {
+                        put("ics", ics)
+                        put("calendar", calendar)
+                    },
+                )
+            return IcsImport(name, ics, preview.count("imported"), preview.count("duplicates"), preview.count("skipped"), calendar)
+        }
 
         fun pickImport() {
             services.pickFile(listOf("text/calendar", "*/*")) { picked ->
@@ -83,8 +102,7 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
                         // The core's own limit, before decoding a file far past it.
                         if (picked.bytes.size > 8 * 1024 * 1024) error("Calendar file exceeds 8 MiB")
                         val ics = picked.bytes.decodeToString(throwOnInvalidSequence = true)
-                        val preview = coreCall("calendar.previewImport", buildJsonObject { put("ics", ics) })
-                        IcsImport(picked.name, ics, preview.count("imported"), preview.count("duplicates"), preview.count("skipped"))
+                        previewImport(picked.name, ics, defaultEventCalendar("", syncedCalendars, localOn))
                     }.onSuccess { importing = it }
                         .onFailure {
                             if (it is CancellationException) throw it
@@ -160,11 +178,29 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
         }
 
         importing?.let { file ->
+            val targets = syncedCalendars.filter { it.writable }
+            val target = targets.firstOrNull { it.id == file.calendar }
+
+            // What is a duplicate depends on the calendar: count again for another.
+            fun importInto(calendar: String) {
+                if (busy || calendar == file.calendar) return
+                busy = true
+                error = ""
+                scope.launch {
+                    runCatching { previewImport(file.name, file.ics, calendar) }
+                        .onSuccess { importing = it }
+                        .onFailure {
+                            if (it is CancellationException) throw it
+                            error = withReason(failed, it.message) { key, args -> trs(key, args) }
+                        }
+                    busy = false
+                }
+            }
             MeronAlertDialog(
                 onDismissRequest = { if (!busy) importing = null },
                 title = { Text(tr("calendar.file.importTitle")) },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(file.name, style = MaterialTheme.typography.titleSmall)
                         Text(
                             tr(
@@ -173,10 +209,18 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
                                     "imported" to file.imported,
                                     "duplicates" to file.duplicates,
                                     "skipped" to file.skipped,
-                                    "calendar" to tr("calendar.onThisDevice"),
+                                    "calendar" to (target?.let(::calendarLabel) ?: tr("calendar.onThisDevice")),
                                 ),
                             ),
                         )
+                        if (targets.size + (if (localOn) 1 else 0) > 1) {
+                            Column {
+                                if (localOn) CalendarChoice(tr("calendar.onThisDevice"), null, file.calendar == "") { importInto("") }
+                                targets.forEach {
+                                    CalendarChoice(calendarLabel(it), calendarColor(it.color), file.calendar == it.id) { importInto(it.id) }
+                                }
+                            }
+                        }
                         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     }
                 },
@@ -185,24 +229,31 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
                         busy = true
                         error = ""
                         scope.launch {
-                            runCatching { coreCall("calendar.importIcs", buildJsonObject { put("ics", file.ics) }) }
-                                .onSuccess { summary ->
-                                    importing = null
-                                    loadCalendar()
-                                    snackbarHost.showSnackbar(
-                                        trs(
-                                            "calendar.file.imported",
-                                            mapOf(
-                                                "imported" to summary.count("imported"),
-                                                "duplicates" to summary.count("duplicates"),
-                                                "skipped" to summary.count("skipped"),
-                                            ),
+                            runCatching {
+                                coreCall(
+                                    "calendar.importIcs",
+                                    buildJsonObject {
+                                        put("ics", file.ics)
+                                        put("calendar", file.calendar)
+                                    },
+                                )
+                            }.onSuccess { summary ->
+                                importing = null
+                                loadCalendar()
+                                snackbarHost.showSnackbar(
+                                    trs(
+                                        "calendar.file.imported",
+                                        mapOf(
+                                            "imported" to summary.count("imported"),
+                                            "duplicates" to summary.count("duplicates"),
+                                            "skipped" to summary.count("skipped"),
                                         ),
-                                    )
-                                }.onFailure {
-                                    if (it is CancellationException) throw it
-                                    error = withReason(failed, it.message) { key, args -> trs(key, args) }
-                                }
+                                    ),
+                                )
+                            }.onFailure {
+                                if (it is CancellationException) throw it
+                                error = withReason(failed, it.message) { key, args -> trs(key, args) }
+                            }
                             busy = false
                         }
                     }) { Text(tr("common.import")) }
@@ -214,6 +265,7 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
         if (exporting) {
             ExportCalendarDialog(
                 calendars = syncedCalendars,
+                localOn = localOn,
                 busy = busy,
                 error = error,
                 onDismiss = {
@@ -278,18 +330,19 @@ internal fun MeronMobileState.exportCalendarEvent(eventId: String) {
 @Composable
 private fun ExportCalendarDialog(
     calendars: List<SyncedCalendar>,
+    localOn: Boolean,
     busy: Boolean,
     error: String,
     onDismiss: () -> Unit,
     onExport: (String) -> Unit,
 ) {
-    var calendar by remember { mutableStateOf("") }
+    var calendar by remember { mutableStateOf(if (localOn) "" else calendars.firstOrNull()?.id.orEmpty()) }
     MeronAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(tr("calendar.file.exportTitle")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                CalendarChoice(tr("calendar.onThisDevice"), null, calendar == "") { calendar = "" }
+                if (localOn) CalendarChoice(tr("calendar.onThisDevice"), null, calendar == "") { calendar = "" }
                 calendars.forEach {
                     CalendarChoice(bookLabel(it.name, it.accountName), calendarColor(it.color), calendar == it.id) { calendar = it.id }
                 }
@@ -346,7 +399,9 @@ private fun CalendarFilterDialog(
         title = { Text(tr("calendar.chooseCalendars")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                FilterRow(tr("calendar.onThisDevice"), null, LOCAL_CALENDAR !in hiddenCalendars) { toggle(LOCAL_CALENDAR) }
+                if (localCalendarOn(localCalendarEnabled, syncedCalendars)) {
+                    FilterRow(tr("calendar.onThisDevice"), null, LOCAL_CALENDAR !in hiddenCalendars) { toggle(LOCAL_CALENDAR) }
+                }
                 val (subscriptions, onAccounts) = syncedCalendars.partition { it.accountSubscription }
                 // Each its own account, whose name would only say the calendar's again.
                 subscriptions.forEach { calendar ->

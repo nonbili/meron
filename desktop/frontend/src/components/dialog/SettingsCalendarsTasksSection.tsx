@@ -1,8 +1,14 @@
 import { useTranslation } from '../../lib/i18n'
-import { CalendarDays, CalendarCheck, CalendarPlus, SquareCheckBig, Bell, Hash } from 'lucide-react'
+import { CalendarDays, CalendarCheck, HardDrive, CalendarPlus, SquareCheckBig, Bell, Hash } from 'lucide-react'
 import { useEffect } from 'react'
 import { useValue } from '@legendapp/state/react'
-import { calendar$, calendarLabel, loadSyncedCalendars } from '../../states/calendar'
+import {
+  calendar$,
+  calendarLabel,
+  loadSyncedCalendars,
+  localCalendarOn,
+  setLocalCalendarEnabled,
+} from '../../states/calendar'
 import { settings$, setCalendarEnabled, setTasksEnabled } from '../../states/settings'
 import { SettingsGroup, ToggleRow, SelectRow } from './AccountSettingsRows'
 import { CalendarAccountsPanel } from './CalendarAccountsPanel'
@@ -19,7 +25,9 @@ export function SettingsCalendarsTasksSection() {
   const reminderAllDayDays = useValue(settings$.reminderAllDayDays)
   const inviteCalendar = useValue(settings$.inviteCalendar)
   const autoAddInvites = useValue(settings$.autoAddInvites)
+  const localCalendarEnabled = useValue(settings$.localCalendarEnabled)
   const writableCalendars = useValue(calendar$.calendars).filter((calendar) => calendar.writable)
+  const localOn = localCalendarOn(localCalendarEnabled, writableCalendars)
 
   useEffect(() => {
     if (calendarEnabled) void loadSyncedCalendars()
@@ -77,6 +85,16 @@ export function SettingsCalendarsTasksSection() {
             onChange={(value) => settings$.reminderAllDayDays.set(Number(value))}
           />
         )}
+        {/* Only with a synced calendar for new events to go in instead. */}
+        {calendarEnabled && writableCalendars.length > 0 && (
+          <ToggleRow
+            icon={<HardDrive size={15} />}
+            title={t('settings.calendar.local')}
+            hint={t('settings.calendar.localHint')}
+            checked={localCalendarEnabled}
+            onChange={() => void setLocalCalendarEnabled(!localCalendarEnabled)}
+          />
+        )}
         {calendarEnabled && (
           <ToggleRow
             icon={<CalendarPlus size={15} />}
@@ -92,10 +110,17 @@ export function SettingsCalendarsTasksSection() {
             title={t('settings.calendar.inviteCalendar')}
             hint={t('settings.calendar.inviteCalendarHint')}
             // A calendar since removed or made read-only reads as this device,
-            // as the core then files there.
-            value={writableCalendars.some((calendar) => calendar.id === inviteCalendar) ? inviteCalendar : ''}
+            // as the core then files there; with this device's calendar off,
+            // as the first that takes events.
+            value={
+              writableCalendars.some((calendar) => calendar.id === inviteCalendar)
+                ? inviteCalendar
+                : localOn
+                  ? ''
+                  : writableCalendars[0].id
+            }
             options={[
-              { value: '', label: t('calendar.onThisDevice') },
+              ...(localOn ? [{ value: '', label: t('calendar.onThisDevice') }] : []),
               ...writableCalendars.map((calendar) => ({ value: calendar.id, label: calendarLabel(calendar) })),
             ]}
             onChange={(value) => settings$.inviteCalendar.set(value)}

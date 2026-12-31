@@ -409,18 +409,39 @@ pub(crate) fn fingerprint(object: &str) -> String {
         .collect()
 }
 
-pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<ImportSummary> {
+/// Bring a file's events into the synced calendar `into`, or this device's
+/// when empty. Those it already has are left alone. In a synced calendar they
+/// go without their guests: the server would mail every one an invitation.
+pub fn import(
+    conn: &mut Connection,
+    input: &str,
+    into: &str,
+    preview: bool,
+) -> Result<ImportSummary> {
     ensure!(input.len() <= MAX_FILE_BYTES, "Calendar file exceeds 8 MiB");
-    let calendar = parse_file(input)?;
+    let mut calendar = parse_file(input)?;
+    if !into.is_empty() {
+        for component in &mut calendar.components {
+            if component.component_type == Kind::VEvent {
+                component
+                    .entries
+                    .retain(|entry| !matches!(entry.name, Prop::Attendee | Prop::Organizer));
+            }
+        }
+    }
 
     let tx = conn.transaction_with_behavior(if preview {
         rusqlite::TransactionBehavior::Deferred
     } else {
         rusqlite::TransactionBehavior::Immediate
     })?;
+    let destination = match into {
+        "" => None,
+        id => Some(super::events::writable_calendar(&tx, id)?),
+    };
     let known: HashSet<_> = store::all_events(&tx)?
         .iter()
-        .filter(|event| event.calendar.is_empty())
+        .filter(|event| event.calendar == into)
         .map(event_uid)
         .collect();
     let mut summary = ImportSummary::default();
@@ -458,7 +479,11 @@ pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<Impor
             summary.skipped += 1;
             continue;
         }
-        if known.contains(&uid) {
+        let held = match &destination {
+            Some(calendar) => crate::caldav::has_object(&tx, calendar, &uid)?,
+            None => false,
+        };
+        if held || known.contains(&uid) {
             summary.duplicates += 1;
             continue;
         }
@@ -478,6 +503,10 @@ pub fn import(conn: &mut Connection, input: &str, preview: bool) -> Result<Impor
         );
         if !preview {
             event.id = crate::tasks::new_id("event");
+            if let Some(calendar) = &destination {
+                event.calendar = calendar.id.clone();
+                crate::caldav::requeue_restored_event(&tx, calendar, &mut event)?;
+            }
             store::save_event(&tx, &event)?;
         }
         summary.imported += 1;
@@ -688,12 +717,12 @@ END:VCALENDAR\r
     #[test]
     fn previews_imports_edits_and_round_trips_a_calendar() {
         let mut conn = db();
-        let preview = import(&mut conn, CALENDAR, true).unwrap();
+        let preview = import(&mut conn, CALENDAR, "", true).unwrap();
         assert_eq!((preview.imported, preview.skipped), (2, 1));
         assert!(store::all_events(&conn).unwrap().is_empty());
 
-        assert_eq!(import(&mut conn, CALENDAR, false).unwrap().imported, 2);
-        let again = import(&mut conn, CALENDAR, false).unwrap();
+        assert_eq!(import(&mut conn, CALENDAR, "", false).unwrap().imported, 2);
+        let again = import(&mut conn, CALENDAR, "", false).unwrap();
         assert_eq!((again.imported, again.duplicates, again.skipped), (0, 2, 1));
 
         let stored = store::all_events(&conn).unwrap();
@@ -726,7 +755,7 @@ END:VCALENDAR\r
         assert_eq!(full.matches("BEGIN:VTIMEZONE").count(), 1);
 
         let mut restored = db();
-        assert_eq!(import(&mut restored, &full, false).unwrap().imported, 2);
+        assert_eq!(import(&mut restored, &full, "", false).unwrap().imported, 2);
         let result = events_payload(
             &restored,
             at("2026-03-22T00:00:00Z"),
@@ -758,6 +787,55 @@ END:VCALENDAR\r
     }
 
     #[test]
+    fn imports_into_a_synced_calendar_without_inviting_anyone() {
+        let mut conn = db();
+        let calendar = crate::caldav::store::reconcile_calendars(
+            &conn,
+            "dav-1",
+            &[crate::caldav::Calendar {
+                url: "https://dav.example.com/cal/".into(),
+                name: "Work".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap()
+        .remove(0);
+        let file = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:plan@example.test\r\nDTSTART:20260310T090000Z\r\nDTEND:20260310T100000Z\r\nSUMMARY:Plan\r\nORGANIZER:mailto:sam@example.test\r\nATTENDEE:mailto:alex@example.test\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        // One on this device is no duplicate there.
+        assert_eq!(import(&mut conn, file, "", false).unwrap().imported, 1);
+        assert_eq!(
+            import(&mut conn, file, &calendar.id, true)
+                .unwrap()
+                .imported,
+            1
+        );
+        assert_eq!(
+            import(&mut conn, file, &calendar.id, false)
+                .unwrap()
+                .imported,
+            1
+        );
+        assert_eq!(
+            import(&mut conn, file, &calendar.id, false)
+                .unwrap()
+                .duplicates,
+            1
+        );
+
+        let pending = crate::caldav::store::pending(&conn, &calendar.id).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].state, crate::caldav::store::CREATED);
+        let event = store::event(&conn, &pending[0].local_id).unwrap().unwrap();
+        assert_eq!(event.calendar, calendar.id);
+        assert!(event.ics.contains("UID:plan@example.test"));
+        assert!(!event.ics.contains("ORGANIZER") && !event.ics.contains("ATTENDEE"));
+
+        conn.execute("UPDATE dav_calendars SET read_only = 1", [])
+            .unwrap();
+        assert!(import(&mut conn, file, &calendar.id, true).is_err());
+    }
+
+    #[test]
     fn gives_native_events_stable_uids_and_skips_them_on_reimport() {
         let mut conn = db();
         let mut event = CalendarEvent {
@@ -774,7 +852,7 @@ END:VCALENDAR\r
         store::save_event(&conn, &event).unwrap();
         let second = export(&conn, Some(&event.id), "").unwrap();
         assert_eq!(ics::uid_of(&first), ics::uid_of(&second));
-        assert_eq!(import(&mut conn, &first, false).unwrap().duplicates, 1);
+        assert_eq!(import(&mut conn, &first, "", false).unwrap().duplicates, 1);
         assert_eq!(store::all_events(&conn).unwrap()[0].title, event.title);
     }
 
@@ -782,9 +860,9 @@ END:VCALENDAR\r
     fn ignores_scheduling_cancellations_and_unrecognized_timezones() {
         let mut conn = db();
         let cancelled = CALENDAR.replace("METHOD:REQUEST", "METHOD:CANCEL");
-        assert_eq!(import(&mut conn, &cancelled, false).unwrap().skipped, 3);
+        assert_eq!(import(&mut conn, &cancelled, "", false).unwrap().skipped, 3);
         let unknown = CALENDAR.replace("Europe/Berlin", "Fictional/Timezone");
-        let summary = import(&mut conn, &unknown, false).unwrap();
+        let summary = import(&mut conn, &unknown, "", false).unwrap();
         assert_eq!((summary.imported, summary.skipped), (1, 2));
     }
 
@@ -797,7 +875,7 @@ END:VCALENDAR\r
             DTSTART:20260330T090000Z\r\nDTEND:20260330T100000Z\r\n\
             SUMMARY:Moved review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         let mut conn = db();
-        assert_eq!(import(&mut conn, file, false).unwrap().imported, 1);
+        assert_eq!(import(&mut conn, file, "", false).unwrap().imported, 1);
         let series = &store::all_events(&conn).unwrap()[0];
         assert_eq!(series.start_at, at("2026-04-06T09:00:00Z"));
         update_event(
@@ -836,7 +914,7 @@ END:VCALENDAR\r
             DTSTART:20261009T190000Z\r\nDTEND:20261009T200000Z\r\nSUMMARY:Review\r\n\
             END:VEVENT\r\nEND:VCALENDAR\r\n";
         let mut conn = db();
-        assert_eq!(import(&mut conn, file, false).unwrap().imported, 1);
+        assert_eq!(import(&mut conn, file, "", false).unwrap().imported, 1);
         let result = events_payload(
             &conn,
             at("2026-10-08T00:00:00Z"),
@@ -880,7 +958,10 @@ END:VCALENDAR\r
         let output = export(&conn, None, "").unwrap();
         assert!(output.contains("DTSTART;TZID=Meron/Timezone-"));
         let mut restored = db();
-        assert_eq!(import(&mut restored, &output, false).unwrap().imported, 2);
+        assert_eq!(
+            import(&mut restored, &output, "", false).unwrap().imported,
+            2
+        );
         let result = events_payload(
             &restored,
             at("2028-06-25T00:00:00Z"),
@@ -925,7 +1006,10 @@ END:VCALENDAR\r
         let output = export(&conn, None, "").unwrap();
         assert_eq!(output.matches("BEGIN:VTIMEZONE").count(), 2);
         let mut restored = db();
-        assert_eq!(import(&mut restored, &output, false).unwrap().imported, 2);
+        assert_eq!(
+            import(&mut restored, &output, "", false).unwrap().imported,
+            2
+        );
         let saved = store::all_events(&restored).unwrap();
         assert_eq!(saved[0].start_at, at("2026-03-23T08:00:00Z"));
         let second = &saved[1];

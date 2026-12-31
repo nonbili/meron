@@ -181,6 +181,7 @@ internal fun SettingsScreen(
      *  while the calendar is off. */
     inviteCalendars: List<SyncedCalendar>,
     appInviteCalendar: String,
+    localCalendarOn: Boolean,
     onSaveAccountInviteCalendar: (AccountSummary, String?) -> Unit,
     onSaveAccountRssRetention: (AccountSummary, Long) -> Unit = { _, _ -> },
     onSaveAccountProxy: (AccountSummary, ProxySpec) -> Unit,
@@ -558,6 +559,7 @@ internal fun SettingsScreen(
                         onSaveColor = { color -> onSaveAccountColor(account, color) },
                         inviteCalendars = inviteCalendars,
                         appInviteCalendar = appInviteCalendar,
+                        localCalendarOn = localCalendarOn,
                         onSaveInviteCalendar = { calendar -> onSaveAccountInviteCalendar(account, calendar) },
                         onSaveRssRetention = { limit -> onSaveAccountRssRetention(account, limit) },
                         onPickAvatar = { onPickAccountAvatar(account) },

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Numbers
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
@@ -297,6 +298,20 @@ internal fun CalendarsTasksPage(
                         onToggle = { setCalendarWeekNumbers(!calendarWeekNumbers) },
                     )
                 }
+                val writable = syncedCalendars.filter { it.writable }
+                val localOn = localCalendarOn(localCalendarEnabled, writable)
+                // Only with a synced calendar for new events to go in instead.
+                if (writable.isNotEmpty()) {
+                    item {
+                        SettingsToggleRow(
+                            icon = Icons.Filled.PhoneAndroid,
+                            title = tr("settings.calendar.local"),
+                            hint = tr("settings.calendar.localHint"),
+                            checked = localCalendarEnabled,
+                            onToggle = { saveLocalCalendarEnabled(!localCalendarEnabled) },
+                        )
+                    }
+                }
                 item {
                     SettingsToggleRow(
                         icon = Icons.Filled.EventAvailable,
@@ -324,15 +339,16 @@ internal fun CalendarsTasksPage(
                         onChange = { saveAlertDefault(true, it) },
                     )
                 }
-                val writable = syncedCalendars.filter { it.writable }
                 if (writable.isNotEmpty()) {
                     item {
                         InviteCalendarRow(
                             calendars = writable,
                             // One since removed or made read-only reads as this
-                            // device, as the core then files there.
-                            selected = inviteCalendar.takeIf { id -> writable.any { it.id == id } }.orEmpty(),
+                            // device, as the core then files there; with this
+                            // device's calendar off, as the first that can.
+                            selected = defaultEventCalendar(inviteCalendar, writable, localOn),
                             onChange = { saveInviteCalendar(it.orEmpty()) },
+                            localOn = localOn,
                         )
                     }
                 }

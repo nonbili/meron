@@ -450,8 +450,9 @@ func movesReminders(event string) bool {
 }
 
 // reminderPrefs are the settings that move reminders: how long before an
-// event its alert comes.
+// event its alert comes, and whether this device's events alert at all.
 var reminderPrefs = map[string]bool{
-	"reminder_lead_minutes": true,
-	"reminder_all_day_days": true,
+	"reminder_lead_minutes":  true,
+	"reminder_all_day_days":  true,
+	"local_calendar_enabled": true,
 }

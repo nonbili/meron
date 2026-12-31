@@ -15,6 +15,7 @@ import {
   createEvent,
   defaultEventCalendar,
   hasOwnOccurrences,
+  localCalendarOn,
   updateEvent,
   type CalendarItem,
   type CalendarRepeat,
@@ -88,6 +89,7 @@ function initialForm(editor: EventEdit): Form {
       calendar$.lastCalendar.peek(),
       calendar$.calendars.peek(),
       calendar$.hiddenCalendars.peek(),
+      localCalendarOn(settings$.localCalendarEnabled.peek(), calendar$.calendars.peek()),
     )
     const hour = editor.hour ?? 9
     const start = new Date(editor.day)
@@ -334,6 +336,8 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   // A subscription or a calendar shared read-only: shown, not changed.
   const readOnly = !!synced && !synced.writable
   const writableCalendars = calendars.filter((calendar) => calendar.writable)
+  // Switched off, this device's calendar is offered only to an event already in it.
+  const localOn = localCalendarOn(useValue(settings$.localCalendarEnabled), calendars) || (!!item && !item.calendar)
   const pickedCalendar = calendars.find((calendar) => calendar.id === form.calendar)
   // One date of an invitation's series stays on this device, and so does an
   // invitation added before any answer: answering files it.
@@ -362,7 +366,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
           <>
             {/* A server's own rule cannot be kept on this device; an
               invitation's goes with it, in the organizer's calendar data. */}
-            {(invite || !item?.calendar || form.repeat !== SERVER_REPEAT) && (
+            {localOn && (invite || !item?.calendar || form.repeat !== SERVER_REPEAT) && (
               <option value="">{t('calendar.onThisDevice')}</option>
             )}
             {writableCalendars.map((calendar) => (

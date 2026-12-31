@@ -10,7 +10,7 @@ import { compose$ } from './composeState'
 import { mail$ } from './mailState'
 import { persistedField } from '../lib/sessionPref'
 import { isNarrowWindow } from '../lib/useNarrowWindow'
-import { settings$ } from './settings'
+import { settingSaved, settings$ } from './settings'
 import { closeTasksPanel, openTasksPanel } from './tasks'
 import { chooseAction, showToast, showUndoToast, ui$ } from './ui'
 
@@ -175,13 +175,39 @@ export function visibleItems(items: CalendarItem[], hidden: string[]): CalendarI
 /** The calendar a new event starts in: the one the last went in while it
  * can still take one and is shown, else this device's while shown, else the
  * first shown calendar that takes events. A calendar left out of the views
- * is not where a new event is expected to land. */
-export function defaultEventCalendar(last: string, calendars: SyncedCalendar[], hidden: string[]): string {
-  const shown = (id: string) => !hidden.includes(id || LOCAL_CALENDAR)
+ * is not where a new event is expected to land. With this device's calendar
+ * off (`localOn`), it is always one that takes events. */
+export function defaultEventCalendar(
+  last: string,
+  calendars: SyncedCalendar[],
+  hidden: string[],
+  localOn = true,
+): string {
+  const shown = (id: string) => (localOn || id !== '') && !hidden.includes(id || LOCAL_CALENDAR)
   const writable = calendars.filter((calendar) => calendar.writable)
   if (last && shown(last) && writable.some((calendar) => calendar.id === last)) return last
   if (shown('')) return ''
-  return writable.find((calendar) => shown(calendar.id))?.id ?? ''
+  return writable.find((calendar) => shown(calendar.id))?.id ?? (localOn ? '' : (writable[0]?.id ?? ''))
+}
+
+/** Whether this device's own calendar is offered: unless switched off, and
+ * always while no synced calendar takes events, as the core has it
+ * (`local_calendar_off` in meron-core/src/calendar/events.rs). */
+export function localCalendarOn(enabled: boolean, calendars: SyncedCalendar[]): boolean {
+  return enabled || !calendars.some((calendar) => calendar.writable)
+}
+
+/** Switch this device's calendar on or off. The core leaves its events out,
+ * so the views are read again once it has the setting. */
+export async function setLocalCalendarEnabled(enabled: boolean) {
+  settings$.localCalendarEnabled.set(enabled)
+  // Off, it has no row in the filter: left unticked there, the invitations
+  // only this device keeps would be hidden with no way to show them.
+  if (!enabled) {
+    calendar$.hiddenCalendars.set(calendar$.hiddenCalendars.peek().filter((key) => key !== LOCAL_CALENDAR))
+  }
+  await settingSaved('localCalendarEnabled').catch(() => {})
+  if (calendarShowing()) void loadCalendar()
 }
 
 export function toggleCalendarShown(key: string) {

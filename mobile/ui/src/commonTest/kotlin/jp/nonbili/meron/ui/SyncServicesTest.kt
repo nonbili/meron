@@ -24,6 +24,21 @@ class SyncServicesTest {
     }
 
     @Test
+    fun newEventsGoInASyncedCalendarWhileThisDevicesIsOff() {
+        fun calendar(
+            id: String,
+            writable: Boolean = true,
+        ) = SyncedCalendar(id = id, name = id, color = "", writable = writable, accountId = "a", accountName = "a")
+        val calendars = listOf(calendar("feed", writable = false), calendar("work"), calendar("home"))
+        assertFalse(localCalendarOn(false, calendars))
+        assertTrue(localCalendarOn(false, calendars.take(1)))
+        assertEquals("", defaultEventCalendar("", calendars, localOn = true))
+        assertEquals("work", defaultEventCalendar("", calendars, localOn = false))
+        assertEquals("work", defaultEventCalendar("feed", calendars, localOn = false))
+        assertEquals("home", defaultEventCalendar("home", calendars, localOn = false))
+    }
+
+    @Test
     fun taskListsGroupByAccountAfterTheLocalOnes() {
         val groups =
             taskListGroups(

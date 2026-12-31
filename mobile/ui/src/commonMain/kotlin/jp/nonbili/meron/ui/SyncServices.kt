@@ -246,6 +246,24 @@ internal fun parseListedCards(result: JsonObject): List<ListedCard> = result.obj
  *  device: local ones and accepted invitations. */
 internal const val LOCAL_CALENDAR = "local"
 
+/** Whether this device's own calendar is offered: unless switched off, and
+ *  always while no synced calendar takes events, as the core has it. */
+internal fun localCalendarOn(
+    enabled: Boolean,
+    calendars: List<SyncedCalendar>,
+): Boolean = enabled || calendars.none { it.writable }
+
+/** The calendar a new event starts in: the one the last went in while it can
+ *  still take one, else this device's, or with that off the first that can. */
+internal fun defaultEventCalendar(
+    last: String,
+    calendars: List<SyncedCalendar>,
+    localOn: Boolean,
+): String {
+    val writable = calendars.filter { it.writable }
+    return writable.firstOrNull { it.id == last }?.id ?: if (localOn) "" else writable.firstOrNull()?.id.orEmpty()
+}
+
 /** The choices the sync interval offers, in minutes; 0 is manual. */
 internal val CALDAV_SYNC_INTERVALS = listOf(5, 15, 30, 60, 0)
 

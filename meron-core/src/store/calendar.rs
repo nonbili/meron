@@ -330,9 +330,11 @@ pub(crate) struct HiddenFiledInvite {
 /// Whole invitations by UID. A visible filed invitation supersedes a synced
 /// copy at the same or an older revision. A hidden one can still provide its
 /// RSVP when a copy at the same or an older revision is visible in another calendar.
+/// The events `shown` names are visible though their calendar is hidden.
 pub(crate) fn filed_invite_uids(
     conn: &Connection,
     hidden_calendars: &[&str],
+    shown: &std::collections::HashSet<String>,
 ) -> Result<std::collections::HashMap<String, FiledInviteCopies>> {
     let mut stmt = conn.prepare(
         "SELECT invite_uid, ics, calendar, response, account, id FROM events
@@ -355,7 +357,10 @@ pub(crate) fn filed_invite_uids(
         let copies = filed.entry(uid).or_default();
         // A recorded decline suppresses older copies even when the calendar
         // holding that record is hidden.
-        if !hidden_calendars.contains(&calendar.as_str()) || response == "declined" {
+        if !hidden_calendars.contains(&calendar.as_str())
+            || shown.contains(&id)
+            || response == "declined"
+        {
             copies.suppress_through = Some(
                 copies
                     .suppress_through

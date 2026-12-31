@@ -146,6 +146,7 @@ fn is_auto_added(event: &CalendarEvent) -> bool {
 ///   it names) out.
 ///
 /// Events added this way are kept up to date even once the setting is off.
+/// With this device's calendar off they still show, until answered.
 /// An event the user answered (declining included), one already filed, and
 /// one a calendar server put in a synced calendar are left to the usual paths.
 /// So are the user's own meetings (they organize it: there is nothing to
@@ -723,10 +724,13 @@ fn file_invite(
 /// The synced calendar `account`'s accepted invitations are filed in, while
 /// it can take them; `None` for this device. The account's own choice, when
 /// it made one and that calendar can still take them; else the app-wide one.
+/// With this device's calendar off, the first that can take them stands in
+/// for it.
 fn invite_calendar(conn: &Connection, account: &str) -> Result<Option<caldav::store::DavCalendar>> {
     let usable = |id: &str| super::writable_calendar(conn, id).ok();
+    let local_off = super::local_calendar_off(conn)?;
     match store::invite_calendar_pref(conn, account)?.as_deref() {
-        Some("") => return Ok(None),
+        Some("") if !local_off => return Ok(None),
         Some(id) => {
             if let Some(calendar) = usable(id) {
                 return Ok(Some(calendar));
@@ -736,10 +740,14 @@ fn invite_calendar(conn: &Connection, account: &str) -> Result<Option<caldav::st
     }
     let key = super::INVITE_CALENDAR_SETTING_KEY.to_string();
     let stored = store::settings_get(conn, std::slice::from_ref(&key))?;
-    Ok(stored[&key]
+    let chosen = stored[&key]
         .as_str()
         .filter(|id| !id.is_empty())
-        .and_then(usable))
+        .and_then(usable);
+    if chosen.is_none() && local_off {
+        return super::first_writable_calendar(conn);
+    }
+    Ok(chosen)
 }
 
 /// On a device that did not answer the invitation: the event another of the

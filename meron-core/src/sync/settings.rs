@@ -95,6 +95,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "kanban_lock_scroll",
     "kanban_minimized_columns",
     "kanban_pane_width",
+    // Another device may have no synced calendar to use instead.
+    "local_calendar_enabled",
     "mobile.app.background_sync_enabled_v1",
     "mobile.app.hidden_calendars_v1",
     "mobile.app.hidden_navigation_accounts_v1",

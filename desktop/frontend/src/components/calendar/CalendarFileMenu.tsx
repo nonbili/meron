@@ -4,7 +4,8 @@ import { useRef, useState } from 'react'
 import { invoke } from '../../lib/bridge'
 import { errorMessage } from '../../lib/errors'
 import { useTranslation } from '../../lib/i18n'
-import { calendar$, loadCalendar } from '../../states/calendar'
+import { calendar$, calendarLabel, defaultEventCalendar, loadCalendar, localCalendarOn } from '../../states/calendar'
+import { settings$ } from '../../states/settings'
 import { showToast } from '../../states/ui'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
@@ -15,7 +16,7 @@ import { MenuSurface } from '../menu/MenuSurface'
 import { useDismissOnOutside } from '../menu/useDismissOnOutside'
 
 type ImportSummary = { imported: number; duplicates: number; skipped: number }
-type ImportPreview = ImportSummary & { path: string; filename: string; digest: string }
+type ImportPreview = ImportSummary & { path: string; filename: string; digest: string; calendar: string }
 type Cancelled = { cancelled: true }
 
 type FileAction = 'export' | ImportPreview
@@ -49,8 +50,15 @@ export function CalendarFileMenu() {
     closeMenu()
     setPicking(true)
     try {
-      const result = await invoke<ImportPreview | Cancelled>('calendar.previewImport')
-      if (!('cancelled' in result)) setAction(result)
+      const calendars = calendar$.calendars.peek()
+      const calendar = defaultEventCalendar(
+        '',
+        calendars,
+        calendar$.hiddenCalendars.peek(),
+        localCalendarOn(settings$.localCalendarEnabled.peek(), calendars),
+      )
+      const result = await invoke<Omit<ImportPreview, 'calendar'> | Cancelled>('calendar.previewImport', { calendar })
+      if (!('cancelled' in result)) setAction({ ...result, calendar })
     } catch (err) {
       showToast(
         errorMessage(err, t('calendar.file.failed', { defaultValue: 'Could not transfer calendar events.' })),
@@ -97,7 +105,8 @@ export function CalendarFileMenu() {
 function CalendarFileDialog({ action, onClose }: { action: FileAction; onClose: () => void }) {
   const { t } = useTranslation()
   const calendars = useValue(calendar$.calendars)
-  const [calendar, setCalendar] = useState('')
+  const localOn = localCalendarOn(useValue(settings$.localCalendarEnabled), calendars)
+  const [calendar, setCalendar] = useState(localOn ? '' : (calendars[0]?.id ?? ''))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -115,7 +124,11 @@ function CalendarFileDialog({ action, onClose }: { action: FileAction; onClose: 
 
   const importFile = (file: ImportPreview) =>
     run(async () => {
-      const summary = await invoke<ImportSummary>('calendar.importIcs', { path: file.path, digest: file.digest })
+      const summary = await invoke<ImportSummary>('calendar.importIcs', {
+        path: file.path,
+        digest: file.digest,
+        calendar: file.calendar,
+      })
       void loadCalendar()
       showToast(
         t('calendar.file.imported', {
@@ -137,7 +150,18 @@ function CalendarFileDialog({ action, onClose }: { action: FileAction; onClose: 
       }
     })
 
-  const preview = action === 'export' ? null : action
+  const [preview, setPreview] = useState(action === 'export' ? null : action)
+  // What is a duplicate depends on the calendar: count again for another.
+  const importInto = (file: ImportPreview, calendar: string) =>
+    run(async () => {
+      const { path, digest } = file
+      const counts = await invoke<ImportSummary>('calendar.previewImport', { path, digest, calendar })
+      setPreview({ ...file, ...counts, calendar })
+    })
+  const targets = [
+    ...(localOn ? [{ id: '', label: t('calendar.onThisDevice') }] : []),
+    ...calendars.filter(({ writable }) => writable).map((entry) => ({ id: entry.id, label: calendarLabel(entry) })),
+  ]
   const title = preview
     ? t('calendar.file.importTitle', { defaultValue: 'Import calendar file' })
     : t('calendar.file.exportTitle', { defaultValue: 'Export calendar' })
@@ -155,9 +179,23 @@ function CalendarFileDialog({ action, onClose }: { action: FileAction; onClose: 
               imported: preview.imported,
               duplicates: preview.duplicates,
               skipped: preview.skipped,
-              calendar: localName,
+              calendar: targets.find(({ id }) => id === preview.calendar)?.label ?? localName,
             })}
           </p>
+          {targets.length > 1 && (
+            <SelectInput
+              aria-label={t('calendar.fields.calendar')}
+              value={preview.calendar}
+              disabled={busy}
+              onChange={(event) => void importInto(preview, event.target.value)}
+            >
+              {targets.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </SelectInput>
+          )}
         </div>
       ) : (
         <SelectInput
@@ -166,7 +204,7 @@ function CalendarFileDialog({ action, onClose }: { action: FileAction; onClose: 
           disabled={busy}
           onChange={(event) => setCalendar(event.target.value)}
         >
-          <option value="">{localName}</option>
+          {localOn && <option value="">{localName}</option>}
           {calendars.map(({ id, name, account_name }) => (
             <option key={id} value={id}>
               {name} ({account_name})

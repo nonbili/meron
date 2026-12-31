@@ -91,7 +91,9 @@ func calendarFileFilters() []wailsRuntime.FileFilter {
 func (a *App) importCalendarFile(ctx context.Context, command string, payload map[string]any) (any, error) {
 	preview := command == "calendar.previewImport"
 	path, _ := payload["path"].(string)
-	if preview {
+	// A preview for another calendar reads the file already chosen again.
+	if preview && path == "" {
+		payload = map[string]any{"calendar": payload["calendar"]}
 		var err error
 		path, err = openFileDialog(ctx, wailsRuntime.OpenDialogOptions{
 			Title: "Import calendar file", Filters: calendarFileFilters(),
@@ -128,10 +130,11 @@ func (a *App) importCalendarFile(ctx context.Context, command string, payload ma
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
 	expected, _ := payload["digest"].(string)
-	if !preview && expected != digest {
+	if (!preview || expected != "" || payload["path"] != nil) && expected != digest {
 		return nil, errors.New("calendar file changed since preview. Choose it again")
 	}
-	res, err := a.calendarInvoke(command, map[string]any{"ics": string(data)})
+	into, _ := payload["calendar"].(string)
+	res, err := a.calendarInvoke(command, map[string]any{"ics": string(data), "calendar": into})
 	if err != nil {
 		return nil, err
 	}

@@ -108,10 +108,11 @@ pub(crate) fn dispatch_mobile_calendar(
                 Ok(value) => value,
                 Err(err) => return Some(Err(err)),
             };
+            let into = opt_str(params, "calendar");
             let preview = method == "calendar.previewImport";
             let result = with_mobile_db(data_dir, |mut conn| {
                 err_str(
-                    crate::calendar::transfer::import(&mut conn, &ics, preview)
+                    crate::calendar::transfer::import(&mut conn, &ics, &into, preview)
                         .map_err(anyhow::Error::from)
                         .and_then(|summary| Ok(serde_json::to_value(summary)?)),
                 )
@@ -125,6 +126,9 @@ pub(crate) fn dispatch_mobile_calendar(
                 .unwrap_or(0);
             if preview || imported == 0 {
                 return Some(result);
+            }
+            if !into.is_empty() {
+                push_soon(data_dir, vec![into], false);
             }
             result
         }

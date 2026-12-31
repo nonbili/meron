@@ -1,3 +1,4 @@
+import { calendar$ } from '../../states/calendar'
 import { settings$, appIconSupported$ } from '../../states/settings'
 import { isTranslationAvailable, translation$ } from '../../states/translation'
 import { update$ } from '../../states/update'
@@ -146,6 +147,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // Calendars & tasks
   { page: 'calendars', titleKey: 'settings.calendar.enable', keywords: 'events' },
   { page: 'calendars', titleKey: 'settings.tasks.enable', keywords: 'todo' },
+  {
+    page: 'calendars',
+    titleKey: 'settings.calendar.local',
+    keywords: 'local on-device hide disable',
+    available: () => calendarOn() && calendar$.calendars.peek().some((calendar) => calendar.writable),
+  },
   {
     page: 'calendars',
     titleKey: 'settings.calendar.autoAddInvites',

@@ -332,6 +332,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
                                     REMINDER_ALL_DAY_SETTING_KEY,
                                     INVITE_CALENDAR_SETTING_KEY,
                                     AUTO_ADD_INVITES_SETTING_KEY,
+                                    LOCAL_CALENDAR_SETTING_KEY,
                                 ),
                             ),
                         ),
@@ -349,6 +350,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
             reminderAllDayDays = lead(REMINDER_ALL_DAY_SETTING_KEY, true) ?: DEFAULT_ALL_DAY_ALERT_DAYS
             inviteCalendar = stored[INVITE_CALENDAR_SETTING_KEY] as? String ?: ""
             autoAddInvites = stored[AUTO_ADD_INVITES_SETTING_KEY] == true
+            localCalendarEnabled = stored[LOCAL_CALENDAR_SETTING_KEY] != false
         }
     }
 }
@@ -539,6 +541,41 @@ internal fun MeronMobileState.saveAutoAddInvites(enabled: Boolean) {
             }.onFailure {
                 if (autoAddInvites == enabled) autoAddInvites = previous
                 status = trsError("mobile.status.autoAddInvitesUpdateFailed", it)
+            }
+        }
+    }
+}
+
+/** Switch this device's own calendar on or off. The core leaves its events
+ *  out itself, and says the calendar changed. */
+internal fun MeronMobileState.saveLocalCalendarEnabled(enabled: Boolean) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = localCalendarEnabled
+    // Retire any read still in flight so it cannot take the edit back.
+    ++reminderLeadLoadGeneration
+    localCalendarEnabled = enabled
+    // Off, it has no row in the filter: left unticked there, the invitations
+    // only this device keeps would be hidden with no way to show them.
+    if (!enabled && LOCAL_CALENDAR in hiddenCalendars) {
+        hiddenCalendars = hiddenCalendars - LOCAL_CALENDAR
+        saveAppStringSet(prefs, HIDDEN_CALENDARS_PREF, hiddenCalendars)
+    }
+    scope.launch {
+        localCalendarWrites.withLock {
+            runCatching {
+                withContext(ioDispatcher) {
+                    requireCoreOk(
+                        MobileMailCommandClient(core).setPref(
+                            AppPrefsSetParams(LOCAL_CALENDAR_SETTING_KEY, encodeAppPrefValue(enabled)),
+                        ),
+                    )
+                }
+            }.onFailure {
+                if (localCalendarEnabled == enabled) localCalendarEnabled = previous
+                status = trsError("mobile.status.localCalendarUpdateFailed", it)
             }
         }
     }

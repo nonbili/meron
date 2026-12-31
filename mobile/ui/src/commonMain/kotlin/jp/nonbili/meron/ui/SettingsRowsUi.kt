@@ -92,6 +92,8 @@ internal fun InviteCalendarRow(
     onChange: (String?) -> Unit,
     hint: String = tr("settings.calendar.inviteCalendarHint"),
     defaultCalendar: String? = null,
+    /** Whether this device is a choice ([localCalendarOn]). */
+    localOn: Boolean = true,
 ) {
     var menu by remember { mutableStateOf(false) }
     val device = tr("calendar.onThisDevice")
@@ -99,10 +101,10 @@ internal fun InviteCalendarRow(
     val options =
         buildList<Pair<String?, String>> {
             if (defaultCalendar != null) {
-                val name = named.firstOrNull { it.first == defaultCalendar }?.second ?: device
+                val name = named.firstOrNull { it.first == defaultCalendar }?.second ?: if (localOn) device else named.first().second
                 add(null to tr("calendar.alert.default", mapOf("value" to name)))
             }
-            add("" to device)
+            if (localOn) add("" to device)
             addAll(named)
         }
     Box {

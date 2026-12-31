@@ -246,6 +246,10 @@ export type Settings = {
    * device. Read by the core, which falls back to this device when the
    * calendar is gone or read-only. */
   inviteCalendar: string
+  /** Whether this device's own calendar is used. Off keeps its events, unseen
+   * and without alerts, while a synced calendar can take new ones. Read by
+   * the core; see [localCalendarOn] in states/calendar.ts. */
+  localCalendarEnabled: boolean
   /** Whether every invitation that arrives goes in the calendar right away,
    * unanswered, on this device. Off by default. Read by the core. */
   autoAddInvites: boolean
@@ -345,6 +349,7 @@ const DB_KEY = {
   reminderLeadMinutes: 'reminder_lead_minutes',
   reminderAllDayDays: 'reminder_all_day_days',
   inviteCalendar: 'invite_calendar',
+  localCalendarEnabled: 'local_calendar_enabled',
   autoAddInvites: 'auto_add_invites',
   closeToTray: 'close_to_tray',
   showTaskbarUnreadBadge: 'show_taskbar_unread_badge',
@@ -607,6 +612,7 @@ export const settings$ = observable<Settings>({
   reminderLeadMinutes: DEFAULT_ALERT_MINUTES,
   reminderAllDayDays: DEFAULT_ALL_DAY_ALERT_DAYS,
   inviteCalendar: '',
+  localCalendarEnabled: true,
   autoAddInvites: false,
   closeToTray: true,
   showTaskbarUnreadBadge: true,
@@ -1309,6 +1315,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.inviteCalendar] === 'string') {
       settings$.inviteCalendar.set(prefs[DB_KEY.inviteCalendar] as string)
+    }
+
+    if (typeof prefs[DB_KEY.localCalendarEnabled] === 'boolean') {
+      settings$.localCalendarEnabled.set(prefs[DB_KEY.localCalendarEnabled] as boolean)
     }
 
     if (typeof prefs[DB_KEY.autoAddInvites] === 'boolean') {

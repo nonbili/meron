@@ -154,6 +154,11 @@ internal const val DETECT_ONE_TIME_CODES_SETTING_KEY = "detect_one_time_codes"
  *  calendar is gone or read-only. */
 internal const val INVITE_CALENDAR_SETTING_KEY = "invite_calendar"
 
+/** Core row: whether this device's own calendar is used (the default). Read by
+ *  the core, which leaves its events out while it is off and a synced
+ *  calendar can take new ones; see [localCalendarOn]. */
+internal const val LOCAL_CALENDAR_SETTING_KEY = "local_calendar_enabled"
+
 /** Core row: every invitation goes in the calendar unanswered as it arrives. */
 internal const val AUTO_ADD_INVITES_SETTING_KEY = "auto_add_invites"
 

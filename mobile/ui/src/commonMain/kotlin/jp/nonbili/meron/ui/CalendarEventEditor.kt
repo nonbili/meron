@@ -129,6 +129,8 @@ internal fun CalendarEventEditor(
     calendars: List<SyncedCalendar> = emptyList(),
     /** The calendar the last new event went in, offered first for the next. */
     lastCalendar: String = "",
+    /** Whether this device's own calendar is offered ([localCalendarOn]). */
+    localOn: Boolean = true,
     onExport: (eventId: String) -> Unit = {},
 ) {
     val item = (target as? CalendarEditorTarget.Edit)?.item
@@ -139,7 +141,7 @@ internal fun CalendarEventEditor(
     val writableCalendars = calendars.filter { it.writable }
     var calendar by remember {
         mutableStateOf(
-            item?.calendar ?: lastCalendar.takeIf { last -> calendars.any { it.id == last && it.writable } }.orEmpty(),
+            item?.calendar ?: defaultEventCalendar(lastCalendar, calendars, localOn),
         )
     }
     var customizing by remember { mutableStateOf(false) }
@@ -246,7 +248,11 @@ internal fun CalendarEventEditor(
             } else {
                 // A server's own rule cannot be kept on this device; an
                 // invitation's goes with it, in the organizer's calendar data.
-                (if (invite || item?.calendar.isNullOrBlank() || repeat != SERVER_REPEAT) listOf("" to tr("calendar.onThisDevice")) else emptyList()) +
+                // Switched off, this device's calendar is offered only to an
+                // event already in it.
+                val here = item != null && item.calendar.isBlank()
+                val offered = (localOn || here) && (invite || item?.calendar.isNullOrBlank() || repeat != SERVER_REPEAT)
+                (if (offered) listOf("" to tr("calendar.onThisDevice")) else emptyList()) +
                     writableCalendars.map { it.id to calendarLabel(it) }
             }
         PickerRow(

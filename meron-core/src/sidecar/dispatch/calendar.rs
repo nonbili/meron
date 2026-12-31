@@ -17,15 +17,19 @@ pub(crate) async fn dispatch(
     out: &Writer,
 ) -> anyhow::Result<Value> {
     let p = &req.params;
-    let result = match req.method.as_str() {
+    let (result, into) = match req.method.as_str() {
         "calendar.previewImport" | "calendar.importIcs" => {
             let preview = req.method == "calendar.previewImport";
             let ics = req_str(p, "ics")?;
-            let summary = transfer::import(&mut engine.db.lock().unwrap(), &ics, preview)?;
+            let into = p
+                .get("calendar")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let summary = transfer::import(&mut engine.db.lock().unwrap(), &ics, into, preview)?;
             if preview || summary.imported == 0 {
                 return Ok(json!(summary));
             }
-            json!(summary)
+            (json!(summary), into)
         }
 
         "calendar.exportIcs" => {
@@ -50,12 +54,9 @@ pub(crate) async fn dispatch(
     // Only an import that brought events in reaches here; any surface
     // showing the calendar re-reads.
     emit(out, "calendar.changed", json!({ "method": req.method })).await;
-    // An imported event filed in a synced calendar goes to its server.
-    let calendars: Vec<&str> = [&result["event"]["calendar"], &result["restore"]["calendar"]]
-        .iter()
-        .filter_map(|calendar| calendar.as_str())
-        .filter(|calendar| !calendar.is_empty())
-        .collect();
-    super::caldav::spawn_sync_for_calendars(engine, out, &calendars);
+    // Events imported into a synced calendar go to its server.
+    if !into.is_empty() {
+        super::caldav::spawn_sync_for_calendars(engine, out, &[into]);
+    }
     Ok(result)
 }

@@ -282,6 +282,7 @@ internal fun SettingsRouteContent(
             onSaveAccountColor = ::saveAccountColor,
             inviteCalendars = if (calendarEnabled) syncedCalendars.filter { it.writable } else emptyList(),
             appInviteCalendar = inviteCalendar,
+            localCalendarOn = localCalendarOn(localCalendarEnabled, syncedCalendars),
             onSaveAccountInviteCalendar = ::saveAccountInviteCalendar,
             onSaveAccountRssRetention = ::saveAccountRssRetention,
             onSaveAccountProxy = ::saveAccountProxy,

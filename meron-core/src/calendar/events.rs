@@ -36,6 +36,49 @@ const DAY: i64 = 86_400;
 /// invitations are filed in; unset or empty for this device.
 pub const INVITE_CALENDAR_SETTING_KEY: &str = "invite_calendar";
 
+/// The setting that turns this device's own calendar off (`false`); on when
+/// unset. See [`local_calendar_off`].
+pub const LOCAL_CALENDAR_SETTING_KEY: &str = "local_calendar_enabled";
+
+/// Whether this device's calendar is switched off: its events are kept, but
+/// neither shown nor alerted, and nothing new is filed there that a synced
+/// calendar can take. Only while there is such a calendar, so events always
+/// have somewhere to go.
+pub fn local_calendar_off(conn: &Connection) -> Result<bool> {
+    let key = LOCAL_CALENDAR_SETTING_KEY.to_string();
+    let stored = store::settings_get(conn, std::slice::from_ref(&key))?;
+    Ok(stored[&key] == false && first_writable_calendar(conn)?.is_some())
+}
+
+/// The first synced calendar events can be written to, in the order the
+/// pickers list them.
+fn first_writable_calendar(conn: &Connection) -> Result<Option<caldav::store::DavCalendar>> {
+    Ok(caldav::store::all_calendars(conn)?
+        .into_iter()
+        .find(|c| c.enabled && !c.read_only && c.supports("VEVENT")))
+}
+
+/// Whether `event` is an invitation that is only ever filed on this device:
+/// one added before any answer, one date of a series, or one that came
+/// encrypted. It still shows with this device's calendar off, or the meeting
+/// would go unseen.
+fn only_kept_here(conn: &Connection, event: &CalendarEvent) -> Result<bool> {
+    Ok(event.calendar.is_empty()
+        && !event.invite_uid.is_empty()
+        && matches!(
+            event.response.as_str(),
+            "accepted" | "tentative" | invitations::AUTO_ADDED_RESPONSE
+        )
+        && (event.response == invitations::AUTO_ADDED_RESPONSE
+            || event.recurrence_id != 0
+            || store::invite_encrypted(
+                conn,
+                &event.account,
+                &event.invite_uid,
+                &event.message_id,
+            )?))
+}
+
 /// What the editor sends to keep an event's own repeat rule, one the
 /// editor cannot say (see [`super::rrule`]).
 pub const CUSTOM_REPEAT: &str = "custom";
@@ -308,7 +351,7 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Value> {
 }
 
 /// A synced calendar events can be written to, or why not.
-fn writable_calendar(conn: &Connection, id: &str) -> Result<caldav::store::DavCalendar> {
+pub(super) fn writable_calendar(conn: &Connection, id: &str) -> Result<caldav::store::DavCalendar> {
     let calendar = caldav::store::calendar(conn, id)?
         .filter(|c| c.enabled)
         .ok_or_else(|| anyhow!("no such calendar: {id}"))?;
@@ -1125,7 +1168,8 @@ pub fn events_payload(conn: &Connection, from: i64, to: i64, include_tasks: bool
 }
 
 /// Calendar feed with the view's calendar selection applied before hiding
-/// duplicate invitations. An empty calendar ID names this device's calendar.
+/// duplicate invitations. An empty calendar ID names this device's calendar,
+/// which is left out too while it is switched off ([`local_calendar_off`]).
 pub fn events_view_payload(
     conn: &Connection,
     from: i64,
@@ -1136,6 +1180,11 @@ pub fn events_view_payload(
 ) -> Result<Value> {
     if to <= from {
         return Ok(json!(CalendarItems::default()));
+    }
+    let local_off = !hidden_calendars.contains(&"") && local_calendar_off(conn)?;
+    let mut hidden_calendars = hidden_calendars.to_vec();
+    if local_off {
+        hidden_calendars.push("");
     }
     let mut items: Vec<(i64, CalendarItem)> = Vec::new();
     let mut keys = std::collections::HashSet::new();
@@ -1148,9 +1197,18 @@ pub fn events_view_payload(
     // copy of too (Google puts invitations in the primary calendar itself) is
     // shown once, as the invitation, and alerts once. The other copy is left
     // alone on its server.
-    let filed = store::filed_invite_uids(conn, hidden_calendars)?;
-    for event in store::events_between(conn, from, to)? {
-        if hidden_calendars.contains(&event.calendar.as_str()) {
+    let events = store::events_between(conn, from, to)?;
+    let mut kept = std::collections::HashSet::new();
+    if local_off {
+        for event in &events {
+            if only_kept_here(conn, event)? {
+                kept.insert(event.id.clone());
+            }
+        }
+    }
+    let filed = store::filed_invite_uids(conn, &hidden_calendars, &kept)?;
+    for event in events {
+        if hidden_calendars.contains(&event.calendar.as_str()) && !kept.contains(&event.id) {
             continue;
         }
         let mine = if event.invite_uid.is_empty() {

@@ -241,4 +241,9 @@ describe('defaultEventCalendar', () => {
     expect(defaultEventCalendar('', calendars, [LOCAL_CALENDAR, 'work'])).toBe('home')
     expect(defaultEventCalendar('', calendars, [LOCAL_CALENDAR, 'work', 'home'])).toBe('')
   })
+
+  it('is never this device while its calendar is off', () => {
+    expect(defaultEventCalendar('', calendars, [], false)).toBe('work')
+    expect(defaultEventCalendar('', calendars, ['work', 'home'], false)).toBe('work')
+  })
 })

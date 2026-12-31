@@ -1357,6 +1357,17 @@ pub fn requeue_restored_event(
     )
 }
 
+/// Whether `calendar` has an object, not deleted here, where a new one with
+/// `uid` would go.
+pub(crate) fn has_object(
+    conn: &rusqlite::Connection,
+    calendar: &store::DavCalendar,
+    uid: &str,
+) -> Result<bool> {
+    let url = object_url(&calendar.url, uid)?;
+    Ok(store::object(conn, &calendar.id, &url)?.is_some_and(|left| left.state != store::DELETED))
+}
+
 /// `url` as a collection, ending in a slash, so a relative join lands
 /// inside it rather than beside it.
 fn as_collection(mut url: Url) -> Url {

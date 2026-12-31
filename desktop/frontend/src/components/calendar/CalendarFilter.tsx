@@ -2,7 +2,14 @@ import { useValue } from '@legendapp/state/react'
 import { Layers } from 'lucide-react'
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from '../../lib/i18n'
-import { calendar$, LOCAL_CALENDAR, toggleCalendarShown, type SyncedCalendar } from '../../states/calendar'
+import {
+  calendar$,
+  LOCAL_CALENDAR,
+  localCalendarOn,
+  toggleCalendarShown,
+  type SyncedCalendar,
+} from '../../states/calendar'
+import { settings$ } from '../../states/settings'
 import { IconButton } from '../button/IconButton'
 import { Checkbox } from '../field/Checkbox'
 import { CalendarColorEditor } from './CalendarColorEditor'
@@ -19,6 +26,7 @@ export function CalendarFilter({ className, alignToHeader = false }: { className
   const { t } = useTranslation()
   const calendars = useValue(calendar$.calendars)
   const hidden = useValue(calendar$.hiddenCalendars)
+  const localOn = localCalendarOn(useValue(settings$.localCalendarEnabled), calendars)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useDismissOnOutside(
@@ -36,7 +44,7 @@ export function CalendarFilter({ className, alignToHeader = false }: { className
         size="sm"
         label={label}
         // Something is hidden: say so, or a missing event looks lost.
-        active={open || hidden.length > 0}
+        active={open || hidden.some((key) => localOn || key !== LOCAL_CALENDAR)}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
@@ -63,6 +71,7 @@ export function CalendarList() {
   const { t } = useTranslation()
   const calendars = useValue(calendar$.calendars)
   const hidden = useValue(calendar$.hiddenCalendars)
+  const localOn = localCalendarOn(useValue(settings$.localCalendarEnabled), calendars)
   const subscriptions = calendars.filter((calendar) => calendar.account_subscription)
   const accounts = new Map<string, { name: string; avatar?: string; google: boolean; calendars: SyncedCalendar[] }>()
   for (const calendar of calendars) {
@@ -78,12 +87,14 @@ export function CalendarList() {
   }
   return (
     <div className="flex flex-col gap-0.5">
-      <CalendarRow
-        name={t('calendar.onThisDevice')}
-        colorClass="bg-accent"
-        shown={!hidden.includes(LOCAL_CALENDAR)}
-        onToggle={() => toggleCalendarShown(LOCAL_CALENDAR)}
-      />
+      {localOn && (
+        <CalendarRow
+          name={t('calendar.onThisDevice')}
+          colorClass="bg-accent"
+          shown={!hidden.includes(LOCAL_CALENDAR)}
+          onToggle={() => toggleCalendarShown(LOCAL_CALENDAR)}
+        />
+      )}
       {/* Each its own account, whose name would only say the calendar's again. */}
       {subscriptions.map((calendar) => (
         <CalendarRow
