@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Thẻ",
   "rules.field.words": "Tìm kiếm",
   "rules.field.body": "Nội dung",
+  "rules.field.participant": "Bất kỳ người tham gia nào",
   "rules.field.subjectOrBody": "Tiêu đề hoặc nội dung",
   "rules.field.attachmentName": "Tên tệp đính kèm",
   "rules.field.folder": "Thư mục",

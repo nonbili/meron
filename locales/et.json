@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Silt",
   "rules.field.words": "Otsing",
   "rules.field.body": "Sisu",
+  "rules.field.participant": "Mis tahes osaline",
   "rules.field.subjectOrBody": "Teema või sisu",
   "rules.field.attachmentName": "Manuse nimi",
   "rules.field.folder": "Kaust",

@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Тег",
   "rules.field.words": "Пошук",
   "rules.field.body": "Текст листа",
+  "rules.field.participant": "Будь-який учасник",
   "rules.field.subjectOrBody": "Тема або текст листа",
   "rules.field.attachmentName": "Назва вкладення",
   "rules.field.folder": "Папка",

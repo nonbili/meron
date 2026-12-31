@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Etiqueta",
   "rules.field.words": "Pesquisa",
   "rules.field.body": "Corpo",
+  "rules.field.participant": "Qualquer participante",
   "rules.field.subjectOrBody": "Assunto ou corpo",
   "rules.field.attachmentName": "Nome do anexo",
   "rules.field.folder": "Pasta",

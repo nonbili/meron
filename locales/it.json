@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Tag",
   "rules.field.words": "Ricerca",
   "rules.field.body": "Corpo",
+  "rules.field.participant": "Qualsiasi partecipante",
   "rules.field.subjectOrBody": "Oggetto o corpo",
   "rules.field.attachmentName": "Nome dell'allegato",
   "rules.field.folder": "Cartella",

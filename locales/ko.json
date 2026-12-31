@@ -1537,6 +1537,7 @@
   "rules.field.tag": "태그",
   "rules.field.words": "검색",
   "rules.field.body": "본문",
+  "rules.field.participant": "모든 참여자 중 하나",
   "rules.field.subjectOrBody": "제목 또는 본문",
   "rules.field.attachmentName": "첨부 파일 이름",
   "rules.field.folder": "폴더",

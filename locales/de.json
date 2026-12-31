@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Tag",
   "rules.field.words": "Suche",
   "rules.field.body": "Nachrichtentext",
+  "rules.field.participant": "Beliebiger Teilnehmer",
   "rules.field.subjectOrBody": "Betreff oder Nachrichtentext",
   "rules.field.attachmentName": "Anhangsname",
   "rules.field.folder": "Ordner",

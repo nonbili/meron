@@ -106,10 +106,10 @@ impl Matcher {
             return Ok(Matcher::Pattern(compile(&pattern)?));
         }
         let groups = match condition.field.as_str() {
-            "from" | "to" | "subject" => {
+            "from" | "to" | "participant" | "subject" => {
                 let query = SearchQuery::parse(&condition.query());
                 match condition.field.as_str() {
-                    "from" => query.from,
+                    "from" | "participant" => query.from,
                     "to" => query.to,
                     _ => query.subject,
                 }
@@ -205,7 +205,8 @@ pub(super) fn matching_uids(
     let mut stmt = conn.prepare(&format!(
         "SELECT m.uid, COALESCE(m.subject, ''), COALESCE(m.from_name, ''),
                 COALESCE(m.from_addr, ''), json_extract(m.json, '$.to'),
-                json_extract(m.json, '$.cc'), m.recipients, m.files, {body}
+                json_extract(m.json, '$.cc'), m.recipients, m.files, {body},
+                json_extract(m.json, '$.bcc_recipients'), json_extract(m.json, '$.bcc')
          FROM messages m
          WHERE m.account = ?1 AND m.folder = ?2 AND m.uid IN ({list}){readable}"
     ))?;
@@ -213,17 +214,29 @@ pub(super) fn matching_uids(
     let mut hits = BTreeSet::new();
     while let Some(row) = rows.next()? {
         let subject: String = row.get(1)?;
+        let sender = || -> rusqlite::Result<Vec<String>> {
+            let (name, addr): (String, String) = (row.get(2)?, row.get(3)?);
+            let both = format!("{name} <{addr}>");
+            Ok(vec![name, addr, both])
+        };
+        let addressees = || -> rusqlite::Result<_> {
+            Ok(recipient_texts(row.get(4)?, row.get(5)?, row.get(6)?))
+        };
         let mut texts: Vec<String> = match condition.field.as_str() {
-            "from" => {
-                let (name, addr): (String, String) = (row.get(2)?, row.get(3)?);
-                let both = format!("{name} <{addr}>");
-                vec![name, addr, both]
-            }
-            "to" => recipient_texts(
-                row.get::<_, Option<String>>(4)?,
-                row.get::<_, Option<String>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-            ),
+            "from" => sender()?,
+            "to" => addressees()?,
+            // Bcc is only on mail the user sent, or was themselves sent so.
+            "participant" => [
+                sender()?,
+                addressees()?,
+                recipient_texts(
+                    row.get::<_, Option<String>>(10)?
+                        .or(bcc_from_text(row.get(11)?)),
+                    None,
+                    None,
+                ),
+            ]
+            .concat(),
             "subject" => vec![subject],
             "attachment_name" => file_names(row.get::<_, Option<String>>(7)?),
             "body" | "subject_or_body" => {
@@ -278,6 +291,24 @@ fn recipient_texts(to: Option<String>, cc: Option<String>, indexed: Option<Strin
         })
         .filter(|text| !text.is_empty())
         .collect()
+}
+
+/// The Bcc a body fetch kept as text, as the list a header fetch keeps: all
+/// there is for mail whose headers were cached before that list was.
+fn bcc_from_text(text: Option<String>) -> Option<String> {
+    let recipients: Vec<_> = mailparse::addrparse(&text?)
+        .ok()?
+        .iter()
+        .flat_map(|entry| match entry {
+            mailparse::MailAddr::Single(info) => vec![info.clone()],
+            mailparse::MailAddr::Group(group) => group.addrs.clone(),
+        })
+        .map(|info| crate::imap::Recipient {
+            name: info.display_name.unwrap_or_default(),
+            addr: info.addr,
+        })
+        .collect();
+    serde_json::to_string(&recipients).ok()
 }
 
 fn file_names(files: Option<String>) -> Vec<String> {

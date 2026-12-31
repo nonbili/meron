@@ -7,6 +7,7 @@ import { mail$ } from '../../states/mail'
 import { ensureAccountFolders } from '../../states/mailFolders'
 import { loadTagCounts } from '../../states/mailTags'
 import {
+  addressRuleField,
   readsBody,
   RULE_FIELDS,
   textRuleField,
@@ -23,6 +24,7 @@ import { SegmentedRow } from './AccountSettingsRows'
 const FIELD_LABELS: Record<RuleField, string> = {
   from: 'composer.fields.from',
   to: 'composer.fields.to',
+  participant: 'rules.field.participant',
   subject: 'composer.fields.subject',
   body: 'rules.field.body',
   subject_or_body: 'rules.field.subjectOrBody',
@@ -136,7 +138,7 @@ export function RuleConditions({
   const kind = (field: RuleField) =>
     !valuedRuleField(field)
       ? ''
-      : field === 'from' || field === 'to'
+      : addressRuleField(field)
         ? 'address'
         : field === 'tag' || field === 'folder'
           ? field
@@ -238,7 +240,7 @@ export function RuleConditions({
                   </option>
                 ))}
               </SelectInput>
-              {(condition.field === 'from' || condition.field === 'to') && !condition.regex ? (
+              {addressRuleField(condition.field) && !condition.regex ? (
                 <label className="flex min-w-40 flex-1">
                   <span className="sr-only">{label}</span>
                   <RecipientInput

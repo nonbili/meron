@@ -91,6 +91,7 @@ pub async fn fetch_recent(session: &mut Session, folder: &str, limit: u32) -> Re
             folder: String::new(),
             to: ef.to,
             cc: ef.cc,
+            bcc: ef.bcc,
             recipient_overflow: 0,
             files: fetch.bodystructure().map(attachment_files),
         });
@@ -205,6 +206,7 @@ pub async fn fetch_by_message_ids(
                     in_reply_to: ef.in_reply_to,
                     to: ef.to,
                     cc: ef.cc,
+                    bcc: ef.bcc,
                     recipient_overflow: 0,
                     files: fetch.bodystructure().map(attachment_files),
                 },
@@ -314,6 +316,7 @@ async fn fetch_headers_by_uid_with(
                 folder: String::new(),
                 to: ef.to,
                 cc: ef.cc,
+                bcc: ef.bcc,
                 recipient_overflow: 0,
                 files: fetch.bodystructure().map(attachment_files),
             });
@@ -352,6 +355,7 @@ pub fn header_from_raw(raw: &[u8], uid: u32, seen: bool, starred: bool) -> Messa
         in_reply_to: ef.in_reply_to,
         to: ef.to,
         cc: ef.cc,
+        bcc: ef.bcc,
         ..Default::default()
     }
 }
@@ -541,6 +545,7 @@ pub(super) struct HeaderFields {
     pub(super) references_root: String,
     pub(super) to: Vec<Recipient>,
     pub(super) cc: Vec<Recipient>,
+    pub(super) bcc: Vec<Recipient>,
     /// `Content-Type: multipart/encrypted` (PGP/MIME).
     pub(super) encrypted: bool,
     /// See [`parse::from_mailing_list`]; `None` when there is no header.
@@ -597,6 +602,7 @@ pub(super) fn header_fields(header: &[u8]) -> HeaderFields {
             .unwrap_or_default(),
         to: header_addrs(headers, "To"),
         cc: header_addrs(headers, "Cc"),
+        bcc: header_addrs(headers, "Bcc"),
         mailing_list: Some(parse::from_mailing_list(headers)),
         encrypted: headers
             .get_first_value("Content-Type")

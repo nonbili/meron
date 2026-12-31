@@ -92,7 +92,20 @@ private fun conditionRow(condition: RuleCondition = RuleCondition()) = Condition
 
 /** The fields a new row may take: `words` only ever comes from an older rule. */
 private val RULE_FIELDS =
-    listOf("from", "to", "subject", "body", "subject_or_body", "attachment_name", "folder", "tag", "attachment", "unread", "starred")
+    listOf(
+        "from",
+        "to",
+        "participant",
+        "subject",
+        "body",
+        "subject_or_body",
+        "attachment_name",
+        "folder",
+        "tag",
+        "attachment",
+        "unread",
+        "starred",
+    )
 
 /**
  * Whether a condition says anything: one left blank is dropped on save. A pattern, a folder or an
@@ -320,6 +333,7 @@ private fun ruleFieldLabel(field: String): String =
     when (field) {
         "from" -> tr("composer.fields.from")
         "to" -> tr("composer.fields.to")
+        "participant" -> tr("rules.field.participant")
         "subject" -> tr("composer.fields.subject")
         "body" -> tr("rules.field.body")
         "subject_or_body" -> tr("rules.field.subjectOrBody")
@@ -534,7 +548,7 @@ private fun MeronMobileState.RuleConditionsEditor(
                             fun kind(of: String) =
                                 when {
                                     !RuleCondition(field = of).valued -> ""
-                                    of == "from" || of == "to" -> "address"
+                                    RuleCondition(field = of).readsAddresses -> "address"
                                     of == "tag" || of == "folder" -> of
                                     else -> "text"
                                 }
@@ -604,7 +618,7 @@ private fun MeronMobileState.RuleConditionsEditor(
                                     description = label,
                                     options = shown.map { tag -> tag to { update(row.key, condition.copy(value = tag)) } },
                                 )
-                            } else if ((condition.field == "from" || condition.field == "to") && !condition.regex) {
+                            } else if (condition.readsAddresses && !condition.regex) {
                                 SearchOptionsAddressField(this@RuleConditionsEditor, "", label, condition.value, {}) {
                                     update(row.key, condition.copy(value = ruleAddresses(it)))
                                 }

@@ -1537,6 +1537,7 @@
   "rules.field.tag": "الوسم",
   "rules.field.words": "البحث",
   "rules.field.body": "نص الرسالة",
+  "rules.field.participant": "أي مشارك",
   "rules.field.subjectOrBody": "الموضوع أو نص الرسالة",
   "rules.field.attachmentName": "اسم المرفق",
   "rules.field.folder": "المجلد",

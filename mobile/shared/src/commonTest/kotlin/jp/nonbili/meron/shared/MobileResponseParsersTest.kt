@@ -1123,6 +1123,9 @@ class MobileResponseParsersTest {
         assertEquals(RuleMatches(count = 3), parseRuleMatchesResponse("""{"id":1,"result":{"count":3}}"""))
         assertEquals(true, RuleCondition("subject_or_body", "x").readsBody)
         assertEquals(false, RuleCondition("subject", "x").readsBody)
+        val participant = RuleCondition("participant", "x")
+        assertTrue(participant.readsAddresses && participant.readsText && participant.valued)
+        assertEquals(false, RuleCondition("subject", "x").readsAddresses)
     }
 
     @Test

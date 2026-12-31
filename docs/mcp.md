@@ -218,7 +218,8 @@ lost response.
 A condition can match text as a regular expression with `regex: true`, compare
 without accents with `ignore_accents: true`, and, on `body` or
 `subject_or_body`, leave out what a reply quotes with `skip_quoted: true`.
-`attachment_name` matches attachment filenames and `folder` the folder the
+`participant` matches anyone in From, To, Cc or Bcc, `attachment_name`
+attachment filenames and `folder` the folder the
 mail is in; see the [mail rules guide](https://meron.im/docs/mail-rules#choose-what-matches). This draft tags
 Polish invoices whatever their accents, sent as PDFs, and ignores quoted
 replies that mention them:

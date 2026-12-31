@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Tagg",
   "rules.field.words": "Sökning",
   "rules.field.body": "Meddelandetext",
+  "rules.field.participant": "Valfri deltagare",
   "rules.field.subjectOrBody": "Ämne eller meddelandetext",
   "rules.field.attachmentName": "Bilagans namn",
   "rules.field.folder": "Mapp",

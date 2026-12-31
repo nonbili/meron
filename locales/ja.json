@@ -1537,6 +1537,7 @@
   "rules.field.tag": "タグ",
   "rules.field.words": "検索",
   "rules.field.body": "本文",
+  "rules.field.participant": "いずれかの参加者",
   "rules.field.subjectOrBody": "件名または本文",
   "rules.field.attachmentName": "添付ファイル名",
   "rules.field.folder": "フォルダ",

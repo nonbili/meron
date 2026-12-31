@@ -223,6 +223,19 @@ it('takes a pasted name and address as the address alone', async () => {
   expect(field.selectionStart).toBe('bo@client.example, '.length)
 })
 
+it('keeps the addresses of a From condition made to match any participant', async () => {
+  stubCore([bills])
+  const view = render(<RulesPanel />)
+  fireEvent.click(await view.findByLabelText('Edit rule'))
+  fireEvent.change(view.getByLabelText('Condition'), { target: { value: 'participant' } })
+  const field = view.getByLabelText('Any participant') as HTMLInputElement
+  expect(field.value).toBe('billing')
+  field.setSelectionRange(0, field.value.length)
+  fireEvent.paste(field, { clipboardData: { getData: () => 'Lee, Ann <ann@client.example>' } })
+  expect(field.value).toBe('ann@client.example')
+  expect(view.getByText('Ignore accents')).toBeTruthy()
+})
+
 it('refreshes the list before offering to run an externally edited rule', async () => {
   stubCore([bills])
   const view = render(<RulesPanel />)

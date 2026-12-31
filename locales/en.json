@@ -1529,6 +1529,7 @@
   "rules.field.tag": "Tag",
   "rules.field.words": "Search",
   "rules.field.body": "Body",
+  "rules.field.participant": "Any participant",
   "rules.field.subjectOrBody": "Subject or body",
   "rules.field.attachmentName": "Attachment name",
   "rules.field.folder": "Folder",

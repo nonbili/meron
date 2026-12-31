@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Étiquette",
   "rules.field.words": "Recherche",
   "rules.field.body": "Corps",
+  "rules.field.participant": "N'importe quel participant",
   "rules.field.subjectOrBody": "Objet ou corps",
   "rules.field.attachmentName": "Nom de la pièce jointe",
   "rules.field.folder": "Dossier",

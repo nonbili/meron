@@ -1329,6 +1329,7 @@
   "rules.field.tag": "Тег",
   "rules.field.words": "Поиск",
   "rules.field.body": "Текст письма",
+  "rules.field.participant": "Любой участник",
   "rules.field.subjectOrBody": "Тема или текст письма",
   "rules.field.attachmentName": "Имя вложения",
   "rules.field.folder": "Папка",

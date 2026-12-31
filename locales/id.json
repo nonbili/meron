@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Tag",
   "rules.field.words": "Pencarian",
   "rules.field.body": "Isi",
+  "rules.field.participant": "Peserta mana pun",
   "rules.field.subjectOrBody": "Subjek atau isi",
   "rules.field.attachmentName": "Nama lampiran",
   "rules.field.folder": "Folder",

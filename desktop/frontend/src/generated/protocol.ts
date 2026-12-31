@@ -2441,8 +2441,9 @@ export type Rule = {
 /** One thing a message has to say, or not say, for a rule to take it. */
 export type RuleCondition = {
   /**
-   * `from`, `to`, `subject` and `attachment_name` take comma-separated
-   * alternatives, any of which matches; `body` and `subject_or_body` one
+   * `from`, `to`, `participant` (From, To, Cc or Bcc), `subject` and
+   * `attachment_name` take comma-separated alternatives, any of which
+   * matches; `body` and `subject_or_body` one
    * piece of text, which waits for the body to be downloaded; `words` is
    * search text, what a rule from before conditions couldn't say as rows;
    * `tag` one tag; `folder` the folder the mail is in; `attachment`,

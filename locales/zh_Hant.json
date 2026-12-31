@@ -1537,6 +1537,7 @@
   "rules.field.tag": "標籤",
   "rules.field.words": "搜尋",
   "rules.field.body": "內文",
+  "rules.field.participant": "任一參與者",
   "rules.field.subjectOrBody": "主旨或內文",
   "rules.field.attachmentName": "附件名稱",
   "rules.field.folder": "資料夾",

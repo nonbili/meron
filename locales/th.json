@@ -1529,6 +1529,7 @@
   "rules.field.tag": "แท็ก",
   "rules.field.words": "ค้นหา",
   "rules.field.body": "เนื้อหา",
+  "rules.field.participant": "ผู้เกี่ยวข้องคนใดก็ได้",
   "rules.field.subjectOrBody": "หัวเรื่องหรือเนื้อหา",
   "rules.field.attachmentName": "ชื่อไฟล์แนบ",
   "rules.field.folder": "โฟลเดอร์",

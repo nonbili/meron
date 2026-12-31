@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Tag",
   "rules.field.words": "Wyszukiwanie",
   "rules.field.body": "Treść",
+  "rules.field.participant": "Dowolny uczestnik",
   "rules.field.subjectOrBody": "Temat lub treść",
   "rules.field.attachmentName": "Nazwa załącznika",
   "rules.field.folder": "Folder",

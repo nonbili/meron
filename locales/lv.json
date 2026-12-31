@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Birka",
   "rules.field.words": "Meklēšana",
   "rules.field.body": "Saturs",
+  "rules.field.participant": "Jebkurš dalībnieks",
   "rules.field.subjectOrBody": "Temats vai saturs",
   "rules.field.attachmentName": "Pielikuma nosaukums",
   "rules.field.folder": "Mape",

@@ -616,8 +616,8 @@ data class SetTagsParams(
 
 /**
  * One thing a message has to say, or not say, for a rule to take it. [field] is `from`, `to`,
- * `subject` or `attachment_name` (comma-separated alternatives, any of which matches), `body` or
- * `subject_or_body` (one piece of text, waiting for the body to download), `folder` (the folder the
+ * `participant` (From, To, Cc or Bcc), `subject` or `attachment_name` (comma-separated
+ * alternatives, any of which matches), `body` or `subject_or_body` (one piece of text, waiting for the body to download), `folder` (the folder the
  * mail is in), `words` (search text, only from an older rule), `tag`, or `attachment`, `unread` or
  * `starred`, which take no [value].
  */
@@ -635,12 +635,15 @@ data class RuleCondition(
 ) {
     val valued: Boolean get() = this.field !in setOf("attachment", "unread", "starred")
 
+    /** Whether this takes addresses, which the editor completes from contacts. */
+    val readsAddresses: Boolean get() = this.field in setOf("from", "to", "participant")
+
     /** Whether this reads the body: such a rule waits for it, and can't be one for sent mail. */
     val readsBody: Boolean get() = this.field == "body" || this.field == "subject_or_body"
 
     /** Whether this reads text, which can be a pattern or read without accents. */
     val readsText: Boolean
-        get() = this.field in setOf("from", "to", "subject", "body", "subject_or_body", "attachment_name")
+        get() = this.field in setOf("from", "to", "participant", "subject", "body", "subject_or_body", "attachment_name")
 
     fun toJson(): String =
         jsonObject(

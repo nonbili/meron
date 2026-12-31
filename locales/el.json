@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Ετικέτα",
   "rules.field.words": "Αναζήτηση",
   "rules.field.body": "Σώμα",
+  "rules.field.participant": "Οποιοσδήποτε συμμετέχων",
   "rules.field.subjectOrBody": "Θέμα ή σώμα",
   "rules.field.attachmentName": "Όνομα συνημμένου",
   "rules.field.folder": "Φάκελος",

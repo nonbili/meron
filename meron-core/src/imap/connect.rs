@@ -489,6 +489,10 @@ pub struct MessageHeader {
     pub to: Vec<Recipient>,
     #[serde(default)]
     pub cc: Vec<Recipient>,
+    /// `Bcc` addressees, which mostly only the sender's own copy names. Cached
+    /// for rules alone.
+    #[serde(skip)]
+    pub bcc: Vec<Recipient>,
     /// For the thread-card projection only: when an outbound message's identity is
     /// rewritten to the recipient (see `store::apply_card_identity`), this holds the
     /// number of *additional* recipients beyond the one shown, for a "+N" hint.

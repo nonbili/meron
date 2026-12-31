@@ -1529,6 +1529,7 @@
   "rules.field.tag": "Címke",
   "rules.field.words": "Keresés",
   "rules.field.body": "Szövegtörzs",
+  "rules.field.participant": "Bármely résztvevő",
   "rules.field.subjectOrBody": "Tárgy vagy szövegtörzs",
   "rules.field.attachmentName": "Melléklet neve",
   "rules.field.folder": "Mappa",

@@ -1537,6 +1537,7 @@
   "rules.field.tag": "Label",
   "rules.field.words": "Zoekopdracht",
   "rules.field.body": "Berichttekst",
+  "rules.field.participant": "Willekeurige deelnemer",
   "rules.field.subjectOrBody": "Onderwerp of berichttekst",
   "rules.field.attachmentName": "Naam van bijlage",
   "rules.field.folder": "Map",

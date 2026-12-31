@@ -393,6 +393,16 @@ fn header_fields_reads_references_root_from_folded_header() {
 }
 
 #[test]
+fn header_fields_reads_bcc_of_the_senders_own_copy() {
+    let ef = header_fields(
+        b"From: me@example.com\r\nTo: a@example.com\r\nBcc: Ann <ann@client.example>, bo@client.example\r\n\r\n",
+    );
+    let bcc: Vec<&str> = ef.bcc.iter().map(|to| to.addr.as_str()).collect();
+    assert_eq!(bcc, ["ann@client.example", "bo@client.example"]);
+    assert_eq!(ef.to.len(), 1);
+}
+
+#[test]
 fn header_fields_decodes_subject_and_tolerates_absence() {
     // Quotes arrive verbatim; the envelope handed them back still escaped.
     let ef = header_fields(b"Subject: A \"quoted\" title\r\nFrom: x@y\r\n\r\n");
