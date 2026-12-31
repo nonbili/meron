@@ -484,6 +484,8 @@ export type CalendarEventsParams = {
 /** `calendar.get`: one event. */
 export type CalendarGetParams = {
   event_id: string
+  /** The date of a series being read, whose people can be its own. */
+  occurrence?: number | null
 }
 
 /**
@@ -1483,6 +1485,16 @@ export type DraftForwards = {
   message_id: string
   /** The account it is in, empty when the draft doesn't say. */
   account: string
+}
+
+/** One event as `calendar.get` answers it, for reading its details. */
+export type EventDetails = {
+  /** Null for one that is gone. */
+  event: CalendarItem | null
+  /** Left out when its calendar data names none. */
+  organizer?: Person
+  /** Left out when nobody is invited. */
+  attendees?: Attendee[]
 }
 
 /**

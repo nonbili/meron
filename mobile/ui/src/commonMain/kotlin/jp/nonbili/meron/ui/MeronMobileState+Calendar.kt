@@ -12,6 +12,8 @@ import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.parseCalendarEventIdResponse
 import jp.nonbili.meron.shared.parseCalendarEventsResponse
 import jp.nonbili.meron.shared.parseCalendarRestorePayload
+import jp.nonbili.meron.shared.parseEventDetailsResponse
+import jp.nonbili.meron.shared.protocol.EventDetails
 import jp.nonbili.meron.shared.requireCoreOk
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +71,10 @@ internal suspend fun MeronMobileState.calendarToToday() {
     calendarMonth = today.month
     loadCalendar()
 }
+
+/** Who an event is between, and an invitation's repeat: what the month leaves
+ *  out. Null when it could not be read: the details still show the rest. */
+internal suspend fun MeronMobileState.loadEventDetails(item: CalendarItem): EventDetails? = onCalendarCore { parseEventDetailsResponse(requireCoreOk(it.calendarEvent(item.id, item.occurrence))) }.getOrNull()
 
 /** Create an event, or change one when [CalendarEventParams.eventId] is set.
  *  True when it saved. */

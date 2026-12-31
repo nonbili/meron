@@ -304,6 +304,41 @@ fn primary_event(ical: &ICalendar) -> Option<usize> {
         .map(|(index, _)| index)
 }
 
+/// Whether an occurrence's VEVENT stands for every later one too
+/// (`RECURRENCE-ID;RANGE=THISANDFUTURE`).
+pub(crate) fn is_this_and_future(event: &ICalendarComponent) -> bool {
+    event
+        .property(&ICalendarProperty::RecurrenceId)
+        .and_then(|entry| entry.parameter(&ICalendarParameterName::Range))
+        .is_some_and(|range| matches!(range, ICalendarParameterValue::Bool(true)))
+}
+
+/// Who a VEVENT says organizes it and who is invited, in the order it lists
+/// them; the organizer is empty when it names none.
+pub(crate) fn people_of(event: &ICalendarComponent) -> (Person, Vec<Attendee>) {
+    let organizer = event
+        .property(&ICalendarProperty::Organizer)
+        .map(|entry| Person {
+            name: cn_of(entry),
+            addr: addr_of(entry),
+        })
+        .unwrap_or_default();
+    let attendees = event
+        .properties(&ICalendarProperty::Attendee)
+        .map(|entry| Attendee {
+            name: cn_of(entry),
+            addr: addr_of(entry),
+            partstat: entry
+                .parameter(&ICalendarParameterName::Partstat)
+                .and_then(ICalendarParameterValue::as_text)
+                .unwrap_or("NEEDS-ACTION")
+                .to_ascii_lowercase(),
+        })
+        .filter(|attendee| !attendee.addr.is_empty())
+        .collect();
+    (organizer, attendees)
+}
+
 /// Read the event out of one calendar part. `None` when it is not one: no
 /// VEVENT (a VTODO, a free/busy answer), or nothing parseable at all.
 pub fn parse_invite(ics: &str) -> Option<Invite> {
@@ -357,31 +392,9 @@ pub fn parse_invite(ics: &str) -> Option<Invite> {
         .and_then(instant)
         .map(|(at, _)| at)
         .unwrap_or(0);
-    let this_and_future = event
-        .property(&ICalendarProperty::RecurrenceId)
-        .and_then(|entry| entry.parameter(&ICalendarParameterName::Range))
-        .is_some_and(|range| matches!(range, ICalendarParameterValue::Bool(true)));
+    let this_and_future = is_this_and_future(event);
 
-    let organizer = event
-        .property(&ICalendarProperty::Organizer)
-        .map(|entry| Person {
-            name: cn_of(entry),
-            addr: addr_of(entry),
-        })
-        .unwrap_or_default();
-    let attendees = event
-        .properties(&ICalendarProperty::Attendee)
-        .map(|entry| Attendee {
-            name: cn_of(entry),
-            addr: addr_of(entry),
-            partstat: entry
-                .parameter(&ICalendarParameterName::Partstat)
-                .and_then(ICalendarParameterValue::as_text)
-                .unwrap_or("NEEDS-ACTION")
-                .to_ascii_lowercase(),
-        })
-        .filter(|attendee| !attendee.addr.is_empty())
-        .collect();
+    let (organizer, attendees) = people_of(event);
 
     Some(Invite {
         cancelled: method == "cancel" || event.status() == Some(&ICalendarStatus::Cancelled),

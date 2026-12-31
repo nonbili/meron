@@ -58,7 +58,7 @@ import {
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 import { SelectInput } from '../field/Field'
-import { EventEditorDialog } from './EventEditorDialog'
+import { EventDialog } from './EventDialog'
 import { CalendarFilter, CalendarList } from './CalendarFilter'
 import { confirmAction, openSettingsAt } from '../../states/ui'
 import { CalendarFileMenu } from './CalendarFileMenu'
@@ -407,7 +407,7 @@ export function CalendarView() {
         )}
       </div>
 
-      {editor && <EventEditorDialog editor={editor} />}
+      {editor && <EventDialog editor={editor} />}
     </section>
   )
 }

@@ -92,9 +92,8 @@ internal fun CalendarRouteContent(
         // Null until a day is tapped, and again after the month changes.
         var selectedDay by remember { mutableStateOf<CivilDate?>(today) }
         var editor by remember { mutableStateOf<CalendarEditorTarget?>(null) }
-
-        // A save in flight: a second tap must not create the event twice.
-        var saving by remember { mutableStateOf(false) }
+        // The event whose details are open; Edit there opens the editor instead.
+        var viewing by remember { mutableStateOf<CalendarItem?>(null) }
         val days = calendarGrid()
         // A tapped day stays chosen while the grid shows it, the neighbouring
         // months' days included; otherwise today in its own month, or the 1st.
@@ -260,7 +259,7 @@ internal fun CalendarRouteContent(
                                         if (item.source == "task") {
                                             scope.launch { openCalendarTask(item) }
                                         } else {
-                                            editor = CalendarEditorTarget.Edit(item)
+                                            viewing = item
                                         }
                                     },
                                 )
@@ -271,19 +270,60 @@ internal fun CalendarRouteContent(
             }
         }
 
+        CalendarSheets(state, viewing, editor, onView = { viewing = it }, onEdit = { editor = it })
+    }
+}
+
+/** The sheets over the calendar: an event's details, and the editor. */
+@Composable
+private fun CalendarSheets(
+    state: MeronMobileState,
+    viewing: CalendarItem?,
+    editor: CalendarEditorTarget?,
+    onView: (CalendarItem?) -> Unit,
+    onEdit: (CalendarEditorTarget?) -> Unit,
+) {
+    with(state) {
+        // A save in flight: a second tap must not create the event twice.
+        var saving by remember { mutableStateOf(false) }
+
+        viewing?.let { item ->
+            CalendarEventDetails(
+                item = item,
+                calendars = syncedCalendars,
+                defaultAlertMinutes = reminderLeadMinutes,
+                defaultAllDayAlertDays = reminderAllDayDays,
+                loadDetails = { loadEventDetails(it) },
+                onDismiss = { onView(null) },
+                onEdit = {
+                    onView(null)
+                    onEdit(CalendarEditorTarget.Edit(item))
+                },
+                onDelete = {
+                    onView(null)
+                    scope.launch { deleteCalendarEvent(item.id) }
+                },
+                onExport = { exportCalendarEvent(item.id) },
+                onOpenMail = {
+                    onView(null)
+                    openLinkedThread(item.threadId, item.account)
+                },
+            )
+        }
+
         editor?.let { target ->
             CalendarEventEditor(
                 target = target,
                 defaultAlertMinutes = reminderLeadMinutes,
                 defaultAllDayAlertDays = reminderAllDayDays,
                 saving = saving,
-                onDismiss = { if (!saving) editor = null },
+                onDismiss = { if (!saving) onEdit(null) },
                 onSave = { params ->
                     if (!saving) {
                         saving = true
                         scope.launch {
                             try {
-                                if (saveCalendarEvent(params)) editor = null
+                                if (saveCalendarEvent(params)) onEdit(null)
                             } finally {
                                 saving = false
                             }
@@ -291,11 +331,11 @@ internal fun CalendarRouteContent(
                     }
                 },
                 onDelete = { eventId ->
-                    editor = null
+                    onEdit(null)
                     scope.launch { deleteCalendarEvent(eventId) }
                 },
                 onOpenMail = { item ->
-                    editor = null
+                    onEdit(null)
                     openLinkedThread(item.threadId, item.account)
                 },
                 calendars = syncedCalendars,

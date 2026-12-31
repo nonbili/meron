@@ -263,6 +263,12 @@ class MobileMailCommandClient(
 
     suspend fun calendarEvents(params: CalendarRangeParams): String = core.invoke(MobileCommand.CalendarEvents, params.toJson())
 
+    /** One event with its people; [occurrence] is the date of a series being read. */
+    suspend fun calendarEvent(
+        eventId: String,
+        occurrence: Long?,
+    ): String = core.invoke(MobileCommand.CalendarGet, jsonObject("event_id" to eventId.jsonString(), "occurrence" to occurrence.toString()))
+
     suspend fun createCalendarEvent(params: CalendarEventParams): String = core.invoke(MobileCommand.CalendarCreate, params.toJson())
 
     suspend fun updateCalendarEvent(params: CalendarEventParams): String = core.invoke(MobileCommand.CalendarUpdate, params.toJson())

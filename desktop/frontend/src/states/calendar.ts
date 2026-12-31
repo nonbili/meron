@@ -3,7 +3,7 @@ import { invoke } from '../lib/bridge'
 import { firstDayOfWeek, gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
 import { errorMessage } from '../lib/errors'
 import { t } from '../lib/i18n'
-import type { CalendarItem as CoreCalendarItem } from '../generated/protocol'
+import type { CalendarItem as CoreCalendarItem, EventDetails } from '../generated/protocol'
 import type { Invite, InviteResponse, Message } from '../types'
 import { openThreadTabById } from './compose'
 import { compose$ } from './composeState'
@@ -119,8 +119,12 @@ export type EventInput = {
 /** A new event on `day` (local midnight, epoch ms): at `hour` for an hour
  * when a week slot was clicked, all day from the week's all-day row, else
  * at 09:00. */
-export type EventEditor =
+export type EventEdit =
   { mode: 'new'; day: number; hour?: number; allDay?: boolean } | { mode: 'edit'; item: CalendarItem }
+
+/** What the calendar's dialog is open on: an event's details, read-only, or
+ * its editor. */
+export type EventEditor = EventEdit | { mode: 'view'; item: CalendarItem }
 
 /** How many days the panel's agenda lists, from the day picked onwards. */
 export const AGENDA_DAYS = 7
@@ -405,6 +409,18 @@ export function selectDay(day: Date) {
   void loadCalendar()
 }
 
+/** Who an event is between, and its repeat: what a range leaves out. Null
+ * when it could not be read, or is gone: the details still show the rest. */
+export async function loadEventDetails(item: CalendarItem): Promise<EventDetails | null> {
+  try {
+    const details = await invoke<EventDetails>('calendar.get', { event_id: item.id, occurrence: item.occurrence })
+    return details?.event ? details : null
+  } catch (error) {
+    console.warn('calendar.get failed', error)
+    return null
+  }
+}
+
 export async function createEvent(input: EventInput): Promise<boolean> {
   try {
     await invoke('calendar.create', input)
@@ -528,14 +544,14 @@ export async function deleteEvent(eventId: string, recurrenceId?: number) {
   })
 }
 
-/** What pressing an item in the grid does: edit an event, open an invitation
- * in the editor (its mail is a button away), show a task in its list. */
+/** What pressing an item in the grid does: show an event's or invitation's
+ * details (its editor and its mail are a button away), or a task in its list. */
 export function openCalendarItem(item: CalendarItem) {
   if (item.source === 'task') {
     void openTasksPanel(item.list_id ?? '')
     return
   }
-  calendar$.editor.set({ mode: 'edit', item })
+  calendar$.editor.set({ mode: 'view', item })
 }
 
 export async function openEventMail(threadId: string) {

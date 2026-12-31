@@ -18,22 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Switch
@@ -60,12 +54,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.CalendarEventParams
 import jp.nonbili.meron.shared.CalendarItem
-import kotlinx.coroutines.delay
 
 /** What the event editor was opened on: a new event on a day, or an item. */
 internal sealed interface CalendarEditorTarget {
@@ -303,7 +295,7 @@ internal fun CalendarEventEditor(
                         formatEventRange(item.start, item.end, item.allDay) + if (item.allDay) " · ${tr("invite.allDay")}" else "",
                         color = colors.onSurfaceVariant,
                     )
-                    if (item.location.isNotBlank()) InviteLocation(item.location)
+                    if (item.location.isNotBlank()) EventLocation(item.location)
                     if (readOnly && synced != null) {
                         Text("${calendarLabel(synced)} · ${tr("calendar.readOnly")}", color = colors.onSurfaceVariant)
                     }
@@ -432,28 +424,13 @@ internal fun CalendarEventEditor(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (item != null) {
-                    if (!readOnly) {
-                        IconButton(onClick = { onDelete(item.id) }) {
-                            Icon(
-                                Icons.Filled.Delete,
-                                contentDescription = if (invite) tr("calendar.removeFromCalendar") else tr("buttons.delete"),
-                                tint = colors.error,
-                            )
-                        }
-                    }
-                    IconButton(onClick = { onExport(item.id) }) {
-                        Icon(
-                            Icons.Filled.Download,
-                            contentDescription = tr(if (item.recurring) "calendar.file.exportSeries" else "calendar.file.exportEvent"),
-                        )
-                    }
-                    if (item.threadId.isNotBlank()) {
-                        TextButton(onClick = { onOpenMail(item) }) {
-                            Icon(Icons.Outlined.Email, contentDescription = null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("calendar.openMail"))
-                        }
-                    }
+                    EventActions(
+                        item = item,
+                        readOnly = readOnly,
+                        onDelete = { onDelete(item.id) },
+                        onExport = { onExport(item.id) },
+                        onOpenMail = { onOpenMail(item) },
+                    )
                 }
                 Spacer(Modifier.weight(1f))
                 Button(
@@ -722,47 +699,6 @@ private fun <T> PickerRow(
                     )
                 }
             }
-        }
-    }
-}
-
-private val urlPattern = Regex("^https?://\\S+$")
-
-/** An invitation's location is often its meeting link: open it, or copy it. */
-@Composable
-private fun InviteLocation(location: String) {
-    val url = location.trim()
-    if (!urlPattern.matches(url)) {
-        Text(location, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    val platform = LocalPlatformServices.current
-    val copyLabel = tr("chat.actions.copyLinkAddress")
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1500)
-            copied = false
-        }
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            url,
-            color = MaterialTheme.colorScheme.primary,
-            textDecoration = TextDecoration.Underline,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false).clickable { platform.openUrl(url) },
-        )
-        IconButton(onClick = {
-            platform.copyText(copyLabel, url)
-            copied = true
-        }) {
-            Icon(
-                if (copied) Icons.Filled.Check else Icons.Filled.ContentCopy,
-                contentDescription = if (copied) tr("common.copied") else copyLabel,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }

@@ -64,6 +64,7 @@ import type {
   ContactsNoteGetParams,
   ContactsNoteSetParams,
   DiscoveredMailSettings,
+  EventDetails,
   EventInput,
   Folders,
   InviteParams,
@@ -557,6 +558,7 @@ export type CoreCommandResults = {
   'mail.people': PeopleList
   'mail.personMessages': PersonPage
   'calendar.events': CalendarItems
+  'calendar.get': EventDetails
   'search.parse': SearchFields
   'search.build': BuiltSearch
 }

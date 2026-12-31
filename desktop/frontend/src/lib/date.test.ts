@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, setSystemTime } from 'bun:test'
 import { clockOptions } from './dateLocale'
-import { formatEventRange, formatSendTime, formatThreadDate, taskIsOverdue, fromDateInputValue } from './date'
+import {
+  formatDuration,
+  formatEventRange,
+  formatSendTime,
+  formatThreadDate,
+  taskIsOverdue,
+  fromDateInputValue,
+} from './date'
 
 // Fixed reference: Wednesday 2026-06-10 15:30 local time.
 const NOW = new Date(2026, 5, 10, 15, 30, 0)
@@ -133,5 +140,17 @@ describe('formatSendTime', () => {
 
   it('returns empty for unknown (0)', () => {
     expect(formatSendTime(0, labels)).toBe('')
+  })
+})
+
+describe('formatDuration', () => {
+  it('counts days, hours and minutes, leaving out what is zero', () => {
+    expect(formatDuration(0, 5400, false)).toBe('1 hr 30 min')
+    expect(formatDuration(0, 3 * 86_400, true)).toBe('3 days')
+  })
+
+  it('says nothing for an instant or a single whole day', () => {
+    expect(formatDuration(100, 100, false)).toBe('')
+    expect(formatDuration(0, 86_400, true)).toBe('')
   })
 })

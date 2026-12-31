@@ -1462,6 +1462,13 @@ fn lift_end(series: &mut calcard::icalendar::ICalendar) {
     }
 }
 
+/// Whether a series was cut short ([`end_before`]), so that it ends earlier
+/// than its rule says.
+pub(super) fn is_cut_short(event: &CalendarEvent) -> bool {
+    event.ics.contains(ENDS_BEFORE)
+        && calendar::parse_ical(&event.ics).is_some_and(|ical| ends_before(&ical).is_some())
+}
+
 /// The time a series was cut short before, if it was.
 fn ends_before(ical: &calcard::icalendar::ICalendar) -> Option<i64> {
     let master = master_index(ical)?;
@@ -1520,6 +1527,22 @@ fn exdates(ical: &calcard::icalendar::ICalendar) -> Vec<i64> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// The override that describes the occurrence at `at`: its own, else the
+/// latest earlier one that stands for every later date too
+/// (`RANGE=THISANDFUTURE`).
+pub(super) fn override_for(
+    ical: &calcard::icalendar::ICalendar,
+    at: i64,
+) -> Option<&calcard::icalendar::ICalendarComponent> {
+    overrides(ical)
+        .filter_map(|component| Some((recurrence_instant(ical, component)?, component)))
+        .filter(|(rid, component)| {
+            *rid == at || (*rid < at && calendar::is_this_and_future(component))
+        })
+        .max_by_key(|(rid, _)| *rid)
+        .map(|(_, component)| component)
 }
 
 /// The instant a component's RECURRENCE-ID names, read the way

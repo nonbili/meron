@@ -168,4 +168,14 @@ class DateFormatTest {
         assertEquals("FullTimestamp@1000", formatEventRange(1_000, 1_000, false, dateFormatter = formatter))
         assertEquals("", formatEventRange(0, 0, false, dateFormatter = formatter))
     }
+
+    @Test
+    fun anEventsDurationCountsDaysHoursAndMinutes() {
+        val units = { days: Int, hours: Int, minutes: Int -> "$days/$hours/$minutes" }
+        assertEquals("0/1/30", formatEventDuration(0, 5400, false, units))
+        assertEquals("1/2/0", formatEventDuration(0, 93_600, false, units))
+        assertEquals("3/0/0", formatEventDuration(0, 3 * 86_400, true, units))
+        assertEquals("", formatEventDuration(100, 100, false, units))
+        assertEquals("", formatEventDuration(0, 86_400, true, units))
+    }
 }

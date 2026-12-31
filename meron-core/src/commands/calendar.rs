@@ -35,7 +35,7 @@ pub(super) async fn dispatch(
         }
         "calendar.get" => {
             let p: CalendarGetParams = parse(command, p)?;
-            return events::event_payload(&engine.db.lock().unwrap(), &p.event_id);
+            return events::event_payload(&engine.db.lock().unwrap(), &p.event_id, p.occurrence);
         }
         "calendar.create" => {
             let input: events::EventInput = parse(command, p)?;

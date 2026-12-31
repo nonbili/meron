@@ -19,7 +19,7 @@ import { SIDE_PANEL_WIDTH } from '../sidepanel/SidePanelSlide'
 import { useCalendarColor, useCalendarFeed, useVisibleItems } from './CalendarView'
 import { CalendarFilter } from './CalendarFilter'
 import { CalendarSyncButton } from './CalendarSyncButton'
-import { EventEditorDialog } from './EventEditorDialog'
+import { EventDialog } from './EventDialog'
 import { MiniCalendar } from './MiniCalendar'
 
 /**
@@ -96,7 +96,7 @@ export function CalendarPanel() {
         ))}
       </div>
 
-      {editor && <EventEditorDialog editor={editor} />}
+      {editor && <EventDialog editor={editor} />}
     </div>
   )
 }

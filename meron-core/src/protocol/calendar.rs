@@ -30,8 +30,9 @@ pub(crate) fn dispatch_mobile_calendar(
                 Ok(value) => value,
                 Err(err) => return Some(Err(err)),
             };
+            let occurrence = params.get("occurrence").and_then(Value::as_i64);
             return Some(with_mobile_db(data_dir, |conn| {
-                err_str(events::event_payload(&conn, &event_id))
+                err_str(events::event_payload(&conn, &event_id, occurrence))
             }));
         }
         "calendar.create" => {

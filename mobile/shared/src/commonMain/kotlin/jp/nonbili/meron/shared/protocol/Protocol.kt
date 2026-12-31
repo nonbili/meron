@@ -604,6 +604,8 @@ data class CalendarEventsParams(
 data class CalendarGetParams(
     @SerialName("event_id")
     val eventId: String,
+    /** The date of a series being read, whose people can be its own. */
+    val occurrence: Long? = null,
 )
 
 /**
@@ -1841,6 +1843,17 @@ data class DraftForwards(
     val messageId: String = "",
     /** The account it is in, empty when the draft doesn't say. */
     val account: String = "",
+)
+
+/** One event as `calendar.get` answers it, for reading its details. */
+@Serializable
+data class EventDetails(
+    /** Null for one that is gone. */
+    val event: CalendarItem? = null,
+    /** Left out when its calendar data names none. */
+    val organizer: Person? = null,
+    /** Left out when nobody is invited. */
+    val attendees: List<Attendee> = emptyList(),
 )
 
 /**

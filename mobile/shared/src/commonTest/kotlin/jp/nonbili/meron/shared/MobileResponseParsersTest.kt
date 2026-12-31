@@ -1141,6 +1141,19 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun parsesAnEventsDetailsAndItsPeople() {
+        val details =
+            parseEventDetailsResponse(
+                """{"event":{"id":"e","source":"invite","repeat":"daily"},"organizer":{"name":"Maya","addr":"maya@example.com"},"attendees":[{"name":"","addr":"ben@example.com","partstat":"accepted"}]}""",
+            )
+        assertEquals("daily", details?.event?.repeat)
+        assertEquals("Maya", details?.organizer?.name)
+        assertEquals(listOf("ben@example.com" to "accepted"), details?.attendees?.map { it.addr to it.partstat })
+        assertEquals(null, parseEventDetailsResponse("""{"event":null}"""))
+        assertEquals(1_790_812_800, parseCalendarEventsResponse("""{"events":[{"id":"e","source":"event","occurrence":1790812800}]}""")[0].occurrence)
+    }
+
+    @Test
     fun calendarAlertsDistinguishDefaultNoneAndOwn() {
         val items =
             parseCalendarEventsResponse(

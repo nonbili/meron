@@ -676,6 +676,8 @@ pub struct CalendarEventsParams {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CalendarGetParams {
     pub event_id: String,
+    /// The date of a series being read, whose people can be its own.
+    pub occurrence: Option<i64>,
 }
 
 /// `calendar.delete`: an event, or one date of a series.

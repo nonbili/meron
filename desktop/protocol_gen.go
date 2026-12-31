@@ -425,6 +425,8 @@ type CalendarEventsParams struct {
 // `calendar.get`: one event.
 type CalendarGetParams struct {
 	EventID string `json:"event_id"`
+	// The date of a series being read, whose people can be its own.
+	Occurrence *int64 `json:"occurrence,omitempty"`
 }
 
 // An event, one occurrence of one, or a task due, as the calendar shows it.
@@ -1310,6 +1312,16 @@ type DraftForwards struct {
 	MessageID string `json:"message_id"`
 	// The account it is in, empty when the draft doesn't say.
 	Account string `json:"account"`
+}
+
+// One event as `calendar.get` answers it, for reading its details.
+type EventDetails struct {
+	// Null for one that is gone.
+	Event *CalendarItem `json:"event"`
+	// Left out when its calendar data names none.
+	Organizer *Person `json:"organizer,omitempty"`
+	// Left out when nobody is invited.
+	Attendees []Attendee `json:"attendees,omitempty"`
 }
 
 // What the editor sends to create or change an event made here. Each field

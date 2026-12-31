@@ -9,6 +9,7 @@ import jp.nonbili.meron.shared.protocol.CertificateProbe
 import jp.nonbili.meron.shared.protocol.ChatWallpaper
 import jp.nonbili.meron.shared.protocol.Contact
 import jp.nonbili.meron.shared.protocol.DiscoveredMailSettings
+import jp.nonbili.meron.shared.protocol.EventDetails
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
 import jp.nonbili.meron.shared.protocol.MessageReply
@@ -1134,7 +1135,12 @@ data class CalendarItem(
     /** The zone [seriesDate] is in: an IANA name, `UTC`, or empty for this
      *  device's own (a floating series) or for whole days. */
     val seriesZone: String = "",
+    /** A repeating event's occurrence: when its rule puts it. */
+    val occurrence: Long? = null,
 )
+
+/** An event's details as `calendar.get` answers them; null for one that is gone. */
+fun parseEventDetailsResponse(responseJson: String): EventDetails? = protocolResponse(responseJson)?.decodeProtocol<EventDetails>()?.takeIf { it.event != null }
 
 fun parseCalendarEventsResponse(responseJson: String): List<CalendarItem> =
     decodeProtocolList<ProtocolCalendarItem>(responseJson, "events")
@@ -1165,6 +1171,7 @@ private fun ProtocolCalendarItem.toCalendarItem(): CalendarItem =
         inviteOccurrence = inviteOccurrence ?: false,
         seriesDate = seriesDate.orEmpty(),
         seriesZone = seriesZone.orEmpty(),
+        occurrence = occurrence,
     )
 
 /** The calendar event id an `invite.addToCalendar` filed, or empty. */

@@ -88,6 +88,7 @@ object MobileCommand {
 
     // Optional local calendar, served under the same names on desktop.
     const val CalendarEvents = "calendar.events"
+    const val CalendarGet = "calendar.get"
     const val CalendarCreate = "calendar.create"
     const val CalendarUpdate = "calendar.update"
     const val CalendarDelete = "calendar.delete"

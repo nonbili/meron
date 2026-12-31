@@ -1,5 +1,8 @@
 package jp.nonbili.meron.ui
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -91,3 +94,12 @@ internal actual fun epochSecondsForLocalDateTime(
 }
 
 internal actual fun firstDayOfWeek(): Int = Calendar.getInstance().firstDayOfWeek - Calendar.SUNDAY
+
+internal actual fun formatUnits(
+    days: Int,
+    hours: Int,
+    minutes: Int,
+): String {
+    val measures = listOf(days to MeasureUnit.DAY, hours to MeasureUnit.HOUR, minutes to MeasureUnit.MINUTE).filter { it.first > 0 }.map { (count, unit) -> Measure(count, unit) }
+    return MeasureFormat.getInstance(Locale.getDefault(), MeasureFormat.FormatWidth.SHORT).formatMeasures(*measures.toTypedArray())
+}

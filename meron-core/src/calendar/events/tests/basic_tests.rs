@@ -139,10 +139,13 @@ fn an_edit_and_a_delete_round_trip_through_restore() {
     assert_eq!(updated["event"]["start"], OCT_1 + 3600);
 
     let deleted = delete_event(&conn, &id).unwrap();
-    assert_eq!(event_payload(&conn, &id).unwrap()["event"], Value::Null);
+    assert_eq!(
+        event_payload(&conn, &id, None).unwrap()["event"],
+        Value::Null
+    );
     restore_event(&conn, &deleted["restore"]).unwrap();
     assert_eq!(
-        event_payload(&conn, &id).unwrap()["event"]["title"],
+        event_payload(&conn, &id, None).unwrap()["event"]["title"],
         "Review"
     );
 }
@@ -333,4 +336,162 @@ fn editing_a_later_occurrence_moves_the_series_rather_than_restarting_it() {
     let saved = store::event(&conn, &id).unwrap().unwrap();
     assert_eq!(saved.start_at, first + 1800);
     assert_eq!(saved.end_at - saved.start_at, 1800);
+}
+
+#[test]
+fn an_events_details_say_who_it_is_between() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\n\
+         DTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Standup\r\n\
+         ORGANIZER;CN=Maya:mailto:maya@example.com\r\n\
+         ATTENDEE;CN=Ben;PARTSTAT=ACCEPTED:mailto:ben@example.com\r\nEND:VEVENT\r\n\
+         BEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID:20261007T090000Z\r\n\
+         DTSTART:20261007T100000Z\r\nDTEND:20261007T101500Z\r\nSUMMARY:Standup\r\n\
+         ATTENDEE;PARTSTAT=DECLINED:mailto:ben@example.com\r\n\
+         ATTENDEE:mailto:cleo@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let details = event_payload(&conn, &id, None).unwrap();
+    assert_eq!(
+        details["organizer"],
+        json!({ "name": "Maya", "addr": "maya@example.com" })
+    );
+    assert_eq!(
+        details["attendees"],
+        json!([{ "name": "Ben", "addr": "ben@example.com", "partstat": "accepted" }])
+    );
+
+    // The date changed on its own lists its own people.
+    let moved = OCT_1 + 6 * DAY + 9 * 3600;
+    let details = event_payload(&conn, &id, Some(moved)).unwrap();
+    assert_eq!(details["organizer"]["addr"], "maya@example.com");
+    assert_eq!(
+        details["attendees"],
+        json!([
+            { "name": "", "addr": "ben@example.com", "partstat": "declined" },
+            { "name": "", "addr": "cleo@example.com", "partstat": "needs-action" },
+        ])
+    );
+}
+
+#[test]
+fn a_filed_invitations_details_carry_the_answer_given_here() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'ben@example.com')",
+        [],
+    )
+    .unwrap();
+    let ics = SERIES.replace(
+        "END:VEVENT",
+        "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:ben@example.com\r\n\
+         ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:cleo@example.com\r\nEND:VEVENT",
+    );
+    let invite = crate::calendar::parse_invite(&ics).unwrap();
+    record_invite_event(&conn, "acct", "t", "m", &invite, Response::Tentative).unwrap();
+    let event = store::invite_event(&conn, "acct", "inv-s")
+        .unwrap()
+        .unwrap();
+    let details = event_payload(&conn, &event.id, None).unwrap();
+    let answers: Vec<_> = details["attendees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|attendee| attendee["partstat"].as_str().unwrap())
+        .collect();
+    assert_eq!(answers, ["tentative", "needs-action"]);
+    assert_eq!(details["event"]["repeat"], "FREQ=WEEKLY;COUNT=3");
+}
+
+#[test]
+fn a_change_from_a_date_on_gives_later_dates_its_people() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\n\
+         DTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Standup\r\n\
+         ATTENDEE:mailto:ben@example.com\r\nEND:VEVENT\r\n\
+         BEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID;RANGE=THISANDFUTURE:20261007T090000Z\r\n\
+         DTSTART:20261007T090000Z\r\nDTEND:20261007T091500Z\r\nSUMMARY:Standup\r\n\
+         ATTENDEE:mailto:cleo@example.com\r\nEND:VEVENT\r\n\
+         BEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID:20261009T090000Z\r\n\
+         DTSTART:20261009T100000Z\r\nDTEND:20261009T101500Z\r\nSUMMARY:Standup\r\n\
+         ATTENDEE:mailto:dan@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let invited = |day: i64| {
+        let at = OCT_1 + (day - 1) * DAY + 9 * 3600;
+        event_payload(&conn, &id, Some(at)).unwrap()["attendees"][0]["addr"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(invited(6), "ben@example.com");
+    assert_eq!(invited(7), "cleo@example.com");
+    assert_eq!(invited(8), "cleo@example.com");
+    assert_eq!(invited(9), "dan@example.com", "its own change wins");
+    assert_eq!(invited(10), "cleo@example.com", "one date's is its alone");
+}
+
+#[test]
+fn a_series_cut_short_does_not_claim_its_whole_rule() {
+    let conn = conn();
+    let series = crate::calendar::parse_invite(SERIES).unwrap();
+    record_invite_event(&conn, "acct", "t", "m", &series, Response::Accepted).unwrap();
+    let mut event = store::invite_event(&conn, "acct", "inv-s")
+        .unwrap()
+        .unwrap();
+    event.ics = recurrence::cut_from(&event.ics, OCT_1 + 14 * DAY + 17 * 3600).unwrap();
+    // One linked from a synced copy has the copy's rule beside its data.
+    for rrule in ["", "weekly"] {
+        event.rrule = rrule.into();
+        store::save_event(&conn, &event).unwrap();
+        let details = event_payload(&conn, &event.id, None).unwrap();
+        assert_eq!(details["event"]["repeat"], "");
+        assert_eq!(details["event"]["recurring"], true);
+        let shown = events_payload(&conn, OCT_1, OCT_1 + 60 * DAY, false).unwrap();
+        assert_eq!(shown["events"].as_array().unwrap().len(), 1);
+        assert_eq!(shown["events"][0]["repeat"], "");
+    }
+}
+
+#[test]
+fn a_date_answered_in_another_app_shows_that_answer() {
+    let conn = conn();
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'ben@example.com')",
+        [],
+    )
+    .unwrap();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\n\
+         DTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Standup\r\n\
+         ATTENDEE;PARTSTAT=ACCEPTED:mailto:ben@example.com\r\nEND:VEVENT\r\n\
+         BEGIN:VEVENT\r\nUID:standup\r\nRECURRENCE-ID:20261007T090000Z\r\n\
+         DTSTART:20261007T090000Z\r\nDTEND:20261007T091500Z\r\nSUMMARY:Standup\r\n\
+         ATTENDEE;PARTSTAT=TENTATIVE:mailto:ben@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    let mut event = store::event(&conn, &id).unwrap().unwrap();
+    event.account = "acct".into();
+    event.invite_uid = "standup".into();
+    event.response = "accepted".into();
+    store::save_event(&conn, &event).unwrap();
+    for (day, answer) in [(6, "accepted"), (7, "tentative")] {
+        let at = OCT_1 + (day - 1) * DAY + 9 * 3600;
+        let details = event_payload(&conn, &id, Some(at)).unwrap();
+        assert_eq!(details["attendees"][0]["partstat"], answer);
+        assert_eq!(details["event"]["response"], answer);
+    }
+
+    // Answered again here: the series is as invited until it syncs, and the
+    // date's line is from the earlier answer.
+    event.ics = event
+        .ics
+        .replace("PARTSTAT=ACCEPTED", "PARTSTAT=NEEDS-ACTION");
+    store::save_event(&conn, &event).unwrap();
+    let at = OCT_1 + 6 * DAY + 9 * 3600;
+    let details = event_payload(&conn, &id, Some(at)).unwrap();
+    assert_eq!(details["attendees"][0]["partstat"], "accepted");
+    assert_eq!(details["event"]["response"], "accepted");
 }

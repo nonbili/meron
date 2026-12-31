@@ -14,7 +14,7 @@ use super::{Folders, SendResult, SyncResult};
 #[cfg(feature = "schema")]
 use crate::avatar::SenderImage;
 #[cfg(feature = "schema")]
-use crate::calendar::events::{CalendarItems, EventInput};
+use crate::calendar::events::{CalendarItems, EventDetails, EventInput};
 #[cfg(feature = "schema")]
 use crate::chat::view::{
     ChatAccounts, ChatFile, ChatHits, ChatJoined, ChatList, ChatMembers, ChatPage, ChatSignInStep,
@@ -236,7 +236,7 @@ manifest! {
     "contacts.noteSet" => Allowed, ContactsNoteSetParams -> _;
     // The calendar and invitations in mail.
     "calendar.events" => Allowed, CalendarEventsParams -> CalendarItems;
-    "calendar.get" => Allowed, CalendarGetParams -> _;
+    "calendar.get" => Allowed, CalendarGetParams -> EventDetails;
     "calendar.create" => Allowed, EventInput -> _;
     "calendar.update" => Allowed, CalendarUpdateParams -> _;
     "calendar.delete" => Allowed, CalendarDeleteParams -> _;

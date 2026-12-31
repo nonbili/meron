@@ -10,6 +10,8 @@ import platform.Foundation.NSCalendarUnitWeekday
 import platform.Foundation.NSCalendarUnitYear
 import platform.Foundation.NSDate
 import platform.Foundation.NSDateComponents
+import platform.Foundation.NSDateComponentsFormatter
+import platform.Foundation.NSDateComponentsFormatterUnitsStyleShort
 import platform.Foundation.NSDateFormatter
 import platform.Foundation.NSLocale
 import platform.Foundation.NSTimeZone
@@ -118,3 +120,21 @@ internal actual fun epochSecondsForLocalDateTime(
 internal actual fun firstDayOfWeek(): Int = (NSCalendar.currentCalendar.firstWeekday.toInt() - 1).coerceIn(0, 6)
 
 private fun gregorianCalendar(): NSCalendar = NSCalendar(calendarIdentifier = NSCalendarIdentifierGregorian).apply { timeZone = NSTimeZone.localTimeZone }
+
+internal actual fun formatUnits(
+    days: Int,
+    hours: Int,
+    minutes: Int,
+): String {
+    val formatter = NSDateComponentsFormatter()
+    formatter.unitsStyle = NSDateComponentsFormatterUnitsStyleShort
+    formatter.allowedUnits = NSCalendarUnitDay or NSCalendarUnitHour or NSCalendarUnitMinute
+    val components =
+        NSDateComponents().apply {
+            // Only what there is: a zero is spelled out otherwise.
+            if (days > 0) setDay(days.toLong())
+            if (hours > 0) setHour(hours.toLong())
+            if (minutes > 0) setMinute(minutes.toLong())
+        }
+    return formatter.stringFromDateComponents(components).orEmpty()
+}

@@ -116,6 +116,24 @@ export function formatEventRange(start: number, end: number, allDay: boolean): s
   return formatRange(new Intl.DateTimeFormat(dateLocale(), options), from, new Date(Math.max(start, end) * 1000))
 }
 
+/** How long an event lasts ("1 hr 30 min", "3 days"). Empty for an instant,
+ * and for a single whole day, which "All day" already says. */
+export function formatDuration(start: number, end: number, allDay: boolean): string {
+  const total = Math.round((end - start) / 60)
+  if (total <= 0 || (allDay && total <= 1440)) return ''
+  const parts: [number, string][] = [
+    [Math.floor(total / 1440), 'day'],
+    [Math.floor((total % 1440) / 60), 'hour'],
+    [total % 60, 'minute'],
+  ]
+  return parts
+    .filter(([value]) => value > 0)
+    .map(([value, unit]) =>
+      new Intl.NumberFormat(dateLocale(), { style: 'unit', unit, unitDisplay: 'short' }).format(value),
+    )
+    .join(' ')
+}
+
 export function formatRange(format: Intl.DateTimeFormat, from: Date, to: Date): string {
   if (from.getTime() === to.getTime()) return format.format(from)
   return format.formatRange ? format.formatRange(from, to) : `${format.format(from)} – ${format.format(to)}`

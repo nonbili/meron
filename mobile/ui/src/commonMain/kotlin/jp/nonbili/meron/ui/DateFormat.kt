@@ -140,6 +140,27 @@ internal fun formatEventRange(
     }
 }
 
+/** A length of time in the device's language ("1 hr, 30 min"), its zero parts
+ *  left out. */
+internal expect fun formatUnits(
+    days: Int,
+    hours: Int,
+    minutes: Int,
+): String
+
+/** How long an event lasts. Empty for an instant, and for a single whole day,
+ *  which "All day" already says. */
+internal fun formatEventDuration(
+    start: Long,
+    end: Long,
+    allDay: Boolean,
+    unitFormatter: (Int, Int, Int) -> String = ::formatUnits,
+): String {
+    val total = ((end - start) / 60).toInt()
+    if (total <= 0 || (allDay && total <= 1440)) return ""
+    return unitFormatter(total / 1440, total % 1440 / 60, total % 60)
+}
+
 /** Local midnight of the calendar date a UTC midnight [epochSeconds] names. */
 private fun localDateOfUtcDay(
     epochSeconds: Long,

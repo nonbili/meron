@@ -878,8 +878,90 @@ pub fn restore_event(conn: &Connection, restore: &Value) -> Result<Value> {
     Ok(json!({ "event": event_json(&saved) }))
 }
 
-pub fn event_payload(conn: &Connection, id: &str) -> Result<Value> {
-    Ok(json!({ "event": store::event(conn, id)?.as_ref().map(event_json) }))
+/// One event, with who it is between: more than a calendar range carries,
+/// for reading it. `occurrence` is the date of a series being read
+/// ([`CalendarItem::occurrence`]), which can have its own people.
+pub fn event_payload(conn: &Connection, id: &str, occurrence: Option<i64>) -> Result<Value> {
+    let Some(event) = store::event(conn, id)? else {
+        return Ok(json!(EventDetails::default()));
+    };
+    let mut item = event_item(&event);
+    // The answer for the date being read, which can be its own.
+    let (organizer, attendees, answer) = event_people(conn, &event, occurrence);
+    item.response = answer;
+    // An invitation repeats by its own calendar data, not a rule of ours.
+    if event.recurring
+        && !event.invite_uid.is_empty()
+        && item.repeat.is_empty()
+        && !recurrence::is_cut_short(&event)
+    {
+        item.repeat = caldav::ics::event_from_ics(&event.ics)
+            .map(|described| described.rrule)
+            .unwrap_or_default();
+    }
+    Ok(json!(EventDetails {
+        event: Some(item),
+        organizer: Some(organizer).filter(|person| !person.addr.is_empty()),
+        attendees,
+    }))
+}
+
+/// Who organizes an event and who is invited, from its calendar data: the
+/// occurrence's own when it lists anyone, else the series'. Last, the user's
+/// answer to a filed invitation, empty for any other event.
+fn event_people(
+    conn: &Connection,
+    event: &CalendarEvent,
+    occurrence: Option<i64>,
+) -> (super::Person, Vec<super::Attendee>, String) {
+    let mut answer = event.response.clone();
+    let Some(ical) = super::parse_ical(&event.ics) else {
+        return (Default::default(), Vec::new(), answer);
+    };
+    let own = occurrence.and_then(|at| recurrence::override_for(&ical, at));
+    let (mut organizer, mut attendees) = own.map(super::people_of).unwrap_or_default();
+    if let Some(series) = super::primary_event(&ical).map(|index| &ical.components[index]) {
+        let (series_organizer, series_attendees) = super::people_of(series);
+        if organizer.addr.is_empty() {
+            organizer = series_organizer;
+        }
+        if attendees.is_empty() {
+            attendees = series_attendees;
+        }
+    }
+    // A filed invitation's data is as the organizer sent it, still asking:
+    // the answer given here is kept beside it.
+    if !event.invite_uid.is_empty() {
+        let mine = store::self_addrs(conn, &event.account);
+        if let Some(own) = own {
+            let name = calcard::icalendar::ICalendarProperty::Other(OCCURRENCE_RESPONSE.into());
+            let given_here = Some(super::text_of(own, name)).filter(|answer| !answer.is_empty());
+            // Else one given to this date alone in another app, which a
+            // synced calendar brings on its attendee line. Only in a copy
+            // whose series has the answer as it is now: once answered again,
+            // the date's line can still have the series' earlier answer.
+            let up_to_date = || {
+                let series = super::primary_event(&ical).map(|index| &ical.components[index]);
+                series
+                    .and_then(|series| super::own_partstat(series, &mine))
+                    .is_some_and(|series_answer| series_answer == event.response)
+            };
+            let given_elsewhere = || {
+                super::own_partstat(own, &mine)
+                    .filter(|_| !event.calendar.is_empty() && up_to_date())
+                    .filter(|answer| super::Response::parse(answer).is_some())
+            };
+            if let Some(own_answer) = given_here.or_else(given_elsewhere) {
+                answer = own_answer;
+            }
+        }
+        for attendee in &mut attendees {
+            if super::is_mine(&attendee.addr, &mine) {
+                attendee.partstat = answer.clone();
+            }
+        }
+    }
+    (organizer, attendees, answer)
 }
 
 /// Where a calendar item comes from.
@@ -970,6 +1052,20 @@ pub struct CalendarItems {
     pub events: Vec<CalendarItem>,
 }
 
+/// One event as `calendar.get` answers it, for reading its details.
+#[derive(Debug, Default, serde::Serialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct EventDetails {
+    /// Null for one that is gone.
+    pub event: Option<CalendarItem>,
+    /// Left out when its calendar data names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub organizer: Option<super::Person>,
+    /// Left out when nobody is invited.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub attendees: Vec<super::Attendee>,
+}
+
 pub fn event_json(event: &CalendarEvent) -> Value {
     serde_json::to_value(event_item(event)).unwrap_or(Value::Null)
 }
@@ -990,7 +1086,13 @@ pub fn event_item(event: &CalendarEvent) -> CalendarItem {
         end: event.end_at,
         all_day: event.all_day,
         recurring: event.recurring,
-        repeat: event.rrule.clone(),
+        // An invitation cut short since ends earlier than its rule says. (Its
+        // repeat is only ever shown, never saved back.)
+        repeat: if !event.invite_uid.is_empty() && recurrence::is_cut_short(event) {
+            String::new()
+        } else {
+            event.rrule.clone()
+        },
         list_id: None,
         account: event.account.clone(),
         thread_id: event.thread_id.clone(),
