@@ -593,6 +593,34 @@ fun joinRecipientEntries(entries: List<String>): String {
     return entries.joinToString(separator)
 }
 
+private val namedRecipientPattern = Regex("^.*<([^\\s<>@,;\"\\\\]+@[^\\s<>@,;\"\\\\]+)>$")
+
+/**
+ * A rule's From or To with each `Name <address>` as its address alone, and the
+ * parts of a name written `Lee, Ann <ann@x>` gone: a rule matches any one of
+ * its comma-separated values, so `Lee` would take everyone with it in their name.
+ */
+fun ruleAddresses(value: String): String {
+    val kept = mutableListOf<String>()
+    var changed = false
+    val parts = splitRecipientEntries(value)
+    parts.forEachIndexed { index, part ->
+        val entry = part.trim()
+        val address = namedRecipientPattern.find(entry)?.groupValues?.get(1)
+        if (address != null) {
+            changed = true
+            while (kept.isNotEmpty() && '@' !in kept.last()) kept.removeAt(kept.lastIndex)
+            kept.add(address)
+        } else if (index == parts.lastIndex) {
+            // Still being typed: a space after a word stays.
+            kept.add(part.trimStart())
+        } else if (entry.isNotEmpty()) {
+            kept.add(entry)
+        }
+    }
+    return if (changed) joinRecipientEntries(kept) else value
+}
+
 fun replaceRecipientTail(
     value: String,
     contact: ContactSuggestion,

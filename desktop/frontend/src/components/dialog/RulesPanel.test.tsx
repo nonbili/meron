@@ -208,6 +208,21 @@ it('shows when saving the draft again would replace a newer version of the same 
   expect(saved).toHaveLength(0)
 })
 
+it('takes a pasted name and address as the address alone', async () => {
+  stubCore([bills])
+  const view = render(<RulesPanel />)
+  fireEvent.click(await view.findByLabelText('Edit rule'))
+  const field = view.getByLabelText('From') as HTMLInputElement
+  field.setSelectionRange(0, field.value.length)
+  fireEvent.paste(field, { clipboardData: { getData: () => 'Lee, Ann <ann@client.example>' } })
+  expect(field.value).toBe('ann@client.example')
+  // Before another address, the caret stays right after what was pasted.
+  field.setSelectionRange(0, 0)
+  fireEvent.paste(field, { clipboardData: { getData: () => 'Roe, Bo <bo@client.example>, ' } })
+  expect(field.value).toBe('bo@client.example, ann@client.example')
+  expect(field.selectionStart).toBe('bo@client.example, '.length)
+})
+
 it('refreshes the list before offering to run an externally edited rule', async () => {
   stubCore([bills])
   const view = render(<RulesPanel />)

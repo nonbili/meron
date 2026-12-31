@@ -14,6 +14,7 @@ import {
   type RuleCondition,
   type RuleField,
 } from '../../states/mailRules'
+import { ruleAddresses } from '../../lib/recipientInput'
 import { RecipientInput } from '../composer/RecipientInput'
 import { SelectInput } from '../field/Field'
 import { inputClass } from '../search/SearchOptions'
@@ -244,6 +245,7 @@ export function RuleConditions({
                     bare
                     value={condition.value}
                     onChange={(value) => update(at, { value })}
+                    rewrite={ruleAddresses}
                     accountId=""
                     className={`${inputClass} w-full`}
                   />

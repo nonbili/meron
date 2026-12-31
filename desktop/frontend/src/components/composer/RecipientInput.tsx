@@ -12,6 +12,7 @@ import {
   parseRecipient,
   pasteRecipientInput,
   recipientSeparatorIndices,
+  rewriteRecipients,
   splitRecipients,
 } from '../../lib/recipientInput'
 
@@ -37,6 +38,8 @@ type RecipientInputProps = {
   onTab?: () => void
   /** Bare addresses, as search's `from:`/`to:` take them: a pick adds the address, not `Name <address>`. */
   bare?: boolean
+  /** Rewrites what an edit leaves, before `onChange` gets it. */
+  rewrite?: (value: string) => string
   className?: string
   /** Show each finished recipient as a chip, with only the one being typed as text. */
   chips?: boolean
@@ -86,6 +89,7 @@ export function RecipientInput({
   inputRef,
   onTab,
   bare = false,
+  rewrite,
   className = inputClass,
   chips = false,
   drag,
@@ -365,7 +369,19 @@ export function RecipientInput({
         const event = e.nativeEvent as InputEvent
         const composing = event.isComposing || event.inputType === 'insertCompositionText'
         const next = withTail(raw)
-        onChange(deleting || !atEnd || composing ? next : normalizeRecipientInput(next))
+        const edited = deleting || !atEnd || composing ? next : normalizeRecipientInput(next)
+        if (composing || !rewrite) {
+          onChange(edited)
+          return
+        }
+        const rewritten = rewriteRecipients(
+          edited,
+          atEnd ? edited.length : (input.selectionStart ?? raw.length),
+          rewrite,
+        )
+        // A value set from here moves the caret to the end: keep it where the typing was.
+        if (rewritten.value !== edited) caretRef.current = { input, position: rewritten.caret }
+        onChange(rewritten.value)
       }}
       onPaste={(e) => {
         // Read the clipboard before the single-line input removes tabs/newlines.
@@ -380,8 +396,10 @@ export function RecipientInput({
         setAllPicked(false)
         // What the paste finished became chips; the caret stays in what is left.
         const left = chips ? splitRecipients(next).tail : next
-        caretRef.current = { input, position: Math.max(0, pasted.caret - (pasted.value.length - left.length)) }
-        onChange(next)
+        const position = Math.max(0, pasted.caret - (pasted.value.length - left.length))
+        const result = rewrite ? rewriteRecipients(next, position, rewrite) : { value: next, caret: position }
+        caretRef.current = { input, position: result.caret }
+        onChange(result.value)
       }}
       onKeyDown={onKeyDown}
       onFocus={() => {

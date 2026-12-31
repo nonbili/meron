@@ -651,6 +651,20 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun rulesKeepOnlyTheAddressesOfNamedRecipients() {
+        assertEquals("ann@client.example", ruleAddresses("Lee, Ann <ann@client.example>"))
+        assertEquals("ann@client.example, ", ruleAddresses("\"Lee, Ann\" <ann@client.example>, "))
+        assertEquals(
+            "bob@client.example, ann@client.example, cy@client.example",
+            ruleAddresses("bob@client.example, Lee, Ann <ann@client.example>, Cy <cy@client.example>"),
+        )
+        assertEquals("ann@client.example, acme ", ruleAddresses("Ann <ann@client.example>, acme "))
+        listOf("", "Lee, Ann", "Lee, Ann <ann@cl", "Acme, ann@client.example, ", "@client.example").forEach {
+            assertEquals(it, ruleAddresses(it))
+        }
+    }
+
+    @Test
     fun malformedRecipientBoundariesSurviveChipRebuilding() {
         val completed = listOf("\"Bob <b@y.com", "c@z.com")
         val typing = joinRecipientEntries(completed + "d@w.comx")

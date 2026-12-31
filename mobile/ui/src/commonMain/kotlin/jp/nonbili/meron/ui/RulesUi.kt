@@ -73,6 +73,7 @@ import jp.nonbili.meron.shared.RuleCondition
 import jp.nonbili.meron.shared.RuleMatches
 import jp.nonbili.meron.shared.RuleStatus
 import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.ruleAddresses
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableColumn
@@ -605,7 +606,7 @@ private fun MeronMobileState.RuleConditionsEditor(
                                 )
                             } else if ((condition.field == "from" || condition.field == "to") && !condition.regex) {
                                 SearchOptionsAddressField(this@RuleConditionsEditor, "", label, condition.value, {}) {
-                                    update(row.key, condition.copy(value = it))
+                                    update(row.key, condition.copy(value = ruleAddresses(it)))
                                 }
                             } else {
                                 SearchOptionsTextField(label, condition.value, {}) { update(row.key, condition.copy(value = it)) }
