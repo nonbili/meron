@@ -818,9 +818,9 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 	case "account.setAvatar":
 		return a.accountSetAvatar(payload)
 	case "oauth.gmailBegin":
-		return a.beginOAuth(ctx, "gmail")
+		return a.beginOAuth(ctx, "gmail", payload)
 	case "oauth.outlookBegin":
-		return a.beginOAuth(ctx, "outlook")
+		return a.beginOAuth(ctx, "outlook", payload)
 	case "oauth.completeRedirect", "oauth.cancelRedirect":
 		// The web version's sign-in dialog (oauth_web.go).
 		if !serverMode {

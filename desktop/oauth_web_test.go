@@ -130,7 +130,7 @@ func TestMailboxPollHearsANewerSignInTookItsPlace(t *testing.T) {
 func TestFailedMailboxSignInLeavesTheOneInProgress(t *testing.T) {
 	profile := &ExchangedProfile{Email: "first@example.com"}
 	app := &App{oauthState: "first", oauthProvider: "gmail", oauthProfile: profile}
-	if _, err := app.beginOAuth(context.Background(), "outlook"); err == nil {
+	if _, err := app.beginOAuth(context.Background(), "outlook", nil); err == nil {
 		t.Fatal("began without the engine")
 	}
 	if app.oauthState != "first" || app.oauthProvider != "gmail" || app.oauthProfile != profile {

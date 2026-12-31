@@ -7,7 +7,7 @@ import { servedToWebBrowserKnown } from '../../lib/servedToWebBrowser'
 import { isMac } from '../../lib/shortcuts'
 import { offersMonochromeTrayIcon } from '../../lib/monochromeTrayIcon'
 import { isWindowsPlatform } from '../../lib/platform'
-import { isLocalAccountId, offersMcp } from '../../states/accounts'
+import { isLocalAccountId, isOAuthAccount, mailboxesAddable, offersMcp } from '../../states/accounts'
 import type { Account } from '../../types'
 
 /** A Settings dialog page that isn't an account or a board. */
@@ -213,6 +213,18 @@ export const ACCOUNT_SETTINGS_INDEX: AccountSettingEntry[] = [
     keywords: 'imap smtp host port server',
     kinds: ['mail'],
     available: (account) => account.auth_type === 'password' && !account.needs_reconnect,
+  },
+  {
+    titleKey: 'settings.account.serverTitle',
+    keywords: 'imap smtp host port server oauth authentication',
+    kinds: ['mail'],
+    available: isOAuthAccount,
+  },
+  {
+    titleKey: 'settings.account.reconnectAccount',
+    keywords: 'reauthorize reauthorise oauth sign in again',
+    kinds: ['mail'],
+    available: (account) => isOAuthAccount(account) && !account.needs_reconnect && mailboxesAddable(),
   },
   { titleKey: 'settings.account.displayName', keywords: 'rename name', kinds: ALL_KINDS },
   { titleKey: 'settings.account.senderName', keywords: 'from name', kinds: ['mail'] },

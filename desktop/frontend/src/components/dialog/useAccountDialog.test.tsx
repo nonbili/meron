@@ -244,7 +244,7 @@ describe('account setup, reconnect and edit', () => {
       await act(async () => {
         jest.advanceTimersByTime(1000)
       })
-      expect(begun).toEqual([{ reconnect_id: account.id }])
+      expect(begun).toEqual([{ reconnect_id: account.id, login_hint: account.email }])
       expect(saved).toBeNull()
       expect(ui$.setupOpen.peek()).toBe(false)
       expect(ui$.reconnectAccountId.peek()).toBe('')

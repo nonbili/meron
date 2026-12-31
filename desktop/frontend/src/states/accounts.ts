@@ -38,6 +38,11 @@ export function mailboxesAddable() {
   return !accountsLocked() || ui$.system.get()?.mailboxes_addable === true
 }
 
+/** Whether an account signs in with Google or Microsoft rather than a password. */
+export function isOAuthAccount(account: Pick<Account, 'auth_type'>) {
+  return account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth'
+}
+
 /** Whether mailboxes are on a Meron server's own mail servers only: it adds
  * them there, so there is no provider to sign in to and no server to name. */
 export function mailServersFixed() {
