@@ -1424,3 +1424,358 @@ fn a_decline_here_gives_way_to_a_newer_revision_accepted_elsewhere() {
         "accepted"
     );
 }
+
+/// Copies of one accepted invitation in two synced calendars, with its mail:
+/// `event-standup` in Work, `event-team` in Team, the one chosen for
+/// invitations. Returns the two calendars' ids.
+fn accepted_in_two_calendars(conn: &Connection) -> (String, String) {
+    conn.execute(
+        "INSERT INTO accounts (id, email) VALUES ('acct', 'sam@example.org')",
+        [],
+    )
+    .unwrap();
+    invite_mail(conn, "acct", INVITE);
+    let accepted = INVITE
+        .replace("METHOD:REQUEST\r\n", "")
+        .replace("PARTSTAT=NEEDS-ACTION", "PARTSTAT=ACCEPTED");
+    synced_event(conn, &accepted);
+    let calendars = crate::caldav::store::reconcile_calendars(
+        conn,
+        "dav-1",
+        &["cal", "team"].map(|name| crate::caldav::Calendar {
+            url: format!("https://dav.example.com/{name}/"),
+            name: name.into(),
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    let mut copy = crate::caldav::ics::event_from_ics(&accepted).unwrap();
+    copy.id = "event-team".into();
+    copy.calendar = calendars[1].id.clone();
+    store::save_event(conn, &copy).unwrap();
+    crate::caldav::store::save_object(
+        conn,
+        &crate::caldav::store::DavObject {
+            calendar: calendars[1].id.clone(),
+            url: "https://dav.example.com/team/inv-cal.ics".into(),
+            etag: "\"1\"".into(),
+            local_id: copy.id,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    store::setting_set(conn, INVITE_CALENDAR_SETTING_KEY, &json!(calendars[1].id)).unwrap();
+    (calendars[0].id.clone(), calendars[1].id.clone())
+}
+
+fn shown_in(conn: &Connection) -> Vec<String> {
+    events_payload(conn, OCT_1, OCT_1 + 30 * DAY, false).unwrap()["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["calendar"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+fn object_state(conn: &Connection, id: &str) -> String {
+    crate::caldav::store::object_for_event(conn, id)
+        .unwrap()
+        .unwrap()
+        .state
+}
+
+#[test]
+fn linking_prefers_the_copy_in_the_calendar_chosen_for_invitations() {
+    let conn = conn();
+    let (_, team) = accepted_in_two_calendars(&conn);
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(shown_in(&conn), [team]);
+    assert_eq!(object_state(&conn, "event-team"), "");
+}
+
+/// The invitation as filed in Work, with `response` and `notes`.
+fn filed_in_work(conn: &Connection, response: &str, notes: &str) {
+    conn.execute(
+        "UPDATE events SET invite_uid = 'inv-cal', account = 'acct', response = ?1, notes = ?2
+         WHERE id = 'event-standup'",
+        [response, notes],
+    )
+    .unwrap();
+    store::record_invite_response(conn, "acct", "inv-cal", 0, response, 0).unwrap();
+}
+
+fn filed_event(conn: &Connection) -> CalendarEvent {
+    store::invite_event(conn, "acct", "inv-cal")
+        .unwrap()
+        .unwrap()
+}
+
+#[test]
+fn an_invitation_linked_elsewhere_moves_to_the_chosen_calendars_copy() {
+    let conn = conn();
+    let (work, team) = accepted_in_two_calendars(&conn);
+    filed_in_work(&conn, "accepted", "");
+    assert_eq!(shown_in(&conn), [work.clone()]);
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(shown_in(&conn), [team]);
+    // The invitation keeps its id; the other calendar keeps its copy, and
+    // nothing is sent to either.
+    assert_eq!(filed_event(&conn).id, "event-standup");
+    let released = store::event(&conn, "event-team").unwrap().unwrap();
+    assert_eq!(released.calendar, work);
+    assert_eq!(released.invite_uid, "");
+    let object = |id: &str| {
+        crate::caldav::store::object_for_event(&conn, id)
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(
+        object("event-team").url,
+        "https://dav.example.com/cal/standup.ics"
+    );
+    assert_eq!(
+        object("event-standup").url,
+        "https://dav.example.com/team/inv-cal.ics"
+    );
+    assert_eq!(object_state(&conn, "event-standup"), "");
+    assert_eq!(object_state(&conn, "event-team"), "");
+    // Settled: linking again changes nothing.
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+}
+
+#[test]
+fn an_unsent_answer_and_notes_move_to_the_chosen_calendars_copy() {
+    let conn = conn();
+    let (_, team) = accepted_in_two_calendars(&conn);
+    filed_in_work(&conn, "tentative", "Bring slides");
+    crate::caldav::store::mark_changed(&conn, "event-standup").unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let filed = filed_event(&conn);
+    assert_eq!(filed.calendar, team);
+    assert_eq!(filed.response, "tentative");
+    assert_eq!(filed.notes, "Bring slides");
+    assert!(filed.ics.contains("DESCRIPTION:Bring slides"));
+    assert_eq!(
+        object_state(&conn, &filed.id),
+        crate::caldav::store::CHANGED
+    );
+    // The write its server kept refusing is given up, and that server's
+    // version read again.
+    let left = crate::caldav::store::object_for_event(&conn, "event-team")
+        .unwrap()
+        .unwrap();
+    assert_eq!((left.state.as_str(), left.etag.as_str()), ("", ""));
+}
+
+#[test]
+fn an_answer_given_elsewhere_on_the_chosen_calendars_copy_stands() {
+    let conn = conn();
+    accepted_in_two_calendars(&conn);
+    filed_in_work(&conn, "tentative", "Bring slides");
+    // Even with an edit of the notes still to send.
+    crate::caldav::store::mark_changed(&conn, "event-standup").unwrap();
+    conn.execute("UPDATE invite_responses SET responded_at = 1", [])
+        .unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let filed = filed_event(&conn);
+    assert_eq!(filed.response, "accepted");
+    // Notes written here still go along.
+    assert_eq!(filed.notes, "Bring slides");
+    assert_eq!(
+        object_state(&conn, &filed.id),
+        crate::caldav::store::CHANGED
+    );
+    let recorded = store::invite_response(&conn, "acct", "inv-cal", 0).unwrap();
+    assert_eq!(recorded.unwrap().response, "accepted");
+}
+
+#[test]
+fn an_answer_changed_here_outlives_the_chosen_calendars_older_one() {
+    let conn = conn();
+    accepted_in_two_calendars(&conn);
+    conn.execute("UPDATE events SET updated_at = 1", [])
+        .unwrap();
+    // Sent to Work already.
+    filed_in_work(&conn, "tentative", "");
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let filed = filed_event(&conn);
+    assert_eq!(filed.response, "tentative");
+    assert_eq!(
+        object_state(&conn, &filed.id),
+        crate::caldav::store::CHANGED
+    );
+}
+
+#[test]
+fn a_copy_not_uploaded_yet_is_still_created() {
+    let conn = conn();
+    accepted_in_two_calendars(&conn);
+    filed_in_work(&conn, "accepted", "Bring slides");
+    conn.execute(
+        "UPDATE dav_objects SET state = 'created' WHERE local_id = 'event-team'",
+        [],
+    )
+    .unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(
+        object_state(&conn, &filed_event(&conn).id),
+        crate::caldav::store::CREATED
+    );
+}
+
+#[test]
+fn an_older_copy_in_the_chosen_calendar_does_not_undo_a_newer_revision() {
+    let conn = conn();
+    let (_, team) = accepted_in_two_calendars(&conn);
+    filed_in_work(&conn, "accepted", "");
+    let mut filed = filed_event(&conn);
+    filed.ics = filed
+        .ics
+        .replace("SUMMARY:Review", "SUMMARY:Review\r\nSEQUENCE:2")
+        .replace("DTSTART:20261008T170000Z", "DTSTART:20261008T173000Z")
+        .replace("PARTSTAT=ACCEPTED", "PARTSTAT=NEEDS-ACTION");
+    filed.start_at += 1800;
+    store::save_event(&conn, &filed).unwrap();
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let moved = filed_event(&conn);
+    assert_eq!(
+        (moved.calendar.clone(), moved.start_at),
+        (team.clone(), filed.start_at)
+    );
+    assert_eq!(
+        object_state(&conn, &moved.id),
+        crate::caldav::store::CHANGED
+    );
+    assert_eq!(shown_in(&conn), [team]);
+    // Work's copy keeps that revision, still asking: it was never answered.
+    let released = store::event(&conn, "event-team").unwrap().unwrap();
+    assert!(released.ics.contains("SEQUENCE:2"));
+    assert!(released.ics.contains("PARTSTAT=NEEDS-ACTION"));
+}
+
+#[test]
+fn an_invitation_the_user_moved_stays_where_they_put_it() {
+    let conn = conn();
+    let (work, _) = accepted_in_two_calendars(&conn);
+    filed_in_work(&conn, "accepted", "");
+    conn.execute(
+        "UPDATE events SET calendar = '' WHERE id = 'event-standup'",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "DELETE FROM dav_objects WHERE local_id = 'event-standup'",
+        [],
+    )
+    .unwrap();
+    move_to(&conn, "event-standup", &work);
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+    // Deleted and brought back, too.
+    let deleted = delete_event(&conn, "event-standup").unwrap();
+    restore_event(&conn, &deleted["restore"]).unwrap();
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(filed_event(&conn).calendar, work);
+}
+
+#[test]
+fn dates_taken_out_of_either_copy_stay_out() {
+    let conn = conn();
+    let (work, team) = accepted_in_two_calendars(&conn);
+    let weekly = |ics: &str, extra: &str| {
+        ics.replace(
+            "SUMMARY:Review",
+            &format!("SUMMARY:Review\r\nRRULE:FREQ=WEEKLY;COUNT=3\r\n{extra}"),
+        )
+    };
+    for (id, extra) in [
+        ("event-standup", "EXDATE:20261015T170000Z"),
+        ("event-team", "SEQUENCE:1\r\nEXDATE:20261022T170000Z"),
+    ] {
+        let mut event = store::event(&conn, id).unwrap().unwrap();
+        event.ics = weekly(&event.ics, extra);
+        event.recurring = true;
+        store::save_event(&conn, &event).unwrap();
+    }
+    filed_in_work(&conn, "accepted", "");
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(shown_in(&conn), [team]);
+    let released = store::event(&conn, "event-team").unwrap().unwrap();
+    assert_eq!(released.calendar, work);
+    assert!(released.recurring);
+}
+
+/// Both copies as a weekly series whose 15 Oct the organizer moved, with the
+/// user's answer to that date on each: (Work's, Team's).
+fn weekly_with_a_moved_date(conn: &Connection, work: &str, team: &str) {
+    for (id, partstat) in [("event-standup", work), ("event-team", team)] {
+        let mut event = store::event(conn, id).unwrap().unwrap();
+        let moved = format!(
+            "END:VEVENT\r\nBEGIN:VEVENT\r\nUID:inv-cal\r\n\
+             RECURRENCE-ID:20261015T170000Z\r\nDTSTART:20261015T190000Z\r\n\
+             DTEND:20261015T200000Z\r\nSUMMARY:Review\r\n\
+             ORGANIZER:mailto:maya@example.com\r\n\
+             ATTENDEE;PARTSTAT={partstat}:mailto:sam@example.org\r\n\
+             END:VEVENT\r\nEND:VCALENDAR"
+        );
+        event.ics = event
+            .ics
+            .replace(
+                "SUMMARY:Review",
+                "SUMMARY:Review\r\nRRULE:FREQ=WEEKLY;COUNT=3",
+            )
+            .replace("END:VEVENT\r\nEND:VCALENDAR", &moved);
+        event.recurring = true;
+        store::save_event(conn, &event).unwrap();
+    }
+}
+
+#[test]
+fn a_moved_date_declined_here_stays_out_of_the_chosen_calendars_copy() {
+    let conn = conn();
+    accepted_in_two_calendars(&conn);
+    weekly_with_a_moved_date(&conn, "ACCEPTED", "ACCEPTED");
+    filed_in_work(&conn, "accepted", "");
+    let mut filed = filed_event(&conn);
+    let date = OCT_1 + 14 * DAY + 17 * 3600;
+    filed.ics = invitations::without_moved(&filed.ics, date, false);
+    filed.ics = recurrence::without_occurrence(&filed.ics, date, false).unwrap();
+    store::save_event(&conn, &filed).unwrap();
+    store::record_invite_response(&conn, "acct", "inv-cal", date, "declined", 0).unwrap();
+    assert_eq!(shown_in(&conn).len(), 2);
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(shown_in(&conn).len(), 2);
+}
+
+#[test]
+fn a_date_declined_in_another_app_is_not_answered_over() {
+    // Nothing to add to the copy: nothing is sent.
+    let conn = conn();
+    accepted_in_two_calendars(&conn);
+    weekly_with_a_moved_date(&conn, "ACCEPTED", "DECLINED");
+    filed_in_work(&conn, "accepted", "");
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let id = filed_event(&conn).id;
+    assert_eq!(object_state(&conn, &id), "");
+
+    // Something to add: that date goes up as it was answered there.
+    let conn = super::conn();
+    accepted_in_two_calendars(&conn);
+    weekly_with_a_moved_date(&conn, "ACCEPTED", "DECLINED");
+    filed_in_work(&conn, "accepted", "Bring slides");
+    assert!(link_synced_invite(&conn, "inv-cal").unwrap());
+    let id = filed_event(&conn).id;
+    assert_eq!(object_state(&conn, &id), crate::caldav::store::CHANGED);
+    let sent = crate::caldav::sync::outgoing(&conn, &id).unwrap().unwrap();
+    assert!(sent.contains("PARTSTAT=DECLINED"), "{sent}");
+}
+
+#[test]
+fn choosing_another_calendar_later_leaves_invitations_filed_here_where_they_are() {
+    let conn = conn();
+    let (work, team) = accepted_in_two_calendars(&conn);
+    store::setting_set(&conn, INVITE_CALENDAR_SETTING_KEY, &json!(work)).unwrap();
+    assert_eq!(accept(&conn, Response::Accepted).unwrap().calendar, work);
+    store::setting_set(&conn, INVITE_CALENDAR_SETTING_KEY, &json!(team)).unwrap();
+    assert!(!link_synced_invite(&conn, "inv-cal").unwrap());
+    assert_eq!(filed_event(&conn).calendar, work);
+}

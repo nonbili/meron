@@ -616,7 +616,8 @@ pub(crate) fn forget_events(conn: &Connection, id: &str) -> Result<()> {
     reset_listing(conn, id)
 }
 
-fn reset_listing(conn: &Connection, id: &str) -> Result<()> {
+/// Have the next sync of a calendar read it all again.
+pub(crate) fn reset_listing(conn: &Connection, id: &str) -> Result<()> {
     conn.execute(
         "UPDATE dav_calendars SET ctag = '', sync_token = '', json = json_remove(json, '$.listed_at') WHERE id = ?1",
         params![id],

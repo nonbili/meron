@@ -260,11 +260,19 @@ fn sync_calendars(
     for (calendar, client) in synced {
         let remote = listed.iter().find(|c| c.url == calendar.url);
         let needs_pull = needs_pull.contains(&calendar.id);
+        // Pulling a calendar before this one can have it read again from the
+        // start (see `calendar::events::link_synced_invite`).
+        let mut calendar = calendar.clone();
+        if let Some(now) = db.with(|conn| store::calendar(conn, &calendar.id))? {
+            calendar.ctag = now.ctag;
+            calendar.sync_token = now.sync_token;
+            calendar.listed_at = now.listed_at;
+        }
         let mut done = Report::default();
         let result = sync_calendar(
             db,
             &client,
-            calendar,
+            &calendar,
             remote,
             needs_pull,
             account.google,
@@ -1047,7 +1055,8 @@ fn apply_removal(conn: &Connection, calendar: &DavCalendar, url: &str) -> Result
     remove_local(conn, &known.local_id)
 }
 
-fn outgoing(conn: &Connection, id: &str) -> Result<Option<String>> {
+/// What a synced event's server is sent for it.
+pub(crate) fn outgoing(conn: &Connection, id: &str) -> Result<Option<String>> {
     if todo::is_task(id) {
         return todo::outgoing(conn, id);
     }

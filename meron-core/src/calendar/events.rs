@@ -632,6 +632,7 @@ fn update_filed_invite(
         }
     }
     let saved = store::save_event(conn, &event)?;
+    store::mark_event_placed(conn, &saved.id)?;
     Ok(json!({ "event": event_json(&saved), "moved_from": before.calendar }))
 }
 
@@ -780,6 +781,7 @@ fn shift_series_start(event: &CalendarEvent, input: &EventInput) -> Option<i64> 
 pub fn delete_event(conn: &Connection, id: &str) -> Result<Value> {
     let tx = conn.unchecked_transaction()?;
     let event = store::event(&tx, id)?;
+    let placed = store::event_placed(&tx, id)?;
     if let Some(synced) = event.as_ref().filter(|e| !e.calendar.is_empty()) {
         writable_calendar(&tx, &synced.calendar)?;
         caldav::store::mark_deleted(&tx, id)?;
@@ -788,7 +790,13 @@ pub fn delete_event(conn: &Connection, id: &str) -> Result<Value> {
     tx.commit()?;
     Ok(json!({
         "ok": true,
-        "restore": event.map(|event| serde_json::to_value(event).unwrap_or(Value::Null)),
+        "restore": event.map(|event| {
+            let mut restore = serde_json::to_value(event).unwrap_or(Value::Null);
+            if placed {
+                restore["placed"] = json!(true);
+            }
+            restore
+        }),
     }))
 }
 
@@ -917,6 +925,9 @@ pub fn restore_event(conn: &Connection, restore: &Value) -> Result<Value> {
         }
     }
     let saved = store::save_event(&tx, &event)?;
+    if restore["placed"] == true {
+        store::mark_event_placed(&tx, &saved.id)?;
+    }
     tx.commit()?;
     Ok(json!({ "event": event_json(&saved) }))
 }

@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Result, anyhow};
 use calcard::icalendar::{ICalendarComponentType, ICalendarProperty, ICalendarValue};
 use rusqlite::Connection;
 
@@ -321,7 +321,7 @@ fn update_auto_added(
 
 /// `series` without its overrides of the date at `recurrence_id` (and, with
 /// `and_later`, of every later one): the dates a cancellation calls off.
-fn without_moved(series: &str, recurrence_id: i64, and_later: bool) -> String {
+pub(super) fn without_moved(series: &str, recurrence_id: i64, and_later: bool) -> String {
     let Some(mut ical) = calendar::parse_ical(series) else {
         return series.to_string();
     };
@@ -546,6 +546,45 @@ fn with_occurrence_answers(
     })
 }
 
+/// A synced series with the answers another app gave to single dates, which
+/// only their attendee lines say, kept as the user's own (see
+/// [`OCCURRENCE_RESPONSE`]): sending it would write the series' answer over
+/// them. `series_answer` is what the series itself says there.
+fn with_dates_answered_elsewhere(
+    ics: &str,
+    mine: &std::collections::HashSet<String>,
+    series_answer: Response,
+) -> String {
+    let Some(mut ical) = calendar::parse_ical(ics) else {
+        return ics.to_string();
+    };
+    let private = ICalendarProperty::Other(OCCURRENCE_RESPONSE.to_string());
+    let mut changed = false;
+    for component in ical.components.iter_mut().filter(|component| {
+        component.component_type == ICalendarComponentType::VEvent
+            && component.is_recurrence_override()
+    }) {
+        let answer = calendar::own_partstat(component, mine)
+            .as_deref()
+            .and_then(Response::parse)
+            .filter(|answer| *answer != series_answer);
+        if let Some(answer) = answer
+            && calendar::text_of(component, private.clone()).is_empty()
+        {
+            component.add_property(
+                private.clone(),
+                ICalendarValue::Text(answer.as_str().to_string()),
+            );
+            changed = true;
+        }
+    }
+    if changed {
+        ical.to_string()
+    } else {
+        ics.to_string()
+    }
+}
+
 /// Each event `invite` carries, as (RECURRENCE-ID, SEQUENCE): a series may
 /// bring occurrences the organizer revised on their own, at their own count.
 fn revisions(invite: &Invite) -> Vec<(i64, i64)> {
@@ -654,13 +693,16 @@ fn file_invite(
                     id: copy.id.clone(),
                     ..Default::default()
                 };
-                return save_filed(conn, &super::onto_copy(&filed, copy));
+                let saved = save_filed(conn, &super::onto_copy(&filed, copy))?;
+                store::mark_event_placed(conn, &saved.id)?;
+                return Ok(saved);
             }
             copy => copy,
         },
         (existing, _) => existing,
     };
     let new = existing.is_none();
+    let placed = destination.is_some();
     let mut event = existing.unwrap_or_else(|| CalendarEvent {
         id: crate::tasks::new_id("event"),
         ..Default::default()
@@ -718,7 +760,13 @@ fn file_invite(
     if !event.calendar.is_empty() {
         super::keep_own_notes(&mut event);
     }
-    save_filed(conn, &event)
+    let saved = save_filed(conn, &event)?;
+    // Filed where answers went at the time: choosing another calendar for them
+    // later does not move it.
+    if placed {
+        store::mark_event_placed(conn, &saved.id)?;
+    }
+    Ok(saved)
 }
 
 /// The synced calendar `account`'s accepted invitations are filed in, while
@@ -757,6 +805,9 @@ fn invite_calendar(conn: &Connection, account: &str) -> Result<Option<caldav::st
 /// calls this. Only the organizer's own request, and only an event the
 /// account's attendee line says was accepted or answered maybe: one the user
 /// has not answered anywhere stays a plain event, and the card asks.
+/// With copies in several calendars, the one in the calendar chosen for
+/// invitations is it, even once another was linked (see [`refile`]),
+/// unless it was put there by an answer given here or by the user moving it.
 /// Returns whether an event was linked.
 pub fn link_synced_invite(conn: &Connection, uid: &str) -> Result<bool> {
     let mut mails = store::invite_mails(conn, uid)?;
@@ -769,8 +820,14 @@ pub fn link_synced_invite(conn: &Connection, uid: &str) -> Result<bool> {
     // The newest revision first: its message is the one to open.
     mails.sort_by_key(|mail| std::cmp::Reverse(mail.invite.sequence));
     // Any calendar's copy will do: one answered elsewhere, beside an older
-    // one still awaiting an answer, is the one.
-    for copy in synced_copies(conn, uid, None)? {
+    // one still awaiting an answer, is the one. The chosen calendar's first.
+    let mut chosen = Vec::new();
+    for mail in &mails {
+        chosen.extend(invite_calendar(conn, &mail.account)?.map(|calendar| calendar.id));
+    }
+    let mut copies = synced_copies(conn, uid, None)?;
+    copies.sort_by_key(|copy| !chosen.contains(&copy.calendar));
+    for copy in copies {
         if link_copy(conn, uid, copy, &mails)? {
             return Ok(true);
         }
@@ -797,10 +854,22 @@ fn link_copy(
         // Already filed for this account: the copy is someone else's event.
         // One only put there unanswered gives way to the copy, which the
         // user answered on another device.
-        let auto = match store::invite_event(conn, &mail.account, uid)? {
-            Some(filed) if is_auto_added(&filed) => Some(filed),
+        // So does one filed in another synced calendar than the one chosen
+        // for invitations, when the copy is in that one and the other was only
+        // linked, not put there by an answer given here or a move.
+        let (auto, elsewhere) = match store::invite_event(conn, &mail.account, uid)? {
+            Some(filed) if is_auto_added(&filed) => (Some(filed), None),
+            Some(filed)
+                if !filed.calendar.is_empty()
+                    && filed.calendar != copy.calendar
+                    && !store::event_placed(conn, &filed.id)?
+                    && invite_calendar(conn, &mail.account)?
+                        .is_some_and(|chosen| chosen.id == copy.calendar) =>
+            {
+                (None, Some(filed))
+            }
             Some(_) => continue,
-            None => None,
+            None => (None, None),
         };
         let recorded = store::invite_response(conn, &mail.account, uid, 0)?;
         // Declined here, unless accepted since to a newer revision elsewhere.
@@ -832,6 +901,21 @@ fn link_copy(
         let Some(answer) = answer else {
             continue;
         };
+        if let Some(filed) = elsewhere {
+            // All of it or none: an object must not be left naming the other
+            // calendar's event. The caller may hold a transaction already.
+            conn.execute_batch("SAVEPOINT refile")?;
+            let moved = refile(conn, filed, copy.clone(), answer, mails);
+            if moved.is_err() {
+                conn.execute_batch("ROLLBACK TO refile")?;
+            }
+            conn.execute_batch("RELEASE refile")?;
+            if !moved? {
+                continue;
+            }
+            apply_cached_updates(conn, &mail.account, uid)?;
+            return Ok(true);
+        }
         // The server's copy has the latest answer, given on another device,
         // to the revision it holds; one given here to a newer revision stands.
         let sequence = calendar::parse_invite(&copy.ics).map_or(0, |filed| filed.sequence);
@@ -887,6 +971,155 @@ fn link_copy(
         return Ok(true);
     }
     Ok(false)
+}
+
+/// Move `filed`, an invitation filed in a synced calendar, onto `copy`, the
+/// copy the calendar chosen for invitations has, which gives `answer`. The
+/// calendar it leaves keeps its own copy as a plain event, and is sent nothing
+/// more about it. The invitation keeps its id, so an open editor and the alerts
+/// already given still go with it. Its notes start out as the
+/// organizer's description, in one of `mails`. Returns whether it moved.
+fn refile(
+    conn: &Connection,
+    filed: CalendarEvent,
+    copy: CalendarEvent,
+    answer: Response,
+    mails: &[store::InviteMail],
+) -> Result<bool> {
+    let (Some(left), Some(arrival)) = (
+        caldav::store::object_for_event(conn, &filed.id)?,
+        caldav::store::object_for_event(conn, &copy.id)?,
+    ) else {
+        return Ok(false);
+    };
+    let left_ics = caldav::sync::outgoing(conn, &filed.id)?.unwrap_or_default();
+    let (filed_revision, copy_revision) = (
+        super::invite_revision(&filed.ics),
+        super::invite_revision(&copy.ics),
+    );
+
+    let mut event = filed.clone();
+    // Notes the user wrote here win over the copy's.
+    let notes = event.notes.trim();
+    if notes.is_empty()
+        || mails
+            .iter()
+            .any(|mail| mail.invite.description.trim() == notes)
+    {
+        event.notes = copy.notes.clone();
+    }
+    // Alerts count minutes or, all day, days: not carried between the two.
+    let final_all_day = if copy_revision >= filed_revision {
+        copy.all_day
+    } else {
+        filed.all_day
+    };
+    event.alerts = [&filed, &copy]
+        .into_iter()
+        .filter(|from| from.all_day == final_all_day)
+        .find_map(|from| from.alerts.clone());
+    // The latest answer to the newer revision: the one recorded here, or one
+    // given on another device, as of when the copy last changed here.
+    let recorded = store::invite_response(conn, &filed.account, &filed.invite_uid, 0)?;
+    let responded_at = recorded
+        .as_ref()
+        .map_or(0, |recorded| recorded.responded_at);
+    let answered = recorded.map_or(filed_revision, |recorded| recorded.sequence);
+    if copy_revision > answered || (copy_revision == answered && copy.updated_at > responded_at) {
+        event.response = answer.as_str().to_string();
+        store::record_invite_response(
+            conn,
+            &filed.account,
+            &filed.invite_uid,
+            0,
+            answer.as_str(),
+            copy_revision,
+        )?;
+    }
+    let answer_stands = event.response == answer.as_str();
+    // Dates of a series answered or taken out on their own, in either, stay so.
+    let dates_from = if copy_revision >= filed_revision {
+        event = super::onto_copy(&event, copy.clone());
+        if filed.recurring && event.recurring {
+            let onto = Invite {
+                uid: filed.invite_uid.clone(),
+                ics: event.ics,
+                ..Default::default()
+            };
+            event.ics = with_occurrence_answers(conn, &filed.account, &onto, &filed)?.ics;
+        }
+        &filed
+    } else {
+        event.calendar = copy.calendar.clone();
+        super::keep_own_notes(&mut event);
+        &copy
+    };
+    if dates_from.recurring && event.recurring {
+        event.ics = carry_exceptions(&dates_from.ics, &event.ics)?;
+        settle_start(&mut event);
+    }
+    // Whether the copy already says all there is to say.
+    let written = |ics: &str| calendar::parse_ical(ics).map(|ical| ical.to_string());
+    let same = left.state.is_empty()
+        && arrival.state.is_empty()
+        && answer_stands
+        && written(&event.ics) == written(&copy.ics);
+    if !same {
+        event.ics = with_dates_answered_elsewhere(
+            &event.ics,
+            &store::self_addrs(conn, &filed.account),
+            answer,
+        );
+    }
+
+    if left.state == caldav::store::CREATED {
+        // Never on that server: nothing to leave there. A move waiting for it
+        // to land waits for the copy.
+        caldav::store::retarget_moves(conn, &left.url, &arrival.url)?;
+        caldav::store::delete_object(conn, &left.calendar, &left.url)?;
+        store::delete_event(conn, &copy.id)?;
+    } else {
+        // The two events trade ids. The one left is read from its data, as a
+        // sync reads it.
+        let mut plain = caldav::ics::event_from_ics(&left_ics)
+            .ok_or_else(|| anyhow!("invitation is not iCalendar"))?;
+        plain.id = copy.id.clone();
+        plain.calendar = filed.calendar.clone();
+        plain.alerts = filed.alerts.clone();
+        store::save_event(conn, &plain)?;
+        // An edit that never got there is not what the server has: the next
+        // sync reads its copy again.
+        let refused = !left.state.is_empty();
+        caldav::store::save_object(
+            conn,
+            &caldav::store::DavObject {
+                local_id: copy.id.clone(),
+                etag: if refused { String::new() } else { left.etag },
+                state: String::new(),
+                ..left
+            },
+        )?;
+        if refused {
+            caldav::store::reset_listing(conn, &filed.calendar)?;
+        }
+    }
+    let state = if same {
+        ""
+    } else if arrival.state == caldav::store::CREATED {
+        caldav::store::CREATED
+    } else {
+        caldav::store::CHANGED
+    };
+    caldav::store::save_object(
+        conn,
+        &caldav::store::DavObject {
+            local_id: event.id.clone(),
+            state: state.into(),
+            ..arrival
+        },
+    )?;
+    store::save_event(conn, &event)?;
+    Ok(true)
 }
 
 /// The answer `account`'s attendee line gives in a synced copy of an
