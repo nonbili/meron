@@ -408,6 +408,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	// So are the calendar and invitations.
 	"calendar.events":           waitsForCore,
 	"calendar.get":              waitsForCore,
+	"calendar.guestSender":      waitsForCore,
 	"calendar.create":           waitsForCore,
 	"calendar.update":           waitsForCore,
 	"calendar.delete":           waitsForCore,

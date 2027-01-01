@@ -88,6 +88,7 @@ var workerCommands = map[string]bool{
 	"contacts.noteSet":            true,
 	"calendar.events":             true,
 	"calendar.get":                true,
+	"calendar.guestSender":        true,
 	"calendar.create":             true,
 	"calendar.update":             true,
 	"calendar.delete":             true,

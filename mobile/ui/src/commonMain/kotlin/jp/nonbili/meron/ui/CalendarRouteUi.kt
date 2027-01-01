@@ -343,6 +343,8 @@ private fun CalendarSheets(
                 defaultCalendar = defaultCalendar,
                 localOn = localCalendarOn(localCalendarEnabled, syncedCalendars),
                 onExport = ::exportCalendarEvent,
+                guestActions = if (guestsOffered) guestActions() else null,
+                loadDetails = { loadEventDetails(it) },
             )
         }
     }

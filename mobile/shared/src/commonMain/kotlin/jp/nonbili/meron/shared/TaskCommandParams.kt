@@ -1,5 +1,7 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.Guest
+
 // ---- Tasks ------------------------------------------------------------------
 
 data class TaskItemsParams(
@@ -155,6 +157,11 @@ data class CalendarEventParams(
     /** The series' first day (`YYYY-MM-DD`) a rule chosen here was placed
      *  for; the core moves it to the first day in the series' own zone. */
     val repeatFrom: String? = null,
+    /** Everyone it invites; null leaves an edited event's guests alone. */
+    val guests: List<Guest>? = null,
+    /** The mail account to invite them from, when Meron does; empty for the
+     *  usual one. */
+    val sendFrom: String = "",
 ) {
     fun toJson(): String =
         jsonObject(
@@ -172,6 +179,11 @@ data class CalendarEventParams(
             "end" to end.toString(),
             "all_day" to allDay.toString(),
             "repeat" to repeat.jsonString(),
+            "guests" to
+                guests?.joinToString(separator = ",", prefix = "[", postfix = "]") {
+                    jsonObject("name" to it.name.jsonString(), "addr" to it.addr.jsonString(), "optional" to it.optional.toString())
+                },
+            "send_from" to sendFrom.takeIf { it.isNotEmpty() }?.jsonString(),
         )
 }
 

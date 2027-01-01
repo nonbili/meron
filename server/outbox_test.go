@@ -426,3 +426,75 @@ func TestTheCoreSendsLater(t *testing.T) {
 	case <-time.After(3 * time.Second):
 	}
 }
+
+// guestCore is outboxCore where an event with guests leaves mail to them due
+// at once, unless the calendar is the one whose own server invites.
+var guestCore = strings.NewReplacer(
+	`  esac`, `    *'"calendar.guestSender"'*)
+      server=false
+      case "$line" in *'"calendar":"google"'*) server=true ;; esac
+      invited=false
+      case "$line" in *'"event_id":"review"'*) invited=true ;; esac
+      echo "{\"id\":$id,\"result\":{\"server\":$server,\"invited\":$invited}}"
+      continue ;;
+    *'"calendar.delete"'*|*'"maya@example.com"'*)
+      case "$line" in
+        *'"calendar":"google"'*) ;;
+        *) echo 0 > "$HOME/next"; echo "{\"id\":$id,\"result\":{\"mailed\":1}}"; continue ;;
+      esac ;;
+  esac`,
+).Replace(outboxCore)
+
+func TestMailToGuestsGoesInTheBackground(t *testing.T) {
+	data := t.TempDir()
+	g := outboxGateway(t, scriptCore(t, guestCore), data)
+	client := g.client()
+	g.signIn(client, "ada@example.com", "user1password")
+	user := g.userID("ada@example.com")
+	if status, body := g.invoke(client, "calendar.create", map[string]any{"title": "Lunch"}); status != http.StatusOK {
+		t.Fatalf("calendar.create: %d %s", status, body)
+	}
+	if g.srv.background.has(user) {
+		t.Fatal("credentials kept for an event without guests")
+	}
+	guests := []map[string]any{{"addr": "maya@example.com"}}
+	if status, body := g.invoke(client, "calendar.create", map[string]any{"title": "Review", "guests": guests}); status != http.StatusOK {
+		t.Fatalf("calendar.create: %d %s", status, body)
+	}
+	eventually(t, "the invitation sent", func() bool { return sentBy(data, user) == "user1password" })
+	// Only the answer says a deletion has guests to tell.
+	if status, body := g.invoke(client, "calendar.delete", map[string]any{"event_id": "review"}); status != http.StatusOK {
+		t.Fatalf("calendar.delete: %d %s", status, body)
+	}
+	eventually(t, "the cancellation sent", func() bool { return sentBy(data, user) == "user1password\nuser1password" })
+	eventually(t, "the credentials destroyed", func() bool { return !g.srv.background.has(user) })
+}
+
+func TestGuestsAreRefusedWhereNothingCouldMailThem(t *testing.T) {
+	g := newGateway(t, scriptCore(t, guestCore), func(cfg *Config) { cfg.AllowPrivateHosts = true })
+	client := g.client()
+	g.signIn(client, "ada@example.com", "user1password")
+	guests := []map[string]any{{"addr": "maya@example.com"}}
+	status, body := g.invoke(client, "calendar.create", map[string]any{"guests": guests})
+	if status == http.StatusOK || !strings.Contains(body, "can't send invitations") {
+		t.Fatalf("calendar.create: %d %s", status, body)
+	}
+	if status, body := g.invoke(client, "calendar.create", map[string]any{"guests": guests, "calendar": "google"}); status != http.StatusOK {
+		t.Fatalf("calendar.create where its server invites: %d %s", status, body)
+	}
+	// Its guests were invited before the background work went off.
+	for _, method := range []string{"calendar.update", "calendar.delete"} {
+		if status, body := g.invoke(client, method, map[string]any{"event_id": "review"}); status == http.StatusOK {
+			t.Fatalf("%s: %d %s", method, status, body)
+		}
+		if status, body := g.invoke(client, method, map[string]any{"event_id": "lunch", "calendar": "google"}); status != http.StatusOK {
+			t.Fatalf("%s without guests: %d %s", method, status, body)
+		}
+	}
+	for cancelled, want := range map[string]int{"": http.StatusOK, "mail-1": 0} {
+		restore := map[string]any{"restore": map[string]any{"id": "review", "cancelled_by": cancelled}}
+		if status, body := g.invoke(client, "calendar.restore", restore); (status == http.StatusOK) != (want == http.StatusOK) {
+			t.Fatalf("calendar.restore cancelled by %q: %d %s", cancelled, status, body)
+		}
+	}
+}

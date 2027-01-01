@@ -9,10 +9,12 @@ import jp.nonbili.meron.shared.InviteRespondParams
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MessageInvite
 import jp.nonbili.meron.shared.MobileMailCommandClient
+import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.parseCalendarEventIdResponse
 import jp.nonbili.meron.shared.parseCalendarEventsResponse
 import jp.nonbili.meron.shared.parseCalendarRestorePayload
 import jp.nonbili.meron.shared.parseEventDetailsResponse
+import jp.nonbili.meron.shared.parseGuestSenderResponse
 import jp.nonbili.meron.shared.protocol.EventDetails
 import jp.nonbili.meron.shared.requireCoreOk
 import kotlinx.coroutines.launch
@@ -75,6 +77,18 @@ internal suspend fun MeronMobileState.calendarToToday() {
 /** Who an event is between, and an invitation's repeat: what the month leaves
  *  out. Null when it could not be read: the details still show the rest. */
 internal suspend fun MeronMobileState.loadEventDetails(item: CalendarItem): EventDetails? = onCalendarCore { parseEventDetailsResponse(requireCoreOk(it.calendarEvent(item.id, item.occurrence))) }.getOrNull()
+
+/** What the event editor's guest rows need. */
+internal fun MeronMobileState.guestActions(): GuestActions {
+    val accounts = coreAccounts.filter { !accountSummaryIsRss(it) && !it.needsReconnect }
+    return GuestActions(
+        suggest = { query, accountId -> recipientSuggestionsFor(query, accountId.ifEmpty { accounts.firstOrNull()?.id.orEmpty() }) },
+        sender = { eventId, calendar, sendFrom ->
+            onCalendarCore { parseGuestSenderResponse(requireCoreOk(it.calendarGuestSender(eventId, calendar, sendFrom))) }.getOrNull()
+        },
+        accounts = accounts,
+    )
+}
 
 /** Create an event, or change one when [CalendarEventParams.eventId] is set.
  *  True when it saved. */

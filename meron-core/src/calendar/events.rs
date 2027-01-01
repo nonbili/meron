@@ -9,8 +9,13 @@
 #[cfg(test)]
 mod tests;
 
+pub(crate) mod answers;
+mod guests;
 mod invitations;
 mod recurrence;
+pub use answers::{record_answer, record_downloaded_answers};
+pub(crate) use guests::MAILED_HERE;
+pub use guests::{Guest, GuestSender, guest_sender};
 pub use invitations::{
     AUTO_ADD_INVITES_SETTING_KEY, AUTO_ADDED_RESPONSE, apply_cached_updates, apply_invite_update,
     auto_file_invite, link_synced_invite, record_invite_event, server_answer,
@@ -146,6 +151,15 @@ pub struct EventInput {
     /// editor's own calendar does not show.
     #[serde(default, deserialize_with = "lenient::opt_text")]
     pub repeat_from: Option<String>,
+    /// Who the event invites, each of them mailed when this changes or the
+    /// event does. `None` leaves an edited event's guests as they are.
+    #[serde(default, deserialize_with = "lenient::guests")]
+    pub guests: Option<Vec<Guest>>,
+    /// The mail account invitations go out from when the app sends them;
+    /// empty for the calendar's own, else the first. An event with guests
+    /// keeps the one it was given.
+    #[serde(default, deserialize_with = "lenient::text")]
+    pub send_from: String,
 }
 
 /// How [`EventInput`] reads each field, as the editor's requests always were.
@@ -153,7 +167,7 @@ mod lenient {
     use serde::{Deserialize, Deserializer};
     use serde_json::Value;
 
-    use super::EventInput;
+    use super::{EventInput, Guest};
 
     type Read<T> = Result<T, <Value as Deserializer<'static>>::Error>;
 
@@ -203,6 +217,17 @@ mod lenient {
         Ok(Some(value(d)?.as_array().map(|alerts| {
             alerts.iter().filter_map(Value::as_i64).collect()
         })))
+    }
+
+    /// Anything but a list leaves the guests alone; one of its entries that
+    /// does not read stays as an address no one has, to be refused.
+    pub fn guests<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<Guest>>, D::Error> {
+        Ok(value(d)?.as_array().map(|guests| {
+            guests
+                .iter()
+                .map(|guest| Guest::deserialize(guest).unwrap_or_default())
+                .collect()
+        }))
     }
 
     pub fn original<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<EventInput>>, D::Error> {
@@ -346,8 +371,10 @@ pub fn create_event(conn: &Connection, input: &EventInput) -> Result<Value> {
         caldav::queue_new_event(&tx, &calendar, &mut event)?;
     }
     let saved = store::save_event(&tx, &event)?;
+    let mut result = json!({ "event": event_json(&saved) });
+    guests::settle(&tx, None, &saved.id, Some(input), &mut result)?;
     tx.commit()?;
-    Ok(json!({ "event": event_json(&saved) }))
+    Ok(result)
 }
 
 /// A synced calendar events can be written to, or why not.
@@ -368,7 +395,14 @@ pub(super) fn writable_calendar(conn: &Connection, id: &str) -> Result<caldav::s
 /// not change or remove the event between the two.
 pub fn update_event(conn: &Connection, id: &str, input: &EventInput) -> Result<Value> {
     let tx = conn.unchecked_transaction()?;
-    let result = update_event_in(&tx, id, input)?;
+    let before = store::event(&tx, id)?;
+    let mut result = update_event_in(&tx, id, input)?;
+    match (&before, input.recurrence_id) {
+        (Some(before), Some(at)) => {
+            guests::settle_date(&tx, before, at, &mut result)?;
+        }
+        _ => guests::settle(&tx, before.as_ref(), id, Some(input), &mut result)?,
+    }
     tx.commit()?;
     Ok(result)
 }
@@ -514,7 +548,10 @@ fn update_event_in(conn: &Connection, id: &str, input: &EventInput) -> Result<Va
                 event.calendar.clear();
                 // Its data goes, but for dates excluded or changed on their
                 // own, which this device keeps the way a server does.
-                if !(event.recurring && recurrence::has_exceptions(&event.ics)) {
+                // So are the guests this app mails.
+                if !(event.recurring && recurrence::has_exceptions(&event.ics)
+                    || guests::mailed_here(conn, &before))
+                {
                     event.ics.clear();
                 }
             }
@@ -786,18 +823,30 @@ pub fn delete_event(conn: &Connection, id: &str) -> Result<Value> {
         writable_calendar(&tx, &synced.calendar)?;
         caldav::store::mark_deleted(&tx, id)?;
     }
+    let cancelled = match &event {
+        Some(event) => guests::call_off(&tx, event)?,
+        None => None,
+    };
     store::delete_event(&tx, id)?;
     tx.commit()?;
-    Ok(json!({
+    let mailed = cancelled.is_some();
+    let mut result = json!({
         "ok": true,
         "restore": event.map(|event| {
             let mut restore = serde_json::to_value(event).unwrap_or(Value::Null);
             if placed {
                 restore["placed"] = json!(true);
             }
+            if let Some(mail) = cancelled {
+                restore["cancelled_by"] = json!(mail);
+            }
             restore
         }),
-    }))
+    });
+    if mailed {
+        result["mailed"] = json!(1);
+    }
+    Ok(result)
 }
 
 /// Remove the one occurrence of a repeating event its rule puts at
@@ -806,13 +855,17 @@ pub fn delete_event(conn: &Connection, id: &str) -> Result<Value> {
 pub fn delete_occurrence(conn: &Connection, id: &str, recurrence_id: i64) -> Result<Value> {
     let tx = conn.unchecked_transaction()?;
     let event = store::event(&tx, id)?.ok_or_else(|| anyhow!("no such event: {id}"))?;
-    let restore = json!({
+    let mut restore = json!({
         "occurrence_of": event.id,
         "recurrence_id": recurrence_id,
         "ics": event.ics,
         "calendar": event.calendar,
     });
+    let before = event.clone();
     let mut result = set_own_occurrence(&tx, event, recurrence_id, None)?;
+    if let Some(mail) = guests::settle_date(&tx, &before, recurrence_id, &mut result)? {
+        restore["cancelled_by"] = json!(mail);
+    }
     tx.commit()?;
     result["ok"] = json!(true);
     result["restore"] = restore;
@@ -836,14 +889,24 @@ fn restore_occurrence(conn: &Connection, restore: &Value) -> Result<Value> {
         // Nothing excluded any more (moved to this device without it).
         return Ok(json!({ "event": event_json(&event) }));
     }
+    let current = event.clone();
     let before = restore["ics"].as_str().unwrap_or_default();
     event.ics = recurrence::restore_occurrence(&event.ics, before, recurrence_id)?;
     let saved = store::save_event(&tx, &event)?;
     if synced {
         caldav::store::mark_changed(&tx, &saved.id)?;
     }
+    let mut result = json!({ "event": event_json(&saved) });
+    // Undone before its guests were told: nobody needs to hear of it. Else
+    // they are asked to that date again.
+    let mail = restore["cancelled_by"].as_str().unwrap_or_default();
+    if !mail.is_empty() && guests::take_back(&tx, mail)? {
+        result["mailed"] = json!(1);
+    } else {
+        guests::settle_date(&tx, &current, recurrence_id, &mut result)?;
+    }
     tx.commit()?;
-    Ok(json!({ "event": event_json(&saved) }))
+    Ok(result)
 }
 
 /// One occurrence of a repeating event the user made, changed (`input`) or
@@ -924,12 +987,27 @@ pub fn restore_event(conn: &Connection, restore: &Value) -> Result<Value> {
             None => event.calendar.clear(),
         }
     }
+    // Undone before its guests were told: nobody needs to hear of it. Else
+    // they are invited again.
+    let mail = restore["cancelled_by"].as_str().unwrap_or_default();
+    let untold = mail.is_empty() || guests::take_back(&tx, mail)?;
+    if !untold {
+        guests::called_on_again(&tx, &mut event);
+    }
     let saved = store::save_event(&tx, &event)?;
     if restore["placed"] == true {
         store::mark_event_placed(&tx, &saved.id)?;
     }
+    let mut result = json!({ "event": event_json(&saved) });
+    if mail.is_empty() {
+        // Nobody was to be told.
+    } else if untold {
+        result["mailed"] = json!(1);
+    } else {
+        guests::settle(&tx, None, &saved.id, None, &mut result)?;
+    }
     tx.commit()?;
-    Ok(json!({ "event": event_json(&saved) }))
+    Ok(result)
 }
 
 /// One event, with who it is between: more than a calendar range carries,
@@ -957,6 +1035,7 @@ pub fn event_payload(conn: &Connection, id: &str, occurrence: Option<i64>) -> Re
         event: Some(item),
         organizer: Some(organizer).filter(|person| !person.addr.is_empty()),
         attendees,
+        organized_elsewhere: guests::organized_elsewhere(conn, &event),
     }))
 }
 
@@ -982,6 +1061,11 @@ fn event_people(
         if attendees.is_empty() {
             attendees = series_attendees;
         }
+    }
+    if event.invite_uid.is_empty()
+        && let Some(at) = occurrence
+    {
+        answers::apply_date_answers(&ical, at, &mut attendees);
     }
     // A filed invitation's data is as the organizer sent it, still asking:
     // the answer given here is kept beside it.
@@ -1118,6 +1202,10 @@ pub struct EventDetails {
     /// Left out when nobody is invited.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attendees: Vec<super::Attendee>,
+    /// Someone else organizes it, so who is invited is not the user's to
+    /// change. Left out when it is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub organized_elsewhere: bool,
 }
 
 pub fn event_json(event: &CalendarEvent) -> Value {

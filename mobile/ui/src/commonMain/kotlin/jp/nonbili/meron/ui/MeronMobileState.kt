@@ -752,6 +752,9 @@ internal class MeronMobileState(
     // Whether the open profile's core keeps mail to send later.
     var sendLaterOffered by mutableStateOf(false)
 
+    /** Whether people can be invited to events: an older Meron server can't. */
+    var guestsOffered by mutableStateOf(false)
+
     // Whether the open profile's server keeps chats.
     var serverChatsOffered by mutableStateOf(false)
 

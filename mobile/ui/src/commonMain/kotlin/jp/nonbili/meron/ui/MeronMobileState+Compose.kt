@@ -67,6 +67,7 @@ import jp.nonbili.meron.shared.withDefaultsSwapped
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -327,6 +328,42 @@ internal fun MeronMobileState.currentComposeDraft(): ComposeDraft {
     )
 }
 
+/** Contacts matching [query]: those [accountId] writes to, and the device's own. */
+internal suspend fun MeronMobileState.recipientSuggestionsFor(
+    query: String,
+    accountId: String,
+): List<ContactSuggestion> =
+    coroutineScope {
+        val from = suggestContactsFrom
+        val deviceContacts = services.deviceContacts.takeIf { suggestDeviceContacts }
+        // Asked together, so the device's contacts don't wait for a slow server.
+        val onDevice =
+            async(ioDispatcher) {
+                runCatching {
+                    deviceContacts
+                        ?.takeIf { it.allowed() }
+                        ?.search(query, RECIPIENT_SUGGESTION_LIMIT)
+                        .orEmpty()
+                }.getOrDefault(emptyList())
+            }
+        val known =
+            runCatching {
+                withContext(ioDispatcher) {
+                    parseContactSuggestResponse(
+                        MobileMailCommandClient(core).suggestContacts(
+                            ContactSuggestParams(
+                                accountId = accountId,
+                                query = query,
+                                limit = RECIPIENT_SUGGESTION_LIMIT,
+                                from = from,
+                            ),
+                        ),
+                    )
+                }
+            }.getOrDefault(emptyList())
+        mergeRecipientSuggestions(known, onDevice.await())
+    }
+
 internal fun MeronMobileState.loadRecipientSuggestions(
     field: String,
     value: String,
@@ -353,34 +390,7 @@ internal fun MeronMobileState.loadRecipientSuggestions(
     recipientSuggestionJob =
         scope.launch {
             delay(RECIPIENT_SUGGESTION_DEBOUNCE_MS)
-            val from = suggestContactsFrom
-            val deviceContacts = services.deviceContacts.takeIf { suggestDeviceContacts }
-            // Asked together, so the device's contacts don't wait for a slow server.
-            val onDevice =
-                async(ioDispatcher) {
-                    runCatching {
-                        deviceContacts
-                            ?.takeIf { it.allowed() }
-                            ?.search(query, RECIPIENT_SUGGESTION_LIMIT)
-                            .orEmpty()
-                    }.getOrDefault(emptyList())
-                }
-            val known =
-                runCatching {
-                    withContext(ioDispatcher) {
-                        parseContactSuggestResponse(
-                            MobileMailCommandClient(core).suggestContacts(
-                                ContactSuggestParams(
-                                    accountId = accountId,
-                                    query = query,
-                                    limit = RECIPIENT_SUGGESTION_LIMIT,
-                                    from = from,
-                                ),
-                            ),
-                        )
-                    }
-                }.getOrDefault(emptyList())
-            val merged = mergeRecipientSuggestions(known, onDevice.await())
+            val merged = recipientSuggestionsFor(query, accountId)
             if (generation != recipientSuggestionGeneration || !recipientSuggestionsCurrent(field, accountId)) return@launch
             recipientSuggestions = merged
         }

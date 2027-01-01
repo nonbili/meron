@@ -177,6 +177,10 @@ pub struct AttachmentInput {
     pub path: String,
     #[serde(default)]
     pub inline_id: String,
+    /// Another form of the message itself rather than a file with it: the
+    /// calendar part of an invitation, which mail apps show as one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alternative: bool,
 }
 
 impl AttachmentInput {
@@ -394,6 +398,7 @@ pub fn build_message(
 
     let mut related = Vec::new();
     let mut mixed = Vec::new();
+    let mut alternatives = Vec::new();
     for att in attachments {
         // A read or decode failure must fail the whole build: silently dropping
         // the attachment would send the message without its file and report
@@ -401,7 +406,9 @@ pub fn build_message(
         let bytes = att.content()?;
         let part = MimePart::new(&att.mime, bytes);
         let cid = att.inline_id.trim();
-        if cid.is_empty() {
+        if att.alternative {
+            alternatives.push(part);
+        } else if cid.is_empty() {
             mixed.push(part.attachment(&att.filename));
         } else {
             let part = part.inline().cid(cid);
@@ -415,7 +422,12 @@ pub fn build_message(
 
     let plain = MimePart::new("text/plain", body);
     let body = if html.is_empty() {
-        plain
+        if alternatives.is_empty() {
+            plain
+        } else {
+            alternatives.insert(0, plain);
+            MimePart::new("multipart/alternative", alternatives)
+        }
     } else {
         let html = MimePart::new("text/html", html);
         let html = if related.is_empty() {
@@ -428,7 +440,9 @@ pub fn build_message(
                 related,
             )
         };
-        MimePart::new("multipart/alternative", vec![plain, html])
+        let mut parts = vec![plain, html];
+        parts.append(&mut alternatives);
+        MimePart::new("multipart/alternative", parts)
     };
     let body = if mixed.is_empty() {
         body

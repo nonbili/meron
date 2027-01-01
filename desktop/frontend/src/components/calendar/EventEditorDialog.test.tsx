@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { dateValue, timeValue } from '../../lib/calendarGrid'
+import { accounts$ } from '../../states/accounts'
 import { calendar$, type CalendarItem } from '../../states/calendar'
 import { hydrateSettings, settings$ } from '../../states/settings'
 import { settleConfirm, ui$ } from '../../states/ui'
@@ -850,4 +851,110 @@ it('leaves an end time that is not one to be corrected when the start moves', ()
     cleanup()
     hydrateSettings({ time_format: 'system' })
   }
+})
+
+describe('guests', () => {
+  let calls: { method: string; payload: any }[]
+  let answers: Record<string, unknown>
+  let previousGo: PropertyDescriptor | undefined
+  const start = Math.floor(new Date(2026, 10, 20, 9).getTime() / 1000)
+  const item: CalendarItem = {
+    id: 'e1',
+    key: 'e1@1',
+    source: 'event',
+    title: 'Review',
+    notes: '',
+    location: '',
+    start,
+    end: start + 3600,
+    all_day: false,
+    recurring: false,
+    repeat: '',
+    account: '',
+    thread_id: '',
+    message_id: '',
+    response: '',
+    alerts: null,
+  }
+  const account = (id: string) => ({ id, email: id, provider: 'imap', auth_type: 'password' }) as any
+
+  beforeEach(() => {
+    calls = []
+    answers = { 'calendar.guestSender': { server: false, from: 'sam@example.org', account: 'sam@example.org' } }
+    calendar$.calendars.set([])
+    accounts$.set([account('sam@example.org'), account('sam@work.example')])
+    previousGo = Object.getOwnPropertyDescriptor(window, 'go')
+    ;(window as any).go = {
+      main: {
+        App: {
+          Invoke: async (method: string, payload: unknown) => {
+            calls.push({ method, payload })
+            return answers[method] ?? {}
+          },
+        },
+      },
+    }
+  })
+
+  afterEach(() => {
+    cleanup()
+    accounts$.set([])
+    if (previousGo) Object.defineProperty(window, 'go', previousGo)
+    else delete (window as any).go
+  })
+
+  const saved = async (method: string) => {
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save' })))
+    return calls.find((call) => call.method === method)?.payload
+  }
+  const type = (name: string, value: string) =>
+    act(async () => fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } }))
+
+  it('invites from an account that can send when the usual one has to sign in again', async () => {
+    accounts$.set([{ ...account('sam@example.org'), needs_reconnect: true }, account('sam@work.example')])
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+    await type('Title', 'Review')
+    await type('Participants', 'maya@example.com, ')
+    expect((await saved('calendar.create')).send_from).toBe('sam@work.example')
+  })
+
+  it('invites people to a new event, needed or not, from the account chosen', async () => {
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+    expect(screen.queryByRole('textbox', { name: 'Optional participants' })).toBeNull()
+    await type('Participants', '"Doe, Maya" <maya@example.com>, ')
+    await type('Optional participants', 'lee@example.com, maya@example.com')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Send invitations from' }), {
+      target: { value: 'sam@work.example' },
+    })
+    const payload = await saved('calendar.create')
+    expect(payload.guests).toEqual([
+      { name: 'Doe, Maya', addr: 'maya@example.com', optional: false },
+      { name: '', addr: 'lee@example.com', optional: true },
+    ])
+    expect(payload.send_from).toBe('sam@work.example')
+  })
+
+  it('sends an event’s guests only once they are changed', async () => {
+    answers['calendar.get'] = {
+      event: item,
+      organizer: { name: '', addr: 'sam@example.org' },
+      attendees: [{ name: '', addr: 'maya@example.com', partstat: 'accepted' }],
+    }
+    await act(async () => void render(<EventEditorDialog editor={{ mode: 'edit', item }} />))
+    expect(screen.getByText('maya@example.com')).toBeTruthy()
+    // Invited from one account already, which the event keeps.
+    expect(screen.queryByRole('combobox', { name: 'Send invitations from' })).toBeNull()
+    expect('guests' in (await saved('calendar.update'))).toBe(false)
+    cleanup()
+    calls = []
+    await act(async () => void render(<EventEditorDialog editor={{ mode: 'edit', item }} />))
+    await type('Optional participants', 'lee@example.com')
+    expect((await saved('calendar.update')).guests).toHaveLength(2)
+  })
+
+  it('leaves the guests of someone else’s event alone', async () => {
+    answers['calendar.get'] = { event: item, organized_elsewhere: true }
+    await act(async () => void render(<EventEditorDialog editor={{ mode: 'edit', item }} />))
+    expect(screen.queryByRole('textbox', { name: 'Participants' })).toBeNull()
+  })
 })

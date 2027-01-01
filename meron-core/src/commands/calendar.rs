@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 use super::{
-    CalendarDeleteParams, CalendarEventsParams, CalendarGetParams, CalendarUpdateParams,
-    CommandHost, InviteParams, InviteRespondParams, RestoreParams, parse,
+    CalendarDeleteParams, CalendarEventsParams, CalendarGetParams, CalendarGuestSenderParams,
+    CalendarUpdateParams, CommandHost, InviteParams, InviteRespondParams, RestoreParams, parse,
 };
 use crate::calendar::events;
 use crate::engine::Engine;
@@ -36,6 +36,16 @@ pub(super) async fn dispatch(
         "calendar.get" => {
             let p: CalendarGetParams = parse(command, p)?;
             return events::event_payload(&engine.db.lock().unwrap(), &p.event_id, p.occurrence);
+        }
+        "calendar.guestSender" => {
+            let p: CalendarGuestSenderParams = parse(command, p)?;
+            let sender = events::guest_sender(
+                &engine.db.lock().unwrap(),
+                &p.event_id,
+                &p.calendar,
+                &p.send_from,
+            )?;
+            return Ok(json!(sender));
         }
         "calendar.create" => {
             let input: events::EventInput = parse(command, p)?;
@@ -81,6 +91,10 @@ pub(super) async fn dispatch(
     };
     // Only changes reach here: any surface showing the calendar reads again.
     host.calendar_changed(command);
+    // Guests to tell: their mail is in the outbox.
+    if result["mailed"].as_i64().unwrap_or(0) > 0 {
+        host.outbox_changed();
+    }
     // An edit to a synced event goes to its server straight away; only the
     // calendars it touched, so one set to sync only when asked is not asked
     // by an edit elsewhere.

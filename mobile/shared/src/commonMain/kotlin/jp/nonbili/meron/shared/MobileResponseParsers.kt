@@ -12,6 +12,7 @@ import jp.nonbili.meron.shared.protocol.DiscoveredMailSettings
 import jp.nonbili.meron.shared.protocol.EventDetails
 import jp.nonbili.meron.shared.protocol.FolderCount
 import jp.nonbili.meron.shared.protocol.FolderItem
+import jp.nonbili.meron.shared.protocol.GuestSender
 import jp.nonbili.meron.shared.protocol.MessageReply
 import jp.nonbili.meron.shared.protocol.RuleCount
 import jp.nonbili.meron.shared.protocol.RuleList
@@ -30,6 +31,8 @@ import jp.nonbili.meron.shared.protocol.longField
 import jp.nonbili.meron.shared.protocol.protocolResponse
 import jp.nonbili.meron.shared.protocol.stringField
 import jp.nonbili.meron.shared.protocol.wireName
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import jp.nonbili.meron.shared.protocol.BodyLink as ProtocolBodyLink
@@ -252,6 +255,15 @@ data class ScheduledMessage(
     val status: String,
     val detail: String,
 )
+
+/** When the outbox is due next (null for never), as `scheduled.next` answers. */
+@Serializable
+data class ScheduledNext(
+    @SerialName("next_at") val nextAt: Long? = null,
+    @SerialName("due_accounts") val dueAccounts: List<String> = emptyList(),
+)
+
+internal fun parseScheduledNext(response: String): ScheduledNext = protocolResponse(requireCoreOk(response))?.decodeProtocol<ScheduledNext>() ?: ScheduledNext()
 
 internal fun parseScheduledMessages(response: String): List<ScheduledMessage> =
     decodeProtocolList<ScheduledItem>(response, "items")
@@ -1143,6 +1155,9 @@ data class CalendarItem(
     /** A repeating event's occurrence: when its rule puts it. */
     val occurrence: Long? = null,
 )
+
+/** Who would invite an event's guests, as `calendar.guestSender` answers. */
+fun parseGuestSenderResponse(responseJson: String): GuestSender? = protocolResponse(responseJson)?.decodeProtocol<GuestSender>()?.takeIf { it.from.isNotEmpty() }
 
 /** An event's details as `calendar.get` answers them; null for one that is gone. */
 fun parseEventDetailsResponse(responseJson: String): EventDetails? = protocolResponse(responseJson)?.decodeProtocol<EventDetails>()?.takeIf { it.event != null }

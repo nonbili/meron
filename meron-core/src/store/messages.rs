@@ -1504,6 +1504,14 @@ pub fn save_cached_message(
             &message.message_id,
             invite,
         );
+        // A guest's answer to an event of the user's own.
+        let _ = crate::calendar::events::record_answer(
+            conn,
+            account,
+            folder,
+            &message.from_addr,
+            invite,
+        );
         // Answered on another device, and synced here before this mail.
         let _ = crate::calendar::events::link_synced_invite(conn, &invite.uid);
         // Put in the calendar unanswered, when the user asked for that; not

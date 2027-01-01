@@ -529,6 +529,8 @@ data class Attendee(
      * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
      */
     val partstat: String = "",
+    /** Invited without being needed (`ROLE=OPT-PARTICIPANT`). */
+    val optional: Boolean? = null,
 )
 
 /** `avatar.resolve`: a sender's picture. */
@@ -640,6 +642,19 @@ data class CalendarGetParams(
     val eventId: String,
     /** The date of a series being read, whose people can be its own. */
     val occurrence: Long? = null,
+)
+
+/** `calendar.guestSender`: who would invite the guests of an event. */
+@Serializable
+data class CalendarGuestSenderParams(
+    /** The event, empty for a new one. */
+    @SerialName("event_id")
+    val eventId: String = "",
+    /** The calendar it is or goes in, empty for this device. */
+    val calendar: String = "",
+    /** The mail account to send from, empty for the usual one. */
+    @SerialName("send_from")
+    val sendFrom: String = "",
 )
 
 /**
@@ -799,6 +814,18 @@ data class CalendarUpdateParams(
      */
     @SerialName("repeat_from")
     val repeatFrom: String? = null,
+    /**
+     * Who the event invites, each of them mailed when this changes or the
+     * event does. `None` leaves an edited event's guests as they are.
+     */
+    val guests: List<Guest>? = null,
+    /**
+     * The mail account invitations go out from when the app sends them;
+     * empty for the calendar's own, else the first. An event with guests
+     * keeps the one it was given.
+     */
+    @SerialName("send_from")
+    val sendFrom: String = "",
 )
 
 /** One attachment a thread card names, as the `files` column stores it. */
@@ -1907,6 +1934,12 @@ data class EventDetails(
     val organizer: Person? = null,
     /** Left out when nobody is invited. */
     val attendees: List<Attendee> = emptyList(),
+    /**
+     * Someone else organizes it, so who is invited is not the user's to
+     * change. Left out when it is.
+     */
+    @SerialName("organized_elsewhere")
+    val organizedElsewhere: Boolean? = null,
 )
 
 /**
@@ -1979,6 +2012,18 @@ data class EventInput(
      */
     @SerialName("repeat_from")
     val repeatFrom: String? = null,
+    /**
+     * Who the event invites, each of them mailed when this changes or the
+     * event does. `None` leaves an edited event's guests as they are.
+     */
+    val guests: List<Guest>? = null,
+    /**
+     * The mail account invitations go out from when the app sends them;
+     * empty for the calendar's own, else the first. An event with guests
+     * keeps the one it was given.
+     */
+    @SerialName("send_from")
+    val sendFrom: String = "",
 )
 
 /** A feed's own settings. */
@@ -2109,6 +2154,31 @@ data class FolderRef(
 @Serializable
 data class Folders(
     val folders: List<Folder> = emptyList(),
+)
+
+/** Someone to invite, as an editor names them. */
+@Serializable
+data class Guest(
+    val name: String = "",
+    val addr: String = "",
+    /** Whether the meeting can go on without them. */
+    val optional: Boolean = false,
+)
+
+/** Who would invite an event's guests, for an editor to say. */
+@Serializable
+data class GuestSender(
+    /** The calendar's server sends invitations, rather than this app. */
+    val server: Boolean = false,
+    /** The address they come from. */
+    val from: String = "",
+    /** The mail account this app sends them with; empty when it does not. */
+    val account: String = "",
+    /**
+     * The event has guests this app invited: they are mailed of a change to
+     * it, or that it is off.
+     */
+    val invited: Boolean? = null,
 )
 
 /** What `import` changed, for the "restored N accounts" confirmation. */

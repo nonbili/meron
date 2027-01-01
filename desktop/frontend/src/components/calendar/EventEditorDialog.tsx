@@ -1,5 +1,5 @@
 import { CalendarDays, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { dateValue, localInstant, parseDateValue, timeValue, utcDate, utcDateValue } from '../../lib/calendarGrid'
 import { formatEventRange } from '../../lib/date'
@@ -15,6 +15,7 @@ import {
   askOccurrenceScope,
   createEvent,
   hasOwnOccurrences,
+  loadEventDetails,
   localCalendarOn,
   newEventCalendar,
   takesNewEvents,
@@ -37,6 +38,7 @@ import { CustomRepeatDialog } from './CustomRepeatDialog'
 import { RepeatPreview } from './RepeatPreview'
 import { EventActions } from './EventActions'
 import { EventLocation } from './EventLocation'
+import { GuestFields, NO_GUESTS, guestText, guestsOf, sameGuests, type GuestText } from './GuestFields'
 import { Form } from '../field/Form'
 
 /** An event's own rule, which none of the editor's choices represents. */
@@ -337,6 +339,26 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   const [saving, setSaving] = useState(false)
   const item = editor.mode === 'edit' ? editor.item : null
   const invite = item?.source === 'invite'
+  // Who it invites, read when the editor opens: null until then, and for an
+  // event someone else organizes, whose guests are theirs to choose.
+  const [guests, setGuests] = useState<GuestText | null>(item ? null : NO_GUESTS)
+  const openedGuests = useRef<GuestText>(NO_GUESTS)
+  const [sendFrom, setSendFrom] = useState('')
+  useEffect(() => {
+    if (!item || item.source !== 'event') return
+    let stale = false
+    // The series' own: one date's guests are not changed alone.
+    void loadEventDetails({ ...item, occurrence: undefined }).then((details) => {
+      if (stale || !details || details.organized_elsewhere) return
+      openedGuests.current = guestText(details.attendees ?? [], details.organizer?.addr ?? '')
+      setGuests(openedGuests.current)
+    })
+    return () => {
+      stale = true
+    }
+    // An editor is opened on one event, and remounted for another.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const calendars = useValue(calendar$.calendars)
   const synced = item ? calendarOf(item, calendars) : undefined
   // A subscription or a calendar shared read-only: shown, not changed.
@@ -504,9 +526,13 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
 
   const save = async () => {
     if (!canSave) return
-    const input = toInput(savedForm(form))
+    const guestsChanged = !!guests && !sameGuests(guests, openedGuests.current)
+    const input: EventInput = {
+      ...toInput(savedForm(form)),
+      ...(guestsChanged ? { guests: guestsOf(guests), send_from: sendFrom } : {}),
+    }
     // One date of a series can be changed on its own, so long as its repeat,
-    // calendar and alerts, which are the series', are left as they were. The
+    // calendar, guests and alerts, which are the series', are left as they were. The
     // repeat as chosen, that is: a rule realigned to a moved date by itself
     // was not changed.
     const ownOccurrence =
@@ -514,6 +540,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
       hasOwnOccurrences(item) &&
       anchor.current.repeat === opened.repeat &&
       form.calendar === opened.calendar &&
+      !guestsChanged &&
       form.alert === opened.alert &&
       form.secondAlert === opened.secondAlert
     const scope = ownOccurrence ? await askOccurrenceScope(item, 'change') : 'series'
@@ -668,6 +695,17 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
               value={form.location}
               onChange={(event) => set('location', event.target.value)}
             />
+            {guests && !readOnly && (
+              <GuestFields
+                guests={guests}
+                eventId={item?.id ?? ''}
+                calendar={form.calendar}
+                sendFrom={sendFrom}
+                sent={guestsOf(openedGuests.current).length > 0}
+                onChange={setGuests}
+                onSendFrom={setSendFrom}
+              />
+            )}
           </>
         )}
 

@@ -257,6 +257,8 @@ object CoreCommands {
         CoreCommand("calendar.events", remote = true, CalendarEventsParams.serializer(), CalendarItems.serializer())
     val calendarGet =
         CoreCommand("calendar.get", remote = true, CalendarGetParams.serializer(), EventDetails.serializer())
+    val calendarGuestSender =
+        CoreCommand("calendar.guestSender", remote = true, CalendarGuestSenderParams.serializer(), GuestSender.serializer())
     val calendarCreate =
         CoreCommand("calendar.create", remote = true, EventInput.serializer(), JsonElement.serializer())
     val calendarUpdate =
@@ -409,6 +411,7 @@ object CoreCommands {
             contactsNoteSet,
             calendarEvents,
             calendarGet,
+            calendarGuestSender,
             calendarCreate,
             calendarUpdate,
             calendarDelete,

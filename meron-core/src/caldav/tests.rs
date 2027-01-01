@@ -1905,3 +1905,66 @@ fn task_only_calendars_rest_while_tasks_is_off() {
     assert!(!super::sync::syncs(todo, tasks_on));
     assert!(super::sync::syncs(both, tasks_on));
 }
+
+#[test]
+fn a_server_says_whether_it_invites_guests_and_as_whom() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let request = crate::test_support::read_http_request(&mut stream);
+            let (head, body) = if request.starts_with("OPTIONS /plain/") {
+                ("200 OK\r\nDAV: 1, 3, calendar-access", String::new())
+            } else if request.starts_with("OPTIONS /busy/") {
+                ("503 Service Unavailable", String::new())
+            } else if request.starts_with("OPTIONS /refused/") {
+                ("403 Forbidden", String::new())
+            } else if request.starts_with("OPTIONS ") {
+                (
+                    "200 OK\r\nDAV: 1, 3\r\nDAV: calendar-access, Calendar-Auto-Schedule",
+                    String::new(),
+                )
+            } else {
+                let prop = if request.contains("calendar-user-address-set") {
+                    "<c:calendar-user-address-set><d:href>/principals/sam/</d:href>\
+                     <d:href>mailto:sam@example.org</d:href></c:calendar-user-address-set>"
+                } else {
+                    "<d:current-user-principal><d:href>/principals/sam/</d:href>\
+                     </d:current-user-principal><c:calendar-home-set><d:href>/home/</d:href>\
+                     </c:calendar-home-set>"
+                };
+                (
+                    "207 Multi-Status",
+                    format!(
+                        r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/</d:href><d:propstat><d:prop>{prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
+                    ),
+                )
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let client = Client::new(&server, "sam", "secret", None).unwrap();
+    assert_eq!(
+        client.scheduling(&format!("{server}home/")).unwrap(),
+        Scheduling {
+            automatic: true,
+            addresses: vec!["sam@example.org".into()],
+        }
+    );
+    assert_eq!(
+        client.scheduling(&format!("{server}plain/")).unwrap(),
+        Scheduling::default()
+    );
+    assert_eq!(
+        client.scheduling(&format!("{server}refused/")).unwrap(),
+        Scheduling::default()
+    );
+    // Not known: what it said before stands.
+    assert!(client.scheduling(&format!("{server}busy/")).is_err());
+}

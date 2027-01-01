@@ -717,6 +717,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	// unanswered is set once the worker was given up on, still at work maybe.
 	unanswered := false
+	// guestMail is set once the gateway is ready to mail an event's guests.
+	guestMail := false
 	if schedules[request.Method] {
 		if err := s.beginSchedule(r.Context(), session, request.Params); err != nil {
 			scheduleError(w, session.User, err)
@@ -725,6 +727,13 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		defer func() { s.endSchedule(session.User, unanswered) }()
 	} else if changesOutbox(request.Method) && s.outbox != nil {
 		defer s.tendOutbox(session.User)
+	} else if mailsGuests[request.Method] && s.invitesByMail(r.Context(), session, request.Params) {
+		if err := s.beginGuestMail(r.Context(), session); err != nil {
+			scheduleError(w, session.User, err)
+			return
+		}
+		guestMail = true
+		defer func() { s.endSchedule(session.User, unanswered) }()
 	}
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads
@@ -748,7 +757,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	parent := r.Context()
 	readsFeed := readsFeedSettings(request.Method, request.Params)
 	feeds := removesFeeds || changesFeeds[request.Method] && !readsFeed
-	if delivers[request.Method] || changesOutbox(request.Method) || feeds {
+	if delivers[request.Method] || changesOutbox(request.Method) || mailsGuests[request.Method] || feeds {
 		// A closed tab must not cut the wait short either: the worker would go
 		// idle and stop in the middle of the delivery, or be asked when the
 		// outbox is due before it has the message; or its feeds, before it has
@@ -775,6 +784,9 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
 	unanswered = ctx.Err() != nil && err != nil
+	if mailsGuests[request.Method] && !guestMail {
+		s.mailGuests(parent, session, result, unanswered)
+	}
 	var coreErr *CoreError
 	if feeds && !errors.As(err, &coreErr) {
 		// Unanswered, it may have been done all the same.

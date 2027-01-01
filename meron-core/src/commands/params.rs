@@ -141,6 +141,7 @@ lenient!(
     MailSetMutedParams,
     CalendarEventsParams,
     CalendarGetParams,
+    CalendarGuestSenderParams,
     InviteParams,
     InviteRespondParams,
     MailReactParams,
@@ -678,6 +679,21 @@ pub struct CalendarGetParams {
     pub event_id: String,
     /// The date of a series being read, whose people can be its own.
     pub occurrence: Option<i64>,
+}
+
+/// `calendar.guestSender`: who would invite the guests of an event.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CalendarGuestSenderParams {
+    /// The event, empty for a new one.
+    #[serde(default)]
+    pub event_id: String,
+    /// The calendar it is or goes in, empty for this device.
+    #[serde(default)]
+    pub calendar: String,
+    /// The mail account to send from, empty for the usual one.
+    #[serde(default)]
+    pub send_from: String,
 }
 
 /// `calendar.delete`: an event, or one date of a series.

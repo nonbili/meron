@@ -26,6 +26,7 @@ import type {
   CalendarDeleteParams,
   CalendarEventsParams,
   CalendarGetParams,
+  CalendarGuestSenderParams,
   CalendarItems,
   CalendarUpdateParams,
   CertificateProbe,
@@ -68,6 +69,7 @@ import type {
   EventDetails,
   EventInput,
   Folders,
+  GuestSender,
   InviteParams,
   InviteRespondParams,
   MailAllocateIdentityParams,
@@ -265,6 +267,7 @@ export const coreCommands = [
   'contacts.noteSet',
   'calendar.events',
   'calendar.get',
+  'calendar.guestSender',
   'calendar.create',
   'calendar.update',
   'calendar.delete',
@@ -369,6 +372,7 @@ export const remoteCommands: ReadonlySet<CoreCommand> = new Set([
   'contacts.noteSet',
   'calendar.events',
   'calendar.get',
+  'calendar.guestSender',
   'calendar.create',
   'calendar.update',
   'calendar.delete',
@@ -506,6 +510,7 @@ export type CoreCommandParams = {
   'contacts.noteSet': ContactsNoteSetParams
   'calendar.events': CalendarEventsParams
   'calendar.get': CalendarGetParams
+  'calendar.guestSender': CalendarGuestSenderParams
   'calendar.create': EventInput
   'calendar.update': CalendarUpdateParams
   'calendar.delete': CalendarDeleteParams
@@ -563,6 +568,7 @@ export type CoreCommandResults = {
   'mail.personMessages': PersonPage
   'calendar.events': CalendarItems
   'calendar.get': EventDetails
+  'calendar.guestSender': GuestSender
   'search.parse': SearchFields
   'search.build': BuiltSearch
 }

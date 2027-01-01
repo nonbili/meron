@@ -122,6 +122,7 @@ var manifestCommands = []string{
 	"contacts.noteSet",
 	"calendar.events",
 	"calendar.get",
+	"calendar.guestSender",
 	"calendar.create",
 	"calendar.update",
 	"calendar.delete",

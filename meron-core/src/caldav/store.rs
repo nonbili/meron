@@ -257,6 +257,52 @@ pub fn set_sync_interval(conn: &Connection, id: &str, minutes: i64) -> Result<()
     Ok(())
 }
 
+/// How the account's server handles invitations; `None` until a sync asked it.
+pub fn scheduling(conn: &Connection, id: &str) -> Result<Option<super::Scheduling>> {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT json_extract(json, '$.scheduling') FROM dav_accounts WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(stored.and_then(|stored| serde_json::from_str(&stored).ok()))
+}
+
+/// Whether the account's server is to be asked about invitations: never was,
+/// or a week ago.
+pub(super) fn scheduling_stale(conn: &Connection, id: &str) -> Result<bool> {
+    let asked_at: Option<i64> = conn
+        .query_row(
+            "SELECT json_extract(json, '$.scheduling_at') FROM dav_accounts WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(asked_at.is_none_or(|at| at + 7 * 24 * 60 * 60 < now_unix()))
+}
+
+pub fn set_scheduling(conn: &Connection, id: &str, scheduling: &super::Scheduling) -> Result<()> {
+    conn.execute(
+        "UPDATE dav_accounts SET json = json_set(json, '$.scheduling', json(?2), '$.scheduling_at', ?3)
+         WHERE id = ?1",
+        params![id, serde_json::to_string(scheduling)?, now_unix()],
+    )?;
+    Ok(())
+}
+
+/// Ask again at the next sync: the account moved to another server or login.
+pub(super) fn forget_scheduling(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE dav_accounts SET json = json_remove(json, '$.scheduling', '$.scheduling_at')
+         WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 pub(super) fn set_google_calendar_list_disabled(
     conn: &Connection,
     id: &str,

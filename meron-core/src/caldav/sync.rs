@@ -137,6 +137,21 @@ struct Pushed {
     error: Option<anyhow::Error>,
 }
 
+/// Ask the server whether it invites an event's guests itself. A server that
+/// will not say keeps the sync going, and is asked again at the next one.
+fn learn_scheduling(db: &impl Db, client: &Client, account_id: &str) -> Result<()> {
+    let Some(account) = db.with(|conn| store::account(conn, account_id))? else {
+        return Ok(());
+    };
+    match client.scheduling(&account.home) {
+        Ok(scheduling) => db.with(|conn| store::set_scheduling(conn, account_id, &scheduling)),
+        Err(err) => {
+            crate::elog!("couldn't ask how a calendar server handles invitations: {err:#}");
+            Ok(())
+        }
+    }
+}
+
 fn sync_calendars(
     db: &impl Db,
     client: &Client,
@@ -179,6 +194,9 @@ fn sync_calendars(
     } else {
         client.calendars(&account.home)?
     };
+    if !account.google && db.with(|conn| store::scheduling_stale(conn, account_id))? {
+        learn_scheduling(db, client, account_id)?;
+    }
     let calendars = db.with(|conn| {
         // Removed meanwhile (the caller holds the account's sync guard, so
         // only before this sync began): nothing to bring back.
@@ -976,6 +994,8 @@ fn take_in(
         && let Some(uid) = ics::uid_of(&event.ics)
     {
         let _ = crate::calendar::events::link_synced_invite(conn, &uid);
+        // Guests may have answered before the event came from another device.
+        let _ = crate::calendar::events::record_downloaded_answers(conn, &event);
     }
     Ok(!unchanged)
 }

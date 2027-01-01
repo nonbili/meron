@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
@@ -58,6 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.CalendarEventParams
 import jp.nonbili.meron.shared.CalendarItem
+import jp.nonbili.meron.shared.ContactSuggestion
+import jp.nonbili.meron.shared.protocol.EventDetails
+import jp.nonbili.meron.shared.protocol.Guest
+import jp.nonbili.meron.shared.protocol.GuestSender
 
 /** What the event editor was opened on: a new event on a day, or an item. */
 internal sealed interface CalendarEditorTarget {
@@ -134,6 +139,9 @@ internal fun CalendarEventEditor(
     /** Whether this device's own calendar is offered ([localCalendarOn]). */
     localOn: Boolean = true,
     onExport: (eventId: String) -> Unit = {},
+    /** Null leaves guests out of the editor. */
+    guestActions: GuestActions? = null,
+    loadDetails: suspend (CalendarItem) -> EventDetails? = { null },
 ) {
     val item = (target as? CalendarEditorTarget.Edit)?.item
     val invite = item?.source == "invite"
@@ -254,6 +262,36 @@ internal fun CalendarEventEditor(
         anchor = if (item != null && value == item.repeat) null else value to first
         repeat = value
     }
+    // Who it invites, read when the editor opens: null until then, and for an
+    // event someone else organizes, whose guests are theirs to choose.
+    var guests by remember { mutableStateOf(if (item == null) GuestText() else null) }
+    var openedGuests by remember { mutableStateOf(GuestText()) }
+    var sendFrom by remember { mutableStateOf("") }
+    var guestSender by remember { mutableStateOf<GuestSender?>(null) }
+    var senderKnown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (item == null || item.source != "event") return@LaunchedEffect
+        // The series' own: one date's guests are not changed alone.
+        val details = loadDetails(item.copy(occurrence = null)) ?: return@LaunchedEffect
+        if (details.organizedElsewhere == true) return@LaunchedEffect
+        openedGuests = guestText(details)
+        guests = openedGuests
+    }
+    val invites = guests?.let { guestsOf(it).isNotEmpty() } == true
+    LaunchedEffect(invites, calendar, sendFrom) {
+        if (!invites || guestActions == null) return@LaunchedEffect
+        val found = guestActions.sender(item?.id.orEmpty(), calendar, sendFrom)
+        guestSender = found
+        // The usual account has to sign in again: one that can send stands in.
+        val accounts = guestActions.accounts
+        if (found != null && !found.server && sendFrom.isEmpty() && guestsOf(openedGuests).isEmpty() && accounts.none { it.id == found.account }) {
+            accounts.firstOrNull()?.let { sendFrom = it.id }
+        }
+        senderKnown = true
+    }
+
+    /** The guests to save, null when they are as the editor opened. */
+    fun changedGuests(): List<Guest>? = guests?.takeUnless { sameGuests(it, openedGuests) }?.let(::guestsOf)
     var alert by remember { mutableStateOf(firstAlert(item?.alerts)) }
     var secondAlert by remember { mutableStateOf(item?.alerts?.getOrNull(1) ?: NO_ALERT) }
 
@@ -340,7 +378,7 @@ internal fun CalendarEventEditor(
     // Swiping the sheet away with changes in it asks first: there is no
     // Cancel, and an event half written is not one to save unasked.
     val opened = remember { params() }
-    val dirty by rememberUpdatedState(params() != opened)
+    val dirty by rememberUpdatedState(params() != opened || changedGuests() != null)
     var confirmDiscard by remember { mutableStateOf(false) }
     MeronModalBottomSheet(
         // Back gets here even when the sheet refused to hide, so the question
@@ -477,6 +515,50 @@ internal fun CalendarEventEditor(
                     placeholder = tr("calendar.fields.location"),
                     singleLine = true,
                 )
+                val invited = guests
+                if (guestActions != null && invited != null) {
+                    val suggest: suspend (String) -> List<ContactSuggestion> = { guestActions.suggest(it, guestSender?.account.orEmpty()) }
+                    EditorRow(Icons.Filled.Group) {
+                        Box(Modifier.weight(1f)) {
+                            GuestField(
+                                value = invited.required,
+                                label = tr("calendar.participants"),
+                                field = "guests",
+                                onChange = { guests = guests?.copy(required = it) },
+                                suggest = suggest,
+                            )
+                        }
+                    }
+                    if (invites || invited.optional.isNotEmpty()) {
+                        EditorRow(null) {
+                            Box(Modifier.weight(1f)) {
+                                GuestField(
+                                    value = invited.optional,
+                                    label = tr("calendar.optionalParticipants"),
+                                    field = "optionalGuests",
+                                    onChange = { guests = guests?.copy(optional = it) },
+                                    suggest = suggest,
+                                )
+                            }
+                        }
+                    }
+                    if (invites && senderKnown) {
+                        val sender = guestSender
+                        // Someone invited already was from an account the event keeps.
+                        if (sender != null && !sender.server && guestActions.accounts.size > 1 && guestsOf(openedGuests).isEmpty()) {
+                            PickerRow(
+                                icon = null,
+                                label = tr("calendar.guests.sendFrom"),
+                                value = sender.from,
+                                options = guestActions.accounts,
+                                optionLabel = { it.email },
+                                onPick = { sendFrom = it.id },
+                            )
+                        } else {
+                            GuestSenderNote(sender, Modifier.padding(start = 24.dp + EditorIconColumn, end = 20.dp))
+                        }
+                    }
+                }
             }
             // An invitation's alerts belong to its series, whose kind one
             // occurrence can differ from.
@@ -529,6 +611,8 @@ internal fun CalendarEventEditor(
                     onClick = {
                         onSave(
                             params().copy(
+                                guests = changedGuests(),
+                                sendFrom = sendFrom,
                                 original = if (item != null) opened else null,
                                 // Only a rule chosen here was moved with the start.
                                 repeatAsShown = if (item != null) anchor != null else null,

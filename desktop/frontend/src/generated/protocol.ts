@@ -438,6 +438,8 @@ export type Attendee = {
    * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
    */
   partstat: string
+  /** Invited without being needed (`ROLE=OPT-PARTICIPANT`). */
+  optional?: boolean
 }
 
 /** `avatar.resolve`: a sender's picture. */
@@ -509,6 +511,16 @@ export type CalendarGetParams = {
   event_id: string
   /** The date of a series being read, whose people can be its own. */
   occurrence?: number | null
+}
+
+/** `calendar.guestSender`: who would invite the guests of an event. */
+export type CalendarGuestSenderParams = {
+  /** The event, empty for a new one. */
+  event_id?: string
+  /** The calendar it is or goes in, empty for this device. */
+  calendar?: string
+  /** The mail account to send from, empty for the usual one. */
+  send_from?: string
 }
 
 /**
@@ -648,6 +660,17 @@ export type CalendarUpdateParams = {
    * editor's own calendar does not show.
    */
   repeat_from?: string | null
+  /**
+   * Who the event invites, each of them mailed when this changes or the
+   * event does. `None` leaves an edited event's guests as they are.
+   */
+  guests?: Guest[] | null
+  /**
+   * The mail account invitations go out from when the app sends them;
+   * empty for the calendar's own, else the first. An event with guests
+   * keeps the one it was given.
+   */
+  send_from?: string
 }
 
 /** One attachment a thread card names, as the `files` column stores it. */
@@ -1535,6 +1558,11 @@ export type EventDetails = {
   organizer?: Person
   /** Left out when nobody is invited. */
   attendees?: Attendee[]
+  /**
+   * Someone else organizes it, so who is invited is not the user's to
+   * change. Left out when it is.
+   */
+  organized_elsewhere?: boolean
 }
 
 /**
@@ -1601,6 +1629,17 @@ export type EventInput = {
    * editor's own calendar does not show.
    */
   repeat_from?: string | null
+  /**
+   * Who the event invites, each of them mailed when this changes or the
+   * event does. `None` leaves an edited event's guests as they are.
+   */
+  guests?: Guest[] | null
+  /**
+   * The mail account invitations go out from when the app sends them;
+   * empty for the calendar's own, else the first. An event with guests
+   * keeps the one it was given.
+   */
+  send_from?: string
 }
 
 /** A feed's own settings. */
@@ -1710,6 +1749,29 @@ export type FolderRef = {
  */
 export type Folders = {
   folders: Folder[]
+}
+
+/** Someone to invite, as an editor names them. */
+export type Guest = {
+  name?: string
+  addr?: string
+  /** Whether the meeting can go on without them. */
+  optional?: boolean
+}
+
+/** Who would invite an event's guests, for an editor to say. */
+export type GuestSender = {
+  /** The calendar's server sends invitations, rather than this app. */
+  server: boolean
+  /** The address they come from. */
+  from: string
+  /** The mail account this app sends them with; empty when it does not. */
+  account: string
+  /**
+   * The event has guests this app invited: they are mailed of a change to
+   * it, or that it is off.
+   */
+  invited?: boolean
 }
 
 /** What `import` changed, for the "restored N accounts" confirmation. */

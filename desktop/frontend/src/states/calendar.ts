@@ -4,7 +4,7 @@ import { weekStartDay } from '../lib/dateLocale'
 import { gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
 import { errorMessage } from '../lib/errors'
 import { t } from '../lib/i18n'
-import type { CalendarItem as CoreCalendarItem, EventDetails } from '../generated/protocol'
+import type { CalendarItem as CoreCalendarItem, EventDetails, Guest, GuestSender } from '../generated/protocol'
 import type { Invite, InviteResponse, Message } from '../types'
 import { openThreadTabById } from './compose'
 import { compose$ } from './composeState'
@@ -117,6 +117,10 @@ export type EventInput = {
   /** Change only the occurrence its rule puts here ([CalendarItem.occurrence]),
    * leaving the rest of the series, its repeat and its calendar as they are. */
   recurrence_id?: number
+  /** Everyone it invites; absent leaves an edited event's guests alone. */
+  guests?: Guest[]
+  /** The mail account to invite them from, when Meron does. */
+  send_from?: string
 }
 
 /** A new event on `day` (local midnight, epoch ms): at `hour` for an hour
@@ -478,6 +482,21 @@ export async function loadEventDetails(item: CalendarItem): Promise<EventDetails
     return details?.event ? details : null
   } catch (error) {
     console.warn('calendar.get failed', error)
+    return null
+  }
+}
+
+/** Who would invite the guests of an event in `calendar`; null when nobody
+ * can yet (no mail account, or a calendar never synced). */
+export async function loadGuestSender(
+  eventId: string,
+  calendar: string,
+  sendFrom: string,
+): Promise<GuestSender | null> {
+  try {
+    return await invoke<GuestSender>('calendar.guestSender', { event_id: eventId, calendar, send_from: sendFrom })
+  } catch (error) {
+    console.warn('calendar.guestSender failed', error)
     return null
   }
 }

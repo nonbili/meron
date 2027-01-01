@@ -545,6 +545,9 @@ pub fn update_connection(
     account.username = username.to_string();
     account.home.clone_from(&found.home);
     store::save_account(&tx, &account)?;
+    if renamed || moved {
+        store::forget_scheduling(&tx, account_id)?;
+    }
     store::reconcile_calendars(&tx, account_id, &found.calendars)?;
     store::record_sync(&tx, account_id, "")?;
     // Device sync knows a password by its account's address and login.

@@ -404,6 +404,7 @@ const CONNECTIONS: &[&str] = &[
 const EVENTS: &[&str] = &[
     "calendar.events",
     "calendar.get",
+    "calendar.guestSender",
     "calendar.create",
     "calendar.update",
     "calendar.delete",

@@ -1395,9 +1395,11 @@ internal fun ComposeField(
     autoFocus: Boolean = false,
     trailingContent: @Composable (RowScope.() -> Unit)? = null,
     labelWidth: Dp = 0.dp,
+    /** Whether it holds people, each shown as a chip. */
+    recipients: Boolean = field in RECIPIENT_FIELDS,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isRecipientField = field in RECIPIENT_FIELDS
+    val isRecipientField = recipients
     val focusRequester = remember { FocusRequester() }
     val drag = LocalRecipientDrag.current.takeIf { isRecipientField }
     // Where a dragged chip can land: a field gone (Cc and Bcc folding away)

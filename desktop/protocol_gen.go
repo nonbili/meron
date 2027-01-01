@@ -379,6 +379,8 @@ type Attendee struct {
 	// Lowercase PARTSTAT (`needs-action`, `accepted`, `tentative`,
 	// `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
 	Partstat string `json:"partstat"`
+	// Invited without being needed (`ROLE=OPT-PARTICIPANT`).
+	Optional *bool `json:"optional,omitempty"`
 }
 
 // `avatar.resolve`: a sender's picture.
@@ -446,6 +448,16 @@ type CalendarGetParams struct {
 	EventID string `json:"event_id"`
 	// The date of a series being read, whose people can be its own.
 	Occurrence *int64 `json:"occurrence,omitempty"`
+}
+
+// `calendar.guestSender`: who would invite the guests of an event.
+type CalendarGuestSenderParams struct {
+	// The event, empty for a new one.
+	EventID *string `json:"event_id,omitempty"`
+	// The calendar it is or goes in, empty for this device.
+	Calendar *string `json:"calendar,omitempty"`
+	// The mail account to send from, empty for the usual one.
+	SendFrom *string `json:"send_from,omitempty"`
 }
 
 // An event, one occurrence of one, or a task due, as the calendar shows it.
@@ -553,6 +565,13 @@ type CalendarUpdateParams struct {
 	// series' own zone, where a time change can cross midnight that the
 	// editor's own calendar does not show.
 	RepeatFrom *string `json:"repeat_from,omitempty"`
+	// Who the event invites, each of them mailed when this changes or the
+	// event does. `None` leaves an edited event's guests as they are.
+	Guests *[]Guest `json:"guests,omitempty"`
+	// The mail account invitations go out from when the app sends them;
+	// empty for the calendar's own, else the first. An event with guests
+	// keeps the one it was given.
+	SendFrom *string `json:"send_from,omitempty"`
 }
 
 // One attachment a thread card names, as the `files` column stores it.
@@ -1354,6 +1373,9 @@ type EventDetails struct {
 	Organizer *Person `json:"organizer,omitempty"`
 	// Left out when nobody is invited.
 	Attendees []Attendee `json:"attendees,omitempty"`
+	// Someone else organizes it, so who is invited is not the user's to
+	// change. Left out when it is.
+	OrganizedElsewhere *bool `json:"organized_elsewhere,omitempty"`
 }
 
 // What the editor sends to create or change an event made here. Each field
@@ -1402,6 +1424,13 @@ type EventInput struct {
 	// series' own zone, where a time change can cross midnight that the
 	// editor's own calendar does not show.
 	RepeatFrom *string `json:"repeat_from,omitempty"`
+	// Who the event invites, each of them mailed when this changes or the
+	// event does. `None` leaves an edited event's guests as they are.
+	Guests *[]Guest `json:"guests,omitempty"`
+	// The mail account invitations go out from when the app sends them;
+	// empty for the calendar's own, else the first. An event with guests
+	// keeps the one it was given.
+	SendFrom *string `json:"send_from,omitempty"`
 }
 
 // A feed's own settings.
@@ -1491,6 +1520,27 @@ type FolderRef struct {
 // reads a `FolderList` of `FolderItem`s.
 type Folders struct {
 	Folders []Folder `json:"folders"`
+}
+
+// Someone to invite, as an editor names them.
+type Guest struct {
+	Name *string `json:"name,omitempty"`
+	Addr *string `json:"addr,omitempty"`
+	// Whether the meeting can go on without them.
+	Optional *bool `json:"optional,omitempty"`
+}
+
+// Who would invite an event's guests, for an editor to say.
+type GuestSender struct {
+	// The calendar's server sends invitations, rather than this app.
+	Server bool `json:"server"`
+	// The address they come from.
+	From string `json:"from"`
+	// The mail account this app sends them with; empty when it does not.
+	Account string `json:"account"`
+	// The event has guests this app invited: they are mailed of a change to
+	// it, or that it is off.
+	Invited *bool `json:"invited,omitempty"`
 }
 
 // What `import` changed, for the "restored N accounts" confirmation.

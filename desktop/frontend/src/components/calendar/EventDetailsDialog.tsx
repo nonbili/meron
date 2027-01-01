@@ -66,6 +66,7 @@ function Participant({ attendee }: { attendee: Attendee }) {
       <span className="min-w-0 truncate" title={attendee.addr}>
         {name}
       </span>
+      {attendee.optional && <span className="shrink-0 text-secondary">{t('calendar.optional')}</span>}
       {Icon && (
         <span className={`shrink-0 ${answer.className}`} title={status}>
           <Icon size={12} aria-hidden />

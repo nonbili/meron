@@ -409,6 +409,22 @@ pub(crate) fn fingerprint(object: &str) -> String {
         .collect()
 }
 
+/// Take out the note that this app mails an event's guests, and how it keeps
+/// their answers: a copy of the event in a file, or from one, must not mail
+/// them too.
+fn forget_sender(calendar: &mut ICalendar) {
+    for component in &mut calendar.components {
+        component.entries.retain(
+            |entry| !matches!(&entry.name, Prop::Other(name) if name == super::events::MAILED_HERE),
+        );
+        for entry in &mut component.entries {
+            entry
+                .params
+                .retain(|param| !super::events::answers::is_record(param));
+        }
+    }
+}
+
 /// Bring a file's events into the synced calendar `into`, or this device's
 /// when empty. Those it already has are left alone. In a synced calendar they
 /// go without their guests: the server would mail every one an invitation.
@@ -420,6 +436,7 @@ pub fn import(
 ) -> Result<ImportSummary> {
     ensure!(input.len() <= MAX_FILE_BYTES, "Calendar file exceeds 8 MiB");
     let mut calendar = parse_file(input)?;
+    forget_sender(&mut calendar);
     if !into.is_empty() {
         for component in &mut calendar.components {
             if component.component_type == Kind::VEvent {
@@ -538,6 +555,7 @@ pub fn export(conn: &Connection, event_id: Option<&str>, calendar_id: &str) -> R
         };
         let mut source =
             parse_ical(&raw).ok_or_else(|| anyhow!("Unable to export a stored event"))?;
+        forget_sender(&mut source);
         let children = source.components[0].component_ids.clone();
         for &id in &children {
             if source.components[id as usize].component_type != Kind::VTimezone {

@@ -981,6 +981,7 @@ mod tests {
             data: "/9j/4AAQSkZJRg==".into(),
             path: String::new(),
             inline_id: String::new(),
+            alternative: false,
         }];
         for body in ["Hello with a photo", ""] {
             let built = crate::smtp::build_message(

@@ -5,6 +5,7 @@ mod auto_add_tests;
 mod basic_tests;
 mod custom_rule_tests;
 mod declined_tests;
+mod guests_tests;
 mod occurrence_tests;
 mod revision_tests;
 mod synced_tests;

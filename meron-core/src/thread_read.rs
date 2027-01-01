@@ -561,11 +561,21 @@ async fn read_headers(
                     &cached.message_id,
                     invite,
                 );
+                let _ = crate::calendar::events::record_answer(
+                    &db,
+                    account,
+                    &slot.folder,
+                    &cached.from_addr,
+                    invite,
+                );
                 // Mail downloaded before its synced event could be linked.
                 let _ = crate::calendar::events::link_synced_invite(&db, &invite.uid);
-                message.invite = Some(crate::calendar::message_invite_for(
-                    &db, account, invite, &mine,
-                ));
+                // An answer that leaves out when the event is has no card.
+                if invite.start != 0 || invite.method != "reply" {
+                    message.invite = Some(crate::calendar::message_invite_for(
+                        &db, account, invite, &mine,
+                    ));
+                }
             }
         }
         // Tells a body still downloading in the background from one that
