@@ -5,6 +5,7 @@ import { dateValue, localInstant, parseDateValue, timeValue, utcDate, utcDateVal
 import { formatEventRange } from '../../lib/date'
 import { Dialog } from '../dialog/Dialog'
 import { NO_ALERT, alertLabel, alertOptions } from '../../lib/eventAlerts'
+import { dateLocale } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import {
@@ -25,6 +26,7 @@ import {
 import { settings$ } from '../../states/settings'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { DateInput } from '../field/DateInput'
 import { Checkbox } from '../field/Checkbox'
 import { LinkifiedText } from '../field/LinkifiedText'
 import { SelectInput, TextInput } from '../field/Field'
@@ -325,7 +327,7 @@ function NotesField({
 // but for its notes and alerts: its time and title are the organizer's to change. Mirrors
 // mobile's EventEditorSheet.
 export function EventEditorDialog({ editor }: { editor: EventEdit }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [form, setForm] = useState(() => initialForm(editor))
   // What the fields held when the editor opened, so the core can tell an
   // edit from a value a sync has since replaced.
@@ -462,7 +464,6 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   // calendar already, without those skipped or moved on their own.
   const previewed = !item || form.repeat !== opened.repeat ? parseRepeat(form.repeat) : null
   const seriesDay = parseDateValue(seriesDate)
-  const locale = i18n.language.replace('_', '-')
   // The plain choices, then the event's own rule and the one being made, and
   // last the way to make one.
   const repeatOptions = REPEATS.map(({ value, label: key }) => ({ value, label: t(key) }))
@@ -476,7 +477,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   const ownRule = item?.repeat && ownDate === item.series_date ? item.repeat : ''
   for (const value of new Set([ownRule, form.repeat])) {
     const rule = isPlainRepeat(value) ? null : parseRepeat(value)
-    if (rule) repeatOptions.push({ value, label: describeRepeat(rule, t, locale) })
+    if (rule) repeatOptions.push({ value, label: describeRepeat(rule, t, dateLocale()) })
   }
   repeatOptions.push({ value: CUSTOMIZE, label: t('calendar.repeat.customize') })
   const close = () => calendar$.editor.set(null)
@@ -584,11 +585,10 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
             </label>
             <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-2">
               <span className={label}>{t('calendar.fields.starts')}</span>
-              <TextInput
-                type="date"
+              <DateInput
                 aria-label={t('calendar.fields.starts')}
                 value={form.startDate}
-                onChange={(event) => moveStart(event.target.value, form.startTime)}
+                onChange={(value) => moveStart(value, form.startTime)}
               />
               {form.allDay ? (
                 <span />
@@ -601,12 +601,11 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                 />
               )}
               <span className={label}>{t('calendar.fields.ends')}</span>
-              <TextInput
-                type="date"
+              <DateInput
                 aria-label={t('calendar.fields.ends')}
                 value={form.endDate}
                 min={form.startDate}
-                onChange={(event) => set('endDate', event.target.value)}
+                onChange={(value) => set('endDate', value)}
               />
               {form.allDay ? (
                 <span />

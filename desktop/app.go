@@ -658,6 +658,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.systemAppearance()
 	case "system.clock":
 		return a.systemClock()
+	case "system.dates":
+		return a.systemDates()
 	case "system.pickImageFile":
 		return a.pickImageFile(ctx, payload)
 	case "system.pickFiles":

@@ -3,6 +3,7 @@
 package meron
 
 import (
+	"strconv"
 	"sync"
 
 	"golang.org/x/sys/windows"
@@ -20,7 +21,7 @@ var (
 )
 
 // setupAppearanceListener reads the "Choose your app mode" setting
-// (AppsUseLightTheme) and the region's short time format, and watches their
+// (AppsUseLightTheme) and the region's formats, and watches their
 // registry keys for changes on background goroutines, until
 // closeAppearanceListener signals the stop event.
 func (a *App) setupAppearanceListener() {
@@ -45,6 +46,15 @@ func (a *App) setupAppearanceListener() {
 		if format, _, err := key.GetStringValue("sShortTime"); err == nil {
 			a.setSystemClockFormat(format)
 		}
+		locale, _, _ := key.GetStringValue("LocaleName")
+		firstDay := -1
+		// Windows numbers Monday 0 … Sunday 6.
+		if value, _, err := key.GetStringValue("iFirstDayOfWeek"); err == nil {
+			if day, err := strconv.Atoi(value); err == nil && day >= 0 && day <= 6 {
+				firstDay = (day + 1) % 7
+			}
+		}
+		a.setSystemDates(locale, firstDay)
 	})
 }
 

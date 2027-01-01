@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
-import { dateLocale } from '../../lib/dateLocale'
+import { formatDate } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from './Dialog'
 import { ui$ } from '../../states/ui'
@@ -9,11 +9,11 @@ import { fetchChangelog, type ChangelogRelease } from '../../lib/changelog'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
 
-function formatDate(iso: string): string {
+function releaseDate(iso: string): string {
   if (!iso) return ''
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString(dateLocale(), { year: 'numeric', month: 'short', day: 'numeric' })
+  return formatDate(date, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
 export function ChangelogDialog() {
@@ -69,7 +69,7 @@ export function ChangelogDialog() {
               <li key={release.tag}>
                 <div className="flex items-baseline justify-between gap-3">
                   <h3 className="text-base font-bold tracking-tight">{release.version}</h3>
-                  <span className="text-xs font-semibold text-secondary">{formatDate(release.date)}</span>
+                  <span className="text-xs font-semibold text-secondary">{releaseDate(release.date)}</span>
                 </div>
                 <ul className="mt-2 list-disc stack-y-1 pl-5 text-sm leading-6 text-secondary">
                   {release.notes.map((note, index) => (

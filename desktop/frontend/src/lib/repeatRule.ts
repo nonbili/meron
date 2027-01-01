@@ -3,6 +3,8 @@
 // (`weekly`), or an RRULE in a fixed canonical form, so a rule saved without
 // changes compares equal to the one the editor opened with.
 
+import { formatDate } from './dateLocale'
+
 export type RepeatFreq = 'daily' | 'weekly' | 'monthly' | 'yearly'
 
 /** 0 Monday … 6 Sunday, as RRULE orders weekdays. */
@@ -438,9 +440,7 @@ export function describeRepeat(rule: RepeatRule, t: Translate, locale: string): 
   if (rule.end.kind === 'count') text = t('calendar.repeat.summaryCount', { rule: text, count: rule.end.count })
   if (rule.end.kind === 'until' && /^\d{4}-\d{2}-\d{2}$/.test(rule.end.date)) {
     const [year, month, day] = rule.end.date.split('-').map(Number)
-    const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(
-      new Date(Date.UTC(year, month - 1, day)),
-    )
+    const date = formatDate(new Date(Date.UTC(year, month - 1, day)), { dateStyle: 'medium', timeZone: 'UTC' }, locale)
     text = t('calendar.repeat.summaryUntil', { rule: text, date })
   }
   return text

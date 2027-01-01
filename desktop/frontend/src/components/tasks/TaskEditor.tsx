@@ -4,7 +4,8 @@ import { CalendarDays, Clock, X } from 'lucide-react'
 
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
-import { TIME_SLOTS_ATTRIBUTE, TimeInput } from '../field/TimeInput'
+import { DateInput } from '../field/DateInput'
+import { PICKER_POPUP_ATTRIBUTE, TimeInput } from '../field/TimeInput'
 
 import { useTranslation } from '../../lib/i18n'
 import { taskDueAt, taskDueTime, toDateInputValue } from '../../lib/date'
@@ -39,7 +40,6 @@ export function TaskEditor({
   const [notes, setNotes] = useState(task.notes)
   const notesRef = useRef<HTMLTextAreaElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  const dueRef = useRef<HTMLInputElement>(null)
   const [addingDueDate, setAddingDueDate] = useState(false)
   // WebKitGTK's empty time field shows a made-up time and reports no edits, so
   // the field only appears once a time is set, and keeps a draft while typing:
@@ -69,15 +69,6 @@ export function TaskEditor({
     })
     observer.observe(textarea)
     return () => observer.disconnect()
-  }, [])
-
-  useEffect(() => {
-    if (!focusDueDate) return
-    try {
-      dueRef.current?.showPicker?.()
-    } catch {
-      // Not every webview opens the picker from script; the field is focused either way.
-    }
   }, [])
 
   // Re-seed when the pane switches to a different task, so the fields don't
@@ -118,8 +109,8 @@ export function TaskEditor({
     const isOutside = (target: EventTarget | null) => {
       const row = rootRef.current?.closest('[data-task-row]') ?? rootRef.current
       if (!(target instanceof Node) || !row || row.contains(target)) return false
-      // The due time's slot list renders in a portal outside the row.
-      return !(target instanceof Element && target.closest(`[${TIME_SLOTS_ATTRIBUTE}]`))
+      // The due date's and time's pickers render in a portal outside the row.
+      return !(target instanceof Element && target.closest(`[${PICKER_POPUP_ATTRIBUTE}]`))
     }
     let pressing = false
     const onMouseDown = () => {
@@ -224,16 +215,16 @@ export function TaskEditor({
         {task.due_at > 0 || addingDueDate ? (
           <div className="flex min-w-0 items-center gap-1 rounded-lg bg-raised px-2 ring-1 ring-border focus-within:ring-accent">
             <CalendarDays size={14} className="shrink-0 text-secondary" aria-hidden="true" />
-            <input
-              ref={dueRef}
+            <DateInput
+              unstyled
               autoFocus={addingDueDate || focusDueDate}
-              type="date"
+              openOnMount={focusDueDate}
               aria-label={t('tasks.dueDate')}
               value={toDateInputValue(task.due_at)}
-              onChange={(event) =>
+              onChange={(value) =>
                 void updateTask(task.id, {
-                  dueAt: taskDueAt(event.target.value, taskDueTime(task.due_at, task.due_has_time)),
-                  dueHasTime: !!task.due_has_time && !!event.target.value,
+                  dueAt: taskDueAt(value, taskDueTime(task.due_at, task.due_has_time)),
+                  dueHasTime: !!task.due_has_time && !!value,
                 })
               }
               className="min-w-0 bg-transparent py-1.5 text-xs text-primary outline-none"

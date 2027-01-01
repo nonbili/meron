@@ -1,5 +1,6 @@
 import { useId, useMemo, useState } from 'react'
-import { dateValue, firstDayOfWeek, parseDateValue } from '../../lib/calendarGrid'
+import { dateValue, parseDateValue } from '../../lib/calendarGrid'
+import { formatDate, isLocaleCalendar, weekStartDay } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import {
   MAX_COUNT,
@@ -18,6 +19,7 @@ import {
 } from '../../lib/repeatRule'
 import { clsx } from '../../lib/utils'
 import { Button } from '../button/Button'
+import { DateInput } from '../field/DateInput'
 import { SelectInput, TextInput } from '../field/Field'
 import { Dialog } from '../dialog/Dialog'
 import { Form } from '../field/Form'
@@ -56,7 +58,7 @@ export function CustomRepeatDialog({
   // The week the picker shows, Monday 0: an every-other-week rule made here
   // skips the weeks as they are shown. A rule that already has days keeps
   // its own week start.
-  const weekStart = ((firstDayOfWeek(locale) + 6) % 7) as RuleWeekday
+  const weekStart = ((weekStartDay() + 6) % 7) as RuleWeekday
   const [rule, setRule] = useState(() => {
     const own = parseRepeat(value)
     const rule = initialRule(value, first)
@@ -92,7 +94,11 @@ export function CustomRepeatDialog({
     end.kind === 'never' ||
     (end.kind === 'count' && Number.isInteger(count) && count >= 1 && count <= MAX_COUNT) ||
     (end.kind === 'until' && !!parseDateValue(end.date) && end.date >= starts)
-  const valid = !!start && intervalValid && endValid && (rule.freq !== 'weekly' || rule.weekdays.length > 0)
+  const ruleValid = !!start && intervalValid && (rule.freq !== 'weekly' || rule.weekdays.length > 0)
+  const valid = ruleValid && endValid
+  // A date field typed into as text holds back the form itself: what is typed
+  // may be valid before it is reported.
+  const endHeldBack = rule.end.kind === 'until' && !isLocaleCalendar()
   // While a field is being typed into, the summary shows what is valid of it.
   const result: RepeatRule = {
     ...rule,
@@ -210,15 +216,15 @@ export function CustomRepeatDialog({
           {endOption('never', t('calendar.repeat.endNever'))}
           <div className="flex items-center gap-3">
             <span className="w-16 shrink-0">{endOption('until', t('calendar.repeat.endOn'))}</span>
-            <TextInput
-              type="date"
+            <DateInput
               className="flex-1"
               min={starts}
+              required={rule.end.kind === 'until'}
               disabled={rule.end.kind !== 'until'}
               invalid={rule.end.kind === 'until' && !endValid}
               aria-label={t('calendar.repeat.endOn')}
               value={untilText}
-              onChange={(event) => setUntilText(event.target.value)}
+              onChange={setUntilText}
             />
           </div>
           <div className="flex items-center gap-3">
@@ -245,7 +251,7 @@ export function CustomRepeatDialog({
         {start && starts !== startDate && (
           <p className="text-xs font-medium text-primary">
             {t('calendar.repeat.startsOn', {
-              date: new Intl.DateTimeFormat(locale, { dateStyle: 'full' }).format(start),
+              date: formatDate(start, { dateStyle: 'full' }),
             })}
           </p>
         )}
@@ -254,7 +260,7 @@ export function CustomRepeatDialog({
           <Button variant="secondary" onClick={onClose}>
             {t('buttons.cancel')}
           </Button>
-          <Button type="submit" disabled={!valid}>
+          <Button type="submit" disabled={!ruleValid || (!endValid && !endHeldBack)}>
             {t('buttons.done')}
           </Button>
         </div>

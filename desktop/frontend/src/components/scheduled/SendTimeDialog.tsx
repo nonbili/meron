@@ -3,6 +3,7 @@ import { toDateInputValue } from '../../lib/date'
 import { onMeronServer } from '../../lib/gateway'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from '../dialog/Dialog'
+import { DateInput } from '../field/DateInput'
 import { TextInput } from '../field/Field'
 import { TimeInput } from '../field/TimeInput'
 import { useScheduledTranslation } from './labels'
@@ -80,14 +81,13 @@ export function SendTimeDialog({
         </h2>
         <div className="stack-y-1">
           <div className="grid grid-cols-[1fr_auto] gap-2">
-            <TextInput
-              type="date"
+            <DateInput
               required
               aria-label={scheduled('date')}
               value={date}
               min={toDateInputValue(Math.floor(Date.now() / 1000))}
-              onChange={(event) => {
-                setDate(event.target.value)
+              onChange={(value) => {
+                setDate(value)
                 setInvalid(false)
               }}
             />

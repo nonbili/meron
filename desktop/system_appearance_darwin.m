@@ -5,6 +5,7 @@
 
 extern void goSystemAppearanceChanged(int dark);
 extern void goSystemClockChanged(char *format);
+extern void goSystemDatesChanged(char *locale, int firstDay);
 
 // The system appearance is read from the AppleInterfaceStyle default rather
 // than NSApp.effectiveAppearance: setAppAppearanceDark pins NSApp to the app's
@@ -34,6 +35,14 @@ extern void goSystemClockChanged(char *format);
         goSystemClockChanged((char *)format.UTF8String);
     }
 }
+
+// The region and "First day of week" in System Settings. NSCalendar numbers
+// Sunday 1.
+- (void)reportDates:(NSNotification *)note {
+    NSString *locale = [NSLocale autoupdatingCurrentLocale].localeIdentifier;
+    NSInteger firstDay = [NSCalendar autoupdatingCurrentCalendar].firstWeekday;
+    goSystemDatesChanged((char *)locale.UTF8String, (int)firstDay - 1);
+}
 @end
 
 static MeronAppearanceObserver *meronAppearanceObserver = nil;
@@ -54,8 +63,13 @@ void setupAppearanceObserver() {
                                                      selector:@selector(reportClock:)
                                                          name:name
                                                        object:nil];
+            [[NSNotificationCenter defaultCenter] addObserver:meronAppearanceObserver
+                                                     selector:@selector(reportDates:)
+                                                         name:name
+                                                       object:nil];
         }
         [meronAppearanceObserver reportClock:nil];
+        [meronAppearanceObserver reportDates:nil];
         [meronAppearanceObserver report];
     });
 }

@@ -5,7 +5,7 @@ import { mayQuoteOriginal } from '../lib/crypto'
 import { embeddableMailHtml, htmlToText, mailHtmlToText } from '../lib/html'
 import { type ComposeBody, FORWARDED_MESSAGE_MARKER } from '../lib/signature'
 import { settings$ } from './settings'
-import { formatFullTimestamp } from '../components/chat/messageHelpers'
+import { formatQuotedTimestamp } from '../components/chat/messageHelpers'
 
 export function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -44,7 +44,7 @@ export function forwardedPlainBody(message: Message): string {
   const header = [
     FORWARDED_MESSAGE_MARKER,
     headerLine('From', formatMessageFrom(message)),
-    headerLine('Date', formatFullTimestamp(message.date)),
+    headerLine('Date', formatQuotedTimestamp(message.date)),
     headerLine('Subject', message.subject || '(no subject)'),
     headerLine('To', message.to),
     headerLine('Cc', message.cc),
@@ -55,7 +55,7 @@ export function forwardedPlainBody(message: Message): string {
 export function forwardedHtmlBody(message: Message): string {
   const rows: Array<[string, string | undefined]> = [
     ['From', formatMessageFrom(message)],
-    ['Date', formatFullTimestamp(message.date)],
+    ['Date', formatQuotedTimestamp(message.date)],
     ['Subject', message.subject || '(no subject)'],
     ['To', message.to],
     ['Cc', message.cc],
@@ -94,7 +94,7 @@ export function replyQuote(original: Message, chosen = false): ComposeBody | und
   if (!mayQuoteOriginal(message.crypto)) return undefined
   const body = plainBody(message)
   if (!message.body_html && !body.trim()) return undefined
-  const attribution = `On ${formatFullTimestamp(message.date)}, ${formatMessageFrom(message)} wrote:`
+  const attribution = `On ${formatQuotedTimestamp(message.date)}, ${formatMessageFrom(message)} wrote:`
   const quoted = body
     .replace(/\s+$/, '')
     .split('\n')

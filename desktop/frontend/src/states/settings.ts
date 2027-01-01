@@ -39,7 +39,19 @@ import {
 } from '../lib/shortcuts'
 import type { Account, ChatWallpaper } from '../types'
 import { normalizeI18nLanguage, resolveI18nLanguageFromWebLocale, type SupportedI18nLanguage } from '../lib/i18n'
-import { setSystemHour24, setTimeFormat, TIME_FORMATS, type TimeFormat } from '../lib/dateLocale'
+import {
+  DATE_FORMATS,
+  FIRST_DAYS_OF_WEEK,
+  setDateFormat,
+  setFirstDay,
+  setSystemDates,
+  setSystemHour24,
+  setTimeFormat,
+  TIME_FORMATS,
+  type DateFormat,
+  type FirstDayOfWeek,
+  type TimeFormat,
+} from '../lib/dateLocale'
 import { setTrayStyle } from '../lib/trayStyle'
 import { DEFAULT_APP_ICON_COLOUR, parseAppIconColour, setAppIcon } from '../lib/appIconStyle'
 import {
@@ -319,6 +331,8 @@ export type Settings = {
   language: SupportedI18nLanguage | null
   /** The clock times are written on, 12 or 24 hours. */
   timeFormat: TimeFormat
+  dateFormat: DateFormat
+  firstDayOfWeek: FirstDayOfWeek
   /** Rebound keyboard shortcuts, keyed by shortcut id (see lib/shortcuts.ts). */
   shortcutOverrides: ShortcutOverrides
   /**
@@ -401,6 +415,8 @@ const DB_KEY = {
   dismissedUpdateVersion: 'dismissed_update_version',
   language: 'language',
   timeFormat: 'time_format',
+  dateFormat: 'date_format',
+  firstDayOfWeek: 'first_day_of_week',
   shortcutOverrides: 'shortcut_overrides',
   proxy: 'proxy',
   translationTarget: 'translation_target',
@@ -676,6 +692,8 @@ export const settings$ = observable<Settings>({
   dismissedUpdateVersion: null,
   language: null,
   timeFormat: 'system',
+  dateFormat: 'system',
+  firstDayOfWeek: 'system',
   shortcutOverrides: {},
   proxy: EMPTY_PROXY,
   translationTarget: '',
@@ -713,8 +731,10 @@ export const appIconPlatform$ = observable('')
 // persisted overrides (hydration included — onChange fires for those too).
 settings$.shortcutOverrides.onChange(({ value }) => setShortcutOverrides(value))
 
-// lib/dateLocale writes the times, from a mirror like the shortcuts'.
+// lib/dateLocale writes dates and times, from a mirror like the shortcuts'.
 settings$.timeFormat.onChange(({ value }) => setTimeFormat(value))
+settings$.dateFormat.onChange(({ value }) => setDateFormat(value))
+settings$.firstDayOfWeek.onChange(({ value }) => setFirstDay(value))
 
 /** Repaint typography and refresh its paint-time cache. */
 function syncFonts() {
@@ -953,9 +973,26 @@ function watchSystemClock(): () => void {
   }
 }
 
-/** Follow what Meron takes from the desktop: light or dark, and the clock. */
+/** The same for its region and first day of the week. */
+function watchSystemDates(): () => void {
+  const report = (detail: unknown) => {
+    const { locale, first_day: day } = (detail ?? {}) as { locale?: unknown; first_day?: unknown }
+    setSystemDates(typeof locale === 'string' ? locale : null, typeof day === 'number' ? day : null)
+  }
+  const eventsOn = (window as any).runtime?.EventsOn
+  const unsubscribe = typeof eventsOn === 'function' ? eventsOn('system.dates', report) : null
+  void invoke('system.dates')
+    .then(report)
+    .catch(() => {})
+  return () => {
+    if (typeof unsubscribe === 'function') unsubscribe()
+  }
+}
+
+/** Follow what Meron takes from the desktop: light or dark, the clock, and how
+ * dates and weeks are shown. */
 export function watchSystemPreferences(): () => void {
-  const stops = [watchSystemAppearance(), watchSystemClock()]
+  const stops = [watchSystemAppearance(), watchSystemClock(), watchSystemDates()]
   return () => stops.forEach((stop) => stop())
 }
 
@@ -1448,6 +1485,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     const timeFormat = prefs[DB_KEY.timeFormat] as TimeFormat
     if (TIME_FORMATS.includes(timeFormat)) settings$.timeFormat.set(timeFormat)
+    const dateFormat = prefs[DB_KEY.dateFormat] as DateFormat
+    if (DATE_FORMATS.includes(dateFormat)) settings$.dateFormat.set(dateFormat)
+    const firstDay = prefs[DB_KEY.firstDayOfWeek] as FirstDayOfWeek
+    if (FIRST_DAYS_OF_WEEK.includes(firstDay)) settings$.firstDayOfWeek.set(firstDay)
 
     const shortcutOverrides = sanitizeShortcutOverrides(prefs[DB_KEY.shortcutOverrides])
     if (shortcutOverrides) settings$.shortcutOverrides.set(shortcutOverrides)

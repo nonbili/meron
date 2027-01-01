@@ -36,6 +36,8 @@ var (
 // Runs in the background: the first portal call can wait on D-Bus activation,
 // and startup must not. The initial value reaches the frontend as an event.
 func (a *App) setupAppearanceListener() {
+	// Set for the whole session, so there is nothing to follow.
+	a.setSystemDates(posixTimeLocale(), -1)
 	go func() {
 		defer systemAppearanceSettled()
 		conn, err := dbus.ConnectSessionBus()

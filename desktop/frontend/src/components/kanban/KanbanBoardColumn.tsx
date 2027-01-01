@@ -65,6 +65,8 @@ import { ThreadActionsMenu, ThreadActionsMenuItems } from '../threads/ThreadActi
 import { ThreadContextMenu, type ThreadContextMenuController } from '../threads/ThreadContextMenu'
 import { AccountAvatar } from '../avatar/AccountAvatar'
 import { IconButton } from '../button/IconButton'
+import { PICKER_POPUP_ATTRIBUTE } from '../field/TimeInput'
+import { targetWithin } from '../menu/useDismissOnOutside'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { FolderSwitcher } from '../menu/FolderSwitcher'
 import { ChatColumn } from '../chats/ChatColumn'
@@ -780,6 +782,8 @@ function SavedSearchQuery({
         onKeyDown={keepEvent}
         onBlur={(event) => {
           if (settled.current || editorRef.current?.contains(event.relatedTarget as Node | null)) return
+          // A date's picker renders outside it.
+          if (targetWithin(event.relatedTarget, `[${PICKER_POPUP_ATTRIBUTE}]`)) return
           onCommit(draft)
         }}
         title=""

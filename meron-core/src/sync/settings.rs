@@ -53,6 +53,8 @@ const APPEARANCE_SETTINGS: &[&str] = &[
     "custom_themes",
     "dark_message_bodies",
     "dark_theme_id",
+    "date_format",
+    "first_day_of_week",
     "font_family",
     "font_scale",
     "light_theme_id",

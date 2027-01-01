@@ -1,5 +1,6 @@
 import { useId, useState } from 'react'
 import { Copy, Pencil } from 'lucide-react'
+import { formatDateTime } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { copyText } from '../../lib/native'
 import { errorMessage } from '../../lib/errors'
@@ -31,7 +32,7 @@ function shownAddress(address: string): string {
 
 type Detail = { label: string; value: string; /** As copied, where that says less. */ copied?: string }
 
-function connectionDetails(account: CalendarAccount, t: ReturnType<typeof useTranslation>['t'], locale: string) {
+function connectionDetails(account: CalendarAccount, t: ReturnType<typeof useTranslation>['t']) {
   // A subscription's address is often its only secret: shown to the one who
   // has it, but not copied into a report for others to read.
   const secret = (address: string) => {
@@ -76,11 +77,7 @@ function connectionDetails(account: CalendarAccount, t: ReturnType<typeof useTra
     },
     {
       label: t('settings.calendars.lastSync'),
-      value: account.last_sync_at
-        ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(
-            new Date(account.last_sync_at * 1000),
-          )
-        : '—',
+      value: account.last_sync_at ? formatDateTime(new Date(account.last_sync_at * 1000)) : '—',
     },
   )
   for (const calendar of account.calendars) {
@@ -96,9 +93,9 @@ function connectionDetails(account: CalendarAccount, t: ReturnType<typeof useTra
 /** Where a calendar account connects and how, to read and to copy; a CalDAV
  * server's address and login can be changed in place. Never a password. */
 export function CalendarConnection({ account, editable }: { account: CalendarAccount; editable: boolean }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [editing, setEditing] = useState(false)
-  const details = connectionDetails(account, t, i18n.language.replace('_', '-'))
+  const details = connectionDetails(account, t)
 
   const copy = async () => {
     try {

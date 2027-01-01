@@ -29,6 +29,14 @@ func goSystemClockChanged(format *C.char) {
 	go globalApp.setSystemClockFormat(pattern)
 }
 
+//export goSystemDatesChanged
+func goSystemDatesChanged(locale *C.char, firstDay C.int) {
+	if globalApp == nil {
+		return
+	}
+	globalApp.setSystemDates(C.GoString(locale), int(firstDay))
+}
+
 func (a *App) setupAppearanceListener() {
 	C.setupAppearanceObserver()
 }

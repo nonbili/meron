@@ -1,8 +1,8 @@
-import { clockOptions, dateLocale } from '../../lib/dateLocale'
+import { clockOptions, dateLocale, formatDate, weekStartDay } from '../../lib/dateLocale'
 import { useValue } from '@legendapp/state/react'
 import { CalendarDays, Check, Maximize2, Plus, Repeat, X } from 'lucide-react'
 import { useMemo } from 'react'
-import { firstDayOfWeek, monthGrid, occursOn, sameDay } from '../../lib/calendarGrid'
+import { monthGrid, occursOn, sameDay } from '../../lib/calendarGrid'
 import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
@@ -35,7 +35,7 @@ export function CalendarPanel() {
   const items = useVisibleItems()
   const editor = useValue(calendar$.editor)
 
-  const weekStart = useMemo(() => firstDayOfWeek(), [])
+  const weekStart = weekStartDay()
   const days = useMemo(() => monthGrid(month, weekStart), [month.getFullYear(), month.getMonth(), weekStart])
   const today = new Date()
   const agenda = Array.from(
@@ -85,7 +85,7 @@ export function CalendarPanel() {
               )}
             >
               {sameDay(day, today) && `${t('calendar.today')} · `}
-              {new Intl.DateTimeFormat(dateLocale(), { weekday: 'long', month: 'short', day: 'numeric' }).format(day)}
+              {formatDate(day, { weekday: 'long', month: 'short', day: 'numeric' })}
             </h3>
             {dayItems.length === 0 ? (
               <p className="px-4 py-1 text-xs text-secondary">{t('calendar.nothingScheduled')}</p>
@@ -106,7 +106,7 @@ export function CalendarPanel() {
  * reads as one span wherever it is listed. */
 function edge(at: Date, day: Date): string {
   if (sameDay(at, day)) return at.toLocaleTimeString(dateLocale(), clockOptions())
-  return at.toLocaleString(dateLocale(), { month: 'short', day: 'numeric', ...clockOptions() })
+  return formatDate(at, { month: 'short', day: 'numeric', ...clockOptions() })
 }
 
 /** When a timed item happens, as listed under `day`. */

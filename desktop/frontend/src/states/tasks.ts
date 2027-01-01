@@ -1,6 +1,6 @@
 import { observable } from '@legendapp/state'
 
-import { clockOptions, dateLocale } from '../lib/dateLocale'
+import { clockOptions, formatDate } from '../lib/dateLocale'
 import { invoke, invokeRetryingTimeout } from '../lib/bridge'
 import { t } from '../lib/i18n'
 import { openThreadTabById } from './compose'
@@ -326,7 +326,7 @@ export async function remindOfMail(mail: MailToRemind, at: number) {
   } finally {
     filingThreads.delete(mail.threadId)
   }
-  const time = new Date(at * 1000).toLocaleString(dateLocale(), {
+  const time = formatDate(new Date(at * 1000), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',

@@ -1,6 +1,7 @@
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
-import { firstDayOfWeek, gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
+import { weekStartDay } from '../lib/dateLocale'
+import { gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
 import { errorMessage } from '../lib/errors'
 import { t } from '../lib/i18n'
 import type { CalendarItem as CoreCalendarItem, EventDetails } from '../generated/protocol'
@@ -333,7 +334,7 @@ export function toggleCalendarPanel() {
  * superseded by a newer load so rapid paging shows the latest dates. */
 export async function loadCalendar() {
   const seq = ++loadSeq
-  const weekStart = firstDayOfWeek()
+  const weekStart = weekStartDay()
   const days = monthGrid(new Date(calendar$.month.peek()), weekStart)
   const day = new Date(calendar$.day.peek())
   const agenda = [day, new Date(day.getFullYear(), day.getMonth(), day.getDate() + AGENDA_DAYS - 1)]

@@ -1,4 +1,4 @@
-import { clockOptions, dateLocale } from '../../lib/dateLocale'
+import { clockOptions, dateLocale, formatDate, formatDateRange, weekStartDay } from '../../lib/dateLocale'
 import { useValue } from '@legendapp/state/react'
 import {
   CalendarDays,
@@ -16,7 +16,6 @@ import { useEffect, useMemo, useRef, useState, type DragEvent, type PointerEvent
 import {
   dateValue,
   droppedEventStart,
-  firstDayOfWeek,
   layoutDay,
   monthGrid,
   occursOn,
@@ -26,7 +25,7 @@ import {
   sameMonth,
   weekGrid,
 } from '../../lib/calendarGrid'
-import { formatEventRange, formatRange } from '../../lib/date'
+import { formatEventRange } from '../../lib/date'
 import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useEscapeKey } from '../../lib/useEscapeKey'
 import { settings$ } from '../../states/settings'
@@ -84,7 +83,7 @@ export function CalendarView() {
   const week = view === 'week'
   const [expandedDay, setExpandedDay] = useState<number | null>(null)
 
-  const weekStart = useMemo(() => firstDayOfWeek(), [])
+  const weekStart = weekStartDay()
   const days = useMemo(() => monthGrid(month, weekStart), [month.getFullYear(), month.getMonth(), weekStart])
   const today = new Date()
   // System locale, like every other date in the app (see lib/date.ts).
@@ -92,12 +91,12 @@ export function CalendarView() {
   const title = new Intl.DateTimeFormat(dateLocale(), { month: 'long', year: 'numeric', calendar: 'gregory' }).format(
     month,
   )
-  const weekTitle = formatRange(
-    new Intl.DateTimeFormat(dateLocale(), { month: 'short', day: 'numeric', year: 'numeric', calendar: 'gregory' }),
-    weekDays[0],
-    weekDays[6],
-  )
-  const fullDate = new Intl.DateTimeFormat(dateLocale(), { dateStyle: 'full', calendar: 'gregory' })
+  const weekTitle = formatDateRange(weekDays[0], weekDays[6], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    calendar: 'gregory',
+  })
   const weekdays = days
     .slice(0, 7)
     .map((day) => new Intl.DateTimeFormat(dateLocale(), { weekday: 'short' }).format(day))
@@ -352,7 +351,7 @@ export function CalendarView() {
                   <div
                     key={day.getTime()}
                     {...dropProps(day)}
-                    title={fullDate.format(day)}
+                    title={formatDate(day, { dateStyle: 'full', calendar: 'gregory' })}
                     className={clsx(
                       'relative flex min-h-0 min-w-0 flex-col gap-0.5 border-b border-r border-border/40 p-1 cursor-pointer hover:bg-hover/40',
                       !sameMonth(day, month) && 'bg-black/[0.02] dark:bg-white/[0.02]',
@@ -719,13 +718,15 @@ export function useCalendarFeed() {
     }
   }, [])
 
-  // Due tasks come and go with the Tasks setting; the first load is above.
-  const tasksShown = useRef(tasksEnabled)
+  // Due tasks come and go with the Tasks setting, and the dates shown move with
+  // the first day of the week; the first load is above.
+  const weekStart = weekStartDay()
+  const loaded = useRef({ tasksEnabled, weekStart })
   useEffect(() => {
-    if (tasksShown.current === tasksEnabled) return
-    tasksShown.current = tasksEnabled
+    if (loaded.current.tasksEnabled === tasksEnabled && loaded.current.weekStart === weekStart) return
+    loaded.current = { tasksEnabled, weekStart }
     void loadCalendar()
-  }, [tasksEnabled])
+  }, [tasksEnabled, weekStart])
 }
 
 /** The colour a synced calendar's events are drawn in; none (the accent)

@@ -83,6 +83,29 @@ describe('custom repeat', () => {
     expect(create?.payload.repeat).toBe('FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,FR;WKST=TH;COUNT=5')
   })
 
+  it('takes an end date as typed in a chosen format with the first press of Done', async () => {
+    hydrateSettings({ date_format: 'dmy' })
+    try {
+      render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+      const repeat = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat' })
+      fireEvent.change(repeat, {
+        target: { value: within(repeat).getByRole<HTMLOptionElement>('option', { name: 'Custom…' }).value },
+      })
+      const custom = within(screen.getByRole('dialog', { name: 'Custom repeat' }))
+      fireEvent.click(custom.getByRole('radio', { name: 'On' }))
+      const until = custom.getByLabelText('On', { selector: 'input[type=text]' })
+      fireEvent.change(until, { target: { value: '18/12/2026' } })
+      const done = custom.getByRole<HTMLButtonElement>('button', { name: 'Done' })
+      expect(done.disabled).toBe(false)
+      fireEvent.blur(until)
+      await act(async () => fireEvent.click(done))
+      expect(screen.queryByRole('dialog', { name: 'Custom repeat' })).toBeNull()
+      expect(repeat.value).toContain('UNTIL=20261218')
+    } finally {
+      act(() => hydrateSettings({ date_format: 'system' }))
+    }
+  })
+
   it('closes on Escape without touching the event editor or its repeat', async () => {
     render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
     const repeat = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Repeat' })
