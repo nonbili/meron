@@ -668,8 +668,8 @@ internal fun parseRssFeedSettingsResponse(response: String): RssFeedSettings =
 /** The name a feed is now listed under: the new name, or its own title once restored. */
 fun parseFeedRenameResponse(responseJson: String): String = responseJson.findJsonStringProperty("title").orEmpty()
 
-/** The serialized backup document from `backup.export`. */
-fun parseBackupExportResponse(responseJson: String): String = protocolResponse(responseJson)?.decodeProtocol<BackupExport>()?.backup.orEmpty()
+/** The serialized backup document from `backup.export`, and what it lacks. */
+fun parseBackupExportResponse(responseJson: String): BackupExport = protocolResponse(responseJson)?.decodeProtocol<BackupExport>() ?: BackupExport()
 
 /**
  * What a restore did, or that the file is encrypted and needs a passphrase.
@@ -685,6 +685,8 @@ data class BackupImportResult(
     val secrets: Int = 0,
     /** Contacts added to Local address book. */
     val contacts: Int = 0,
+    /** Rules that forward mail, turned off for the user to look at first. */
+    val forwardingOff: Int = 0,
 )
 
 fun parseBackupImportResponse(responseJson: String): BackupImportResult {
@@ -697,6 +699,7 @@ fun parseBackupImportResponse(responseJson: String): BackupImportResult {
         settings = result.settings?.toInt() ?: 0,
         secrets = result.secrets?.toInt() ?: 0,
         contacts = result.contacts?.toInt() ?: 0,
+        forwardingOff = result.forwardingOff?.toInt() ?: 0,
     )
 }
 

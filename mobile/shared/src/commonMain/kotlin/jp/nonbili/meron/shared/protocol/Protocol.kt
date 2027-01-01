@@ -544,6 +544,12 @@ data class AvatarResolveParams(
 data class BackupExport(
     val backup: String? = null,
     val file: String? = null,
+    /**
+     * The addresses of accounts a backup with passwords has none for, as none
+     * is saved here: restored, they have to be signed in to again.
+     */
+    @SerialName("missing_secret")
+    val missingSecret: List<String> = emptyList(),
 )
 
 /** An encrypted backup can ask for a passphrase before any data is restored. */
@@ -563,6 +569,12 @@ data class BackupImport(
      */
     @SerialName("openpgp_missing_secret")
     val openpgpMissingSecret: List<String> = emptyList(),
+    /**
+     * How many rules that forward mail were turned off, for the user to look
+     * at before they run here.
+     */
+    @SerialName("forwarding_off")
+    val forwardingOff: Long? = null,
     @SerialName("needs_passphrase")
     val needsPassphrase: Boolean? = null,
 )
@@ -2116,6 +2128,12 @@ data class ImportSummary(
      */
     @SerialName("openpgp_missing_secret")
     val openpgpMissingSecret: List<String> = emptyList(),
+    /**
+     * How many rules that forward mail were turned off, for the user to look
+     * at before they run here.
+     */
+    @SerialName("forwarding_off")
+    val forwardingOff: Long = 0L,
 )
 
 /**

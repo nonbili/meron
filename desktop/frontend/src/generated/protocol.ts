@@ -451,6 +451,11 @@ export type AvatarResolveParams = {
 export type BackupExport = {
   backup?: string
   file?: string
+  /**
+   * The addresses of accounts a backup with passwords has none for, as none
+   * is saved here: restored, they have to be signed in to again.
+   */
+  missing_secret: string[]
 }
 
 /** An encrypted backup can ask for a passphrase before any data is restored. */
@@ -1722,6 +1727,11 @@ export type ImportSummary = {
    * part (a backup made without secrets): encryption must be set up again.
    */
   openpgp_missing_secret: string[]
+  /**
+   * How many rules that forward mail were turned off, for the user to look
+   * at before they run here.
+   */
+  forwarding_off: number
 }
 
 /**

@@ -234,11 +234,19 @@ internal fun MeronMobileState.installFileSaveLaunchers() {
     }
     launchBackupExport = { fileName ->
         val document = pendingBackupExport
+        val missing = pendingBackupMissingSecret.joinToString(", ")
         pendingBackupExport = ""
         services.saveFile(document.encodeToByteArray(), fileName, "application/json") { result ->
             result
                 .onSuccess { saved ->
-                    if (saved) status = trs("settings.backup.exported")
+                    if (saved) {
+                        status =
+                            if (missing.isEmpty()) {
+                                trs("settings.backup.exported")
+                            } else {
+                                trs("settings.backup.exportedMissingPasswords", mapOf("accounts" to missing))
+                            }
+                    }
                 }.onFailure { status = trsError("mobile.status.backupExportFailed", it) }
         }
     }

@@ -20,6 +20,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 
 use crate::secrets::Secrets;
@@ -214,13 +215,16 @@ pub struct BackupExport {
     pub backup: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
+    /// The addresses of accounts a backup with passwords has none for, as none
+    /// is saved here: restored, they have to be signed in to again.
+    pub missing_secret: Vec<String>,
 }
 
 impl BackupExport {
     pub fn document(text: String) -> Self {
         Self {
             backup: Some(text),
-            file: None,
+            ..Self::default()
         }
     }
 }
@@ -266,9 +270,71 @@ pub struct ImportSummary {
     /// part (a backup made without secrets): encryption must be set up again.
     #[serde(default)]
     pub openpgp_missing_secret: Vec<String>,
+    /// How many rules that forward mail were turned off, for the user to look
+    /// at before they run here.
+    #[serde(default)]
+    pub forwarding_off: u32,
 }
 
 // ---- Export -----------------------------------------------------------------
+
+/// The accounts that sign in somewhere, as `(id, email)`: those whose secrets
+/// a backup with passwords needs.
+pub fn accounts_with_secrets(conn: &Connection) -> Result<Vec<(String, String)>> {
+    Ok(conn
+        .prepare(
+            "SELECT id, email FROM accounts WHERE engine NOT IN ('local', 'rss')
+             ORDER BY sort_order, id",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// What the secret store holds for a backup with passwords.
+#[derive(Default)]
+pub struct AccountSecrets {
+    loaded: HashMap<String, Secrets>,
+    /// The addresses of the accounts it holds nothing for.
+    pub missing: Vec<String>,
+}
+
+impl AccountSecrets {
+    /// Read the secrets of `accounts` (see [`accounts_with_secrets`]). One
+    /// that can't be read fails them all, naming its account: a backup
+    /// without it would look complete until it is needed.
+    pub fn read(
+        accounts: Vec<(String, String)>,
+        load: &dyn Fn(&str) -> Result<Secrets>,
+    ) -> Result<Self> {
+        let mut out = Self::default();
+        let mut unreadable = Vec::new();
+        let mut cause = None;
+        for (id, email) in accounts {
+            let name = if email.is_empty() { &id } else { &email };
+            match load(&id) {
+                Ok(secrets) if secrets.is_empty() => out.missing.push(name.clone()),
+                Ok(secrets) => {
+                    out.loaded.insert(id, secrets);
+                }
+                Err(err) => {
+                    unreadable.push(name.clone());
+                    cause.get_or_insert(err);
+                }
+            }
+        }
+        match cause {
+            Some(err) => Err(err.context(format!(
+                "could not read the saved password of {}",
+                unreadable.join(", ")
+            ))),
+            None => Ok(out),
+        }
+    }
+
+    pub fn get(&self, account: &str) -> Secrets {
+        self.loaded.get(account).cloned().unwrap_or_default()
+    }
+}
 
 /// Read every account, its subscriptions and the settings table into a
 /// [`BackupData`]. `load_secrets` is consulted only when `include_secrets`.
@@ -680,6 +746,14 @@ pub fn apply(
     data: &BackupData,
     store_secrets: &dyn Fn(&Connection, &str, &Secrets) -> Result<()>,
 ) -> Result<ImportSummary> {
+    // Checked before anything is stored, as the keychain can't be rolled back.
+    if data
+        .accounts
+        .iter()
+        .any(|account| crate::secrets::is_reserved(&account.id))
+    {
+        return Err(anyhow!("backup file has an account with a reserved id"));
+    }
     let mut summary = ImportSummary::default();
     let tx = conn.unchecked_transaction()?;
     let now = store::now_unix();
@@ -744,7 +818,8 @@ pub fn apply(
         if key == "rules" {
             // Restored event rules start at import, just as rules created in
             // settings do; they must not act on this device's older events.
-            store::set_merged_rules(&tx, serde_json::from_value(value.clone())?)?;
+            summary.forwarding_off =
+                store::restore_rules(&tx, serde_json::from_value(value.clone())?)?;
         } else {
             store::setting_set(&tx, key, value)?;
         }

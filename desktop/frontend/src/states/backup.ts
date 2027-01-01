@@ -19,9 +19,10 @@ export type BackupSummary = Pick<
   'accounts' | 'skipped' | 'feeds' | 'settings' | 'secrets' | 'contacts'
 > & {
   openpgpMissingSecret: ImportSummary['openpgp_missing_secret']
+  forwardingOff: ImportSummary['forwarding_off']
 }
 
-type ExportResult = { saved: boolean; path?: string; encrypted?: boolean }
+type ExportResult = { saved: boolean; path?: string; encrypted?: boolean; missingSecret?: string[] }
 type ImportResult = Partial<BackupSummary> & { cancelled?: boolean; needsPassphrase?: boolean; path?: string }
 
 /**
@@ -29,14 +30,18 @@ type ImportResult = Partial<BackupSummary> & { cancelled?: boolean; needsPassphr
  *
  * A passphrase encrypts the payload; `includeSecrets` additionally puts account
  * passwords and OAuth tokens inside it, which the core refuses to do without
- * one. Returns whether a file was actually written (false = cancelled).
+ * one. Returns whether a file was actually written (false = cancelled), and the
+ * accounts whose password was asked for but isn't saved on this device.
  */
-export async function exportBackup(includeSecrets: boolean, passphrase: string): Promise<boolean> {
+export async function exportBackup(
+  includeSecrets: boolean,
+  passphrase: string,
+): Promise<{ saved: boolean; missingSecret: string[] }> {
   const res = await invoke<ExportResult>('backup.export', {
     include_secrets: includeSecrets,
     passphrase,
   })
-  return res?.saved === true
+  return { saved: res?.saved === true, missingSecret: res?.missingSecret ?? [] }
 }
 
 /**
@@ -67,6 +72,7 @@ export async function importBackup(path?: string, passphrase = ''): Promise<Impo
     secrets: res?.secrets ?? 0,
     contacts: res?.contacts ?? 0,
     openpgpMissingSecret: res?.openpgpMissingSecret ?? [],
+    forwardingOff: res?.forwardingOff ?? 0,
   }
   // Restored rows land straight in the DB, so every cached view is stale:
   // re-bootstrap for accounts + settings, then refresh the open mail panes.

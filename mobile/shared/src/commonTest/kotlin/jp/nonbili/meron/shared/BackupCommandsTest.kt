@@ -121,17 +121,21 @@ class BackupCommandsTest {
     fun parseBackupExportResponseReadsTheDocument() {
         assertEquals(
             """{"meron_backup":1}""",
-            parseBackupExportResponse("""{"backup":"{\"meron_backup\":1}"}"""),
+            parseBackupExportResponse("""{"backup":"{\"meron_backup\":1}"}""").backup,
         )
-        assertEquals("", parseBackupExportResponse("""{"other":"value"}"""))
-        assertEquals("", parseBackupExportResponse("not json"))
+        assertEquals(
+            listOf("ada@example.com"),
+            parseBackupExportResponse("""{"backup":"{}","missing_secret":["ada@example.com"]}""").missingSecret,
+        )
+        assertEquals(null, parseBackupExportResponse("""{"other":"value"}""").backup)
+        assertEquals(null, parseBackupExportResponse("not json").backup)
     }
 
     @Test
     fun parseBackupImportResponseReadsTheCounts() {
         val result =
             parseBackupImportResponse(
-                """{"accounts":2,"skipped":1,"feeds":5,"settings":9,"secrets":2}""",
+                """{"accounts":2,"skipped":1,"feeds":5,"settings":9,"secrets":2,"forwarding_off":1}""",
             )
         assertFalse(result.needsPassphrase)
         assertEquals(2, result.accounts)
@@ -139,6 +143,7 @@ class BackupCommandsTest {
         assertEquals(5, result.feeds)
         assertEquals(9, result.settings)
         assertEquals(2, result.secrets)
+        assertEquals(1, result.forwardingOff)
     }
 
     @Test

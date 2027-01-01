@@ -93,7 +93,11 @@ func (a *App) exportBackup(ctx context.Context, payload map[string]any) (any, er
 		return nil, fmt.Errorf("write backup: %w", err)
 	}
 	a.logf("backup.export: wrote %s (secrets=%t)", dest, includeSecrets)
-	return map[string]any{"saved": true, "path": dest, "encrypted": passphrase != ""}, nil
+	missing := reply.MissingSecret
+	if missing == nil {
+		missing = []string{}
+	}
+	return map[string]any{"saved": true, "path": dest, "encrypted": passphrase != "", "missingSecret": missing}, nil
 }
 
 // importBackup reads a backup file and hands it to the sidecar, which restores
@@ -168,6 +172,7 @@ func (a *App) backupImportResult(res any, src string) (any, error) {
 		"secrets":              reply.Secrets,
 		"contacts":             reply.Contacts,
 		"openpgpMissingSecret": reply.OpenpgpMissingSecret,
+		"forwardingOff":        reply.ForwardingOff,
 	}, nil
 }
 

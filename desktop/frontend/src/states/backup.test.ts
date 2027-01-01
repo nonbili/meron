@@ -42,7 +42,7 @@ describe('exportBackup', () => {
   it('passes the passphrase and secrets flag through to the bridge', async () => {
     stubBridge(calls, { 'backup.export': { saved: true, path: '/tmp/meron-backup.json' } })
 
-    await expect(exportBackup(true, 'correct horse')).resolves.toBe(true)
+    await expect(exportBackup(true, 'correct horse')).resolves.toEqual({ saved: true, missingSecret: [] })
     expect(calls[0]).toEqual({
       command: 'backup.export',
       payload: { include_secrets: true, passphrase: 'correct horse' },
@@ -52,7 +52,16 @@ describe('exportBackup', () => {
   it('reports a cancelled save dialog as not saved', async () => {
     stubBridge(calls, { 'backup.export': { saved: false } })
 
-    await expect(exportBackup(false, '')).resolves.toBe(false)
+    await expect(exportBackup(false, '')).resolves.toEqual({ saved: false, missingSecret: [] })
+  })
+
+  it('passes on which accounts have no saved password', async () => {
+    stubBridge(calls, { 'backup.export': { saved: true, missingSecret: ['ada@example.com'] } })
+
+    await expect(exportBackup(true, 'correct horse')).resolves.toEqual({
+      saved: true,
+      missingSecret: ['ada@example.com'],
+    })
   })
 
   it('propagates a bridge failure so the caller can surface it', async () => {
@@ -82,6 +91,7 @@ describe('importBackup', () => {
         settings: 4,
         secrets: 2,
         openpgpMissingSecret: ['acc-1'],
+        forwardingOff: 1,
       },
     })
 
@@ -98,6 +108,7 @@ describe('importBackup', () => {
         secrets: 2,
         contacts: 0,
         openpgpMissingSecret: ['acc-1'],
+        forwardingOff: 1,
       },
     })
   })
@@ -148,7 +159,16 @@ describe('importBackup', () => {
 
     expect(outcome).toEqual({
       status: 'done',
-      summary: { accounts: 0, skipped: 0, feeds: 0, settings: 0, secrets: 0, contacts: 0, openpgpMissingSecret: [] },
+      summary: {
+        accounts: 0,
+        skipped: 0,
+        feeds: 0,
+        settings: 0,
+        secrets: 0,
+        contacts: 0,
+        openpgpMissingSecret: [],
+        forwardingOff: 0,
+      },
     })
   })
 })

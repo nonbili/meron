@@ -774,6 +774,7 @@ internal class MeronMobileState(
     // when the file turned out to be encrypted, so the retry after the
     // passphrase prompt doesn't send the user back to the file picker.
     var pendingBackupExport by mutableStateOf("")
+    var pendingBackupMissingSecret by mutableStateOf(emptyList<String>())
     var pendingBackupRestore by mutableStateOf("")
     var backupPassphraseMode by mutableStateOf<BackupPassphraseMode?>(null)
     var backupPassphraseError by mutableStateOf("")

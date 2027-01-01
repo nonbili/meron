@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use meron_core::engine::Engine;
 use meron_core::protocol::Request;
-use meron_core::{backup, proxy, secrets, store};
+use meron_core::{backup, proxy, secrets};
 
 use crate::Writer;
 use crate::sidecar::params::*;
@@ -57,43 +57,36 @@ pub(crate) async fn dispatch(
                 .unwrap_or_default()
                 .to_string();
             let engine = engine.clone();
-            let text = tokio::task::spawn_blocking(move || {
+            let (text, missing_secret) = tokio::task::spawn_blocking(move || {
                 // Secrets are read up front, with the DB lock released, because
                 // they come from the OS keychain — the slowest and most
                 // failure-prone dependency here (a Flatpak Secret portal with no
                 // backend can hang outright). Holding the store lock across that
                 // would stall every other request behind a backup.
-                let secrets: std::collections::HashMap<String, secrets::Secrets> =
-                    if include_secrets {
-                        let ids = {
-                            let conn = engine.db.lock().unwrap();
-                            store::list_accounts(&conn)?
-                                .iter()
-                                .filter_map(|account| account.get("id").and_then(Value::as_str))
-                                .map(str::to_string)
-                                .collect::<Vec<_>>()
-                        };
-                        ids.into_iter()
-                            // An account whose entry is missing or unreadable exports
-                            // without one rather than failing the whole backup.
-                            .map(|id| {
-                                let loaded = secrets::load(&id).unwrap_or_default();
-                                (id, loaded)
-                            })
-                            .collect()
-                    } else {
-                        std::collections::HashMap::new()
-                    };
-                backup::export(
-                    &engine.db.lock().unwrap(),
+                // Accounts may change meanwhile, so they are read again until the
+                // ones exported are those whose secrets were read.
+                let (conn, secrets) = loop {
+                    if !include_secrets {
+                        break (engine.db.lock().unwrap(), Default::default());
+                    }
+                    let accounts = backup::accounts_with_secrets(&engine.db.lock().unwrap())?;
+                    let secrets = backup::AccountSecrets::read(accounts.clone(), &secrets::load)?;
+                    let conn = engine.db.lock().unwrap();
+                    if backup::accounts_with_secrets(&conn)? == accounts {
+                        break (conn, secrets);
+                    }
+                };
+                let text = backup::export(
+                    &conn,
                     include_secrets,
                     Some(passphrase.as_str()),
                     backup::Host {
                         platform: platform.as_str(),
                         app_version: app_version.as_str(),
                     },
-                    &|account| secrets.get(account).cloned().unwrap_or_default(),
-                )
+                    &|account| secrets.get(account),
+                )?;
+                anyhow::Ok((text, secrets.missing))
             })
             .await??;
             // A large backup (photos in the Local address book) can outgrow
@@ -104,10 +97,14 @@ pub(crate) async fn dispatch(
                     write_private(file, text.as_bytes())?;
                     Ok(json!(backup::BackupExport {
                         backup: None,
-                        file: Some(file.into())
+                        file: Some(file.into()),
+                        missing_secret,
                     }))
                 }
-                None => Ok(json!(backup::BackupExport::document(text))),
+                None => Ok(json!(backup::BackupExport {
+                    missing_secret,
+                    ..backup::BackupExport::document(text)
+                })),
             }
         }
 

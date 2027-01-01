@@ -979,6 +979,29 @@ pub fn set_merged_rules(conn: &Connection, incoming: Vec<Rule>) -> Result<Vec<Ru
     set_rules_with(conn, incoming, true)
 }
 
+/// [`set_merged_rules`] for a backup's rules. One that forwards mail is turned
+/// off until the user has looked at it, unless it already runs here as it is.
+/// Returns how many were.
+pub fn restore_rules(conn: &Connection, incoming: Vec<Rule>) -> Result<u32> {
+    let running = rules(conn)?;
+    let mut incoming = incoming
+        .into_iter()
+        .map(clean_rule)
+        .collect::<Result<Vec<_>>>()?;
+    let mut off = 0;
+    for rule in &mut incoming {
+        if !rule.disabled
+            && !rule.forward_to.is_empty()
+            && !running.iter().any(|known| known.does_the_same(rule))
+        {
+            rule.disabled = true;
+            off += 1;
+        }
+    }
+    set_merged_rules(conn, incoming)?;
+    Ok(off)
+}
+
 fn set_rules_with(conn: &Connection, incoming: Vec<Rule>, merged: bool) -> Result<Vec<Rule>> {
     // Also used inside tag-renaming transactions.
     if !conn.is_autocommit() {

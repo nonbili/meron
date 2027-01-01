@@ -310,6 +310,43 @@ fn accounts_with_no_stored_secret_carry_none() {
     assert!(sink.0.lock().unwrap().is_empty());
 }
 
+// Only mail accounts sign in anywhere, so no other is ever named as missing.
+#[test]
+fn an_account_with_no_saved_password_is_named() {
+    let conn = test_conn();
+    insert_mail_account(&conn, "ada@example.com", sample_config(), json!({}));
+    insert_mail_account(&conn, "bob@example.com", sample_config(), json!({}));
+    insert_rss_account(&conn, "rss-1");
+
+    let secrets = AccountSecrets::read(accounts_with_secrets(&conn).unwrap(), &|id| {
+        Ok(match id {
+            "ada@example.com" => secrets_with("s"),
+            _ => Secrets::default(),
+        })
+    })
+    .unwrap();
+
+    assert_eq!(secrets.missing, ["bob@example.com"]);
+    assert_eq!(secrets.get("ada@example.com").password, "s");
+}
+
+// A locked keychain must not turn into a backup that only looks complete.
+#[test]
+fn a_password_that_cannot_be_read_fails_the_backup() {
+    let accounts = ["ada", "bob", "eve"].map(|id| (id.to_string(), format!("{id}@example.com")));
+
+    let result = AccountSecrets::read(accounts.to_vec(), &|id| match id {
+        "ada" => Ok(secrets_with("s")),
+        _ => Err(anyhow!("keychain is locked")),
+    });
+
+    let message = format!("{:#}", result.err().unwrap());
+    assert_eq!(
+        message,
+        "could not read the saved password of bob@example.com, eve@example.com: keychain is locked"
+    );
+}
+
 // ---- Passphrase failures ----------------------------------------------------
 
 #[test]
@@ -601,6 +638,29 @@ fn a_failed_import_leaves_the_store_untouched() {
         .query_row("SELECT COUNT(*) FROM accounts", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 0);
+}
+
+#[test]
+fn an_account_with_a_reserved_id_is_refused() {
+    for id in ["__meron_x__", " __MERON_X__ "] {
+        let data = BackupData {
+            accounts: ["ada@example.com", id]
+                .map(|id| BackupAccount {
+                    id: id.to_string(),
+                    secrets: Some(secrets_with("s")),
+                    ..Default::default()
+                })
+                .to_vec(),
+            ..Default::default()
+        };
+        let target = test_conn();
+        let sink = SecretSink::default();
+
+        assert!(apply(&target, &data, &sink.saver()).is_err(), "{id}");
+
+        assert!(sink.0.lock().unwrap().is_empty(), "{id}");
+        assert!(store::list_accounts(&target).unwrap().is_empty(), "{id}");
+    }
 }
 
 #[test]
@@ -1021,6 +1081,43 @@ fn restored_read_rules_do_not_replay_events_from_before_import() {
     store::update_message_seen(&target, "a", "INBOX", 1, true).unwrap();
     store::apply_due_rules(&target, "a", "INBOX", 7, store::now_unix() + 600).unwrap();
     assert!(store::pending_rule_actions(&target, "a", "INBOX").unwrap()[0].trash);
+}
+
+#[test]
+fn a_restored_forwarding_rule_waits_for_the_user() {
+    let source = test_conn();
+    let rules = json!([
+        { "id": "forward", "conditions": [], "forward_to": "ada@alt.example" },
+        { "id": "star", "conditions": [], "star": true },
+    ]);
+    store::set_rules(&source, serde_json::from_value(rules).unwrap()).unwrap();
+    let text = export(&source, false, None, Host::default(), &no_secrets).unwrap();
+    let data = parse(&text, None).unwrap();
+    let on = |conn: &Connection| -> Vec<String> {
+        let rules = store::rules(conn).unwrap();
+        rules
+            .into_iter()
+            .filter(|rule| !rule.disabled)
+            .map(|rule| rule.id)
+            .collect()
+    };
+
+    let target = test_conn();
+    let summary = apply(&target, &data, &SecretSink::default().saver()).unwrap();
+    assert_eq!(summary.forwarding_off, 1);
+    assert_eq!(on(&target), ["star"]);
+
+    // One that runs here already, as it is in the backup, keeps running.
+    let summary = apply(&source, &data, &SecretSink::default().saver()).unwrap();
+    assert_eq!(summary.forwarding_off, 0);
+    assert_eq!(on(&source), ["forward", "star"]);
+
+    // Changed since, it is another rule.
+    let moved = json!([{ "id": "forward", "conditions": [], "forward_to": "ada@new.example" }]);
+    store::set_rules(&source, serde_json::from_value(moved).unwrap()).unwrap();
+    let summary = apply(&source, &data, &SecretSink::default().saver()).unwrap();
+    assert_eq!(summary.forwarding_off, 1);
+    assert_eq!(on(&source), ["star"]);
 }
 
 #[test]

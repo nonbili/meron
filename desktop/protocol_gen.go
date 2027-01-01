@@ -392,6 +392,9 @@ type AvatarResolveParams struct {
 type BackupExport struct {
 	Backup *string `json:"backup,omitempty"`
 	File   *string `json:"file,omitempty"`
+	// The addresses of accounts a backup with passwords has none for, as none
+	// is saved here: restored, they have to be signed in to again.
+	MissingSecret []string `json:"missing_secret"`
 }
 
 // An encrypted backup can ask for a passphrase before any data is restored.
@@ -1503,6 +1506,9 @@ type ImportSummary struct {
 	// Accounts whose encryption keys were in the backup without their secret
 	// part (a backup made without secrets): encryption must be set up again.
 	OpenpgpMissingSecret []string `json:"openpgp_missing_secret"`
+	// How many rules that forward mail were turned off, for the user to look
+	// at before they run here.
+	ForwardingOff uint32 `json:"forwarding_off"`
 }
 
 // `invite.addToCalendar` and `invite.removeFromCalendar`: an invitation in
