@@ -84,6 +84,34 @@ internal fun AlertDefaultRow(
     }
 }
 
+/** Which calendar new events start in: a synced one, this device
+ *  ([LOCAL_CALENDAR]), or, empty, the one the last event went in. */
+@Composable
+internal fun DefaultCalendarRow(
+    calendars: List<SyncedCalendar>,
+    selected: String,
+    onChange: (String) -> Unit,
+    /** Whether this device is a choice ([localCalendarOn]). */
+    localOn: Boolean,
+) {
+    val options =
+        buildList {
+            add("" to tr("settings.calendar.lastUsedCalendar"))
+            if (localOn) add(LOCAL_CALENDAR to tr("calendar.onThisDevice"))
+            calendars.forEach { add(it.id to calendarLabel(it)) }
+        }
+    // One since removed or made read-only is not replaced unasked.
+    val gone = options.none { it.first == selected }
+    CalendarChoiceRow(
+        title = tr("settings.calendar.defaultCalendar"),
+        hint = tr(if (gone) "settings.calendar.defaultCalendarGone" else "settings.calendar.defaultCalendarHint"),
+        value = options.firstOrNull { it.first == selected }?.second ?: tr("calendar.chooseCalendar"),
+        options = options,
+        selected = selected,
+        onChange = onChange,
+    )
+}
+
 /** Which synced calendar accepted invitations go in, or this device. With
  *  [defaultCalendar] (an account's row), a first choice, null, follows the
  *  app-wide calendar, named after it. */
@@ -97,7 +125,6 @@ internal fun InviteCalendarRow(
     /** Whether this device is a choice ([localCalendarOn]). */
     localOn: Boolean = true,
 ) {
-    var menu by remember { mutableStateOf(false) }
     val device = tr("calendar.onThisDevice")
     val named = calendars.map { it.id to calendarLabel(it) }
     val options =
@@ -109,15 +136,36 @@ internal fun InviteCalendarRow(
             if (localOn) add("" to device)
             addAll(named)
         }
+    CalendarChoiceRow(
+        title = tr("settings.calendar.inviteCalendar"),
+        hint = hint,
+        value = options.firstOrNull { it.first == selected }?.second ?: options.first().second,
+        options = options,
+        selected = selected,
+        onChange = onChange,
+    )
+}
+
+/** A settings row naming a calendar, opening a menu of the [options]. */
+@Composable
+private fun <T> CalendarChoiceRow(
+    title: String,
+    hint: String,
+    value: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onChange: (T) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
     Box {
         SettingsRow(
             icon = Icons.Filled.Event,
-            title = tr("settings.calendar.inviteCalendar"),
+            title = title,
             hint = hint,
             onClick = { menu = true },
             trailing = {
                 Text(
-                    options.firstOrNull { it.first == selected }?.second ?: options.first().second,
+                    value,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

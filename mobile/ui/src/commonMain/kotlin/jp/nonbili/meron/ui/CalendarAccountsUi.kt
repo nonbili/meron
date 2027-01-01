@@ -320,6 +320,16 @@ internal fun CalendarsTasksPage(
                         )
                     }
                 }
+                if (writable.isNotEmpty() || defaultCalendar.isNotEmpty()) {
+                    item {
+                        DefaultCalendarRow(
+                            calendars = writable,
+                            selected = defaultCalendar,
+                            onChange = ::saveDefaultCalendar,
+                            localOn = localOn,
+                        )
+                    }
+                }
                 item {
                     SettingsToggleRow(
                         icon = Icons.Filled.EventAvailable,

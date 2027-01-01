@@ -93,6 +93,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "contacts_book",
     "contacts_sort",
     "conversation_tabs",
+    // A calendar's id is this device's own.
+    "default_calendar",
     "dismissed_update_version",
     "hidden_sidenav_accounts",
     "sidenav_account_order",
@@ -107,6 +109,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "mobile.app.hidden_calendars_v1",
     "mobile.app.hidden_navigation_accounts_v1",
     "mobile.app.kanban_column_width_v1",
+    "mobile.app.last_calendar_v1",
     "mobile.app.live_mail_push_v1",
     "mobile.app.mail_search_scope_v1",
     // Meronpan may be installed on only some devices.
@@ -135,6 +138,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "session_account",
     "session_attachments_only",
     "session_calendar_hidden",
+    "session_calendar_last",
     "session_calendar_panel",
     "session_calendar_view",
     "session_filter_mode",

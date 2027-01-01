@@ -25,6 +25,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   settings$.localCalendarEnabled.set(true)
+  settings$.defaultCalendar.set('')
   calendar$.calendars.set([])
   if (previousGo) Object.defineProperty(window, 'go', previousGo)
   else delete (window as any).go
@@ -61,4 +62,23 @@ it('cannot be switched off with no other calendar for new events', () => {
   )
   expect(local()).toBeNull()
   expect(screen.getByRole('checkbox', { name: 'On this device' })).toBeTruthy()
+})
+
+const defaultRow = () => document.querySelector<HTMLSelectElement>('[data-setting-title="Default calendar"] select')!
+
+it('chooses the default calendar apart from the one for invitations', () => {
+  render(<SettingsCalendarsTasksSection />)
+  const row = defaultRow()
+  expect([...row.options].map((option) => option.value)).toEqual(['', 'local', 'work'])
+  fireEvent.change(row, { target: { value: 'work' } })
+  expect(settings$.defaultCalendar.peek()).toBe('work')
+  expect(settings$.inviteCalendar.peek()).toBe('')
+})
+
+it('asks for another default calendar when it is gone', () => {
+  settings$.defaultCalendar.set('gone')
+  render(<SettingsCalendarsTasksSection />)
+  expect(defaultRow().selectedOptions[0].textContent).toBe('Choose a calendar')
+  fireEvent.change(defaultRow(), { target: { value: 'work' } })
+  expect([...defaultRow().options].map((option) => option.value)).toEqual(['', 'local', 'work'])
 })

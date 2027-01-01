@@ -673,6 +673,7 @@ describe('a new event', () => {
     calendar$.calendars.set([])
     calendar$.hiddenCalendars.set([])
     calendar$.lastCalendar.set('')
+    settings$.defaultCalendar.set('')
   })
 
   const synced = (id: string, name: string) => ({
@@ -699,6 +700,33 @@ describe('a new event', () => {
     render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
     const picker = within(screen.getByRole('dialog')).getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
     expect(picker.value).toBe('home')
+  })
+
+  it('starts in the default calendar, whichever was used last', () => {
+    calendar$.calendars.set([synced('work', 'Work'), synced('home', 'Home')])
+    calendar$.lastCalendar.set('home')
+    settings$.defaultCalendar.set('work')
+    render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+    const picker = within(screen.getByRole('dialog')).getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
+    expect(picker.value).toBe('work')
+  })
+
+  it('asks for a calendar when the default is gone or read-only', () => {
+    calendar$.calendars.set([{ ...synced('feed', 'Feed'), writable: false }])
+    for (const chosen of ['gone', 'feed']) {
+      settings$.defaultCalendar.set(chosen)
+      render(<EventEditorDialog editor={{ mode: 'new', day: new Date(2026, 10, 20).getTime() }} />)
+      const editor = within(screen.getByRole('dialog'))
+      const picker = editor.getByRole<HTMLSelectElement>('combobox', { name: 'Calendar' })
+      const save = editor.getByRole<HTMLButtonElement>('button', { name: 'Save' })
+      expect(picker.selectedOptions[0].textContent).toBe('Choose a calendar')
+      expect(editor.getByRole('alert')).toBeTruthy()
+      expect(save.disabled).toBe(true)
+      fireEvent.change(picker, { target: { value: '' } })
+      expect(editor.queryByRole('alert')).toBeNull()
+      expect(save.disabled).toBe(false)
+      cleanup()
+    }
   })
 
   it('is not offered this device while its calendar is off', () => {

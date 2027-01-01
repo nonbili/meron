@@ -14,9 +14,10 @@ import {
   calendarOf,
   askOccurrenceScope,
   createEvent,
-  defaultEventCalendar,
   hasOwnOccurrences,
   localCalendarOn,
+  newEventCalendar,
+  takesNewEvents,
   updateEvent,
   type CalendarItem,
   type CalendarRepeat,
@@ -88,7 +89,8 @@ function formAlerts(form: Form): number[] | null {
 function initialForm(editor: EventEdit): Form {
   if (editor.mode === 'new') {
     const day = dateValue(new Date(editor.day))
-    const calendar = defaultEventCalendar(
+    const calendar = newEventCalendar(
+      settings$.defaultCalendar.peek(),
       calendar$.lastCalendar.peek(),
       calendar$.calendars.peek(),
       calendar$.hiddenCalendars.peek(),
@@ -345,8 +347,13 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   const pickedCalendar = calendars.find((calendar) => calendar.id === form.calendar)
   // One date of an invitation's series stays on this device, and so does an
   // invitation added before any answer: answering files it.
+  // The default calendar was removed or made read-only since: another is
+  // asked for, not picked unseen.
+  const defaultGone = !item && !takesNewEvents(form.calendar, calendars, localOn)
   const showPicker =
-    (writableCalendars.length > 0 || !!synced) && !item?.invite_occurrence && item?.response !== 'needs-action'
+    (writableCalendars.length > 0 || !!synced || defaultGone) &&
+    !item?.invite_occurrence &&
+    item?.response !== 'needs-action'
   const picker = (
     <div className="col-span-2 flex min-w-0 items-center gap-2">
       {/* The chosen calendar's colour, as its events show: the
@@ -368,6 +375,11 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
           <option value={synced.id}>{calendarLabel(synced, t('calendar.readOnly'))}</option>
         ) : (
           <>
+            {defaultGone && (
+              <option value={form.calendar} disabled>
+                {t('calendar.chooseCalendar')}
+              </option>
+            )}
             {/* A server's own rule cannot be kept on this device; an
               invitation's goes with it, in the organizer's calendar data. */}
             {localOn && (invite || !item?.calendar || form.repeat !== SERVER_REPEAT) && (
@@ -488,7 +500,7 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
     if (startDate !== form.startDate) setOwnStart(null)
     change((current) => movedStart(current, startDate, startTime))
   }
-  const canSave = !!parseDateValue(form.startDate) && !saving && !readOnly
+  const canSave = !!parseDateValue(form.startDate) && !saving && !readOnly && !defaultGone
 
   const save = async () => {
     if (!canSave) return
@@ -642,6 +654,11 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                 <>
                   <span className={label}>{t('calendar.fields.calendar')}</span>
                   {picker}
+                  {defaultGone && (
+                    <p role="alert" className="col-span-2 col-start-2 text-xs text-red-600 dark:text-red-400">
+                      {t('calendar.defaultUnavailable')}
+                    </p>
+                  )}
                 </>
               )}
             </div>

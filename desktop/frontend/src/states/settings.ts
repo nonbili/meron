@@ -291,6 +291,9 @@ export type Settings = {
   reminderLeadMinutes: number
   /** Default alert for all-day events, days before at 09:00 or NO_ALERT. Read by the core. */
   reminderAllDayDays: number
+  /** The calendar new events start in: a synced calendar's id, 'local' for
+   * this device, or empty for the one the last event went in. */
+  defaultCalendar: string
   /** The synced calendar accepted invitations are filed in; empty for this
    * device. Read by the core, which falls back to this device when the
    * calendar is gone or read-only. */
@@ -404,6 +407,7 @@ const DB_KEY = {
   calendarWeekNumbers: 'calendar_week_numbers',
   reminderLeadMinutes: 'reminder_lead_minutes',
   reminderAllDayDays: 'reminder_all_day_days',
+  defaultCalendar: 'default_calendar',
   inviteCalendar: 'invite_calendar',
   localCalendarEnabled: 'local_calendar_enabled',
   autoAddInvites: 'auto_add_invites',
@@ -677,6 +681,7 @@ export const settings$ = observable<Settings>({
   calendarWeekNumbers: false,
   reminderLeadMinutes: DEFAULT_ALERT_MINUTES,
   reminderAllDayDays: DEFAULT_ALL_DAY_ALERT_DAYS,
+  defaultCalendar: '',
   inviteCalendar: '',
   localCalendarEnabled: true,
   autoAddInvites: false,
@@ -1439,6 +1444,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
       (reminderAllDay === NO_ALERT || ALL_DAY_ALERT_DAYS.includes(reminderAllDay))
     ) {
       settings$.reminderAllDayDays.set(reminderAllDay)
+    }
+
+    if (typeof prefs[DB_KEY.defaultCalendar] === 'string') {
+      settings$.defaultCalendar.set(prefs[DB_KEY.defaultCalendar] as string)
     }
 
     if (typeof prefs[DB_KEY.inviteCalendar] === 'string') {

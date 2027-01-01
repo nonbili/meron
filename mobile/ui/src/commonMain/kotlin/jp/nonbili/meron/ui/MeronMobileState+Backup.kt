@@ -455,6 +455,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
                 hiddenCalendars = loadAppStringSet(prefs, HIDDEN_CALENDARS_PREF)
             }
 
+            settingKeyFor(LAST_CALENDAR_PREF) -> {
+                lastCalendar = prefs.getString(LAST_CALENDAR_PREF, "")
+            }
+
             settingKeyFor(KANBAN_BOARDS_PREF, PrefStore.Kanban) -> {
                 kanbanBoards = parseKanbanBoards(kanbanPrefs.getString(KANBAN_BOARDS_PREF, ""))
             }

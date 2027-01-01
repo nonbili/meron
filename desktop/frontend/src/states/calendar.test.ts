@@ -14,6 +14,8 @@ import {
   toggleCalendarPanel,
   toggleCalendarShown,
   defaultEventCalendar,
+  newEventCalendar,
+  takesNewEvents,
   visibleItems,
   LOCAL_CALENDAR,
   type CalendarItem,
@@ -245,5 +247,16 @@ describe('defaultEventCalendar', () => {
   it('is never this device while its calendar is off', () => {
     expect(defaultEventCalendar('', calendars, [], false)).toBe('work')
     expect(defaultEventCalendar('', calendars, ['work', 'home'], false)).toBe('work')
+  })
+
+  it('gives way to the default the user chose', () => {
+    expect(newEventCalendar('', 'home', calendars, [])).toBe('home')
+    expect(newEventCalendar('work', 'home', calendars, ['work'])).toBe('work')
+    expect(newEventCalendar(LOCAL_CALENDAR, 'home', calendars, [])).toBe('')
+    expect(newEventCalendar('gone', 'home', calendars, [])).toBe('gone')
+    expect(takesNewEvents('work', calendars, true)).toBe(true)
+    expect(takesNewEvents('gone', calendars, true)).toBe(false)
+    expect(takesNewEvents('feed', calendars, true)).toBe(false)
+    expect(takesNewEvents('', calendars, false)).toBe(false)
   })
 })

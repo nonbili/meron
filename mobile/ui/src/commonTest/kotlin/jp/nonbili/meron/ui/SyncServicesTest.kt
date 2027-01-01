@@ -36,6 +36,15 @@ class SyncServicesTest {
         assertEquals("work", defaultEventCalendar("", calendars, localOn = false))
         assertEquals("work", defaultEventCalendar("feed", calendars, localOn = false))
         assertEquals("home", defaultEventCalendar("home", calendars, localOn = false))
+        assertEquals("work", newEventCalendar("work", "home", calendars, localOn = true))
+        assertEquals("", newEventCalendar(LOCAL_CALENDAR, "home", calendars, localOn = true))
+        assertEquals("home", newEventCalendar("", "home", calendars, localOn = true))
+        // One no longer there is asked about, not replaced.
+        assertEquals("gone", newEventCalendar("gone", "home", calendars, localOn = true))
+        assertFalse(takesNewEvents("gone", calendars, localOn = true))
+        assertFalse(takesNewEvents("feed", calendars, localOn = true))
+        assertTrue(takesNewEvents("work", calendars, localOn = true))
+        assertFalse(takesNewEvents("", calendars, localOn = false))
     }
 
     @Test

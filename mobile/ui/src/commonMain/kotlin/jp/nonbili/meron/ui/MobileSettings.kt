@@ -78,6 +78,7 @@ internal val mobileSettings =
         MobileSetting(PrefStore.App, CALENDAR_ENABLED_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, CALENDAR_WEEK_NUMBERS_PREF, PrefType.Bool),
         MobileSetting(PrefStore.App, HIDDEN_CALENDARS_PREF, PrefType.StrSet),
+        MobileSetting(PrefStore.App, LAST_CALENDAR_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, CONVERSATION_LAYOUT_PREF, PrefType.Str),
         MobileSetting(PrefStore.App, MARK_AS_READ_AFTER_PREF, PrefType.Int),
         MobileSetting(PrefStore.App, CONVERSATION_FOOTER_PREF, PrefType.Str),
@@ -153,6 +154,11 @@ internal const val DETECT_ONE_TIME_CODES_SETTING_KEY = "detect_one_time_codes"
  *  desktop and read by the core, which files on this device while that
  *  calendar is gone or read-only. */
 internal const val INVITE_CALENDAR_SETTING_KEY = "invite_calendar"
+
+/** Core `settings` row naming the calendar new events start in: a synced
+ *  calendar's id, [LOCAL_CALENDAR] for this device, or empty for the one the
+ *  last event went in. Shared with desktop. */
+internal const val DEFAULT_CALENDAR_SETTING_KEY = "default_calendar"
 
 /** Core row: whether this device's own calendar is used (the default). Read by
  *  the core, which leaves its events out while it is off and a synced

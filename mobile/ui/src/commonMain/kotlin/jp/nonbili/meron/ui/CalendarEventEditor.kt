@@ -129,6 +129,8 @@ internal fun CalendarEventEditor(
     calendars: List<SyncedCalendar> = emptyList(),
     /** The calendar the last new event went in, offered first for the next. */
     lastCalendar: String = "",
+    /** The calendar chosen for new events ([DEFAULT_CALENDAR_SETTING_KEY]). */
+    defaultCalendar: String = "",
     /** Whether this device's own calendar is offered ([localCalendarOn]). */
     localOn: Boolean = true,
     onExport: (eventId: String) -> Unit = {},
@@ -141,7 +143,7 @@ internal fun CalendarEventEditor(
     val writableCalendars = calendars.filter { it.writable }
     var calendar by remember {
         mutableStateOf(
-            item?.calendar ?: defaultEventCalendar(lastCalendar, calendars, localOn),
+            item?.calendar ?: newEventCalendar(defaultCalendar, lastCalendar, calendars, localOn),
         )
     }
     var customizing by remember { mutableStateOf(false) }
@@ -290,8 +292,11 @@ internal fun CalendarEventEditor(
 
     // One date of an invitation's series stays on this device, and so does an
     // invitation added before any answer: answering files it.
+    // The default calendar was removed or made read-only since: another is
+    // asked for, not picked unseen.
+    val defaultGone = item == null && !takesNewEvents(calendar, calendars, localOn)
     val showCalendarPicker =
-        (writableCalendars.isNotEmpty() || synced != null) &&
+        (writableCalendars.isNotEmpty() || synced != null || defaultGone) &&
             item?.inviteOccurrence != true &&
             item?.response != "needs-action"
 
@@ -314,12 +319,20 @@ internal fun CalendarEventEditor(
         PickerRow(
             icon = Icons.Filled.Event,
             iconTint = picked?.let { calendarColor(it.color) },
-            value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr("calendar.onThisDevice"),
+            value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr(if (defaultGone) "calendar.chooseCalendar" else "calendar.onThisDevice"),
             options = if (readOnly) emptyList() else calendarOptions,
             optionLabel = { it.second },
             // Choosing another calendar moves the event there on save.
             onPick = { calendar = it.first },
         )
+        if (defaultGone) {
+            Text(
+                tr("calendar.defaultUnavailable"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 24.dp + EditorIconColumn, end = 20.dp, bottom = 8.dp),
+            )
+        }
     }
 
     val colors = MaterialTheme.colorScheme
@@ -525,7 +538,7 @@ internal fun CalendarEventEditor(
                             ),
                         )
                     },
-                    enabled = !saving && !readOnly,
+                    enabled = !saving && !readOnly && !defaultGone,
                 ) { Text(tr("buttons.save")) }
             }
         }

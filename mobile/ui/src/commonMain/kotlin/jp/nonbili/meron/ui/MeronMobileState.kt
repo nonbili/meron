@@ -549,7 +549,7 @@ internal class MeronMobileState(
     var hiddenCalendars by mutableStateOf(loadAppStringSet(prefs, HIDDEN_CALENDARS_PREF))
 
     /** The calendar the last new event went in, offered first for the next. */
-    var lastCalendar by mutableStateOf("")
+    var lastCalendar by mutableStateOf(prefs.getString(LAST_CALENDAR_PREF, ""))
 
     /** A sync asked for from the calendar is running. */
     var calendarSyncing by mutableStateOf(false)
@@ -817,6 +817,9 @@ internal class MeronMobileState(
     var reminderAllDayDays by mutableStateOf(DEFAULT_ALL_DAY_ALERT_DAYS)
     var reminderLeadLoadGeneration = 0
 
+    // The calendar new events start in ([DEFAULT_CALENDAR_SETTING_KEY]).
+    var defaultCalendar by mutableStateOf("")
+
     // The synced calendar accepted invitations go in, or empty for this
     // device; the core `settings` row desktop shares. Read with the alerts.
     var inviteCalendar by mutableStateOf("")
@@ -850,6 +853,7 @@ internal class MeronMobileState(
     val alertDefaultWrites = Mutex()
 
     // Likewise for the calendar invitations are filed in.
+    val defaultCalendarWrites = Mutex()
     val inviteCalendarWrites = Mutex()
     val autoAddInvitesWrites = Mutex()
     val localCalendarWrites = Mutex()

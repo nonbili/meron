@@ -270,6 +270,28 @@ internal fun defaultEventCalendar(
     return writable.firstOrNull { it.id == last }?.id ?: if (localOn) "" else writable.firstOrNull()?.id.orEmpty()
 }
 
+/** The calendar a new event opens in: the default the user chose, else as
+ *  [defaultEventCalendar]. One since removed or made read-only is still named,
+ *  so the editor can ask for another rather than file elsewhere. */
+internal fun newEventCalendar(
+    chosen: String,
+    last: String,
+    calendars: List<SyncedCalendar>,
+    localOn: Boolean,
+): String =
+    when (chosen) {
+        LOCAL_CALENDAR -> ""
+        "" -> defaultEventCalendar(last, calendars, localOn)
+        else -> chosen
+    }
+
+/** Whether a new event can go in [id] (empty for this device). */
+internal fun takesNewEvents(
+    id: String,
+    calendars: List<SyncedCalendar>,
+    localOn: Boolean,
+): Boolean = if (id.isEmpty()) localOn else calendars.any { it.id == id && it.writable }
+
 /** The choices the sync interval offers, in minutes; 0 is manual. */
 internal val CALDAV_SYNC_INTERVALS = listOf(5, 15, 30, 60, 0)
 

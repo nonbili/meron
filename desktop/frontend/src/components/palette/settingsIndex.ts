@@ -166,6 +166,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     page: 'calendars',
+    titleKey: 'settings.calendar.defaultCalendar',
+    keywords: 'new event',
+    available: () => calendarOn() && calendar$.calendars.peek().some((calendar) => calendar.writable),
+  },
+  {
+    page: 'calendars',
     titleKey: 'settings.calendar.autoAddInvites',
     keywords: 'invitation ics invite automatically unanswered',
     available: calendarOn,

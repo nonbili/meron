@@ -1,13 +1,24 @@
 import { useTranslation } from '../../lib/i18n'
-import { CalendarDays, CalendarCheck, HardDrive, CalendarPlus, SquareCheckBig, Bell, Hash } from 'lucide-react'
+import {
+  CalendarDays,
+  CalendarCheck,
+  CalendarHeart,
+  HardDrive,
+  CalendarPlus,
+  SquareCheckBig,
+  Bell,
+  Hash,
+} from 'lucide-react'
 import { useEffect } from 'react'
 import { useValue } from '@legendapp/state/react'
 import {
+  LOCAL_CALENDAR,
   calendar$,
   calendarLabel,
   loadSyncedCalendars,
   localCalendarOn,
   setLocalCalendarEnabled,
+  takesNewEvents,
 } from '../../states/calendar'
 import { settings$, setCalendarEnabled, setTasksEnabled } from '../../states/settings'
 import { SettingsGroup, ToggleRow, SelectRow } from './AccountSettingsRows'
@@ -23,11 +34,15 @@ export function SettingsCalendarsTasksSection() {
   const weekNumbers = useValue(settings$.calendarWeekNumbers)
   const reminderLeadMinutes = useValue(settings$.reminderLeadMinutes)
   const reminderAllDayDays = useValue(settings$.reminderAllDayDays)
+  const defaultCalendar = useValue(settings$.defaultCalendar)
   const inviteCalendar = useValue(settings$.inviteCalendar)
   const autoAddInvites = useValue(settings$.autoAddInvites)
   const localCalendarEnabled = useValue(settings$.localCalendarEnabled)
   const writableCalendars = useValue(calendar$.calendars).filter((calendar) => calendar.writable)
   const localOn = localCalendarOn(localCalendarEnabled, writableCalendars)
+  const defaultGone =
+    !!defaultCalendar &&
+    !takesNewEvents(defaultCalendar === LOCAL_CALENDAR ? '' : defaultCalendar, writableCalendars, localOn)
 
   useEffect(() => {
     if (calendarEnabled) void loadSyncedCalendars()
@@ -93,6 +108,22 @@ export function SettingsCalendarsTasksSection() {
             hint={t('settings.calendar.localHint')}
             checked={localCalendarEnabled}
             onChange={() => void setLocalCalendarEnabled(!localCalendarEnabled)}
+          />
+        )}
+        {calendarEnabled && (writableCalendars.length > 0 || defaultGone) && (
+          <SelectRow
+            icon={<CalendarHeart size={15} />}
+            title={t('settings.calendar.defaultCalendar')}
+            hint={t(defaultGone ? 'settings.calendar.defaultCalendarGone' : 'settings.calendar.defaultCalendarHint')}
+            value={defaultCalendar}
+            options={[
+              // One since removed or made read-only is not replaced unasked.
+              ...(defaultGone ? [{ value: defaultCalendar, label: t('calendar.chooseCalendar') }] : []),
+              { value: '', label: t('settings.calendar.lastUsedCalendar') },
+              ...(localOn ? [{ value: LOCAL_CALENDAR, label: t('calendar.onThisDevice') }] : []),
+              ...writableCalendars.map((calendar) => ({ value: calendar.id, label: calendarLabel(calendar) })),
+            ]}
+            onChange={(value) => settings$.defaultCalendar.set(value)}
           />
         )}
         {calendarEnabled && (

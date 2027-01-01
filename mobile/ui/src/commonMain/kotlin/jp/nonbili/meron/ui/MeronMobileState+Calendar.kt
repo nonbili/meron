@@ -85,7 +85,10 @@ internal suspend fun MeronMobileState.saveCalendarEvent(params: CalendarEventPar
         }
     result.onFailure { status = trsError("calendar.saveFailed", it) }
     // The calendar a new event went in is offered first for the next.
-    if (result.isSuccess && params.eventId.isEmpty()) lastCalendar = params.calendar.orEmpty()
+    if (result.isSuccess && params.eventId.isEmpty()) {
+        lastCalendar = params.calendar.orEmpty()
+        prefs.putString(LAST_CALENDAR_PREF, lastCalendar)
+    }
     loadCalendar()
     return result.isSuccess
 }

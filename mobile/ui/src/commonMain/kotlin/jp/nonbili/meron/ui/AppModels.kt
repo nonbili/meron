@@ -201,6 +201,7 @@ internal const val TASKS_ENABLED_PREF = "tasks_enabled_v1"
 internal const val CALENDAR_ENABLED_PREF = "calendar_enabled_v1"
 internal const val CALENDAR_WEEK_NUMBERS_PREF = "calendar_week_numbers_v1"
 internal const val HIDDEN_CALENDARS_PREF = "hidden_calendars_v1"
+internal const val LAST_CALENDAR_PREF = "last_calendar_v1"
 internal const val SHOW_SENDER_IMAGES_PREF = "show_sender_images_v1"
 
 /** Whether thread rows show the sender avatar; off gives denser rows. */

@@ -191,6 +191,26 @@ export function defaultEventCalendar(
   return writable.find((calendar) => shown(calendar.id))?.id ?? (localOn ? '' : (writable[0]?.id ?? ''))
 }
 
+/** The calendar a new event opens in: the default the user chose
+ * (`settings$.defaultCalendar`), shown or not, else as
+ * [defaultEventCalendar]. One since removed or made read-only is still
+ * named, so the editor can ask for another rather than file elsewhere. */
+export function newEventCalendar(
+  chosen: string,
+  last: string,
+  calendars: SyncedCalendar[],
+  hidden: string[],
+  localOn = true,
+): string {
+  if (chosen === LOCAL_CALENDAR) return ''
+  return chosen || defaultEventCalendar(last, calendars, hidden, localOn)
+}
+
+/** Whether a new event can go in `id` (empty for this device). */
+export function takesNewEvents(id: string, calendars: SyncedCalendar[], localOn: boolean): boolean {
+  return id ? calendars.some((calendar) => calendar.id === id && calendar.writable) : localOn
+}
+
 /** Whether this device's own calendar is offered: unless switched off, and
  * always while no synced calendar takes events, as the core has it
  * (`local_calendar_off` in meron-core/src/calendar/events.rs). */
@@ -244,13 +264,25 @@ const viewSession = persistedField(calendar$.view, 'session_calendar_view', (raw
   raw === 'month' || raw === 'week' ? raw : undefined,
 )
 
+// The next new event starts in the calendar the last one went in, after a
+// restart too.
+const lastCalendarSession = persistedField(calendar$.lastCalendar, 'session_calendar_last', (raw) =>
+  typeof raw === 'string' ? raw : undefined,
+)
+
 /** Prefs keys this module owns; boot requests them in its single prefsGet. */
-export const CALENDAR_SESSION_KEYS = [panelOpenSession.key, hiddenCalendarsSession.key, viewSession.key]
+export const CALENDAR_SESSION_KEYS = [
+  panelOpenSession.key,
+  hiddenCalendarsSession.key,
+  viewSession.key,
+  lastCalendarSession.key,
+]
 
 export function restoreCalendarSession(prefs: Record<string, unknown>) {
   if (prefs.calendar_enabled === false) return
   hiddenCalendarsSession.restore(prefs)
   viewSession.restore(prefs)
+  lastCalendarSession.restore(prefs)
   panelOpenSession.restore(prefs)
   if (ui$.calendarPanelOpen.peek()) openCalendarPanel()
 }
