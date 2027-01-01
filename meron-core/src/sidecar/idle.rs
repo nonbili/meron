@@ -307,6 +307,7 @@ pub(crate) async fn idle_watch(
     id: u64,
 ) {
     let key = watch_key(&account, &folder);
+    let mut idle_refused = false;
     loop {
         // Stop cleanly once the account has been removed (account.remove).
         if !engine.accounts.lock().await.contains_key(&account) {
@@ -321,7 +322,7 @@ pub(crate) async fn idle_watch(
         if !watch_is_current(&engine, &key, id) {
             break;
         }
-        if let Err(e) = idle_once(&engine, &out, &account, &folder, id).await {
+        if let Err(e) = idle_once(&engine, &out, &account, &folder, id, &mut idle_refused).await {
             if let Some((name, detail)) = meron_core::engine::needs_reconnect_event(&account, &e) {
                 emit(&out, name, detail).await;
             }
@@ -561,13 +562,18 @@ pub(crate) async fn sync_and_notify(
 }
 
 /// One IDLE connection lifecycle: hold a dedicated session on one mailbox, and
-/// on each server notification refresh that folder in the store.
+/// on each server notification refresh that folder in the store. A server
+/// without IDLE is asked for changes over that session instead. One that
+/// refuses IDLE sets `idle_refused` and ends this cleanly, to be called again.
+/// That holds until a connection was made with it set, which polls for at most
+/// [`imap::idle::REFUSED_RETRY`]: the one after tries IDLE again.
 pub(crate) async fn idle_once(
     engine: &Arc<Engine>,
     out: &Writer,
     account: &str,
     folder: &str,
     id: u64,
+    idle_refused: &mut bool,
 ) -> anyhow::Result<()> {
     let key = watch_key(account, folder);
     // Declared before the session, so given up only once that is closed.
@@ -576,17 +582,26 @@ pub(crate) async fn idle_once(
         _ = wait_for_watch_stop(engine, account, &key, id) => return Ok(()),
         slot = engine.connection_slots.watch(account) => slot?,
     };
-    let mut session = tokio::select! {
+    let (mut session, can_idle) = tokio::select! {
         biased;
         _ = wait_for_watch_stop(engine, account, &key, id) => return Ok(()),
         result = async {
             let creds = engine.ensure_valid_creds(account).await?;
             let mut session = engine.connect(account, &creds).await?;
             session.select(folder).await.with_context(|| format!("SELECT {folder}"))?;
-            Ok::<_, anyhow::Error>(session)
+            let can_idle = !*idle_refused && imap::idle::supported(&mut session).await?;
+            Ok::<_, anyhow::Error>((session, can_idle))
         } => result?,
     };
+    let refused_at = std::mem::take(idle_refused).then(tokio::time::Instant::now);
     meron_core::mlog!(Level::Info, "idle", "{account}/{folder}: connected");
+    if !can_idle {
+        meron_core::mlog!(
+            Level::Info,
+            "idle",
+            "{account}/{folder}: no IDLE on this server, polling"
+        );
+    }
 
     // Catch up before parking in IDLE: the server only pushes notifications for
     // mail that arrives *after* IDLE begins, so anything delivered while we were
@@ -608,10 +623,13 @@ pub(crate) async fn idle_once(
     imap::idle::drain_mailbox_changes(&unsolicited);
 
     loop {
+        if refused_at.is_some_and(|at| at.elapsed() >= imap::idle::REFUSED_RETRY) {
+            return Ok(());
+        }
         // Only cancel socket work. Checking persistent stop state here also
         // catches stops received during the preceding sync or event write.
         // Unrelated pause signals leave this connection in IDLE.
-        let (next_session, pushed) = tokio::select! {
+        let waited = tokio::select! {
             biased;
             _ = wait_for_watch_stop(engine, account, &key, id) => return Ok(()),
             // Drop a socket held across suspend without waiting for DONE.
@@ -620,14 +638,24 @@ pub(crate) async fn idle_once(
                 return Ok(());
             }
             result = async {
+                if !can_idle {
+                    tokio::time::sleep(imap::idle::POLL_CYCLE).await;
+                    return Ok(Some((session, false)));
+                }
                 let mut handle = session.idle();
-                handle.init().await.context("IDLE init")?;
+                if !imap::idle::start(&mut handle).await? {
+                    return Ok(None);
+                }
                 // A change announced while IDLE was starting needs no wait.
                 let pushed = imap::idle::drain_mailbox_changes(&unsolicited)
                     || imap::idle::wait_for_push(&mut handle, imap::idle::IDLE_CYCLE).await?;
                 let session = handle.done().await.context("IDLE done")?;
-                Ok::<_, anyhow::Error>((session, pushed))
+                Ok::<_, anyhow::Error>(Some((session, pushed)))
             } => result?,
+        };
+        let Some((next_session, pushed)) = waited else {
+            *idle_refused = true;
+            return Ok(());
         };
         session = next_session;
         // Drain even after a push, so a change queued with it is not taken
@@ -653,7 +681,7 @@ pub(crate) async fn idle_once(
                 meron_core::mlog!(
                     Level::Info,
                     "idle",
-                    "{account}/{folder}: found a change IDLE never announced"
+                    "{account}/{folder}: found an unannounced change"
                 );
                 sync_and_notify(engine, out, account, folder).await?;
             } else {

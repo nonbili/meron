@@ -40,7 +40,7 @@ fn a_paused_account_is_not_watched() {
         .unwrap();
     let stop = AtomicBool::new(false);
     let end = runtime
-        .block_on(mobile_idle_once(data_dir, "me", "INBOX", &stop))
+        .block_on(mobile_idle_once(data_dir, "me", "INBOX", &stop, &mut false))
         .unwrap();
     assert_eq!(end, WatchEnd::Paused);
     let _ = std::fs::remove_dir_all(&dir);
