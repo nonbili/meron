@@ -1735,6 +1735,7 @@
   "settings.account.aliases": "ชื่อแทน",
   "settings.account.aliasesHint": "ที่อยู่เพิ่มเติมที่คุณใช้ส่งอีเมลได้ การตอบกลับอีเมลที่ได้รับทางชื่อแทนจะใช้ที่อยู่นั้นโดยค่าเริ่มต้น",
   "settings.account.composeDefaults": "ที่อยู่เริ่มต้น",
+  "settings.account.defaultFromHint": "ใช้สำหรับข้อความใหม่และการส่งต่อ การตอบกลับจะยังส่งจากที่อยู่ที่ได้รับอีเมลนั้น",
   "settings.account.defaultReplyToHint": "ที่อยู่ที่จะได้รับการตอบกลับอีเมลจากบัญชีนี้ เว้นว่างไว้เพื่อใช้ที่อยู่ผู้ส่ง",
   "settings.account.defaultCopiesHint": "เพิ่มในข้อความใหม่ การตอบกลับ และการส่งต่อ คุณลบออกได้ในตัวแก้ไขแบบเต็ม",
   "settings.account.changeAvatar": "เปลี่ยนรูปประจำตัว",

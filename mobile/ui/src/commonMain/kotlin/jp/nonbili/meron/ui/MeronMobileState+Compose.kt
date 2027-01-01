@@ -29,6 +29,7 @@ import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.attachmentToDraftAttachment
 import jp.nonbili.meron.shared.bodyWithSignature
 import jp.nonbili.meron.shared.bodyWithSwappedSignature
+import jp.nonbili.meron.shared.defaultSenderFrom
 import jp.nonbili.meron.shared.detectReplyFromIdentity
 import jp.nonbili.meron.shared.detectSenderFromIdentity
 import jp.nonbili.meron.shared.folderIsDrafts
@@ -84,12 +85,17 @@ internal fun MeronMobileState.composeIdentityCandidates(): List<SendIdentity> =
         .filter { !accountSummaryIsRss(it) && !it.needsReconnect }
         .flatMap { accountSendIdentities(it) }
 
+/** Who the draft is sent from. With no account picked, that is the default From
+ *  of the one new mail goes out from. */
 internal fun MeronMobileState.selectedComposeIdentity(): SendIdentity? {
     val candidates = composeIdentityCandidates()
     return candidates.firstOrNull { it.accountId == composeFromAccountId && it.email == composeFromEmail }
         ?: candidates.firstOrNull { it.accountId == composeFromAccountId }
-        ?: candidates.firstOrNull { it.accountId == defaultSendAccountId() }
-        ?: candidates.firstOrNull()
+        ?: run {
+            val primary = candidates.firstOrNull { it.accountId == defaultSendAccountId() } ?: candidates.firstOrNull()
+            val from = defaultSenderFrom(coreAccounts.firstOrNull { it.id == primary?.accountId })
+            candidates.firstOrNull { it.accountId == primary?.accountId && it.email == from } ?: primary
+        }
 }
 
 /**
@@ -1332,16 +1338,10 @@ internal fun MeronMobileState.openMessageCompose(
             composeForwardInlineAttachments = inlineAttachments
             composeFromAccountId = selectedCoreThread?.accountId ?: selectedCoreAccountId.takeUnless(::isMergedAccount).orEmpty()
             // A copy goes out as the identity that sent the original; a forward
-            // (or a copy of someone else's mail) starts from the primary.
+            // (or a copy of someone else's mail) starts from the default.
+            val sender = coreAccounts.firstOrNull { it.id == composeFromAccountId }
             composeFromEmail =
-                if (forward) {
-                    ""
-                } else {
-                    coreAccounts
-                        .firstOrNull { it.id == composeFromAccountId }
-                        ?.let { detectSenderFromIdentity(message, it) }
-                        .orEmpty()
-                }
+                if (forward || sender == null) defaultSenderFrom(sender) else detectSenderFromIdentity(message, sender)
             composeDraftId = ""
             composeDraftSaved = false
             composeDraftAccountId = ""
@@ -1369,7 +1369,7 @@ internal fun MeronMobileState.openComposeTo(
     openSignatureCompose {
         clearComposeDraftState()
         composeFromAccountId = accountId
-        composeFromEmail = ""
+        composeFromEmail = defaultSenderFrom(coreAccounts.firstOrNull { it.id == accountId })
         to = email
         body = seedBodyWithSignature("", accountId.ifBlank { defaultSendAccountId() })
         composeReturnScreen = returnScreen

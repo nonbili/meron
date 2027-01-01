@@ -827,8 +827,8 @@ impl Params for AccountSetInviteCalendarParams {
     const STRICT: &'static [&'static str] = &["value"];
 }
 
-/// `account.setComposeDefaults`: the addresses its new mail starts with, as
-/// address lists. One left out or empty adds nothing.
+/// `account.setComposeDefaults`: the addresses its new mail starts with.
+/// One left out or empty adds nothing.
 #[derive(Debug, Default, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AccountSetComposeDefaultsParams {
@@ -837,6 +837,10 @@ pub struct AccountSetComposeDefaultsParams {
     pub id: String,
     #[serde(default)]
     pub account_id: String,
+    /// One of the account's aliases; empty sends from its own address.
+    #[serde(default)]
+    pub from: String,
+    /// An address list, as are the others.
     #[serde(default)]
     pub reply_to: String,
     #[serde(default)]
@@ -847,7 +851,7 @@ pub struct AccountSetComposeDefaultsParams {
 
 impl Params for AccountSetComposeDefaultsParams {
     // Anything else is an error, never a cleared list.
-    const STRICT: &'static [&'static str] = &["reply_to", "cc", "bcc"];
+    const STRICT: &'static [&'static str] = &["from", "reply_to", "cc", "bcc"];
 }
 
 /// `account.setChatWallpaper`: its chat wallpaper.

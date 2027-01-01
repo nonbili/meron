@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Aliased",
   "settings.account.aliasesHint": "Täiendavad aadressid, millelt saad saata. Aliasele saabunud kirjale vastates kasutatakse vaikimisi seda aadressi.",
   "settings.account.composeDefaults": "Vaikeaadressid",
+  "settings.account.defaultFromHint": "Kasutatakse uute kirjade ja edastuste jaoks. Vastused saadetakse endiselt aadressilt, kuhu kiri saadeti.",
   "settings.account.defaultReplyToHint": "Kuhu lähevad vastused selle konto kirjadele. Jäta tühjaks, et kasutada saatja aadressi.",
   "settings.account.defaultCopiesHint": "Lisatakse uutele kirjadele, vastustele ja edastustele. Saad need täisredaktoris eemaldada.",
   "settings.account.changeAvatar": "Muuda avatari",

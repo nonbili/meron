@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Alias",
   "settings.account.aliasesHint": "Direcciones adicionales desde las que puedes enviar correos. Al responder a un correo recibido en un alias, se usa esa dirección como remitente de forma predeterminada.",
   "settings.account.composeDefaults": "Direcciones predeterminadas",
+  "settings.account.defaultFromHint": "Se usa para los mensajes nuevos y los reenvíos. Las respuestas se siguen enviando desde la dirección a la que llegó el correo.",
   "settings.account.defaultReplyToHint": "Adónde van las respuestas a los correos de esta cuenta. Déjalo vacío para usar la dirección de envío.",
   "settings.account.defaultCopiesHint": "Se añaden a los mensajes nuevos, las respuestas y los reenvíos. Puedes quitarlas en el editor completo.",
   "settings.account.changeAvatar": "Cambiar avatar",

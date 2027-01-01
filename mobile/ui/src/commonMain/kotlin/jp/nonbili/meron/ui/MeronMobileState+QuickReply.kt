@@ -856,7 +856,8 @@ internal fun MeronMobileState.sendQuickReply(sendAt: Long? = null) {
         UnsentMail(
             key = "sent:$tempId",
             threadId = threadId,
-            from = replyFrom,
+            // By name, the primary too: blank would pick the sender again.
+            from = bubble.fromAddr,
             body = sentBody,
             draftId = claimedDraftOwner?.draftId.orEmpty(),
             target = UnsentReplyTarget.of(parent),

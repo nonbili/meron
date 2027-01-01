@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import jp.nonbili.meron.shared.AccountAlias
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.CloseableHandle
 import jp.nonbili.meron.shared.ComposeDraft
@@ -928,6 +929,32 @@ class ComposeSignatureTest {
         assertFalse(state.composeIsBlank())
         state.openCompose()
         assertEquals(listOf("records@example.com"), parseRecipients(state.cc).first)
+    }
+
+    @Test
+    fun aNewMessageIsSentFromTheDefaultAlias() {
+        val state = composeState()
+        state.coreAccounts = state.coreAccounts.map { it.copy(aliases = listOf(AccountAlias(email = "${it.id}-alias@example.com"))) }
+        state.setDefaults("a", ComposeDefaults(from = "a-alias@example.com"))
+        state.setDefaults("b", ComposeDefaults(from = "b-alias@example.com"))
+
+        state.openCompose()
+        assertEquals("a-alias@example.com", state.selectedComposeIdentity()?.email)
+        assertTrue(state.composeIsBlank())
+        state.body = "Hello"
+        assertEquals("a-alias@example.com", state.composeUnsent()?.from)
+
+        state.openComposeTo("ada@example.com", "b")
+        assertEquals("b-alias@example.com", state.selectedComposeIdentity()?.email)
+
+        // The account's own address can still be picked.
+        state.changeComposeIdentity("b", "b@example.com")
+        assertEquals("b@example.com", state.selectedComposeIdentity()?.email)
+
+        // Kept with the account it falls back to once its own can't send.
+        state.body = "Hello"
+        state.coreAccounts = state.coreAccounts.map { if (it.id == "b") it.copy(needsReconnect = true) else it }
+        assertEquals("a" to "a-alias@example.com", state.composeUnsent()?.let { it.accountId to it.from })
     }
 
     @Test

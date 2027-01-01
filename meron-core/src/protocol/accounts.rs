@@ -1197,6 +1197,7 @@ pub(crate) fn set_mobile_account_compose_defaults(
         Some(_) => Err(format!("bad account.setComposeDefaults params: {key}")),
     };
     let defaults = store::ComposeDefaults {
+        from: list("from")?,
         reply_to: list("reply_to")?,
         cc: list("cc")?,
         bcc: list("bcc")?,

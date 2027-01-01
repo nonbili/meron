@@ -771,7 +771,7 @@ internal fun MeronMobileState.saveAccountInviteCalendar(
     }
 }
 
-/** Set the Reply-To, Cc and Bcc [account]'s new mail starts with. */
+/** Set the From, Reply-To, Cc and Bcc [account]'s new mail starts with. */
 internal fun MeronMobileState.saveAccountComposeDefaults(
     account: AccountSummary,
     defaults: ComposeDefaults,
@@ -793,7 +793,14 @@ internal fun MeronMobileState.saveAccountComposeDefaults(
     scope.launch {
         composeDefaultsWrites.withLock {
             val client = MobileMailCommandClient(core)
-            val params = AccountComposeDefaultsParams(account.id, replyTo = defaults.replyTo, cc = defaults.cc, bcc = defaults.bcc)
+            val params =
+                AccountComposeDefaultsParams(
+                    account.id,
+                    from = defaults.from,
+                    replyTo = defaults.replyTo,
+                    cc = defaults.cc,
+                    bcc = defaults.bcc,
+                )
             val saved = runCatching { withContext(ioDispatcher) { requireCoreOk(client.setAccountComposeDefaults(params)) } }
             if (saved.isSuccess) savedComposeDefaults[account.id] = chosen
             saved.onFailure {

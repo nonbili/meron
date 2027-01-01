@@ -672,8 +672,25 @@ fun formatSendIdentity(identity: SendIdentity): String =
         identity.email
     }
 
+/** The address new mail from [account] starts with: the alias set as its default
+ * From, while it is still one. "" stands for the primary. */
+fun defaultSenderFrom(account: AccountSummary?): String {
+    val from =
+        account
+            ?.composeDefaults
+            ?.from
+            .orEmpty()
+            .trim()
+    if (account == null || from.isEmpty() || from.equals(account.email, ignoreCase = true)) return ""
+    return account.aliases
+        .firstOrNull { it.email.trim().equals(from, ignoreCase = true) }
+        ?.email
+        .orEmpty()
+}
+
 /** Prefer an exact To/Cc identity, then a unique identity sharing a recipient's
- * domain. Ambiguous or missing matches fall back to the primary (an empty string). */
+ * domain. Ambiguous or missing matches fall back to the account's default From.
+ * "" stands for the primary. */
 fun detectReplyFromIdentity(
     message: MessageBody,
     account: AccountSummary,
@@ -699,20 +716,21 @@ fun detectReplyFromIdentity(
                 .filter { domain(it.email.trim()) in domains }
                 .distinctBy { it.email.trim().lowercase() }
                 .singleOrNull()
-        } ?: return ""
+        } ?: return defaultSenderFrom(account)
     return if (match.email.equals(account.email, ignoreCase = true)) "" else match.email
 }
 
 /** The send-as address for a copy of a message ("edit as new"): the identity
- * the original was sent from, when it is one of [account]'s; otherwise the
- * primary. Like [detectReplyFromIdentity], "" stands for the primary. */
+ * the original was sent from, when it is one of [account]'s; otherwise its
+ * default From. Like [detectReplyFromIdentity], "" stands for the primary. */
 fun detectSenderFromIdentity(
     message: MessageBody,
     account: AccountSummary,
 ): String {
     val sender = bareAddress(message.fromAddr).trim().lowercase()
-    if (sender.isBlank()) return ""
-    val match = accountSendIdentities(account).firstOrNull { it.email.trim().lowercase() == sender } ?: return ""
+    val match =
+        accountSendIdentities(account).firstOrNull { it.email.trim().lowercase() == sender }
+            ?: return defaultSenderFrom(account)
     return if (match.email.equals(account.email, ignoreCase = true)) "" else match.email
 }
 

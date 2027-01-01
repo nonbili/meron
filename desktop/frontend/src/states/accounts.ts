@@ -120,6 +120,13 @@ export function accountIdentities(acc: Account): Alias[] {
   ]
 }
 
+/** The address new mail from `acc` starts with: the alias set as its default
+ * From, while it is still one. "" stands for the primary, as in a draft. */
+export function defaultSenderFrom(acc: Account | undefined | null): string {
+  const from = acc?.compose_defaults?.from ?? ''
+  return acc && from ? (aliasOf(acc, from)?.email ?? '') : ''
+}
+
 /** The account an alias of `acc` sends through (its `send_via`), when that is
  * another mail account that still exists; null sends through `acc` itself.
  * Mirrors the core's `send_via_account`. */
@@ -232,12 +239,14 @@ export async function setAccountInviteCalendar(accountId: string, value: string 
   }
 }
 
+export const NO_COMPOSE_DEFAULTS: ComposeDefaults = { from: '', reply_to: '', cc: '', bcc: '' }
+
 // In order: each edit of a field saves, and an older one must not land last.
 let composeDefaultsWrites: Promise<unknown> = Promise.resolve()
 // What the core last accepted, for the accounts with edits still being saved.
 const savedComposeDefaults = new Map<string, { value: ComposeDefaults | null; pending: number }>()
 
-/** Set the Reply-To, Cc and Bcc an account's new mail starts with, or null for
+/** Set the From, Reply-To, Cc and Bcc an account's new mail starts with, or null for
  * none. Resolves to whether they were saved. */
 export function setAccountComposeDefaults(accountId: string, defaults: ComposeDefaults | null): Promise<boolean> {
   const saved = savedComposeDefaults.get(accountId) ?? {
@@ -251,7 +260,7 @@ export function setAccountComposeDefaults(accountId: string, defaults: ComposeDe
   show(defaults)
   const write = composeDefaultsWrites.then(async () => {
     try {
-      await invoke('account.setComposeDefaults', { id: accountId, ...(defaults ?? { reply_to: '', cc: '', bcc: '' }) })
+      await invoke('account.setComposeDefaults', { id: accountId, ...(defaults ?? NO_COMPOSE_DEFAULTS) })
       saved.value = defaults
       return true
     } catch (error) {

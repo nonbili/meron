@@ -58,7 +58,7 @@ class ComposeDefaultsTest {
     fun accountsAreReadWithTheirDefaults() {
         fun read(value: String) = parseAccountListResponse("""{"accounts":[{"id":"acc","email":"me@example.com","compose_defaults":$value}]}""").single().composeDefaults
 
-        assertEquals(ComposeDefaults("team@example.com", "", "archive@example.com"), read("""{"reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}"""))
+        assertEquals(ComposeDefaults(replyTo = "team@example.com", bcc = "archive@example.com"), read("""{"reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}"""))
         assertNull(read("null"))
     }
 }

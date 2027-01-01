@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "エイリアス",
   "settings.account.aliasesHint": "送信元として使用できる追加のアドレス。エイリアスで受信したメールへの返信は、デフォルトでそのアドレスになります。",
   "settings.account.composeDefaults": "既定のアドレス",
+  "settings.account.defaultFromHint": "新規メッセージと転送に使われます。返信は引き続き、メールの宛先になったアドレスから送信されます。",
   "settings.account.defaultReplyToHint": "このアカウントのメールへの返信の宛先です。空欄にすると送信元アドレスになります。",
   "settings.account.defaultCopiesHint": "新規メッセージ、返信、転送に追加されます。フルエディターで削除できます。",
   "settings.account.changeAvatar": "アバターを変更",

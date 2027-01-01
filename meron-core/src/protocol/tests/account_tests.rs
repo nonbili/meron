@@ -188,7 +188,7 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
             r#"{{"id":81,"method":"account.setAliases","params":{{"id":"{email}","aliases":[{{"email":"alias@example.com","name":"Alias","send_via":" other-account "}},{{"email":"alias@example.com","name":"Duplicate"}},{{"email":"   ","name":"Blank"}}]}}}}"#
         ),
         format!(
-            r#"{{"id":91,"method":"account.setComposeDefaults","params":{{"id":"{email}","reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}}}}"#
+            r#"{{"id":91,"method":"account.setComposeDefaults","params":{{"id":"{email}","from":" alias@example.com ","reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}}}}"#
         ),
     ];
     for command in commands {
@@ -212,7 +212,7 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
     assert_eq!(account["color"], "#f59e0b", "{listed}");
     assert_eq!(
         account["compose_defaults"],
-        json!({ "reply_to": "team@example.com", "cc": "", "bcc": "archive@example.com" }),
+        json!({ "from": "alias@example.com", "reply_to": "team@example.com", "cc": "", "bcc": "archive@example.com" }),
         "{listed}"
     );
     assert_eq!(account["load_remote_images"], true, "{listed}");

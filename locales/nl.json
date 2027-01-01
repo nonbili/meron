@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Aliassen",
   "settings.account.aliasesHint": "Extra adressen van waaruit u kunt verzenden. Antwoorden op e-mails ontvangen op een alias worden standaard vanaf dat adres verzonden.",
   "settings.account.composeDefaults": "Standaardadressen",
+  "settings.account.defaultFromHint": "Gebruikt voor nieuwe en doorgestuurde berichten. Antwoorden komen nog steeds van het adres waarnaar de e-mail is verzonden.",
   "settings.account.defaultReplyToHint": "Waar antwoorden op e-mail van dit account naartoe gaan. Laat leeg om het verzendadres te gebruiken.",
   "settings.account.defaultCopiesHint": "Toegevoegd aan nieuwe berichten, antwoorden en doorgestuurde berichten. U kunt ze verwijderen in de volledige editor.",
   "settings.account.changeAvatar": "Profielfoto wijzigen",

@@ -95,13 +95,14 @@ pub(super) async fn dispatch(
             let value = p.value.map(|calendar| json!(calendar.trim()));
             store::set_account_pref_json(&engine.db.lock().unwrap(), id, "invite_calendar", value)?
         }
-        // The Reply-To, Cc and Bcc its new mail starts with, all three at once.
+        // The From, Reply-To, Cc and Bcc its new mail starts with, all at once.
         "account.setComposeDefaults" => {
             let p: AccountSetComposeDefaultsParams = parse(command, p)?;
             store::set_account_compose_defaults(
                 &engine.db.lock().unwrap(),
                 id,
                 &store::ComposeDefaults {
+                    from: p.from,
                     reply_to: p.reply_to,
                     cc: p.cc,
                     bcc: p.bcc,

@@ -15,6 +15,7 @@ import jp.nonbili.meron.shared.attachmentToDraftAttachment
 import jp.nonbili.meron.shared.bareAddress
 import jp.nonbili.meron.shared.buildReplyRecipients
 import jp.nonbili.meron.shared.decryptFailed
+import jp.nonbili.meron.shared.detectSenderFromIdentity
 import jp.nonbili.meron.shared.folderIsDrafts
 import jp.nonbili.meron.shared.forwardInlineImages
 import jp.nonbili.meron.shared.forwardableAttachments
@@ -159,7 +160,12 @@ internal fun MeronMobileState.openDraftCompose(
                 composeFoldedQuote = quote
             }
             composeFromAccountId = thread.accountId
-            composeFromEmail = ""
+            // As it was saved, an alias included.
+            composeFromEmail =
+                coreAccounts
+                    .firstOrNull { it.id == thread.accountId }
+                    ?.let { detectSenderFromIdentity(message, it) }
+                    .orEmpty()
             // A draft with no Message-ID of its own — imported, or written by
             // something that omitted the header — cannot be addressed on the
             // server: a discard would search for a header that isn't there. The

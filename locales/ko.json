@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "별칭",
   "settings.account.aliasesHint": "보낼 수 있는 추가 이메일 주소입니다. 별칭으로 수신한 메일에 대한 답장은 기본적으로 해당 주소로 설정됩니다.",
   "settings.account.composeDefaults": "기본 주소",
+  "settings.account.defaultFromHint": "새 메시지와 전달에 사용됩니다. 답장은 계속 메일을 받은 주소에서 보냅니다.",
   "settings.account.defaultReplyToHint": "이 계정에서 보낸 메일의 답장을 받을 주소입니다. 비워 두면 보내는 주소를 사용합니다.",
   "settings.account.defaultCopiesHint": "새 메시지, 답장, 전달에 추가됩니다. 전체 편집기에서 제거할 수 있습니다.",
   "settings.account.changeAvatar": "아바타 변경",

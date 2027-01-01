@@ -423,11 +423,17 @@ struct AccountPrefs {
     compose_defaults: Option<ComposeDefaults>,
 }
 
-/// The addresses an account's new messages, replies and forwards start with,
-/// as address lists. An empty one adds nothing.
+/// The addresses an account's new messages, replies and forwards start with.
+/// An empty one adds nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ComposeDefaults {
+    /// The alias mail is sent from unless it answers mail to another of the
+    /// account's addresses. Empty, or no longer an alias, is the account's own
+    /// address.
+    #[serde(default)]
+    pub from: String,
+    /// The rest are address lists.
     #[serde(default)]
     pub reply_to: String,
     #[serde(default)]
@@ -885,6 +891,7 @@ pub fn set_account_compose_defaults(
     defaults: &ComposeDefaults,
 ) -> Result<()> {
     let defaults = ComposeDefaults {
+        from: defaults.from.trim().to_string(),
         reply_to: defaults.reply_to.trim().to_string(),
         cc: defaults.cc.trim().to_string(),
         bcc: defaults.bcc.trim().to_string(),

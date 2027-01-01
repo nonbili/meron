@@ -576,7 +576,7 @@ internal fun SettingsAccountDetailPage(
             }
 
             section(tr("settings.account.composeDefaults"))
-            item { ComposeDefaultsRows(account.composeDefaults ?: ComposeDefaults(), onSaveComposeDefaults) }
+            item { ComposeDefaultsRows(account, onSaveComposeDefaults) }
         }
 
         if (canMoveUp || canMoveDown) {

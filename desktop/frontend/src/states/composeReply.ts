@@ -1,6 +1,6 @@
 import type { Account, Alias, Message } from '../types'
 import { ui$ } from './ui'
-import { accounts$, isSendableAccount, accountIdentities, sendsThrough } from './accounts'
+import { accounts$, isSendableAccount, accountIdentities, defaultSenderFrom, sendsThrough } from './accounts'
 import { mail$, getActiveThread } from './mail'
 import { isDraftFolder, isInboxFolder } from './mailFolders'
 import { bareAddr, splitAddressList } from '../lib/address'
@@ -119,45 +119,59 @@ function sentByUs(m: Message, accounts: Account[]): boolean {
   return own.email.trim().toLowerCase() === from || !accounts.some((acc) => acc.id !== m.account_id && has(acc))
 }
 
-/** Pick the send-as address for a reply: if the original was delivered to one of
- * the account's identities (primary or an alias) via To/Cc, reply from that
- * address; otherwise use the sole identity sharing a recipient's domain, or
- * fall back to the account's primary when there is no clear match. Returns ""
- * when the primary should be used (the draft treats "" as the primary). */
-export function detectAliasFrom(target: Message, acc: Account): string {
+/** The identity of the account a message was delivered to: the one (primary or
+ * an alias) in its To/Cc, otherwise the sole one sharing a recipient's domain.
+ * Undefined when there is no clear match. */
+function receivingIdentity(target: Message, acc: Account): Alias | undefined {
   const recipients = new Set(
     [...splitAddressList(target.to), ...splitAddressList(target.cc)].map((e) => bareAddr(e).toLowerCase()),
   )
   const identities = accountIdentities(acc)
-  let match = identities.find((id) => recipients.has(id.email.trim().toLowerCase()))
-  if (!match) {
-    const domain = (email: string) => {
-      const at = email.lastIndexOf('@')
-      return at > 0
-        ? email
-            .slice(at + 1)
-            .trim()
-            .toLowerCase()
-        : ''
-    }
-    const domains = new Set([...recipients].map(domain).filter(Boolean))
-    const matches = new Map(
-      identities.filter((id) => domains.has(domain(id.email.trim()))).map((id) => [id.email.trim().toLowerCase(), id]),
-    )
-    if (matches.size === 1) match = matches.values().next().value
+  const match = identities.find((id) => recipients.has(id.email.trim().toLowerCase()))
+  if (match) return match
+  const domain = (email: string) => {
+    const at = email.lastIndexOf('@')
+    return at > 0
+      ? email
+          .slice(at + 1)
+          .trim()
+          .toLowerCase()
+      : ''
   }
-  // Use the matched address, but leave "" when it's just the primary so the
-  // draft's default (primary) handling stays in effect.
-  return match && match.email.toLowerCase() !== acc.email.toLowerCase() ? match.email : ''
+  const domains = new Set([...recipients].map(domain).filter(Boolean))
+  const matches = new Map(
+    identities.filter((id) => domains.has(domain(id.email.trim()))).map((id) => [id.email.trim().toLowerCase(), id]),
+  )
+  return matches.size === 1 ? matches.values().next().value : undefined
+}
+
+/** An identity's address as a draft's From, where "" stands for the primary. */
+function draftFrom(identity: Alias, acc: Account): string {
+  return identity.email.toLowerCase() === acc.email.toLowerCase() ? '' : identity.email
+}
+
+/** The alias a message was delivered to. "" is the primary, also when there is
+ * no clear match. */
+export function detectAliasFrom(target: Message, acc: Account): string {
+  const match = receivingIdentity(target, acc)
+  return match ? draftFrom(match, acc) : ''
+}
+
+/** The send-as address for a reply: the identity the original was delivered to,
+ * or the account's default From when there is no clear match. "" stands for the
+ * primary. */
+export function detectReplyFrom(target: Message, acc: Account): string {
+  const match = receivingIdentity(target, acc)
+  return match ? draftFrom(match, acc) : defaultSenderFrom(acc)
 }
 
 /** The send-as address for a copy of a message ("Edit as New"): the identity
  * the original was sent from, when it is one of this account's; otherwise the
- * primary. Like {@link detectAliasFrom}, "" stands for the primary. */
+ * account's default From. "" stands for the primary. */
 export function detectSenderFrom(message: Message, acc: Account): string {
   const from = (message.from_addr || '').trim().toLowerCase()
   const match = accountIdentities(acc).find((id) => id.email.trim().toLowerCase() === from)
-  return match && match.email.toLowerCase() !== acc.email.toLowerCase() ? match.email : ''
+  return match ? draftFrom(match, acc) : defaultSenderFrom(acc)
 }
 
 /** Continue a thread with the identity used by its most recent outgoing
@@ -186,8 +200,8 @@ function detectRecentThreadFrom(target: Message, acc: Account): string | null {
 
 /** The address the active thread's quick reply sends from: the identity the user
  * picked in the From indicator, the identity used by the newest outgoing
- * message, or the alias detected from the inbound reply target. Like
- * {@link detectAliasFrom} this returns "" for the account primary, which every
+ * message, or the one detected from the inbound reply target. Like
+ * {@link detectReplyFrom} this returns "" for the account primary, which every
  * send/draft path reads as "use the default". Peeks rather than gets: the send
  * and autosave paths are not reactive. */
 export function resolveQuickReplyFrom(target: Message, acc: Account | null | undefined): string {
@@ -196,7 +210,7 @@ export function resolveQuickReplyFrom(target: Message, acc: Account | null | und
   if (override) return override.toLowerCase() === acc.email.toLowerCase() ? '' : override
   const recent = detectRecentThreadFrom(target, acc)
   if (recent !== null) return recent
-  return detectAliasFrom(target, acc)
+  return detectReplyFrom(target, acc)
 }
 
 /** A From the quick reply offers, with where it goes out when not through the
@@ -224,7 +238,7 @@ export function quickReplyFromState(): { identities: QuickReplyIdentity[]; selec
   const override = compose$.quickReplyFrom.get()
   const target = pickReplyTarget(thread)
   const recent = detectRecentThreadFrom(target, acc)
-  const email = override || (recent === null ? detectAliasFrom(target, acc) : recent) || acc.email
+  const email = override || (recent === null ? detectReplyFrom(target, acc) : recent) || acc.email
   const selected = identities.find((id) => id.email.toLowerCase() === email.toLowerCase()) ?? identities[0]
   return { identities, selected }
 }

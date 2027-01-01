@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Aliase",
   "settings.account.aliasesHint": "Zusätzliche Adressen, von denen aus Sie senden können. Antworten auf E-Mails, die an ein Alias empfangen wurden, verwenden standardmäßig diese Adresse.",
   "settings.account.composeDefaults": "Standardadressen",
+  "settings.account.defaultFromHint": "Wird für neue Nachrichten und Weiterleitungen verwendet. Antworten kommen weiterhin von der Adresse, an die die E-Mail ging.",
   "settings.account.defaultReplyToHint": "Wohin Antworten auf E-Mails von diesem Konto gehen. Leer lassen, um die Absenderadresse zu verwenden.",
   "settings.account.defaultCopiesHint": "Wird neuen Nachrichten, Antworten und Weiterleitungen hinzugefügt. Im vollständigen Editor kannst du sie entfernen.",
   "settings.account.changeAvatar": "Avatar ändern",

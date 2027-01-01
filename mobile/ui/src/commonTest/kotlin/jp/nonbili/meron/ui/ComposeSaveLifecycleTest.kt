@@ -1,5 +1,6 @@
 package jp.nonbili.meron.ui
 
+import jp.nonbili.meron.shared.AccountAlias
 import jp.nonbili.meron.shared.AccountSummary
 import jp.nonbili.meron.shared.CloseableHandle
 import jp.nonbili.meron.shared.CoreEvent
@@ -12,6 +13,7 @@ import jp.nonbili.meron.shared.ProxySpec
 import jp.nonbili.meron.shared.SendStatus
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.ThreadSummary
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.toReplyMailParams
 import kotlinx.coroutines.CompletableDeferred
@@ -778,6 +780,30 @@ class ComposeSaveLifecycleTest {
         }
 
     @Test
+    fun aReopenedDraftIsStillSentFromItsAlias() =
+        runBlocking {
+            val state = state(SaveCore(), this)
+            state.coreAccounts = state.coreAccounts.map { it.copy(aliases = listOf(AccountAlias(email = "alias@example.com"))) }
+            val thread =
+                ThreadSummary(id = "thread", accountId = "a", folder = "Drafts", subject = "Plan", sender = "alias@example.com")
+            val draft =
+                MessageBody(
+                    id = "a#Drafts#t#1",
+                    folderId = "Drafts",
+                    from = "A",
+                    fromAddr = "alias@example.com",
+                    to = "you@example.com",
+                    subject = "Plan",
+                    body = "Half written",
+                    messageId = "draft@example.com",
+                )
+
+            state.openDraftCompose(draft, thread)
+            withTimeout(5_000) { while (state.screen != Screen.Compose) yield() }
+            assertEquals("alias@example.com", state.selectedComposeIdentity()?.email)
+        }
+
+    @Test
     fun openingADraftWithoutAMessageIdDoesNotClaimItAsSaved() =
         runBlocking {
             val core = SaveCore()
@@ -1527,6 +1553,37 @@ class ComposeSaveLifecycleTest {
             state.autoSaveQuickReplyDraft()
             awaitState { kept(device, "mobile_unsent_mail:server-1").isNotEmpty() }
             assertTrue(server.prefs.isEmpty())
+        }
+
+    @Test
+    fun aFailedReplyKeepsThePrimaryPickedOverTheDefaultAlias() =
+        runBlocking {
+            fun MeronMobileState.withDefaultAlias() {
+                coreAccounts =
+                    coreAccounts.map {
+                        it.copy(
+                            aliases = listOf(AccountAlias(email = "alias@example.com")),
+                            composeDefaults = ComposeDefaults(from = "alias@example.com"),
+                        )
+                    }
+                prepareQuickReply(this)
+                // Names no address of ours.
+                messages = messages.map { it.copy(to = "list@elsewhere.test") }
+            }
+            val core = SaveCore().apply { sendFails = true }
+            core.releaseFirstSave.complete(Unit)
+            val state = state(core, this)
+            state.withDefaultAlias()
+            state.quickReplyFrom = "a@example.com"
+            state.onQuickReplyBodyChange("Reply")
+            state.sendQuickReply()
+            awaitState { !state.quickReplySendInFlight && kept(core).isNotEmpty() }
+
+            val reopened = state(core, this)
+            reopened.withDefaultAlias()
+            reopened.restoreUnsentReply("thread")
+            awaitState { reopened.quickReplyBody == "Reply" }
+            assertEquals("", reopened.resolveQuickReplyFrom(reopened.messages.single(), reopened.coreAccounts.first()))
         }
 
     @Test

@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Alias",
   "settings.account.aliasesHint": "Indirizzi aggiuntivi da cui puoi inviare messaggi. Le risposte ai messaggi ricevuti su un alias utilizzano quell'indirizzo per impostazione predefinita.",
   "settings.account.composeDefaults": "Indirizzi predefiniti",
+  "settings.account.defaultFromHint": "Usato per i nuovi messaggi e gli inoltri. Le risposte partono comunque dall'indirizzo a cui è stato inviato il messaggio.",
   "settings.account.defaultReplyToHint": "Dove arrivano le risposte ai messaggi di questo account. Lascia vuoto per usare l'indirizzo di invio.",
   "settings.account.defaultCopiesHint": "Aggiunti a nuovi messaggi, risposte e inoltri. Puoi rimuoverli nell'editor completo.",
   "settings.account.changeAvatar": "Cambia avatar",

@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -787,6 +788,32 @@ class MobileResponseParsersTest {
         assertEquals("alias@example.com", detectSenderFromIdentity(sentFrom("Alias@Example.com"), account))
         assertEquals("", detectSenderFromIdentity(sentFrom("me@example.com"), account))
         assertEquals("", detectSenderFromIdentity(sentFrom("ada@example.com"), account))
+    }
+
+    @Test
+    fun usesTheDefaultFromWhenNoAddressOfTheAccountIsNamed() {
+        val account =
+            AccountSummary(
+                id = "acc",
+                email = "me@example.com",
+                aliases = listOf(AccountAlias(email = "sales@example.com"), AccountAlias(email = "hello@other.example")),
+                composeDefaults = ComposeDefaults(from = "HELLO@other.example"),
+            )
+
+        fun message(
+            to: String,
+            from: String = "ada@elsewhere.test",
+        ) = MessageBody(id = "m", from = "", fromAddr = from, to = to, cc = "", subject = "", body = "")
+
+        assertEquals("hello@other.example", defaultSenderFrom(account))
+        assertEquals("hello@other.example", detectReplyFromIdentity(message(to = "list@elsewhere.test"), account))
+        assertEquals("hello@other.example", detectSenderFromIdentity(message(to = ""), account))
+        // An address written to, or from, is kept, the primary too.
+        assertEquals("sales@example.com", detectReplyFromIdentity(message(to = "sales@example.com"), account))
+        assertEquals("", detectReplyFromIdentity(message(to = "me@example.com"), account))
+        assertEquals("", detectSenderFromIdentity(message(to = "", from = "me@example.com"), account))
+        // An alias since removed is not sent from.
+        assertEquals("", defaultSenderFrom(account.copy(aliases = emptyList())))
     }
 
     @Test

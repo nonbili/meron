@@ -1735,6 +1735,7 @@
   "settings.account.aliases": "Aliases",
   "settings.account.aliasesHint": "Extra addresses you can send from. Replies to mail received on an alias default to that address.",
   "settings.account.composeDefaults": "Default addresses",
+  "settings.account.defaultFromHint": "Used for new messages and forwards. Replies still come from the address the mail was sent to.",
   "settings.account.defaultReplyToHint": "Where replies to mail from this account go. Leave empty to use the sending address.",
   "settings.account.defaultCopiesHint": "Added to new messages, replies and forwards. You can remove them in the full editor.",
   "settings.account.changeAvatar": "Change avatar",

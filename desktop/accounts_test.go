@@ -56,7 +56,7 @@ func TestAccountListPassesTheCoreAccountsThroughUnchanged(t *testing.T) {
 		 "smtp_host":"smtp.example.com","smtp_port":587,"tls":true,"starttls":false,"smtp_tls":false,"smtp_starttls":true,
 		 "load_remote_images":false,"included_in_unified":true,"muted":false,"paused":false,"conversation_html":true,
 		 "save_sent_copy":null,"chat_wallpaper":{"kind":"preset","presetId":"grid"},"color":null,"from_sync":false,
-		 "sort_order":0,"invite_calendar":"","compose_defaults":{"reply_to":"team@example.com","cc":"","bcc":"a@example.com"},"aliases":[{"email":"a@example.com","name":""},
+		 "sort_order":0,"invite_calendar":"","compose_defaults":{"from":"a@example.com","reply_to":"team@example.com","cc":"","bcc":"a@example.com"},"aliases":[{"email":"a@example.com","name":""},
 		 {"email":"b@example.com","name":"B","send_via":"other","smtp":{"host":"relay","port":587,"security":"starttls","user":""}}],
 		 "signature":{"mode":"custom","html":"<p>A</p>","signatures":[{"id":"1","name":"","html":"<p>A</p>"}],"defaultId":"1"},
 		 "proxy":{"mode":"socks5","host":"127.0.0.1","port":9050,"username":"","password":""},

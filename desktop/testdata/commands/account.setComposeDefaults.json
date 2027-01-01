@@ -1,10 +1,11 @@
 {
   "cases": [
     {
-      "name": "all three",
+      "name": "all of them",
       "params": {
         "bcc": "archive@example.org",
         "cc": "Records <records@example.org>, ada@example.com",
+        "from": " grace@old.example ",
         "id": "grace@example.org",
         "reply_to": " grace@studio.example "
       },
@@ -39,6 +40,7 @@
             "compose_defaults": {
               "bcc": "archive@example.org",
               "cc": "Records <records@example.org>, ada@example.com",
+              "from": "grace@old.example",
               "reply_to": "grace@studio.example"
             },
             "invite_calendar": "cal-work",
@@ -99,6 +101,7 @@
             "compose_defaults": {
               "bcc": "",
               "cc": "ada@example.com",
+              "from": "",
               "reply_to": ""
             },
             "invite_calendar": "cal-work",

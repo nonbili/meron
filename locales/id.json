@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Alias",
   "settings.account.aliasesHint": "Alamat tambahan yang dapat Anda gunakan untuk mengirim email. Balasan untuk email yang diterima di alias secara default akan menggunakan alamat tersebut.",
   "settings.account.composeDefaults": "Alamat default",
+  "settings.account.defaultFromHint": "Digunakan untuk pesan baru dan terusan. Balasan tetap dikirim dari alamat tujuan email tersebut.",
   "settings.account.defaultReplyToHint": "Tujuan balasan untuk email dari akun ini. Biarkan kosong untuk memakai alamat pengirim.",
   "settings.account.defaultCopiesHint": "Ditambahkan ke pesan baru, balasan, dan terusan. Anda dapat menghapusnya di editor lengkap.",
   "settings.account.changeAvatar": "Ubah avatar",

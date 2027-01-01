@@ -182,15 +182,18 @@ type AccountSetColorParams struct {
 	Color *string `json:"color,omitempty"`
 }
 
-// `account.setComposeDefaults`: the addresses its new mail starts with, as
-// address lists. One left out or empty adds nothing.
+// `account.setComposeDefaults`: the addresses its new mail starts with.
+// One left out or empty adds nothing.
 type AccountSetComposeDefaultsParams struct {
 	// The account; `account_id` names it too.
 	ID        *string `json:"id,omitempty"`
 	AccountID *string `json:"account_id,omitempty"`
-	ReplyTo   *string `json:"reply_to,omitempty"`
-	Cc        *string `json:"cc,omitempty"`
-	Bcc       *string `json:"bcc,omitempty"`
+	// One of the account's aliases; empty sends from its own address.
+	From *string `json:"from,omitempty"`
+	// An address list, as are the others.
+	ReplyTo *string `json:"reply_to,omitempty"`
+	Cc      *string `json:"cc,omitempty"`
+	Bcc     *string `json:"bcc,omitempty"`
 }
 
 // `account.setInviteCalendar`: the calendar its accepted invitations go in.
@@ -1201,9 +1204,14 @@ type ChatWriteToParams struct {
 	Actor string `json:"actor"`
 }
 
-// The addresses an account's new messages, replies and forwards start with,
-// as address lists. An empty one adds nothing.
+// The addresses an account's new messages, replies and forwards start with.
+// An empty one adds nothing.
 type ComposeDefaults struct {
+	// The alias mail is sent from unless it answers mail to another of the
+	// account's addresses. Empty, or no longer an alias, is the account's own
+	// address.
+	From string `json:"from"`
+	// The rest are address lists.
 	ReplyTo string `json:"reply_to"`
 	Cc      string `json:"cc"`
 	Bcc     string `json:"bcc"`

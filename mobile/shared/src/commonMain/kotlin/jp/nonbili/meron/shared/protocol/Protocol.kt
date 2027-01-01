@@ -274,8 +274,8 @@ data class AccountSetColorParams(
 )
 
 /**
- * `account.setComposeDefaults`: the addresses its new mail starts with, as
- * address lists. One left out or empty adds nothing.
+ * `account.setComposeDefaults`: the addresses its new mail starts with.
+ * One left out or empty adds nothing.
  */
 @Serializable
 data class AccountSetComposeDefaultsParams(
@@ -283,6 +283,9 @@ data class AccountSetComposeDefaultsParams(
     val id: String = "",
     @SerialName("account_id")
     val accountId: String = "",
+    /** One of the account's aliases; empty sends from its own address. */
+    val from: String = "",
+    /** An address list, as are the others. */
     @SerialName("reply_to")
     val replyTo: String = "",
     val cc: String = "",
@@ -1681,11 +1684,18 @@ data class ChatWriteToParams(
 )
 
 /**
- * The addresses an account's new messages, replies and forwards start with,
- * as address lists. An empty one adds nothing.
+ * The addresses an account's new messages, replies and forwards start with.
+ * An empty one adds nothing.
  */
 @Serializable
 data class ComposeDefaults(
+    /**
+     * The alias mail is sent from unless it answers mail to another of the
+     * account's addresses. Empty, or no longer an alias, is the account's own
+     * address.
+     */
+    val from: String = "",
+    /** The rest are address lists. */
     @SerialName("reply_to")
     val replyTo: String = "",
     val cc: String = "",

@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "别名",
   "settings.account.aliasesHint": "您可以使用其他别名地址发送邮件。收到发往别名的邮件后回复时，默认会使用该别名地址。",
   "settings.account.composeDefaults": "默认地址",
+  "settings.account.defaultFromHint": "用于新邮件和转发。回复仍从收到邮件的地址发出。",
   "settings.account.defaultReplyToHint": "对此账户所发邮件的回复会寄到这里。留空则使用发件地址。",
   "settings.account.defaultCopiesHint": "会添加到新邮件、回复和转发中。您可以在完整编辑器中移除。",
   "settings.account.changeAvatar": "更改头像",

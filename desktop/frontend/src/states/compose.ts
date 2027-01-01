@@ -5,7 +5,7 @@ import type { Account, Attachment, ComposeDraft, ComposerAttachment, Message } f
 import { invoke } from '../lib/bridge'
 import { claimComposerFiles, composerFileKeys, stageReceivedAttachment, stagedAttachment } from '../lib/composerMedia'
 import { focusQuickReply, leaveMainViews, ui$, showToast } from './ui'
-import { accounts$, isLocalAccountId, isSendableAccount } from './accounts'
+import { accounts$, defaultSenderFrom, isLocalAccountId, isSendableAccount } from './accounts'
 import { getActiveThread } from './mail'
 import { withComposeDefaults } from '../lib/composeDefaults'
 import { parseMailto } from '../lib/mailto'
@@ -29,7 +29,7 @@ import {
   buildReplyRecipients,
   quickReplyPlainAddressing,
   buildReplyThreading,
-  detectAliasFrom,
+  detectReplyFrom,
   detectSenderFrom,
   chosenReplyTarget,
   pickReplyTarget,
@@ -216,7 +216,11 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
 
   const draft: ComposeDraft = {
     accountId,
-    fromEmail: seed?.fromEmail ?? '',
+    // A From picked for an account that cannot send is not one of this account's.
+    fromEmail:
+      seed?.fromEmail === undefined || (seed.accountId && !seededAccountId)
+        ? defaultSenderFrom(account)
+        : seed.fromEmail,
     to: seed?.to ?? '',
     ...addressed,
     addedDefaults: seed?.noDefaults ? seed.addedDefaults : added,
@@ -474,7 +478,7 @@ export function replyToMessage(message: Message, replyAll = false, body?: Compos
   openComposeTab({
     threadId: message.thread_id,
     accountId: message.account_id || undefined,
-    fromEmail: acc ? detectAliasFrom(message, acc) : '',
+    fromEmail: acc ? detectReplyFrom(message, acc) : '',
     to,
     cc,
     showCcBcc: !!cc.trim(),

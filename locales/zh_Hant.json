@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "別名",
   "settings.account.aliasesHint": "您可以用來傳送郵件的其他地址。回覆在別名收到的郵件時，預設會使用該地址。",
   "settings.account.composeDefaults": "預設地址",
+  "settings.account.defaultFromHint": "用於新郵件和轉寄。回覆仍從收到郵件的地址寄出。",
   "settings.account.defaultReplyToHint": "對此帳號所寄郵件的回覆會寄到這裡。留空則使用寄件地址。",
   "settings.account.defaultCopiesHint": "會加入新郵件、回覆和轉寄中。您可以在完整編輯器中移除。",
   "settings.account.changeAvatar": "變更頭像",

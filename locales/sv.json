@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Aliaser",
   "settings.account.aliasesHint": "Extra adresser du kan skicka från. Svar på e-post som tagits emot på ett alias skickas från den adressen som standard.",
   "settings.account.composeDefaults": "Standardadresser",
+  "settings.account.defaultFromHint": "Används för nya meddelanden och vidarebefordringar. Svar skickas fortfarande från adressen som e-posten skickades till.",
   "settings.account.defaultReplyToHint": "Dit svar på e-post från det här kontot skickas. Lämna tomt för att använda avsändaradressen.",
   "settings.account.defaultCopiesHint": "Läggs till i nya meddelanden, svar och vidarebefordringar. Du kan ta bort dem i den fullständiga redigeraren.",
   "settings.account.changeAvatar": "Ändra avatar",

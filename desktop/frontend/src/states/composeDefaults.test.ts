@@ -15,6 +15,7 @@ import { ui$ } from './ui'
 
 const calls: { command: string; payload: any }[] = []
 const DEFAULTS = {
+  from: '',
   reply_to: 'team@example.com',
   cc: 'Records <records@example.com>, them@example.com',
   bcc: 'archive@example.com',
@@ -84,7 +85,7 @@ beforeEach(() => {
     testAccount({
       id: 'home',
       email: 'home@example.com',
-      compose_defaults: { reply_to: '', cc: 'family@example.com', bcc: '' },
+      compose_defaults: { from: '', reply_to: '', cc: 'family@example.com', bcc: '' },
     }),
     testAccount({ id: 'plain', email: 'plain@example.com' }),
   ])
@@ -143,7 +144,7 @@ describe("an account's default addresses in the full editor", () => {
   })
 
   it('keep a Reply-To that was changed or cleared when the account changes', () => {
-    accounts$[1].compose_defaults.set({ reply_to: 'house@example.com', cc: '', bcc: '' })
+    accounts$[1].compose_defaults.set({ from: '', reply_to: 'house@example.com', cc: '', bcc: '' })
     const id = openComposeTab()!
     updateComposeDraft(id, { replyTo: '' })
     updateComposeDraft(id, { accountId: 'home' })
@@ -165,7 +166,9 @@ describe("an account's default addresses in the full editor", () => {
   })
 
   it('match addresses whatever their case', () => {
-    const account = testAccount({ compose_defaults: { reply_to: '', cc: 'ADA@example.com', bcc: 'ada@example.com' } })
+    const account = testAccount({
+      compose_defaults: { from: '', reply_to: '', cc: 'ADA@example.com', bcc: 'ada@example.com' },
+    })
     const { cc, bcc } = withComposeDefaults(account, { to: 'Ada <ada@Example.com>', cc: '', bcc: '', replyTo: '' })
     expect({ cc, bcc }).toEqual({ cc: '', bcc: '' })
   })
@@ -201,8 +204,8 @@ describe('saving the defaults', () => {
     const before = accounts$[0].compose_defaults.peek()
     const bridge = (window as any).go
     ;(window as any).go = { main: { App: { Invoke: async () => Promise.reject(new Error('unavailable')) } } }
-    void setAccountComposeDefaults('work', { reply_to: '', cc: 'one@example.com', bcc: '' })
-    await setAccountComposeDefaults('work', { reply_to: '', cc: 'two@example.com', bcc: '' })
+    void setAccountComposeDefaults('work', { from: '', reply_to: '', cc: 'one@example.com', bcc: '' })
+    await setAccountComposeDefaults('work', { from: '', reply_to: '', cc: 'two@example.com', bcc: '' })
     ;(window as any).go = bridge
     expect(accounts$[0].compose_defaults.peek()).toEqual(before)
   })

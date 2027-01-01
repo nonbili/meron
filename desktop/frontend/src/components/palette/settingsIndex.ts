@@ -251,6 +251,7 @@ export const ACCOUNT_SETTINGS_INDEX: AccountSettingEntry[] = [
   { titleKey: 'crypto.account.title', keywords: 'pgp openpgp keys', kinds: ['mail'] },
   { titleKey: 'settings.sections.network', keywords: 'proxy socks http', kinds: ['mail'] },
   { titleKey: 'settings.account.aliases', keywords: 'identities from addresses', kinds: ['mail'] },
+  { titleKey: 'settings.account.composeDefaults', keywords: 'from sender alias reply-to cc bcc', kinds: ['mail'] },
   { titleKey: 'settings.sections.signature', keywords: 'footer', kinds: ['mail'] },
   { titleKey: 'settings.feeds.opmlFile', keywords: 'import export subscriptions', kinds: ['rss'] },
   { titleKey: 'settings.sections.data', keywords: 'storage backup export restore', kinds: ['local'] },

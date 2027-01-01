@@ -244,7 +244,7 @@ describe('quick reply draft sharing', () => {
       message_id: 'ancestor@example.com',
       date: 1000,
     })
-    const defaults = { reply_to: 'team@example.com', cc: '', bcc: 'archive@example.com' }
+    const defaults = { from: '', reply_to: 'team@example.com', cc: '', bcc: 'archive@example.com' }
     accounts$.set(accounts$.peek().map((acc) => (acc.id === 'acc-1' ? { ...acc, compose_defaults: defaults } : acc)))
     mail$.threads.set([ancestor])
     mail$.messages.set([ancestor])
@@ -616,7 +616,7 @@ describe('quick reply draft sharing', () => {
   it.each([
     ['a rich body', { body_html: '<p>rich</p>' }],
     ['a Bcc', { bcc: 'hidden@example.com' }],
-    ['a Reply-To', { reply_to: 'elsewhere@example.com' }],
+    ['a Reply-To', { from: '', reply_to: 'elsewhere@example.com' }],
     ['other recipients', { to: 'someone-else@example.com' }],
     ['added recipients', { cc: 'added@example.com' }],
     ['another subject', { subject: 'Re: Reworded' }],

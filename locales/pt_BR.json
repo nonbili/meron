@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Aliases",
   "settings.account.aliasesHint": "Endereços extras dos quais você pode enviar. Respostas a e-mails recebidos em um alias usam esse endereço por padrão.",
   "settings.account.composeDefaults": "Endereços padrão",
+  "settings.account.defaultFromHint": "Usado para novas mensagens e encaminhamentos. As respostas continuam saindo do endereço para o qual o e-mail foi enviado.",
   "settings.account.defaultReplyToHint": "Para onde vão as respostas aos e-mails desta conta. Deixe vazio para usar o endereço de envio.",
   "settings.account.defaultCopiesHint": "Adicionados a novas mensagens, respostas e encaminhamentos. Você pode removê-los no editor completo.",
   "settings.account.changeAvatar": "Alterar avatar",

@@ -1735,6 +1735,7 @@
   "settings.account.aliases": "Álnevek",
   "settings.account.aliasesHint": "További címek, amelyekről küldhet levelet. Az álnévre érkezett levelekre adott válaszok alapértelmezés szerint erről a címről mennek.",
   "settings.account.composeDefaults": "Alapértelmezett címek",
+  "settings.account.defaultFromHint": "Új üzenetekhez és továbbításokhoz használatos. A válaszok továbbra is arról a címről mennek, amelyre a levél érkezett.",
   "settings.account.defaultReplyToHint": "Ide érkeznek a fiókból küldött levelekre adott válaszok. Hagyja üresen a küldő cím használatához.",
   "settings.account.defaultCopiesHint": "Hozzáadva az új üzenetekhez, válaszokhoz és továbbításokhoz. A teljes szerkesztőben eltávolíthatók.",
   "settings.account.changeAvatar": "Profilkép módosítása",

@@ -355,7 +355,9 @@ internal fun MeronMobileState.composeUnsent(): UnsentMail? {
     return UnsentMail(
         key = composeUnsentKey,
         accountId = composeLostAccountId.ifBlank { selectedComposeIdentity()?.accountId.orEmpty() },
-        from = composeFromEmail,
+        // The address shown, which is another than the one picked when its
+        // account can't send; a lost account's own is kept with it.
+        from = selectedComposeIdentity()?.email?.takeIf { composeLostAccountId.isBlank() } ?: composeFromEmail,
         to = to,
         cc = cc,
         bcc = bcc,

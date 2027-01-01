@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Takma Adlar",
   "settings.account.aliasesHint": "Gönderebileceğiniz ekstra adresler. Bir takma ada gelen postaların yanıtları varsayılan olarak o adrese gider.",
   "settings.account.composeDefaults": "Varsayılan adresler",
+  "settings.account.defaultFromHint": "Yeni iletiler ve yönlendirmeler için kullanılır. Yanıtlar yine postanın gönderildiği adresten gider.",
   "settings.account.defaultReplyToHint": "Bu hesaptan gönderilen postalara verilen yanıtların gideceği yer. Gönderen adresini kullanmak için boş bırakın.",
   "settings.account.defaultCopiesHint": "Yeni iletilere, yanıtlara ve yönlendirmelere eklenir. Tam düzenleyicide kaldırabilirsiniz.",
   "settings.account.changeAvatar": "Avatarı değiştir",

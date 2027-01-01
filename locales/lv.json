@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Aizstājvārdi",
   "settings.account.aliasesHint": "Papildu adreses, no kurām varat sūtīt. Atbildes uz e-pastiem, kas saņemti uz aizstājvārdu, pēc noklusējuma tiek sūtītas no šīs adreses.",
   "settings.account.composeDefaults": "Noklusējuma adreses",
+  "settings.account.defaultFromHint": "Izmanto jauniem ziņojumiem un pārsūtījumiem. Atbildes joprojām tiek sūtītas no adreses, uz kuru vēstule tika nosūtīta.",
   "settings.account.defaultReplyToHint": "Kur nonāk atbildes uz šī konta vēstulēm. Atstājiet tukšu, lai izmantotu sūtītāja adresi.",
   "settings.account.defaultCopiesHint": "Pievieno jauniem ziņojumiem, atbildēm un pārsūtījumiem. Tās var noņemt pilnajā redaktorā.",
   "settings.account.changeAvatar": "Mainīt iemiesojumu",

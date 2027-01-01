@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Псевдоніми",
   "settings.account.aliasesHint": "Додаткові адреси електронної пошти, пов'язані з цим обліковим записом",
   "settings.account.composeDefaults": "Типові адреси",
+  "settings.account.defaultFromHint": "Використовується для нових і пересланих листів. Відповіді, як і раніше, надсилаються з адреси, на яку надійшов лист.",
   "settings.account.defaultReplyToHint": "Куди надходять відповіді на листи з цього облікового запису. Залиште порожнім, щоб використовувати адресу надсилання.",
   "settings.account.defaultCopiesHint": "Додаються до нових листів, відповідей і пересланих листів. Їх можна вилучити в повному редакторі.",
   "settings.account.changeAvatar": "Змінити аватар",

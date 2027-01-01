@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "الأسماء المستعارة",
   "settings.account.aliasesHint": "عناوين إضافية يمكنك الإرسال منها. الردود على البريد المستلم على اسم مستعار تكون افتراضيًا من ذلك العنوان.",
   "settings.account.composeDefaults": "العناوين الافتراضية",
+  "settings.account.defaultFromHint": "يُستخدم للرسائل الجديدة والرسائل المعاد توجيهها. تظل الردود تُرسل من العنوان الذي أُرسل إليه البريد.",
   "settings.account.defaultReplyToHint": "الوجهة التي تصل إليها الردود على بريد هذا الحساب. اتركه فارغًا لاستخدام عنوان الإرسال.",
   "settings.account.defaultCopiesHint": "تُضاف إلى الرسائل الجديدة والردود والرسائل المعاد توجيهها. يمكنك إزالتها في المحرر الكامل.",
   "settings.account.changeAvatar": "تغيير الصورة الشخصية",

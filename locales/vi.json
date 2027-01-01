@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Bí danh",
   "settings.account.aliasesHint": "Các địa chỉ bổ sung mà bạn có thể dùng để gửi thư. Việc trả lời thư được gửi tới một bí danh sẽ mặc định dùng địa chỉ bí danh đó.",
   "settings.account.composeDefaults": "Địa chỉ mặc định",
+  "settings.account.defaultFromHint": "Dùng cho thư mới và thư chuyển tiếp. Thư trả lời vẫn được gửi từ địa chỉ đã nhận thư.",
   "settings.account.defaultReplyToHint": "Nơi nhận thư trả lời cho thư gửi từ tài khoản này. Để trống để dùng địa chỉ gửi.",
   "settings.account.defaultCopiesHint": "Được thêm vào thư mới, thư trả lời và thư chuyển tiếp. Bạn có thể xóa chúng trong trình soạn thảo đầy đủ.",
   "settings.account.changeAvatar": "Thay đổi ảnh đại diện",

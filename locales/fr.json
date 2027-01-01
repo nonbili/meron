@@ -1738,6 +1738,7 @@
   "settings.account.aliases": "Alias",
   "settings.account.aliasesHint": "Adresses supplémentaires avec lesquelles vous pouvez envoyer des messages. Les réponses aux messages reçus sur un alias sont envoyées par défaut depuis cette adresse.",
   "settings.account.composeDefaults": "Adresses par défaut",
+  "settings.account.defaultFromHint": "Utilisée pour les nouveaux messages et les transferts. Les réponses partent toujours de l'adresse à laquelle le message a été envoyé.",
   "settings.account.defaultReplyToHint": "Où vont les réponses aux messages de ce compte. Laissez vide pour utiliser l'adresse d'envoi.",
   "settings.account.defaultCopiesHint": "Ajoutées aux nouveaux messages, aux réponses et aux transferts. Vous pouvez les retirer dans l'éditeur complet.",
   "settings.account.changeAvatar": "Modifier l'avatar",

@@ -212,13 +212,16 @@ export type AccountSetColorParams = {
 }
 
 /**
- * `account.setComposeDefaults`: the addresses its new mail starts with, as
- * address lists. One left out or empty adds nothing.
+ * `account.setComposeDefaults`: the addresses its new mail starts with.
+ * One left out or empty adds nothing.
  */
 export type AccountSetComposeDefaultsParams = {
   /** The account; `account_id` names it too. */
   id?: string
   account_id?: string
+  /** One of the account's aliases; empty sends from its own address. */
+  from?: string
+  /** An address list, as are the others. */
   reply_to?: string
   cc?: string
   bcc?: string
@@ -1378,10 +1381,17 @@ export type ChatWriteToParams = {
 }
 
 /**
- * The addresses an account's new messages, replies and forwards start with,
- * as address lists. An empty one adds nothing.
+ * The addresses an account's new messages, replies and forwards start with.
+ * An empty one adds nothing.
  */
 export type ComposeDefaults = {
+  /**
+   * The alias mail is sent from unless it answers mail to another of the
+   * account's addresses. Empty, or no longer an alias, is the account's own
+   * address.
+   */
+  from: string
+  /** The rest are address lists. */
   reply_to: string
   cc: string
   bcc: string
