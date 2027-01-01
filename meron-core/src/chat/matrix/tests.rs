@@ -2852,8 +2852,11 @@ async fn chats_are_made_and_changed_on_a_real_server() {
         ] {
             runtime.act(action).await.unwrap();
         }
-        let now = chat().unwrap();
-        assert_eq!((now.muted_until > now_ms(), now.pinned), (on, on));
+        // A sync from before the last of them can undo it until the next.
+        eventually("it is muted and pinned as asked", || {
+            chat().is_some_and(|now| (now.muted_until > now_ms(), now.pinned) == (on, on))
+        })
+        .await;
         let rules = client.get(&path(&["pushrules", ""])).await.unwrap();
         assert_eq!(muted_rooms(&rules).0.contains(&conversation), on);
         let tags = ["user", &session.user, "rooms", &conversation, "tags"];
