@@ -1,0 +1,9 @@
+- **Invite people to events.** They are mailed the invitation, changes and cancellations, and their answers are recorded.
+- **Smart folders grouped by person**, showing the mail with each as one conversation.
+- Default recipients, format and sending address per account.
+- Create folders from the Move to and Copy to lists, search in Settings, and choose time and date formats.
+- A cap on IMAP connections per account, and new mail found on mail servers without IDLE.
+
+The 0.7.2 apps need this release for grouped smart folders, account defaults and invitations.
+
+To upgrade, back up first: an earlier release can't open the data once this one has upgraded it. `compose.yaml` still names the image `0.7`, which moves to this release.
