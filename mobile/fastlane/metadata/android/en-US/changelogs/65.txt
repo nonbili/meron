@@ -1,0 +1,5 @@
+- Invite people to events, and subscribe to read-only calendars
+- Repeat events on several weekdays or business days
+- Default recipients, format and sending address per account
+- Name mail rules, and match any participant
+- Animated stickers in chats
