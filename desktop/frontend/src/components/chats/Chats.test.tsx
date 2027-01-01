@@ -1571,6 +1571,43 @@ const media = (kind: string, mime: string, more = {}) => ({
 const withMedia = (one: ReturnType<typeof media>) => () =>
   page([message(12, '', { media: [one] }), message(11, 'See you there')])
 
+it('plays a video sticker by itself, without sound, until it is clicked', async () => {
+  const sticker = { width: 512, height: 512, file: 'chats/a1/12.ab.webm' }
+  answers['chat.messages'] = withMedia(media('sticker', 'video/webm', sticker))
+  const view = await openBob()
+  const button = await view.findByRole('button', { name: 'Sticker' })
+  const video = button.querySelector('video')!
+  expect(video.getAttribute('src')).toBe('/media/chats/a1/12.ab.webm')
+  expect([video.muted, video.loop, video.controls]).toEqual([true, true, false])
+  expect(button.parentElement!.style.width).toBe('160px')
+  // What can't be played is a file like others.
+  fireEvent.error(video)
+  await waitFor(() => expect(view.queryByRole('button', { name: 'Sticker' })).toBeNull())
+})
+
+it('offers the file of a sticker that cannot be drawn', async () => {
+  const sticker = { name: 'AnimatedSticker.tgs', width: 512, height: 512, file: 'chats/a1/12.ab.tgs' }
+  answers['chat.messages'] = withMedia(media('sticker', 'application/x-tgsticker', sticker))
+  const observer = globalThis.IntersectionObserver
+  globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver
+  try {
+    // There is no file, nor are there workers here.
+    const view = await openBob()
+    expect(await view.findByText('AnimatedSticker.tgs')).toBeTruthy()
+  } finally {
+    globalThis.IntersectionObserver = observer
+  }
+})
+
+it('offers the file of a sticker that turns out to be no picture', async () => {
+  const sticker = { name: 'wave', width: 512, height: 512, file: 'chats/a1/12.ab' }
+  answers['chat.messages'] = withMedia(media('sticker', '', sticker))
+  const view = await openBob()
+  const button = await view.findByRole('button', { name: 'wave' })
+  fireEvent.error(button.querySelector('img')!)
+  expect(await view.findByText('wave')).toBeTruthy()
+})
+
 it('gets pictures by itself, and other files when asked', async () => {
   answers['chat.download'] = () => ({ file: 'chats/a1/12.ab.jpg' })
   answers['chat.messages'] = withMedia(media('photo', 'image/jpeg', { width: 640, height: 320 }))

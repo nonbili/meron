@@ -49,7 +49,7 @@ function useReadSource(src: string) {
 }
 
 /** Whether this is the desktop app on WebKitGTK. */
-const mayNotPlayFiles = () => window.location.protocol === 'wails:' && isLinuxPlatform(navigator.userAgent)
+export const mayNotPlayFiles = () => window.location.protocol === 'wails:' && isLinuxPlatform(navigator.userAgent)
 
 /**
  * The source to give a player whose file can move while it plays: what was just
