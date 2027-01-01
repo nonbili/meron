@@ -69,7 +69,7 @@ export function ThreadWindow({ session }: { session: string }) {
   }, [])
   const editorExists = useValue(() => !!editorTabId && compose$.tabs.get().some((tab) => tab.id === editorTabId))
   const language = useValue(appLanguage)
-  const tagThreadId = useValue(ui$.tagThreadId)
+  const tagThreadIds = useValue(ui$.tagThreadIds)
   const subject = useValue(() =>
     editorTabId
       ? compose$.tabs.get().find((tab) => tab.id === editorTabId)?.compose?.subject
@@ -490,7 +490,7 @@ export function ThreadWindow({ session }: { session: string }) {
       <VerifyKeyDialog />
       <KeyLookupDialog />
       <CertificateTrustDialog />
-      {tagThreadId && <TagDialog threadId={tagThreadId} />}
+      {tagThreadIds.length > 0 && <TagDialog threadIds={tagThreadIds} />}
       <ReminderTimeDialog />
     </main>
   )

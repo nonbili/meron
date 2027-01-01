@@ -19,7 +19,7 @@ import { clsx } from '../../lib/utils'
 import type { BulkSelectionItem } from '../../states/ui'
 import { clearBulkSelection, setBulkSelection } from '../../states/ui'
 import { accounts$, isLocalAccountId, isMailFolderAccount } from '../../states/accounts'
-import { mail$ } from '../../states/mail'
+import { mail$, uniqueThreadItems } from '../../states/mail'
 import { bulkMarkSelectedRead, bulkMarkSelectedUnread, bulkStarSelected } from '../../states/mailFlags'
 import { deletesForever, ensureAccountFolders, promptNewFolder } from '../../states/mailFolders'
 import {
@@ -34,6 +34,7 @@ import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 import { FolderMenuTree } from '../menu/FolderMenuTree'
 import { MenuItem } from '../menu/MenuItem'
 import { NewFolderItem } from './ThreadMoveCopyItems'
+import { ThreadTagItem } from './ThreadTagItem'
 
 export type BulkActionBarHandle = {
   /** Open the bulk actions menu at a viewport point, e.g. a right-click on a row. */
@@ -66,6 +67,7 @@ export function BulkActionBar({
   const [moveFlyoutPosition, setMoveFlyoutPosition] = useState<{ x: number; y: number } | null>(null)
   const [copyFlyoutPosition, setCopyFlyoutPosition] = useState<{ x: number; y: number } | null>(null)
   const mailItems = useMemo(() => items.filter((item) => item.kind === 'mail'), [items])
+  const tagThreadIds = uniqueThreadItems(mailItems).map((item) => item.threadId)
   const mailAccounts = accounts.filter(isMailFolderAccount)
   const accountIds = Array.from(new Set(mailItems.map((item) => item.accountId)))
   const singleAccountId = accountIds.length === 1 ? accountIds[0] : ''
@@ -264,6 +266,14 @@ export function BulkActionBar({
               void bulkStarSelected(mailItems, false)
             }}
           />
+          {mailItems.length > 0 && (
+            <ThreadTagItem
+              // Afresh when a tag change takes threads out of the view, and so the selection.
+              key={tagThreadIds.join('\n')}
+              threadIds={tagThreadIds}
+              close={() => setMenu(null)}
+            />
+          )}
           <div className="my-1 border-t border-border" />
           <MenuItem
             icon={<Archive size={13} className="text-secondary" />}

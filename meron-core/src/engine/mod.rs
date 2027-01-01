@@ -179,6 +179,9 @@ pub struct Engine {
     /// overlapping one could settle a newer edit while an older write is still
     /// on its way to the server.
     pub tag_pushes: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Accounts with a spawned tag push still waiting for its turn. It will
+    /// read all that is pending then, so no other needs to wait with it.
+    pub tag_push_waiting: std::sync::Mutex<HashSet<String>>,
     /// Accounts with a worker going through queued rule actions.
     pub rule_workers: std::sync::Mutex<std::collections::HashSet<String>>,
     /// When each folder's delayed rules next come due, keyed by account and
@@ -592,6 +595,7 @@ impl Engine {
             prefetch_skipped: std::sync::Mutex::new(HashSet::new()),
             refused_tags: std::sync::Mutex::new(HashSet::new()),
             tag_pushes: std::sync::Mutex::new(HashMap::new()),
+            tag_push_waiting: std::sync::Mutex::new(HashSet::new()),
             rule_workers: std::sync::Mutex::new(Default::default()),
             rule_timers: std::sync::Mutex::new(HashMap::new()),
             rule_forwards: std::sync::Mutex::new(HashMap::new()),

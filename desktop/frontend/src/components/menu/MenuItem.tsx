@@ -26,8 +26,8 @@ export function MenuItem({
   disabled?: boolean
   /** Pass the open state for rows that open a submenu. */
   submenuOpen?: boolean
-  /** Pass the on/off state for rows that toggle in place. */
-  pressed?: boolean
+  /** Pass the on/off state for rows that toggle in place; `mixed` when on for only some of what it acts on. */
+  pressed?: boolean | 'mixed'
   /** Right-aligned slot (e.g. a chevron or shortcut hint). */
   trailing?: ReactNode
   /** Extra classes appended to the shared item class. */

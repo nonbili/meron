@@ -87,6 +87,8 @@ pub async fn push_pending_tags(engine: &Engine, account: &str) -> anyhow::Result
         .or_default()
         .clone();
     let _turn = turn.lock().await;
+    // Before reading what is pending: a change saved after that needs another push.
+    engine.tag_push_waiting.lock().unwrap().remove(account);
 
     let refused_key = |folder: &str, tag: &str| format!("{account}\n{folder}\n{tag}");
     let pushes = {
@@ -153,8 +155,17 @@ pub async fn push_pending_tags(engine: &Engine, account: &str) -> anyhow::Result
 
 /// [`push_pending_tags`] without waiting for it: a tag is already saved locally,
 /// and a slow or absent server must not hold up the action or the sync that
-/// asked. Whatever fails stays pending for the next sync to retry.
+/// asked. Whatever fails stays pending for the next sync to retry. Tagging many
+/// threads at once asks for each, which makes one push, not one after another.
 pub fn spawn_tag_push(engine: &Arc<Engine>, account: &str) {
+    if !engine
+        .tag_push_waiting
+        .lock()
+        .unwrap()
+        .insert(account.to_string())
+    {
+        return;
+    }
     let engine = engine.clone();
     let account = account.to_string();
     tokio::spawn(async move {

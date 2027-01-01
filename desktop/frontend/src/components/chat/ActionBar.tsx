@@ -128,7 +128,7 @@ export function ConversationActionBar({ thread: shown }: { thread: Message }) {
         return <MoveButton key={`${id}:${thread.thread_id}`} thread={thread} />
       case 'tags':
         return (
-          <ActionBarButton key={id} label={t('tags.title')} onClick={() => openTagDialog(thread.thread_id)}>
+          <ActionBarButton key={id} label={t('tags.title')} onClick={() => openTagDialog([thread.thread_id])}>
             <Tag size={15} />
           </ActionBarButton>
         )

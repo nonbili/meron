@@ -101,7 +101,8 @@ export const ui$ = observable({
   /** The folder a feed added in that dialog is filed in; empty for none. */
   addFeedFolder: '',
   editFeed: null as EditFeed | null,
-  tagThreadId: '',
+  /** The threads whose tags the tag dialog edits; it is open while there are any. */
+  tagThreadIds: [] as string[],
   // The optional Tasks panel: whether the right-hand panel is showing, and
   // which list it is showing. Unlike a board it does not own the main pane —
   // it sits beside mail or kanban, so both stay visible while you work through
@@ -171,7 +172,7 @@ export function modalOpen(): boolean {
     ui$.setupOpen.peek() ||
     !!ui$.addFeedAccount.peek() ||
     !!ui$.editFeed.peek() ||
-    !!ui$.tagThreadId.peek() ||
+    ui$.tagThreadIds.peek().length > 0 ||
     !!ui$.confirm.peek()
   )
 }

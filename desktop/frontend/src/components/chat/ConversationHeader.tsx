@@ -167,7 +167,7 @@ export function ConversationHeader({
       {!isRSS && (
         <ThreadTagItem
           key={`tags:${activeThread.thread_id}`}
-          threadId={activeThread.thread_id}
+          threadIds={[activeThread.thread_id]}
           close={closeActionMenus}
           itemClassName={MENU_ITEM}
           iconSize={15}

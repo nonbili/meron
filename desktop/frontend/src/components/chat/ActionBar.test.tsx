@@ -44,7 +44,7 @@ afterEach(() => {
   cleanup()
   settings$.conversationFooterActions.set(DEFAULT_CONVERSATION_FOOTER_ACTIONS)
   ui$.selectedThread.set('')
-  ui$.tagThreadId.set('')
+  ui$.tagThreadIds.set([])
   mail$.threads.set([])
   mail$.messages.set([])
   accounts$.set([])
@@ -68,7 +68,7 @@ it('shows the chosen buttons in their order', async () => {
   expect(names(view)).toContain('Mark as read')
 
   fireEvent.click(view.getByRole('button', { name: 'Tags' }))
-  expect(ui$.tagThreadId.peek()).toBe('t-1')
+  expect(ui$.tagThreadIds.peek()).toEqual(['t-1'])
 
   await act(async () => {
     fireEvent.click(view.getByRole('button', { name: 'Move to...' }))
