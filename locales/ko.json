@@ -1557,6 +1557,8 @@
   "rules.field.folder": "폴더",
   "rules.chooseFolder": "폴더 선택",
   "rules.chooseTag": "태그 선택",
+  "rules.name": "이름",
+  "rules.namePlaceholder": "선택 사항",
   "rules.op": "비교",
   "rules.op.contains": "포함",
   "rules.op.notContains": "포함하지 않음",

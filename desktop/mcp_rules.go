@@ -17,6 +17,7 @@ type mcpRuleCondition struct {
 }
 
 type mcpRule struct {
+	Name          *string             `json:"name,omitempty" jsonschema:"A short name to show for the rule. Has no effect on what it does. An empty string removes it."`
 	Conditions    *[]mcpRuleCondition `json:"conditions,omitempty" jsonschema:"Conditions to match. An empty list matches all mail in scope."`
 	MatchAny      *bool               `json:"match_any,omitempty" jsonschema:"Match when any condition holds. Defaults to requiring all conditions."`
 	Trigger       *string             `json:"trigger,omitempty" jsonschema:"arrival (default), read (after the message becomes read), or age (can apply to existing Inbox mail and must be enabled in Meron)"`

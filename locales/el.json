@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Φάκελος",
   "rules.chooseFolder": "Επιλέξτε φάκελο",
   "rules.chooseTag": "Επιλέξτε ετικέτα",
+  "rules.name": "Όνομα",
+  "rules.namePlaceholder": "Προαιρετικό",
   "rules.op": "Σύγκριση",
   "rules.op.contains": "περιέχει",
   "rules.op.notContains": "δεν περιέχει",

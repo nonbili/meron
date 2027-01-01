@@ -1557,6 +1557,8 @@
   "rules.field.folder": "文件夹",
   "rules.chooseFolder": "选择文件夹",
   "rules.chooseTag": "选择标签",
+  "rules.name": "名称",
+  "rules.namePlaceholder": "可选",
   "rules.op": "比较",
   "rules.op.contains": "包含",
   "rules.op.notContains": "不包含",

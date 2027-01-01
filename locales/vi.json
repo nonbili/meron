@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Thư mục",
   "rules.chooseFolder": "Chọn thư mục",
   "rules.chooseTag": "Chọn thẻ",
+  "rules.name": "Tên",
+  "rules.namePlaceholder": "Tùy chọn",
   "rules.op": "So sánh",
   "rules.op.contains": "chứa",
   "rules.op.notContains": "không chứa",

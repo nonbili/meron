@@ -1349,6 +1349,8 @@
   "rules.field.folder": "Папка",
   "rules.chooseFolder": "Выберите папку",
   "rules.chooseTag": "Выберите тег",
+  "rules.name": "Название",
+  "rules.namePlaceholder": "Необязательно",
   "rules.op": "Сравнение",
   "rules.op.contains": "содержит",
   "rules.op.notContains": "не содержит",

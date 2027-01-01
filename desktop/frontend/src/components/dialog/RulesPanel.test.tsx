@@ -114,6 +114,29 @@ it('sums up what each rule does', async () => {
   expect(view.queryByText('from:billing')).toBeNull()
 })
 
+it('shows a rule by its name, above its conditions, and lets it be renamed or unnamed', async () => {
+  const saved = stubCore([{ ...bills, name: 'Invoices' }])
+  const view = render(<RulesPanel />)
+  expect(await view.findByText('Invoices')).toBeTruthy()
+  expect(view.getByText('From: billing')).toBeTruthy()
+  expect(view.getByText('Tag finance · Mark as read · Move to Archive')).toBeTruthy()
+
+  fireEvent.click(view.getByLabelText('Edit rule'))
+  const field = view.getByLabelText('Name') as HTMLInputElement
+  expect(field.value).toBe('Invoices')
+  fireEvent.change(field, { target: { value: ' Client bills ' } })
+  fireEvent.click(view.getByRole('button', { name: 'Save' }))
+  expect(await view.findByText('Client bills')).toBeTruthy()
+  expect(saved[0][0].name).toBe('Client bills')
+
+  fireEvent.click(view.getByLabelText('Edit rule'))
+  fireEvent.change(view.getByLabelText('Name'), { target: { value: '' } })
+  fireEvent.click(view.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(saved).toHaveLength(2))
+  expect(saved[1][0].name).toBeUndefined()
+  expect(await view.findByText('From: billing')).toBeTruthy()
+})
+
 it('shares a saved rule from its editor and appends a disabled copy after review', async () => {
   const saved = stubCore([bills])
   const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)

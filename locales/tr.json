@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Klasör",
   "rules.chooseFolder": "Klasör seçin",
   "rules.chooseTag": "Etiket seçin",
+  "rules.name": "Ad",
+  "rules.namePlaceholder": "İsteğe bağlı",
   "rules.op": "Karşılaştırma",
   "rules.op.contains": "içerir",
   "rules.op.notContains": "içermez",

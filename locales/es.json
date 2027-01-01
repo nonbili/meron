@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Carpeta",
   "rules.chooseFolder": "Elegir una carpeta",
   "rules.chooseTag": "Elegir una etiqueta",
+  "rules.name": "Nombre",
+  "rules.namePlaceholder": "Opcional",
   "rules.op": "Comparación",
   "rules.op.contains": "contiene",
   "rules.op.notContains": "no contiene",

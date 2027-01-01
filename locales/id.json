@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Folder",
   "rules.chooseFolder": "Pilih folder",
   "rules.chooseTag": "Pilih tag",
+  "rules.name": "Nama",
+  "rules.namePlaceholder": "Opsional",
   "rules.op": "Perbandingan",
   "rules.op.contains": "berisi",
   "rules.op.notContains": "tidak berisi",

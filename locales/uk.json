@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Папка",
   "rules.chooseFolder": "Виберіть папку",
   "rules.chooseTag": "Виберіть тег",
+  "rules.name": "Назва",
+  "rules.namePlaceholder": "(необов'язково)",
   "rules.op": "Порівняння",
   "rules.op.contains": "містить",
   "rules.op.notContains": "не містить",

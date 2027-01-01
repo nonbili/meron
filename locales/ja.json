@@ -1557,6 +1557,8 @@
   "rules.field.folder": "フォルダ",
   "rules.chooseFolder": "フォルダを選択",
   "rules.chooseTag": "タグを選択",
+  "rules.name": "名前",
+  "rules.namePlaceholder": "任意",
   "rules.op": "比較",
   "rules.op.contains": "を含む",
   "rules.op.notContains": "を含まない",

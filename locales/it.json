@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Cartella",
   "rules.chooseFolder": "Scegli una cartella",
   "rules.chooseTag": "Scegli un tag",
+  "rules.name": "Nome",
+  "rules.namePlaceholder": "Facoltativo",
   "rules.op": "Confronto",
   "rules.op.contains": "contiene",
   "rules.op.notContains": "non contiene",

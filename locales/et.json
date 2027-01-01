@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Kaust",
   "rules.chooseFolder": "Vali kaust",
   "rules.chooseTag": "Vali silt",
+  "rules.name": "Nimi",
+  "rules.namePlaceholder": "Valikuline",
   "rules.op": "Võrdlus",
   "rules.op.contains": "sisaldab",
   "rules.op.notContains": "ei sisalda",

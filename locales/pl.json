@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Folder",
   "rules.chooseFolder": "Wybierz folder",
   "rules.chooseTag": "Wybierz tag",
+  "rules.name": "Nazwa",
+  "rules.namePlaceholder": "Opcjonalne",
   "rules.op": "Porównanie",
   "rules.op.contains": "zawiera",
   "rules.op.notContains": "nie zawiera",

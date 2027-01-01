@@ -73,6 +73,10 @@ pub fn rule_status(conn: &Connection) -> Result<RuleStatus> {
 pub struct Rule {
     #[serde(default)]
     pub id: String,
+    /// What the user calls it; empty to go by its conditions. Says nothing
+    /// about what the rule does: see [`Rule::does_the_same`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Read against what a new message's envelope says: its body is not here
     /// yet. None for all new mail.
     #[serde(default)]
@@ -506,6 +510,15 @@ impl Rule {
         serde_json::json!([self.match_any, self.conditions]).to_string()
     }
 
+    /// Whether the two differ in nothing but their name.
+    fn does_the_same(&self, other: &Rule) -> bool {
+        let renamed = Rule {
+            name: other.name.clone(),
+            ..self.clone()
+        };
+        renamed == *other
+    }
+
     fn has_action(&self) -> bool {
         !self.tags.is_empty()
             || self.mark_read
@@ -772,6 +785,8 @@ pub fn rule_uses_local_folders(rule: &Rule) -> bool {
 
 fn clean_rule(rule: Rule) -> Result<Rule> {
     let mut rule = clean_rule_conditions(rule)?;
+    // One line, however it was pasted.
+    rule.name = rule.name.split_whitespace().collect::<Vec<_>>().join(" ");
     anyhow::ensure!(
         (0..=315_360_000).contains(&rule.delay_seconds),
         "a rule's delay must be between zero and ten years"
@@ -1045,7 +1060,7 @@ pub fn edit_rule_with_local_folders(
             rule.id = id;
             let rule = clean_rule(rule)?;
             validate_rule_edit(&tx, Some(&next[index]), &rule, local_folders)?;
-            restart_events = rule != next[index];
+            restart_events = !rule.does_the_same(&next[index]);
             next[index] = rule.clone();
             rule
         }
@@ -1108,7 +1123,9 @@ fn validate_rule_edit(
     local_folders: &[String],
 ) -> Result<()> {
     anyhow::ensure!(
-        rule.trigger != RuleTrigger::Age || rule.disabled || previous == Some(rule),
+        rule.trigger != RuleTrigger::Age
+            || rule.disabled
+            || previous.is_some_and(|old| old.does_the_same(rule)),
         "age rules can act on existing Inbox mail. Save the rule disabled and enable it in Meron."
     );
 

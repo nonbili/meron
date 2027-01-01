@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Pasta",
   "rules.chooseFolder": "Escolher uma pasta",
   "rules.chooseTag": "Escolher uma etiqueta",
+  "rules.name": "Nome",
+  "rules.namePlaceholder": "Opcional",
   "rules.op": "Comparação",
   "rules.op.contains": "contém",
   "rules.op.notContains": "não contém",

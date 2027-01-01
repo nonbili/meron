@@ -1549,6 +1549,8 @@
   "rules.field.folder": "โฟลเดอร์",
   "rules.chooseFolder": "เลือกโฟลเดอร์",
   "rules.chooseTag": "เลือกแท็ก",
+  "rules.name": "ชื่อ",
+  "rules.namePlaceholder": "ไม่บังคับ",
   "rules.op": "การเปรียบเทียบ",
   "rules.op.contains": "มี",
   "rules.op.notContains": "ไม่มี",

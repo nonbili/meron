@@ -1557,6 +1557,8 @@
   "rules.field.folder": "المجلد",
   "rules.chooseFolder": "اختر مجلدًا",
   "rules.chooseTag": "اختر وسمًا",
+  "rules.name": "الاسم",
+  "rules.namePlaceholder": "اختياري",
   "rules.op": "المقارنة",
   "rules.op.contains": "يحتوي على",
   "rules.op.notContains": "لا يحتوي على",

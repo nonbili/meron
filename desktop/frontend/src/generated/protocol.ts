@@ -2416,6 +2416,11 @@ export type RssSetFeedFolderParams = {
 export type Rule = {
   id: string
   /**
+   * What the user calls it; empty to go by its conditions. Says nothing
+   * about what the rule does: see `Rule::does_the_same`.
+   */
+  name?: string
+  /**
    * Read against what a new message's envelope says: its body is not here
    * yet. None for all new mail.
    */

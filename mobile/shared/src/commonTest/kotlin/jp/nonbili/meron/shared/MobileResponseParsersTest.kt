@@ -1068,12 +1068,13 @@ class MobileResponseParsersTest {
     fun parsesRulesWithTheirScopeAndTargets() {
         val rule =
             parseRulesResponse(
-                """{"rules":[{"id":"r","conditions":[{"field":"from","value":"a, b","negate":false},{"field":"subject","value":"say \"hi\"","negate":true}],"match_any":true,"tags":[],"mark_read":false,"star":true,"move_to":"folder","folder":"Saved","folder_account":"b","accounts":["a","b"],"copy_folder":"Kept","copy_account":"c","forward_to":"dan@example.org, eve@example.org","disabled":true,"sent":true}]}""",
+                """{"rules":[{"id":"r","name":"Say \"hi\"","conditions":[{"field":"from","value":"a, b","negate":false},{"field":"subject","value":"say \"hi\"","negate":true}],"match_any":true,"tags":[],"mark_read":false,"star":true,"move_to":"folder","folder":"Saved","folder_account":"b","accounts":["a","b"],"copy_folder":"Kept","copy_account":"c","forward_to":"dan@example.org, eve@example.org","disabled":true,"sent":true}]}""",
             ).single()
         assertEquals(
             listOf(RuleCondition("from", "a, b"), RuleCondition("subject", "say \"hi\"", negate = true)),
             rule.conditions,
         )
+        assertEquals("Say \"hi\"", rule.name)
         assertEquals(true, rule.matchAny)
         assertEquals("b", rule.folderAccount)
         assertEquals(listOf("a", "b"), rule.accounts)

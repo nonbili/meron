@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Mapp",
   "rules.chooseFolder": "Välj en mapp",
   "rules.chooseTag": "Välj en tagg",
+  "rules.name": "Namn",
+  "rules.namePlaceholder": "Valfritt",
   "rules.op": "Jämförelse",
   "rules.op.contains": "innehåller",
   "rules.op.notContains": "innehåller inte",

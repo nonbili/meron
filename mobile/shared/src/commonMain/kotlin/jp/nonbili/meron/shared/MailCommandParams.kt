@@ -663,6 +663,8 @@ data class RuleCondition(
 
 data class Rule(
     val id: String = "",
+    /** What the user calls it; empty to go by its conditions. */
+    val name: String = "",
     /** None for all mail. */
     val conditions: List<RuleCondition> = emptyList(),
     /** Any one of [conditions] is enough, rather than all of them. */
@@ -690,6 +692,7 @@ data class Rule(
     fun toJson(): String =
         jsonObject(
             "id" to id.jsonString(),
+            "name" to name.takeIf { it.isNotEmpty() }?.jsonString(),
             "conditions" to conditions.joinToString(separator = ",", prefix = "[", postfix = "]") { it.toJson() },
             "match_any" to matchAny.toString(),
             "tags" to tags.jsonStringArray(),

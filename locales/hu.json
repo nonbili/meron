@@ -1549,6 +1549,8 @@
   "rules.field.folder": "Mappa",
   "rules.chooseFolder": "Válasszon mappát",
   "rules.chooseTag": "Válasszon címkét",
+  "rules.name": "Név",
+  "rules.namePlaceholder": "Nem kötelező",
   "rules.op": "Összehasonlítás",
   "rules.op.contains": "tartalmazza",
   "rules.op.notContains": "nem tartalmazza",

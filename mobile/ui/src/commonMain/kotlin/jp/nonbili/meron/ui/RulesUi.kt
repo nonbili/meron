@@ -706,7 +706,11 @@ private fun MeronMobileState.RuleImportDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    Text(ruleConditionSummary(rule), style = MaterialTheme.typography.titleSmall)
+                    if (rule.name.isNotEmpty()) Text(rule.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        ruleConditionSummary(rule),
+                        style = if (rule.name.isEmpty()) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    )
                     Text(ruleSummary(coreAccounts, rule))
                     val scope =
                         if (rule.accounts.isEmpty()) {
@@ -941,8 +945,8 @@ internal fun MeronMobileState.RulesPage(
             onDismissRequest = { confirmDelete = null },
             title = { Text(tr("rules.delete")) },
             text = {
-                val condition = ruleConditionSummary(rule)
-                Text("$condition\n${tr("rules.deleteConfirm")}")
+                val what = rule.name.ifEmpty { ruleConditionSummary(rule) }
+                Text("$what\n${tr("rules.deleteConfirm")}")
             },
             confirmButton = {
                 TextButton(
@@ -1129,8 +1133,16 @@ internal fun MeronMobileState.RulesPage(
                                                 )
                                             }
                                             Text(
-                                                ruleConditionSummary(rule),
+                                                rule.name.ifEmpty { ruleConditionSummary(rule) },
                                                 style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (rule.name.isNotEmpty()) {
+                                            Text(
+                                                ruleConditionSummary(rule),
+                                                style = MaterialTheme.typography.bodySmall,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1304,6 +1316,14 @@ internal fun MeronMobileState.RulesPage(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(tr("rules.import")) }
         } else {
+            OutlinedTextField(
+                value = draft.name,
+                onValueChange = { change(draft.copy(name = it)) },
+                singleLine = true,
+                label = { Text(tr("rules.name")) },
+                placeholder = { Text(tr("rules.namePlaceholder")) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+            )
             SettingsSectionLabel(
                 tr("rules.when"),
                 hint =

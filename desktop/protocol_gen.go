@@ -2117,6 +2117,9 @@ type RSSSetFeedFolderParams struct {
 // run on the accounts in `accounts`, or every account when that is empty.
 type Rule struct {
 	ID string `json:"id"`
+	// What the user calls it; empty to go by its conditions. Says nothing
+	// about what the rule does: see `Rule::does_the_same`.
+	Name *string `json:"name,omitempty"`
 	// Read against what a new message's envelope says: its body is not here
 	// yet. None for all new mail.
 	Conditions []RuleCondition `json:"conditions"`

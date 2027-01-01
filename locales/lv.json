@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Mape",
   "rules.chooseFolder": "Izvēlieties mapi",
   "rules.chooseTag": "Izvēlieties birku",
+  "rules.name": "Nosaukums",
+  "rules.namePlaceholder": "Neobligāts",
   "rules.op": "Salīdzinājums",
   "rules.op.contains": "satur",
   "rules.op.notContains": "nesatur",

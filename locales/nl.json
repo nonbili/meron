@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Map",
   "rules.chooseFolder": "Kies een map",
   "rules.chooseTag": "Kies een label",
+  "rules.name": "Naam",
+  "rules.namePlaceholder": "Optioneel",
   "rules.op": "Vergelijking",
   "rules.op.contains": "bevat",
   "rules.op.notContains": "bevat niet",

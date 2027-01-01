@@ -873,6 +873,7 @@ fun parseRulesResponse(responseJson: String): List<Rule> {
 private fun ProtocolRule.toEditableRule(): Rule =
     Rule(
         id = id,
+        name = name.orEmpty(),
         conditions =
             conditions.map { condition ->
                 RuleCondition(

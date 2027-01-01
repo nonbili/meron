@@ -1557,6 +1557,8 @@
   "rules.field.folder": "Dossier",
   "rules.chooseFolder": "Choisir un dossier",
   "rules.chooseTag": "Choisir une étiquette",
+  "rules.name": "Nom",
+  "rules.namePlaceholder": "Facultatif",
   "rules.op": "Comparaison",
   "rules.op.contains": "contient",
   "rules.op.notContains": "ne contient pas",
