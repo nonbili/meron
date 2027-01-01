@@ -1,0 +1,5 @@
+- Invite people to events, and subscribe to read-only calendars.
+- Default recipients, format and sending address per account.
+- Search in Settings, and choose time and date formats.
+- Set up accounts from GNOME Online Accounts.
+- Fixes for Flatpak, HTML mail on Windows, and new mail on servers without IDLE.
