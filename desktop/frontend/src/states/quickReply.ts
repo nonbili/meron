@@ -53,6 +53,9 @@ import {
   replySubject,
   addressQuickReply,
   quickReplyAddressing,
+  quickReplyCopied,
+  quickReplyTarget,
+  replyAllExtras,
 } from './composeReply'
 import { compose$, newDraftMessageId } from './composeState'
 import { draftSaveRunning } from './composeSessions'
@@ -427,7 +430,7 @@ export function beginQuickReplyDraftRead(threadId: string) {
     showToast(t('composer.status.draftChangedElsewhere'))
     if (!restored.reply.unchanged()) return
     compose$.quickReplyFrom.set('')
-    compose$.quickReplyAdded.set([])
+    compose$.quickReplyAdded.set(null)
     startFreshQuickReply()
   }
 }
@@ -829,8 +832,17 @@ async function settleQuickReplyBox(): Promise<boolean> {
  * addressed the same way. */
 export function addToQuickReply(entry: string) {
   const addr = bareAddr(entry)
-  if (!addr || compose$.quickReplyAdded.peek().includes(addr)) return
-  compose$.quickReplyAdded.set([...compose$.quickReplyAdded.peek(), addr])
+  const added = compose$.quickReplyAdded.peek() ?? quickReplyCopied().map(bareAddr)
+  if (!addr || added.includes(addr)) return
+  compose$.quickReplyAdded.set([...added, addr])
+  if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
+}
+
+/** Make this quick reply a Reply or a Reply all, whatever the default is. */
+export function setQuickReplyToAll(all: boolean) {
+  const target = quickReplyTarget()
+  if (!target) return
+  compose$.quickReplyAdded.set(all ? replyAllExtras(target).map(bareAddr) : [])
   if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
 }
 
@@ -849,8 +861,10 @@ export function canChooseReplyTarget(message: Message): boolean {
  * answering the conversation. A reply in progress is kept, and saved again. */
 export function chooseReplyTarget(message: Message | null) {
   compose$.quickReplyChosen.set(message && { threadId: message.thread_id, message })
-  // Added from what Reply all to the previous message would reach.
-  compose$.quickReplyAdded.set([])
+  // Added from what Reply all to the previous message would reach. A message is
+  // chosen by its Reply, beside its Reply all, so that goes to its sender
+  // whatever the default is.
+  compose$.quickReplyAdded.set(message ? [] : null)
   if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
   focusQuickReply()
 }
@@ -896,7 +910,7 @@ ui$.selectedThread.onChange(({ value, getPrevious }) => {
   if (!isQuickReplyBlank() || loadingQuickReplyAttachments) quickReplyLeftWithReplyTick = nextQuickReplyOwnershipTick()
   clearQuickReplyDraftOwnership()
   compose$.quickReplyFrom.set('')
-  compose$.quickReplyAdded.set([])
+  compose$.quickReplyAdded.set(null)
   startFreshQuickReply()
   const returning = departingQuickReplies.get(value)
   if (returning) {
@@ -933,7 +947,7 @@ function rememberDepartingQuickReply(snapshot: DraftSaveSnapshot) {
       return (
         compose$.composer.peek() === text &&
         compose$.quickReplyFrom.peek() === from &&
-        compose$.quickReplyAdded.peek().join('\u001f') === added.join('\u001f') &&
+        compose$.quickReplyAdded.peek()?.join('\u001f') === added?.join('\u001f') &&
         compose$.quickReplyChosen.peek()?.message.id === chosen?.message.id &&
         compose$.quickReplySignatureOff.peek() === signatureOff &&
         compose$.quickReplySignatureUnmanaged.peek() === signatureUnmanaged &&

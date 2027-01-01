@@ -5,10 +5,16 @@ import {
   BellOff,
   Download,
   ExternalLink,
+  FolderInput,
+  Forward,
   ListPlus,
+  MailOpen,
   Printer,
+  Reply,
+  ReplyAll,
   ShieldAlert,
   Star,
+  Tag,
   Trash2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -27,11 +33,21 @@ import { archiveThread, deleteThread, moveThreadToFolder } from '../../states/ma
 import { mail$ } from '../../states/mail'
 import { accountFolderForRole } from '../../lib/unifiedFolders'
 import { settings$ } from '../../states/settings'
-import type { ConversationToolbarAction } from '../../states/settings'
+import type { ConversationFooterAction, ConversationToolbarAction } from '../../states/settings'
 import type { Message } from '../../types'
 
-/** What Settings shows for each action that can be pinned to the toolbar. */
-export const CONVERSATION_ACTION_META: Record<ConversationToolbarAction, { icon: LucideIcon; labelKey: string }> = {
+/** What Settings shows for each action that can be pinned to the toolbar or be a
+ *  button at the bottom of a conversation. */
+export const CONVERSATION_ACTION_META: Record<
+  ConversationToolbarAction | ConversationFooterAction,
+  { icon: LucideIcon; labelKey: string }
+> = {
+  reply: { icon: Reply, labelKey: 'chat.actions.reply' },
+  replyAll: { icon: ReplyAll, labelKey: 'chat.actions.replyAll' },
+  forward: { icon: Forward, labelKey: 'chat.actions.forward' },
+  move: { icon: FolderInput, labelKey: 'threads.actions.moveTo' },
+  unread: { icon: MailOpen, labelKey: 'threads.actions.markAsUnread' },
+  tags: { icon: Tag, labelKey: 'tags.title' },
   archive: { icon: Archive, labelKey: 'threads.actions.archiveThread' },
   spam: { icon: ShieldAlert, labelKey: 'threads.actions.markAsSpam' },
   delete: { icon: Trash2, labelKey: 'buttons.delete' },
@@ -58,13 +74,14 @@ export type ConversationAction = {
 
 /**
  * The open conversation's thread actions, defined once for every place that
- * offers them: the toolbar's pinned buttons and the ⋯ / right-click menu. Add
- * to tasks needs a list picked, so its `run` is never called: the toolbar
- * renders it as AddToTasksButton and the menu as AddMailToTasksMenu.
+ * offers them: the toolbar's pinned buttons, the ⋯ / right-click menu and the
+ * buttons at the bottom. Add to tasks needs a list picked, so its `run` is never called:
+ * the buttons render it as AddToTasksButton and the menu as AddMailToTasksMenu.
  */
 export function useConversationActions(
   thread: Message,
-  scope: string,
+  /** The view it is shown in; the one on screen when left out. */
+  scope?: string,
 ): { actions: Record<ConversationToolbarAction, ConversationAction>; printing: boolean } {
   const { t } = useTranslation()
   const account = useValue(accounts$).find((acc) => acc.id === thread.account_id)

@@ -232,7 +232,7 @@ export function ConversationHeader({
       {!isRSS && isLocalAccountId(activeThread.account_id) && (
         <button
           onClick={() => {
-            openReplyInFullEditor()
+            openReplyInFullEditor({ replyAll: false })
             closeActionMenus()
           }}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-primary cursor-pointer hover:bg-hover"

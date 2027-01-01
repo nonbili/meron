@@ -116,6 +116,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     titleKey: 'settings.appearance.conversationFooter',
     keywords: 'quick reply box buttons toolbar action bar',
   },
+  {
+    page: 'messages',
+    titleKey: 'settings.appearance.conversationFooterButtons',
+    keywords: 'action bar customize order reply forward archive move tags',
+    available: () => settings$.conversationFooter.peek() === 'actions',
+  },
   { page: 'messages', titleKey: 'settings.appearance.messageFont', keywords: 'typography typeface font family' },
   { page: 'messages', titleKey: 'settings.appearance.messageTextSize', keywords: 'font size scale zoom' },
   { page: 'messages', titleKey: 'tags.title', keywords: 'labels' },
@@ -130,6 +136,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
 
   // Composer
   { page: 'composer', titleKey: 'settings.composer.spellCheck', keywords: 'spelling' },
+  { page: 'composer', titleKey: 'settings.composer.defaultReply', keywords: 'reply all everyone recipients' },
   { page: 'composer', titleKey: 'settings.composer.quoteReplies', keywords: 'quoted' },
   { page: 'composer', titleKey: 'settings.composer.format', keywords: 'plain rich text html default' },
   {

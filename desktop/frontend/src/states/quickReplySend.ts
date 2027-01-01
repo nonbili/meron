@@ -332,8 +332,8 @@ async function prepareAndSend(sendAt?: number): Promise<void | false> {
     sign: compose$.quickReplySign.peek(),
     encryptChoice: compose$.quickReplyEncrypt.peek(),
   }
-  // The next reply in this thread starts as a plain one.
-  compose$.quickReplyAdded.set([])
+  // The next reply in this thread starts with the default recipients.
+  compose$.quickReplyAdded.set(null)
   clearQuickReplyDraftOwnership()
   // The next reply in this thread starts fresh, with the signature on.
   startFreshQuickReply()

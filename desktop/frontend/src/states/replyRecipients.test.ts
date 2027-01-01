@@ -1,10 +1,16 @@
 import { testAccount } from '../test/account'
-import { beforeEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
-import { openReplyInFullEditor, replyAllToMessage } from './compose'
+import { openReplyInFullEditor, replyAllToMessage, replyInConversation } from './compose'
 import { buildReplyRecipients, quickReplyRecipients, replyAllAddsRecipients, quickReplyAddable } from './composeReply'
 import { compose$ } from './composeState'
-import { addToQuickReply, cancelQuickReplyDraftSave, saveQuickReplyDraft } from './quickReply'
+import {
+  addToQuickReply,
+  cancelQuickReplyDraftSave,
+  chooseReplyTarget,
+  saveQuickReplyDraft,
+  setQuickReplyToAll,
+} from './quickReply'
 import { sendReply } from './quickReplySend'
 import { accounts$ } from './accounts'
 import { settings$ } from './settings'
@@ -219,9 +225,10 @@ describe('adding people to the quick reply', () => {
     compose$.quickReplyDraftSaved.set(false)
     compose$.quickReplyDraftThreadId.set('')
     compose$.quickReplyFrom.set('')
-    compose$.quickReplyAdded.set([])
+    compose$.quickReplyAdded.set(null)
     compose$.quickReplySignatureOff.set(false)
     settings$.signature.set('')
+    settings$.defaultReply.set('reply')
     mail$.messages.set([])
     mail$.threads.set([])
     mail$.folders.set([])
@@ -286,8 +293,8 @@ describe('adding people to the quick reply', () => {
     const sent = calls.find((c) => c.command === 'mail.send')?.payload as { to: string; cc: string }
     expect(sent.to).toBe('Them <them@example.com>')
     expect(sent.cc).toBe('Alice <alice@example.com>')
-    // The next reply in the box starts as a plain one.
-    expect(compose$.quickReplyAdded.get()).toEqual([])
+    // The next reply in the box starts with the default recipients.
+    expect(compose$.quickReplyAdded.get()).toBeNull()
   })
 
   it('re-saves a reply in progress when someone is added', async () => {
@@ -327,7 +334,7 @@ describe('adding people to the quick reply', () => {
     openReplyInFullEditor()
 
     expect(compose$.tabs.get()[0].compose?.cc).toBe('Alice <alice@example.com>')
-    expect(compose$.quickReplyAdded.get()).toEqual([])
+    expect(compose$.quickReplyAdded.get()).toBeNull()
   })
 
   it('starts the next conversation as a plain reply', () => {
@@ -336,7 +343,7 @@ describe('adding people to the quick reply', () => {
 
     ui$.selectedThread.set('')
 
-    expect(compose$.quickReplyAdded.get()).toEqual([])
+    expect(compose$.quickReplyAdded.get()).toBeNull()
   })
 
   it('takes back a saved draft with some of them added', () => {
@@ -382,5 +389,81 @@ describe('adding people to the quick reply', () => {
     ])
 
     expect(compose$.composer.get()).toBe('')
+  })
+
+  describe('with Reply all as the default', () => {
+    beforeEach(() => settings$.defaultReply.set('all'))
+    afterEach(() => {
+      settings$.defaultReply.set('reply')
+      settings$.conversationFooter.set('reply')
+    })
+    const everyone = 'Alice <alice@example.com>, Bob <bob@example.com>'
+
+    it('sends the quick reply to everyone', async () => {
+      setUpThread()
+      expect(quickReplyRecipients().cc).toBe(everyone)
+      expect(quickReplyAddable()).toEqual([])
+      compose$.composer.set('Sounds good')
+
+      await sendReply()
+
+      const sent = calls.find((c) => c.command === 'mail.send')?.payload as { to: string; cc: string }
+      expect(sent.to).toBe('Them <them@example.com>')
+      expect(sent.cc).toBe(everyone)
+    })
+
+    it('sends only to the sender once switched to Reply', async () => {
+      setUpThread()
+      setQuickReplyToAll(false)
+      expect(quickReplyRecipients().cc).toBe('')
+      compose$.composer.set('Between us')
+
+      await sendReply()
+
+      expect((calls.find((c) => c.command === 'mail.send')?.payload as { cc: string }).cc).toBe('')
+      // Only that one reply.
+      expect(quickReplyRecipients().cc).toBe(everyone)
+    })
+
+    it('answers a message chosen with its Reply to its sender alone', () => {
+      const thread = setUpThread()
+      chooseReplyTarget(thread)
+      expect(quickReplyRecipients().cc).toBe('')
+      chooseReplyTarget(null)
+      expect(quickReplyRecipients().cc).toBe(everyone)
+    })
+
+    it('keeps a draft saved for the sender alone that way', () => {
+      const thread = setUpThread()
+      mail$.messages.set([
+        thread,
+        message({
+          id: 'd1',
+          account_id: 'acc-1',
+          thread_id: 't-1',
+          folder_id: 'Drafts',
+          from_addr: 'me@example.com',
+          to: 'Them <them@example.com>',
+          subject: 'Re: Plans',
+          message_id: 'draft-1@example.com',
+          body: 'Between us',
+          date: 2000,
+        }),
+      ])
+
+      expect(compose$.composer.get()).toBe('Between us')
+      expect(quickReplyRecipients().cc).toBe('')
+    })
+
+    it('goes for the reply shortcut without a box, and not for an explicit Reply', () => {
+      setUpThread()
+      settings$.conversationFooter.set('actions')
+      replyInConversation()
+      expect(compose$.tabs.get()[0].compose?.cc).toBe(everyone)
+
+      compose$.activeTab.set('')
+      openReplyInFullEditor({ replyAll: false })
+      expect(compose$.tabs.get()[1].compose?.cc).toBe('')
+    })
   })
 })

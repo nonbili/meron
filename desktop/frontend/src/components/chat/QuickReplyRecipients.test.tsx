@@ -45,7 +45,7 @@ const open = (message: Message) => {
 describe('QuickReplyRecipients', () => {
   afterEach(() => {
     cleanup()
-    compose$.quickReplyAdded.set([])
+    compose$.quickReplyAdded.set(null)
     mail$.threads.set([])
     mail$.messages.set([])
     ui$.selectedThread.set('')
@@ -53,7 +53,7 @@ describe('QuickReplyRecipients', () => {
   })
 
   beforeEach(() => {
-    compose$.quickReplyAdded.set([])
+    compose$.quickReplyAdded.set(null)
     ui$.selectedAccount.set('acc-1')
     accounts$.set([
       testAccount({
@@ -103,5 +103,19 @@ describe('QuickReplyRecipients', () => {
     const view = render(<QuickReplyRecipients />)
 
     expect(view.queryByRole('list')).toBeNull()
+  })
+
+  it('switches the whole reply between Reply and Reply all', () => {
+    open(thread('Alice <alice@example.com>, Bob <bob@example.com>'))
+    const view = render(<QuickReplyRecipients />)
+    expect(view.queryByRole('button', { name: 'Reply' })).toBeNull()
+
+    fireEvent.click(view.getByRole('button', { name: 'Reply all' }))
+    expect(compose$.quickReplyAdded.get()).toEqual(['alice@example.com', 'bob@example.com'])
+    expect(view.queryByRole('list')).toBeNull()
+
+    fireEvent.click(view.getByRole('button', { name: 'Reply' }))
+    expect(compose$.quickReplyAdded.get()).toEqual([])
+    expect(view.getByRole('list')).toBeTruthy()
   })
 })

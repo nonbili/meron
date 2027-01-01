@@ -246,6 +246,6 @@ describe('useQuickReply draft ownership', () => {
       ui$.selectedThread.set('t-2')
     })
 
-    expect(compose$.quickReplyAdded.get()).toEqual([])
+    expect(compose$.quickReplyAdded.get()).toBeNull()
   })
 })

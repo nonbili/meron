@@ -6,6 +6,7 @@ import { isDraftFolder, isInboxFolder } from './mailFolders'
 import { bareAddr, splitAddressList } from '../lib/address'
 import { withComposeDefaults } from '../lib/composeDefaults'
 import { compose$ } from './composeState'
+import { settings$ } from './settings'
 
 // Reply addressing: which message to answer, from which identity, and to whom.
 
@@ -253,12 +254,25 @@ export function replyAllExtras(target: Message): string[] {
   return splitAddressList(`${all.to}, ${all.cc}`).filter((entry) => !reached.has(bareAddr(entry)))
 }
 
-/** The plain reply to `target`, with those of Reply all's extra people whose
- * (bare, lowercased) addresses are in `added` copied as well. */
-function plainQuickReply(target: Message, added: string[]): { to: string; cc: string } {
+/** Whether a reply goes to everyone when the user picked neither Reply nor
+ * Reply all (the default-reply setting). Reactive. */
+export function repliesToAllByDefault(): boolean {
+  return settings$.defaultReply.get() === 'all'
+}
+
+/** Those of Reply all's extra people a quick reply to `target` copies: the ones
+ * whose (bare, lowercased) addresses are in `added`, or, where the user picked
+ * nobody yet (null), whom the default-reply setting says. */
+function copiedExtras(target: Message, added: string[] | null): string[] {
+  if (added === null) return repliesToAllByDefault() ? replyAllExtras(target) : []
+  return added.length === 0 ? [] : replyAllExtras(target).filter((entry) => added.includes(bareAddr(entry)))
+}
+
+/** The plain reply to `target`, with its {@link copiedExtras}. */
+function plainQuickReply(target: Message, added: string[] | null): { to: string; cc: string } {
   const plain = buildReplyRecipients(target)
-  if (added.length === 0) return plain
-  const extra = replyAllExtras(target).filter((entry) => added.includes(bareAddr(entry)))
+  const extra = copiedExtras(target, added)
+  if (extra.length === 0) return plain
   return { to: plain.to, cc: [plain.cc, ...extra].filter((part) => part.trim()).join(', ') }
 }
 
@@ -266,7 +280,7 @@ export type QuickReplyAddressing = { to: string; cc: string; bcc: string; replyT
 
 /** What a quick reply to `target` goes out with: the plain reply, those in
  * `added` (see above), and its account's default Reply-To, Cc and Bcc. */
-export function addressQuickReply(target: Message, added: string[]): QuickReplyAddressing {
+export function addressQuickReply(target: Message, added: string[] | null): QuickReplyAddressing {
   const { to, cc } = plainQuickReply(target, added)
   const accounts = accounts$.get()
   const accountId = target.account_id || ui$.selectedAccount.get()
@@ -300,6 +314,12 @@ export function quickReplyAddable(): string[] {
   const { cc, bcc } = addressQuickReply(target, compose$.quickReplyAdded.get())
   const reached = new Set(splitAddressList(`${cc}, ${bcc}`).map(bareAddr))
   return replyAllExtras(target).filter((entry) => !reached.has(bareAddr(entry)))
+}
+
+/** Those of Reply all's extras the quick reply copies as it stands. Reactive. */
+export function quickReplyCopied(): string[] {
+  const target = quickReplyTarget()
+  return target ? copiedExtras(target, compose$.quickReplyAdded.get()) : []
 }
 
 /** The To/Cc a reply to this message gets, as the core decided them (see

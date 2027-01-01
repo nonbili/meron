@@ -71,6 +71,9 @@ export type ConversationLayout = 'chat' | 'traditional'
 /** What sits at the bottom of a conversation: the quick-reply box, a bar of
  *  reply/forward/delete buttons, or nothing. */
 export type ConversationFooter = 'reply' | 'actions' | 'none'
+/** Whom a reply goes to when the user picked neither Reply nor Reply all: the
+ *  quick-reply box and the reply shortcut. */
+export type DefaultReply = 'reply' | 'all'
 /** The thread actions that can be pinned to the conversation toolbar's left
  *  pill, in the order Settings lists the unpinned ones. */
 export const CONVERSATION_TOOLBAR_ACTIONS = [
@@ -86,6 +89,34 @@ export const CONVERSATION_TOOLBAR_ACTIONS = [
 ] as const
 export type ConversationToolbarAction = (typeof CONVERSATION_TOOLBAR_ACTIONS)[number]
 export const DEFAULT_CONVERSATION_TOOLBAR: ConversationToolbarAction[] = ['archive', 'delete', 'tasks', 'star']
+/** The buttons the bar at the bottom of a conversation can have, in the order
+ *  Settings lists the hidden ones: the toolbar's actions and a few more. */
+export const CONVERSATION_FOOTER_ACTIONS = [
+  'reply',
+  'replyAll',
+  'forward',
+  'archive',
+  'delete',
+  'move',
+  'unread',
+  'star',
+  'tags',
+  'tasks',
+  'spam',
+  'print',
+  'saveEml',
+  'openInNewWindow',
+  'mute',
+] as const satisfies readonly (
+  ConversationToolbarAction | 'reply' | 'replyAll' | 'forward' | 'move' | 'unread' | 'tags'
+)[]
+export type ConversationFooterAction = (typeof CONVERSATION_FOOTER_ACTIONS)[number]
+export const DEFAULT_CONVERSATION_FOOTER_ACTIONS: ConversationFooterAction[] = [
+  'reply',
+  'replyAll',
+  'forward',
+  'delete',
+]
 export type KanbanBoardColumn = {
   accountId: string
   folderId: string
@@ -169,6 +200,10 @@ export type Settings = {
   /** One of MARK_AS_READ_CHOICES. */
   markAsReadAfter: number
   conversationFooter: ConversationFooter
+  /** The buttons at the bottom of a conversation, in their order, where
+   *  `conversationFooter` puts buttons there. */
+  conversationFooterActions: ConversationFooterAction[]
+  defaultReply: DefaultReply
   /** The actions pinned to the conversation toolbar, in order; the rest stay
    *  in its ⋯ menu (desktop only). */
   conversationToolbar: ConversationToolbarAction[]
@@ -326,6 +361,8 @@ const DB_KEY = {
   conversationLayout: 'conversation_layout',
   markAsReadAfter: 'mark_as_read_after',
   conversationFooter: 'conversation_footer',
+  conversationFooterActions: 'conversation_footer_actions',
+  defaultReply: 'default_reply',
   conversationToolbar: 'conversation_toolbar',
   chatFullMessages: 'chat_full_messages',
   chatScrollLongMessages: 'chat_scroll_long_messages',
@@ -595,6 +632,8 @@ export const settings$ = observable<Settings>({
   conversationLayout: 'chat',
   markAsReadAfter: 0,
   conversationFooter: 'reply',
+  conversationFooterActions: DEFAULT_CONVERSATION_FOOTER_ACTIONS,
+  defaultReply: 'reply',
   conversationToolbar: DEFAULT_CONVERSATION_TOOLBAR,
   chatFullMessages: false,
   chatScrollLongMessages: false,
@@ -1063,6 +1102,12 @@ export function sanitizeConversationToolbar(raw: unknown): ConversationToolbarAc
   return sanitizeStringArray(raw)?.filter((id): id is ConversationToolbarAction => known.has(id)) ?? null
 }
 
+/** The same for the buttons at the bottom of a conversation. */
+export function sanitizeConversationFooterActions(raw: unknown): ConversationFooterAction[] | null {
+  const known = new Set<string>(CONVERSATION_FOOTER_ACTIONS)
+  return sanitizeStringArray(raw)?.filter((id): id is ConversationFooterAction => known.has(id)) ?? null
+}
+
 function sanitizeStringArray(raw: unknown): string[] | null {
   if (!Array.isArray(raw)) return null
   const out: string[] = []
@@ -1232,6 +1277,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
     if (conversationFooter === 'reply' || conversationFooter === 'actions' || conversationFooter === 'none') {
       settings$.conversationFooter.set(conversationFooter)
     }
+    const conversationFooterActions = sanitizeConversationFooterActions(prefs[DB_KEY.conversationFooterActions])
+    if (conversationFooterActions) settings$.conversationFooterActions.set(conversationFooterActions)
+    const defaultReply = prefs[DB_KEY.defaultReply]
+    if (defaultReply === 'reply' || defaultReply === 'all') settings$.defaultReply.set(defaultReply)
     const conversationToolbar = sanitizeConversationToolbar(prefs[DB_KEY.conversationToolbar])
     if (conversationToolbar) settings$.conversationToolbar.set(conversationToolbar)
 

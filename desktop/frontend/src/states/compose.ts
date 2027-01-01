@@ -38,6 +38,7 @@ import {
   quickReplySigns,
   quickReplyHoldsEncryptedDraft,
   quickReplyOffByUser,
+  repliesToAllByDefault,
   resolveQuickReplyFrom,
   replySubject,
 } from './composeReply'
@@ -260,12 +261,6 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
   return id
 }
 
-// Escalate the active thread's quick reply into a full-window composer tab,
-// seeded as a reply (recipients, "Re:" subject, threading headers) and carrying
-// over whatever's been typed/attached. Clears the quick reply on success.
-// No-op when there's no active conversation. `replyAll` seeds the wider
-// recipient list; the quick reply box has no recipient fields to show it in, so
-// reply-all always lands here rather than in the box.
 /** Whether a reader tab with its message is in front, for the reply shortcut,
  * which answers it even with no conversation selected behind it. */
 export function readerTabInFront(): boolean {
@@ -275,12 +270,13 @@ export function readerTabInFront(): boolean {
 
 /** The reply shortcut. A reader tab in front answers the message it shows;
  * otherwise the conversation's reply goes into the quick-reply box or, where
- * the conversation-footer setting leaves none, the full editor. */
+ * the conversation-footer setting leaves none, the full editor. Either way it
+ * goes to whom the default-reply setting says. */
 export function replyInConversation() {
   const tab = compose$.tabs.peek().find((item) => item.id === compose$.activeTab.peek())
   if (tab?.kind === 'reader') {
-    // As the tab's own Reply button: not for a feed's article.
-    if (tab.message && !isRssMessage(tab.message)) replyToMessage(tab.message)
+    // As the tab's own reply buttons: not for a feed's article.
+    if (tab.message && !isRssMessage(tab.message)) replyToMessage(tab.message, repliesToAllByDefault())
     return
   }
   // A compose tab in front: the conversation behind it is not the one on screen.
@@ -289,7 +285,7 @@ export function replyInConversation() {
   // The message the action bar's Reply takes, so never a draft; and, as there
   // is no bar under a feed, no reply to one.
   const target = actionBarTarget()
-  if (target && !isRssMessage(target)) replyToMessage(target)
+  if (target && !isRssMessage(target)) replyToMessage(target, repliesToAllByDefault())
 }
 
 function isRssMessage(message: Message): boolean {
@@ -297,6 +293,11 @@ function isRssMessage(message: Message): boolean {
   return account?.provider === 'rss' || account?.auth_type === 'rss'
 }
 
+// Escalate the active thread's quick reply into a full-window composer tab,
+// seeded as a reply (recipients, "Re:" subject, threading headers) and carrying
+// over whatever's been typed/attached. Clears the quick reply on success.
+// No-op when there's no active conversation. `replyAll` addresses it as a Reply
+// all (true) or a plain Reply (false) rather than as the box stands.
 export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   const loading = waitForQuickReplyRead()
   if (loading) {
@@ -312,7 +313,8 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   const subject = replySubject(t.subject, target)
   const accounts = accounts$.get()
   // Everyone the quick reply was already going to, when it was.
-  const { to, cc } = options?.replyAll ? buildReplyRecipients(target, true) : quickReplyPlainAddressing(target)
+  const { to, cc } =
+    options?.replyAll === undefined ? quickReplyPlainAddressing(target) : buildReplyRecipients(target, options.replyAll)
   const { in_reply_to, references } = buildReplyThreading(target)
   const replyAcc = accounts.find((acc) => acc.id === t.account_id)
   // Hand off any draft already saved for this quick reply so the full editor
@@ -379,7 +381,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   // them along.
   clearQuickReplyDraftOwnership()
   compose$.quickReplyFrom.set('')
-  compose$.quickReplyAdded.set([])
+  compose$.quickReplyAdded.set(null)
   // The thread stays open behind the new tab, so the box the user comes back to
   // is a fresh quick reply.
   startFreshQuickReply()
@@ -522,7 +524,7 @@ export function quoteSelectionInReply(message: Message, selection: string) {
     focusQuickReply()
     return
   }
-  replyToMessage(message, false, quoted)
+  replyToMessage(message, repliesToAllByDefault(), quoted)
 }
 
 export async function forwardMessage(message: Message) {

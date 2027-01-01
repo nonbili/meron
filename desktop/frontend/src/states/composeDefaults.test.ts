@@ -68,7 +68,7 @@ beforeEach(() => {
   compose$.quickReplyDraftSaved.set(false)
   compose$.quickReplyDraftThreadId.set('')
   compose$.quickReplyFrom.set('')
-  compose$.quickReplyAdded.set([])
+  compose$.quickReplyAdded.set(null)
   compose$.quickReplyChosen.set(null)
   settings$.signature.set('')
   settings$.quoteReplies.set(false)

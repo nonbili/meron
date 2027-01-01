@@ -1,5 +1,5 @@
 import { useTranslation } from '../../lib/i18n'
-import { BookUser, Send, SpellCheck, Quote, Type } from 'lucide-react'
+import { BookUser, ReplyAll, Send, SpellCheck, Quote, Type } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import {
   settings$,
@@ -21,6 +21,7 @@ export function SettingsComposerSection() {
   const sendShortcut = useValue(settings$.sendShortcut)
   const spellCheck = useValue(settings$.spellCheck)
   const quoteReplies = useValue(settings$.quoteReplies)
+  const defaultReply = useValue(settings$.defaultReply)
   const composeFormat = useValue(settings$.composeFormat)
   const suggestFrom = useValue(settings$.suggestContactsFrom)
 
@@ -33,6 +34,17 @@ export function SettingsComposerSection() {
           hint={t('settings.composer.spellCheckHint')}
           checked={spellCheck}
           onChange={() => settings$.spellCheck.set(!spellCheck)}
+        />
+        <SegmentedRow
+          icon={<ReplyAll size={15} />}
+          title={t('settings.composer.defaultReply')}
+          hint={t('settings.composer.defaultReplyHint')}
+          value={defaultReply}
+          options={[
+            { value: 'reply', label: t('chat.actions.reply') },
+            { value: 'all', label: t('chat.actions.replyAll') },
+          ]}
+          onChange={(value) => settings$.defaultReply.set(value)}
         />
         <ToggleRow
           icon={<Quote size={15} />}
