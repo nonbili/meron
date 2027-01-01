@@ -43,15 +43,18 @@ export function Switch({
 export function SettingsGroup({
   title,
   overflowVisible = false,
+  titleOfRow = false,
   children,
 }: {
   title: string
   /** For a group holding a popup that must reach past the card's edge. */
   overflowVisible?: boolean
+  /** For a group with a row of the same title, which is the one to reveal. */
+  titleOfRow?: boolean
   children: ReactNode
 }) {
   return (
-    <section data-setting-title={title}>
+    <section data-setting-title={titleOfRow ? undefined : title}>
       <h3 className="mb-2 px-1 text-[0.75rem] font-semibold text-secondary">{title}</h3>
       <div
         className={`rounded-2xl bg-raised/80 border border-border/60 divide-rows-border/40 shadow-sm shadow-black/[0.03] dark:shadow-black/30 ${

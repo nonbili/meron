@@ -1,17 +1,23 @@
 import { calendar$ } from '../../states/calendar'
 import { settings$, appIconSupported$ } from '../../states/settings'
-import { isTranslationAvailable, translation$ } from '../../states/translation'
+import { canShowTranslateAction, isTranslationAvailable, translation$ } from '../../states/translation'
 import { update$ } from '../../states/update'
 import { windowChrome$ } from '../../lib/windowChrome'
 import { servedToWebBrowserKnown } from '../../lib/servedToWebBrowser'
 import { isMac } from '../../lib/shortcuts'
+import { gatewayPushOffered$ } from '../../lib/gatewayNotifications'
+import { browserNotificationsSupported } from '../../lib/webNotifications'
+import { onMeronServer } from '../../lib/gateway'
+import { railOffersAllChats } from '../../states/rail'
+import { openProfile } from '../../lib/profileStorage'
 import { offersMonochromeTrayIcon } from '../../lib/monochromeTrayIcon'
 import { isWindowsPlatform } from '../../lib/platform'
-import { isLocalAccountId, isOAuthAccount, mailboxesAddable, offersMcp } from '../../states/accounts'
+import { accountsLocked, isLocalAccountId, isOAuthAccount, mailboxEditable, offersMcp } from '../../states/accounts'
 import type { Account } from '../../types'
 
 /** A Settings dialog page that isn't an account or a board. */
-export type SettingsPage = 'general' | 'messages' | 'composer' | 'rules' | 'sync' | 'mcp' | 'encryption' | 'calendars'
+export type SettingsPage =
+  'general' | 'messages' | 'composer' | 'rules' | 'sync' | 'profiles' | 'mcp' | 'encryption' | 'calendars'
 
 export type SettingEntry = {
   page: SettingsPage
@@ -22,11 +28,13 @@ export type SettingEntry = {
   titleKey: string
   /** Extra English words matched by the palette's search but not shown. */
   keywords?: string
-  /** For rows the dialog shows only under some condition. */
+  /** For rows the dialog shows only under some condition. Reads state with
+   *  `get`, so what lists the settings follows it (useSettingEntries). */
   available?: () => boolean
 }
 
-const calendarOn = () => settings$.calendarEnabled.peek()
+const calendarOn = () => settings$.calendarEnabled.get()
+const writableCalendar = () => calendarOn() && calendar$.calendars.get().some((calendar) => calendar.writable)
 
 // The settings the command palette can jump to. Order is the order they appear
 // in the dialog, so equally good matches list the way the pages read.
@@ -44,7 +52,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: 'general',
     titleKey: 'settings.appearance.appIconCustom',
     keywords: 'dock icon color colour',
-    available: () => appIconSupported$.peek(),
+    available: () => appIconSupported$.get(),
+  },
+  {
+    page: 'general',
+    titleKey: 'settings.appearance.appIconColour',
+    keywords: 'dock icon color',
+    available: () => appIconSupported$.get() && settings$.appIconCustom.get(),
   },
   {
     page: 'general',
@@ -60,6 +74,18 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     page: 'general',
+    titleKey: 'settings.macNotifications.title',
+    keywords: 'alerts permission allow',
+    available: () => (servedToWebBrowserKnown() ? browserNotificationsSupported() : isMac),
+  },
+  {
+    page: 'general',
+    titleKey: 'settings.gatewayPush.title',
+    keywords: 'notifications push background alerts',
+    available: () => gatewayPushOffered$.get(),
+  },
+  {
+    page: 'general',
     titleKey: 'settings.quietHours.title',
     keywords: 'notifications do not disturb dnd night sleep schedule silence mute',
     available: () => !servedToWebBrowserKnown(),
@@ -67,6 +93,12 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   { page: 'general', titleKey: 'settings.appearance.uiFont', keywords: 'typography typeface font family' },
   { page: 'general', titleKey: 'settings.appearance.textSize', keywords: 'font size scale zoom' },
   { page: 'general', titleKey: 'settings.sideNav.showUnifiedInbox', keywords: 'sidebar rail all accounts' },
+  {
+    page: 'general',
+    titleKey: 'settings.sideNav.showAllChats',
+    keywords: 'sidebar rail',
+    available: railOffersAllChats,
+  },
   {
     page: 'general',
     titleKey: 'settings.sideNav.showCalendar',
@@ -83,13 +115,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: 'general',
     titleKey: 'settings.window.integratedTitlebar',
     keywords: 'window decorations frame',
-    available: () => windowChrome$.supported.peek(),
+    available: () => windowChrome$.supported.get(),
   },
   {
     page: 'general',
     titleKey: 'settings.updates.autoCheck',
     keywords: 'upgrade version',
-    available: () => update$.status.peek().supported,
+    available: () => update$.status.get().supported,
   },
   {
     page: 'general',
@@ -108,11 +140,17 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: 'messages',
     titleKey: 'settings.appearance.chatLongMessages',
     keywords: 'expand fold scroll full more lines',
-    available: () => settings$.conversationLayout.peek() === 'chat',
+    available: () => settings$.conversationLayout.get() === 'chat',
   },
   { page: 'messages', titleKey: 'settings.messages.markAsReadAfter', keywords: 'unread delay timer' },
+  { page: 'messages', titleKey: 'settings.messages.conversationTabs', keywords: 'single one open' },
   { page: 'messages', titleKey: 'settings.appearance.darkMessageBodies', keywords: 'dark mode email html' },
   { page: 'messages', titleKey: 'settings.appearance.autoFitMessages', keywords: 'shrink wide zoom' },
+  {
+    page: 'messages',
+    titleKey: 'settings.appearance.conversationToolbar',
+    keywords: 'header buttons pinned actions archive delete star',
+  },
   {
     page: 'messages',
     titleKey: 'settings.appearance.conversationFooter',
@@ -122,7 +160,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: 'messages',
     titleKey: 'settings.appearance.conversationFooterButtons',
     keywords: 'action bar customize order reply forward archive move tags',
-    available: () => settings$.conversationFooter.peek() === 'actions',
+    available: () => settings$.conversationFooter.get() === 'actions',
   },
   { page: 'messages', titleKey: 'settings.appearance.messageFont', keywords: 'typography typeface font family' },
   { page: 'messages', titleKey: 'settings.appearance.messageTextSize', keywords: 'font size scale zoom' },
@@ -131,7 +169,13 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: 'messages',
     titleKey: 'settings.messages.translationBackend',
     keywords: 'translate language agent meronpan',
-    available: () => isTranslationAvailable(translation$.status.peek()),
+    available: () => isTranslationAvailable(translation$.status.get()),
+  },
+  {
+    page: 'messages',
+    titleKey: 'settings.messages.meronpan',
+    keywords: 'translate translation pair',
+    available: () => canShowTranslateAction(translation$.status.get()),
   },
   { page: 'messages', titleKey: 'settings.privacy.remoteSenders', keywords: 'remote images privacy tracking' },
   { page: 'messages', titleKey: 'settings.privacy.detectCodes', keywords: 'otp one-time verification 2fa' },
@@ -152,8 +196,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   // Pages of their own
   { page: 'rules', titleKey: 'rules.title', keywords: 'filters automation' },
   { page: 'sync', titleKey: 'sync.title', keywords: 'devices folder syncthing dropbox icloud sync' },
+  {
+    page: 'profiles',
+    titleKey: 'profiles.title',
+    keywords: 'server switch sign in',
+    available: () => openProfile() !== null,
+  },
   { page: 'mcp', titleKey: 'mcp.title', keywords: 'ai assistant server', available: offersMcp },
   { page: 'encryption', titleKey: 'crypto.peers.nav', keywords: 'pgp openpgp s/mime smime keys' },
+  { page: 'encryption', titleKey: 'crypto.prefs.encryptWhenPossible', keywords: 'pgp openpgp automatic default' },
 
   // Calendars & tasks
   { page: 'calendars', titleKey: 'settings.calendar.enable', keywords: 'events' },
@@ -162,7 +213,7 @@ export const SETTINGS_INDEX: SettingEntry[] = [
     page: 'calendars',
     titleKey: 'settings.calendar.local',
     keywords: 'local on-device hide disable',
-    available: () => calendarOn() && calendar$.calendars.peek().some((calendar) => calendar.writable),
+    available: writableCalendar,
   },
   {
     page: 'calendars',
@@ -196,9 +247,15 @@ export const SETTINGS_INDEX: SettingEntry[] = [
   },
   {
     page: 'calendars',
+    titleKey: 'settings.calendar.inviteCalendar',
+    keywords: 'invitation ics invite default',
+    available: writableCalendar,
+  },
+  {
+    page: 'calendars',
     titleKey: 'settings.calendars.accounts',
     keywords: 'caldav google tasks sync nextcloud fastmail icloud',
-    available: () => settings$.calendarEnabled.peek() || settings$.tasksEnabled.peek(),
+    available: () => settings$.calendarEnabled.get() || settings$.tasksEnabled.get(),
   },
 ]
 
@@ -218,6 +275,9 @@ export type AccountSettingEntry = {
   available?: (account: Account) => boolean
 }
 
+/** Synced here from another device, where it signed in with its provider. */
+const awaitsSignIn = (account: Account) => !!account.needs_reconnect && !!account.from_sync && isOAuthAccount(account)
+
 const ALL_KINDS: AccountKind[] = ['mail', 'rss', 'local']
 
 // Settings each account has on its own page, in page order. Listed once per
@@ -227,7 +287,7 @@ export const ACCOUNT_SETTINGS_INDEX: AccountSettingEntry[] = [
     titleKey: 'settings.account.serverAccount',
     keywords: 'imap smtp host port server',
     kinds: ['mail'],
-    available: (account) => account.auth_type === 'password' && !account.needs_reconnect,
+    available: (account) => account.auth_type === 'password' && !account.needs_reconnect && mailboxEditable(account),
   },
   {
     titleKey: 'settings.account.serverTitle',
@@ -239,7 +299,14 @@ export const ACCOUNT_SETTINGS_INDEX: AccountSettingEntry[] = [
     titleKey: 'settings.account.reconnectAccount',
     keywords: 'reauthorize reauthorise oauth sign in again',
     kinds: ['mail'],
-    available: (account) => isOAuthAccount(account) && !account.needs_reconnect && mailboxesAddable(),
+    available: (account) =>
+      mailboxEditable(account) && (isOAuthAccount(account) || !!account.needs_reconnect) && !awaitsSignIn(account),
+  },
+  {
+    titleKey: 'sync.account.signInToFinish',
+    keywords: 'reconnect oauth synced',
+    kinds: ['mail'],
+    available: (account) => mailboxEditable(account) && awaitsSignIn(account),
   },
   { titleKey: 'settings.account.displayName', keywords: 'rename name', kinds: ALL_KINDS },
   { titleKey: 'settings.account.senderName', keywords: 'from name', kinds: ['mail'] },
@@ -248,19 +315,44 @@ export const ACCOUNT_SETTINGS_INDEX: AccountSettingEntry[] = [
   { titleKey: 'settings.account.showInUnifiedInbox', kinds: ['mail', 'rss'] },
   { titleKey: 'settings.account.showInSideNav', keywords: 'sidebar rail hide', kinds: ALL_KINDS },
   { titleKey: 'settings.account.muteNotifications', keywords: 'silence', kinds: ['mail', 'rss'] },
-  { titleKey: 'settings.account.pauseAccount', keywords: 'sync stop', kinds: ['mail', 'rss'] },
+  {
+    titleKey: 'settings.account.pauseAccount',
+    keywords: 'sync stop',
+    kinds: ['mail', 'rss'],
+    available: () => !onMeronServer(),
+  },
   { titleKey: 'settings.account.syncInterval', keywords: 'refresh poll', kinds: ['rss'] },
+  { titleKey: 'settings.account.rssRetention', keywords: 'articles limit delete old retention', kinds: ['rss'] },
   { titleKey: 'settings.account.folderNotifications', keywords: 'alerts', kinds: ['mail'] },
   { titleKey: 'settings.account.loadRemoteImages', keywords: 'privacy tracking', kinds: ALL_KINDS },
   { titleKey: 'settings.account.conversationView', keywords: 'html plain text', kinds: ALL_KINDS },
   { titleKey: 'settings.account.saveSentCopies', keywords: 'sent folder', kinds: ['mail'] },
+  {
+    titleKey: 'settings.calendar.inviteCalendar',
+    keywords: 'invitation ics invite',
+    kinds: ['mail'],
+    available: writableCalendar,
+  },
   { titleKey: 'crypto.account.title', keywords: 'pgp openpgp keys', kinds: ['mail'] },
-  { titleKey: 'settings.sections.network', keywords: 'proxy socks http', kinds: ['mail'] },
+  {
+    titleKey: 'settings.sections.network',
+    keywords: 'proxy socks http',
+    kinds: ['mail'],
+    available: () => !accountsLocked(),
+  },
   { titleKey: 'settings.account.aliases', keywords: 'identities from addresses', kinds: ['mail'] },
   { titleKey: 'settings.account.composeDefaults', keywords: 'from sender alias reply-to cc bcc', kinds: ['mail'] },
   { titleKey: 'settings.sections.signature', keywords: 'footer', kinds: ['mail'] },
   { titleKey: 'settings.feeds.opmlFile', keywords: 'import export subscriptions', kinds: ['rss'] },
   { titleKey: 'settings.sections.data', keywords: 'storage backup export restore', kinds: ['local'] },
+]
+
+// Settings each chat account has on its own page.
+export const CHAT_SETTINGS_INDEX: { titleKey: string; keywords?: string }[] = [
+  { titleKey: 'settings.account.chatBackground', keywords: 'wallpaper' },
+  { titleKey: 'settings.account.showInSideNav', keywords: 'sidebar rail hide' },
+  { titleKey: 'settings.account.muteNotifications', keywords: 'silence' },
+  { titleKey: 'settings.account.pauseAccount', keywords: 'sync stop' },
 ]
 
 // Settings each Kanban board has on its own page.

@@ -15,8 +15,19 @@ export type Command = {
   run: () => void
 }
 
+/** What a search reads of a command, or of a setting in the Settings dialog. */
+type Searchable = Pick<Command, 'label' | 'keywords' | 'searchOnly'>
+
 // Scores 0–3 are direct matches; weaker matches are used only as a fallback.
-function commandMatchScore(command: Command, query: string): number {
+function commandMatchScore(command: Searchable, query: string): number {
+  const score = phraseMatchScore(command, query)
+  const words = query.trim().split(/\s+/)
+  // Words in another order, or some in the label and some in the keywords.
+  if (score > 3 && words.length > 1 && words.every((word) => phraseMatchScore(command, word) <= 3)) return 3
+  return score
+}
+
+function phraseMatchScore(command: Searchable, query: string): number {
   const q = query.trim().toLowerCase()
   if (!q) return 0
   const label = command.label.toLowerCase()
@@ -25,32 +36,33 @@ function commandMatchScore(command: Command, query: string): number {
   const keywords = (command.keywords ?? '').toLowerCase()
   // Match phrases and word starts, including domains after an email's @.
   for (let index = keywords.indexOf(q); index !== -1; index = keywords.indexOf(q, index + 1)) {
-    if (index === 0 || /[^a-z0-9]/.test(keywords[index - 1])) return 2
+    if (index === 0 || /[^\p{L}\p{N}]/u.test(keywords[index - 1])) return 2
   }
 
-  const compactHaystack = label.replace(/[^a-z0-9]/g, '')
-  const compactQuery = q.replace(/[^a-z0-9]/g, '')
-  if (!compactQuery) return 3
+  const compactHaystack = label.replace(/[^\p{L}\p{N}]/gu, '')
+  const compactQuery = q.replace(/[^\p{L}\p{N}]/gu, '')
+  if (!compactQuery) return Infinity
   if (compactHaystack.includes(compactQuery)) return 3
   if (keywords.includes(q)) return 4
   if (isSubsequence(compactHaystack, compactQuery)) return 5
 
-  const compactKeywords = keywords.replace(/[^a-z0-9]/g, '')
+  const compactKeywords = keywords.replace(/[^\p{L}\p{N}]/gu, '')
   if (compactKeywords.includes(compactQuery)) return 6
   if (isSubsequence(compactKeywords, compactQuery)) return 7
   return Infinity
 }
 
 function isSubsequence(text: string, query: string): boolean {
-  let queryIndex = 0
+  const letters = [...query]
+  let found = 0
   for (const char of text) {
-    if (char === query[queryIndex]) queryIndex += 1
-    if (queryIndex === query.length) return true
+    if (char === letters[found]) found += 1
+    if (found === letters.length) return true
   }
   return false
 }
 
-export function filterCommands(commands: Command[], query: string): Command[] {
+export function filterCommands<T extends Searchable>(commands: T[], query: string): T[] {
   if (!query.trim()) return commands.filter((command) => !command.searchOnly)
   const matches = commands
     .map((command) => ({ command, score: commandMatchScore(command, query) }))

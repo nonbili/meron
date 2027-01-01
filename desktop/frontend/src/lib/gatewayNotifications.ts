@@ -1,3 +1,4 @@
+import { observable } from '@legendapp/state'
 import logo from '../assets/logo.png'
 import { GatewayError, gatewayInvoke } from './gateway'
 
@@ -140,10 +141,15 @@ function serverPushKey(): Promise<string | null> {
 
 const browserHasPush = () => gatewayNotificationsSupported() && 'PushManager' in window
 
+/** The last answer of gatewayPushSupported; false until it is first in. */
+export const gatewayPushOffered$ = observable(false)
+
 /** Whether pushes to this browser can be turned on: the browser has them and
  *  the gateway offers them. */
 export async function gatewayPushSupported() {
-  return browserHasPush() && !!(await serverPushKey())
+  const supported = browserHasPush() && !!(await serverPushKey())
+  gatewayPushOffered$.set(supported)
+  return supported
 }
 
 // The pages hearing of the setting turned on or off in another tab.

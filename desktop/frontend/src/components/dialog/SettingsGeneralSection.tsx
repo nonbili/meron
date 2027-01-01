@@ -167,7 +167,7 @@ export function SettingsGeneralSection() {
         <TaskbarUnreadBadgeRow />
       </SettingsGroup>
 
-      <SettingsGroup title={t('settings.sections.notifications')}>
+      <SettingsGroup title={t('settings.sections.notifications')} titleOfRow>
         <MacNotificationsRow />
         <BrowserNotificationsRow />
         <GatewayPushRow />

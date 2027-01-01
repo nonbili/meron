@@ -130,7 +130,8 @@ export const ui$ = observable({
   // highlighted row index.
   paletteOpen: false,
   paletteQuery: '',
-  paletteIndex: 0,
+  /** The id of the command moved to in the palette; empty for the first. */
+  paletteChosen: '',
   // Bumped to ask the ThreadList to focus its "Search messages" box
   // (⌘/Ctrl+Shift+F). A nonce, not a boolean, so repeated presses re-focus even
   // when the value would otherwise be unchanged.
@@ -179,7 +180,7 @@ export function modalOpen(): boolean {
 
 export function openCommandPalette() {
   ui$.paletteQuery.set('')
-  ui$.paletteIndex.set(0)
+  ui$.paletteChosen.set('')
   ui$.paletteOpen.set(true)
 }
 

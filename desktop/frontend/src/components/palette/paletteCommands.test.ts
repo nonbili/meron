@@ -34,6 +34,20 @@ describe('command palette search', () => {
     expect(labels('zzzzzz')).toEqual([])
   })
 
+  test('finds words in any order across the label and the keywords', () => {
+    expect(labels('sheet keyboard')).toEqual(['Keyboard shortcuts'])
+    expect(labels('sheet nonsense')).toEqual([])
+  })
+
+  test('matches letters of any script, and nothing by punctuation alone', () => {
+    const settings = ['バックアップ', '言語', 'Тема'].map((label) => ({ label }))
+    expect(filterCommands(settings, 'バック')).toEqual([{ label: 'バックアップ' }])
+    expect(filterCommands(settings, 'тема')).toEqual([{ label: 'Тема' }])
+    expect(filterCommands(settings, 'カレンダー')).toEqual([])
+    expect(filterCommands(settings, '…')).toEqual([])
+    expect(filterCommands([{ label: '𠮷田 太郎' }], '𠮷太')).toHaveLength(1)
+  })
+
   test('search-only commands stay off the blank list but match a query', () => {
     const withSetting = [
       ...commands,

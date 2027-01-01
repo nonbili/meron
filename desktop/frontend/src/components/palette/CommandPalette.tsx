@@ -4,6 +4,8 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { Dialog } from '../dialog/Dialog'
+import { calendar$, loadSyncedCalendars } from '../../states/calendar'
+import { settings$ } from '../../states/settings'
 import { ui$, closeCommandPalette } from '../../states/ui'
 import { formatShortcut, isMac } from '../../lib/shortcuts'
 import { useCommandList } from './useCommandList'
@@ -13,33 +15,42 @@ export function CommandPalette() {
   const { t } = useTranslation()
   const open = useValue(ui$.paletteOpen)
   const query = useValue(ui$.paletteQuery)
-  const index = useValue(ui$.paletteIndex)
+  const chosen = useValue(ui$.paletteChosen)
   const inputRef = useRef<HTMLInputElement | null>(null)
   const selectedRef = useRef<HTMLButtonElement | null>(null)
 
   const commands = useCommandList()
   const filtered = useMemo(() => filterCommands(commands, query), [commands, query])
 
-  // Keep the highlighted index in range as the filtered list shrinks.
-  useEffect(() => {
-    if (!open) return
-    const max = Math.max(0, filtered.length - 1)
-    if (index > max) ui$.paletteIndex.set(max)
-  }, [open, filtered.length, index])
+  // By id, so it stays highlighted as commands come and go around it.
+  const index = Math.max(
+    0,
+    filtered.findIndex((command) => command.id === chosen),
+  )
+  const choose = (to: number) => ui$.paletteChosen.set(filtered[to].id)
 
   // Arrow keys can move past what is on screen.
   useEffect(() => {
     if (open) selectedRef.current?.scrollIntoView?.({ block: 'nearest' })
   }, [open, index])
 
+  // Some settings are only there with a synced calendar, which nothing may have
+  // asked for yet.
+  const calendarEnabled = useValue(settings$.calendarEnabled)
+  useEffect(() => {
+    if (open && calendarEnabled && calendar$.calendars.peek().length === 0) void loadSyncedCalendars()
+  }, [open, calendarEnabled])
+
   if (!open) return null
 
   const move = (delta: number) => {
     if (filtered.length === 0) return
-    ui$.paletteIndex.set((index + delta + filtered.length) % filtered.length)
+    choose((index + delta + filtered.length) % filtered.length)
   }
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
+    // An input method still composing keeps its keys; WebKit reports that as keyCode 229.
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
     const key = event.key.toLowerCase()
 
     if (event.key === 'ArrowDown' || (event.ctrlKey && key === 'n')) {
@@ -76,7 +87,7 @@ export function CommandPalette() {
           value={query}
           onChange={(event) => {
             ui$.paletteQuery.set(event.target.value)
-            ui$.paletteIndex.set(0)
+            ui$.paletteChosen.set('')
           }}
           placeholder={t('palette.placeholder')}
           className="w-full border-0 bg-transparent text-sm text-primary outline-none placeholder:text-secondary"
@@ -94,7 +105,7 @@ export function CommandPalette() {
               <button
                 key={command.id}
                 ref={selected ? selectedRef : undefined}
-                onMouseEnter={() => ui$.paletteIndex.set(i)}
+                onMouseEnter={() => choose(i)}
                 onClick={() => command.run()}
                 className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[0.8125rem] transition-colors cursor-pointer ${
                   selected ? 'bg-accent/10 text-primary' : 'text-primary hover:bg-hover'

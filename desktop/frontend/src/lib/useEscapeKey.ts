@@ -7,6 +7,12 @@ const handlers: Array<() => void> = []
 
 function onWindowKeyDown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return
+  // The input method's own: it drops what is being composed, and nothing closes.
+  // WebKit reports that as keyCode 229.
+  if (event.isComposing || event.keyCode === 229) {
+    event.stopPropagation()
+    return
+  }
   if (!closeTopEscapeLayer()) return
   // Capture-phase, so the app-wide Escape shortcut never sees the key while a
   // dialog or menu is open.

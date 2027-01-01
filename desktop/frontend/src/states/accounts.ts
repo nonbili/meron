@@ -38,6 +38,18 @@ export function mailboxesAddable() {
   return !accountsLocked() || ui$.system.get()?.mailboxes_addable === true
 }
 
+/** A server's mailbox its users sign in with, which only it changes. */
+const SERVER_SIGN_IN_ACCOUNT_ID = 'mail'
+
+/** Whether this mailbox can be reconnected, given other servers and removed.
+ * One on a Meron server is where the server lets its users add them; its feeds
+ * and folders stay as kept, and so does the mailbox its users sign in with
+ * (server/workers.go). */
+export function mailboxEditable(account: Account) {
+  const isMailbox = account.provider !== 'rss' && account.auth_type !== 'rss' && !isLocalAccountId(account.id)
+  return mailboxesAddable() && isMailbox && !(onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID)
+}
+
 /** Whether an account signs in with Google or Microsoft rather than a password. */
 export function isOAuthAccount(account: Pick<Account, 'auth_type'>) {
   return account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth'

@@ -12,7 +12,7 @@ import {
   isLocalAccountId,
   isOAuthAccount,
   LOCAL_ACCOUNT_ID,
-  mailboxesAddable,
+  mailboxEditable,
   offersFeeds,
 } from '../../states/accounts'
 import { loadFolders } from '../../states/mailFolders'
@@ -104,7 +104,10 @@ export function accountMeta(account: Account, t: ReturnType<typeof useTranslatio
     account.display_name ||
     (isRSS ? t('accounts.rssFeeds') : isLocal ? t('accounts.local.name') : account.email.split('@')[0])
   const subtitle = isRSS ? t('accounts.rssAtomFeeds') : isLocal ? t('accounts.local.subtitle') : account.email
-  return { isRSS, isLocal, displayName, subtitle }
+  // The initials and color the account has in the side nav and everywhere else,
+  // not those of the shortened name shown here.
+  const avatarName = account.display_name || account.email || displayName
+  return { isRSS, isLocal, displayName, avatarName, subtitle }
 }
 
 function OpmlGroup({ account }: { account: string }) {
@@ -137,20 +140,13 @@ function OpmlGroup({ account }: { account: string }) {
   )
 }
 
-/** A server's mailbox its users sign in with, which only it changes. */
-const SERVER_SIGN_IN_ACCOUNT_ID = 'mail'
-
 export function AccountPanel({ account }: { account: Account }) {
   const { t } = useTranslation()
-  const { isRSS, isLocal, displayName, subtitle } = accountMeta(account, t)
+  const { isRSS, isLocal, displayName, avatarName, subtitle } = accountMeta(account, t)
   const locked = useValue(accountsLocked)
-  // A mailbox on a Meron server is reconnected and removed there, where
-  // the server lets its users add them; its feeds and folders stay as kept,
-  // and so does the mailbox its users sign in with (server/workers.go).
-  const serverSignIn = onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
-  const mailboxEditable = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
+  const editable = useValue(() => mailboxEditable(account))
   const feeds = useValue(offersFeeds)
-  const removable = mailboxEditable || !locked || (isRSS && feeds)
+  const removable = editable || !locked || (isRSS && feeds)
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const { avatarBusy, persistAvatarFile, persistAvatarUrl } = useAccountAvatar(account.id)
 
@@ -187,7 +183,7 @@ export function AccountPanel({ account }: { account: Account }) {
           >
             <AccountAvatar
               accountId={account.id}
-              name={displayName}
+              name={avatarName}
               src={account.avatar_url}
               size={40}
               className="!rounded-2xl"
@@ -225,7 +221,7 @@ export function AccountPanel({ account }: { account: Account }) {
         </div>
       </div>
 
-      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && mailboxEditable && (
+      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && editable && (
         <SettingsGroup title={t('settings.account.serverTitle', { defaultValue: 'Server settings' })}>
           <SettingRow
             title={t('settings.account.serverAccount', { defaultValue: 'Incoming and outgoing servers' })}
@@ -248,7 +244,7 @@ export function AccountPanel({ account }: { account: Account }) {
         // An account that needs it has its own, more prominent Reconnect below.
         <OAuthServerGroup
           account={account}
-          onReconnect={mailboxEditable && !account.needs_reconnect ? reconnectAccount : undefined}
+          onReconnect={editable && !account.needs_reconnect ? reconnectAccount : undefined}
         />
       )}
 
@@ -256,7 +252,7 @@ export function AccountPanel({ account }: { account: Account }) {
       {!isLocal && !isRSS && !onMeronServer() && <KeyFileNotice />}
 
       {account.needs_reconnect &&
-        mailboxEditable &&
+        editable &&
         (() => {
           const syncedOAuth = account.from_sync && isOAuthAccount(account)
           return (

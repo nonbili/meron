@@ -63,6 +63,13 @@ describe('AccountPanel avatar', () => {
     const view = render(<AccountPanel account={accounts$.peek()[0]} />)
     expect(view.queryByRole('button', { name: 'Remove avatar' })).toBeNull()
   })
+
+  it('has the initials of the side nav for an account without a name', () => {
+    accounts$.set([{ ...account(''), email: 'info@example.com', display_name: '' }])
+    const view = render(<AccountPanel account={accounts$.peek()[0]} />)
+    expect(view.queryByRole('heading', { name: 'info' })).not.toBeNull()
+    expect(view.queryByText('IE')).not.toBeNull()
+  })
 })
 
 describe('AccountPanel of an OAuth account', () => {
