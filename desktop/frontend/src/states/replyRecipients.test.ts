@@ -35,7 +35,7 @@ describe('reply-all recipients', () => {
   // sent rather than deriving its own.
   const replied = (overrides: Partial<Message['reply']> = {}): Message['reply'] => ({
     to: 'Them <them@example.com>',
-    cc: 'bob@example.com',
+    cc: '',
     all_to: 'Them <them@example.com>',
     all_cc: 'Alice <alice@example.com>, bob@example.com',
     all_adds_recipients: true,
@@ -59,7 +59,7 @@ describe('reply-all recipients', () => {
   })
 
   it('takes the plain reply form by default', () => {
-    expect(buildReplyRecipients(incoming)).toEqual({ to: 'Them <them@example.com>', cc: 'bob@example.com' })
+    expect(buildReplyRecipients(incoming)).toEqual({ to: 'Them <them@example.com>', cc: '' })
   })
 
   it('falls back to the sender for a target with no recipients of its own', () => {
@@ -154,7 +154,7 @@ describe('quick reply recipient line', () => {
       message_id: 'root@example.com',
       reply: {
         to: 'Them <them@example.com>',
-        cc: 'bob@example.com',
+        cc: '',
         all_to: 'Them <them@example.com>',
         all_cc: 'alice@example.com, bob@example.com',
         all_adds_recipients: true,
@@ -165,8 +165,8 @@ describe('quick reply recipient line', () => {
     mail$.messages.set([thread])
     ui$.selectedThread.set('t-1')
 
-    // A plain reply: alice is dropped, our own address stays out of the Cc.
-    expect(quickReplyRecipients()).toEqual({ to: 'Them <them@example.com>', cc: 'bob@example.com', bcc: '' })
+    // A plain reply: alice and bob are dropped.
+    expect(quickReplyRecipients()).toEqual({ to: 'Them <them@example.com>', cc: '', bcc: '' })
   })
 
   it('reports nothing without an open conversation, which hides the line', () => {

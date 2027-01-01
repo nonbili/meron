@@ -569,10 +569,10 @@ private fun ReplyActionsMenu(
 // the dropdown arrow.
 internal val REPLY_FROM_MIN_WIDTH = 72.dp
 
-// Who the reply goes to. The bar has no address fields, and a plain reply keeps
-// the Cc while dropping the other To recipients — a recipient set worth
-// disclosing rather than leaving to be discovered in the Sent copy. Read-only:
-// tapping opens the full editor, where the addresses can actually be edited.
+// Who the reply goes to. The bar has no address fields, and a plain reply drops
+// the message's other recipients — a recipient set worth disclosing rather than
+// leaving to be discovered in the Sent copy. Read-only: tapping opens the full
+// editor, where the addresses can actually be edited.
 @Composable
 internal fun ReplyRecipientsRow(
     recipients: ReplyRecipients,

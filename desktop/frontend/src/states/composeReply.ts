@@ -60,8 +60,8 @@ export function pickReplyTarget(activeT: Message): Message {
 }
 
 /** Pick the source message to reply to: the most recent loaded message in the
- * active thread that wasn't sent by us — its Reply-To/Cc are the headers we
- * should honor — preferring one that accepts replies, so a no-reply
+ * active thread that wasn't sent by us — its headers are the ones we should
+ * honor — preferring one that accepts replies, so a no-reply
  * notification or a bounce doesn't take the reply (the core decides which, see
  * `accepts_replies`). Falls back to the thread header when no loaded message
  * matches. */
@@ -303,9 +303,9 @@ export function quickReplyAddable(): string[] {
 }
 
 /** The To/Cc a reply to this message gets, as the core decided them (see
- * meron-core/src/reply.rs): the sender is addressed, the original Cc is copied,
- * and our own addresses stay out of both. `replyAll` picks the form that also
- * copies the other original recipients.
+ * meron-core/src/reply.rs): the sender is addressed, and nobody is copied unless
+ * it follows up mail of ours that went to others only by Cc. `replyAll` picks
+ * the form that also copies the other original recipients, To and Cc alike.
  *
  * A target with no `reply` field carries no recipient headers to decide from — a
  * thread card standing in for a thread whose messages have not loaded, or an RSS

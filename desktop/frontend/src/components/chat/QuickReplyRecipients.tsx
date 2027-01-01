@@ -17,9 +17,9 @@ function summarize(items: AddressItem[]): string {
 }
 
 // Who the quick reply goes to. The box has no address fields, and a plain reply
-// keeps the Cc while dropping the other To recipients — a recipient set worth
-// disclosing rather than leaving to be discovered in the Sent copy. Read-only:
-// clicking opens the full editor, where the addresses can actually be edited.
+// drops the message's other recipients — a recipient set worth disclosing rather
+// than leaving to be discovered in the Sent copy. Read-only: clicking opens the
+// full editor, where the addresses can actually be edited.
 // When Reply all would reach more people, hovering the line (or focusing it)
 // lists them, each as the Cc it would become; a click copies that one person on
 // this reply, without leaving the box, and the line then names them in its Cc.

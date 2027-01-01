@@ -1139,9 +1139,9 @@ private fun headerLine(
 }
 
 /** The To/Cc a reply to this message gets, as the core decided them (see
- * meron-core/src/reply.rs): the sender is addressed, the original Cc is copied,
- * and our own addresses stay out of both. `replyAll` picks the form that also
- * copies the other original recipients.
+ * meron-core/src/reply.rs): the sender is addressed, and nobody is copied unless
+ * it follows up mail of ours that went to others only by Cc. `replyAll` picks
+ * the form that also copies the other original recipients, To and Cc alike.
  *
  * A message with no `reply` of its own carries nothing to decide from — a local
  * send bubble, or a row shaped before the core sent the field. Addressing its

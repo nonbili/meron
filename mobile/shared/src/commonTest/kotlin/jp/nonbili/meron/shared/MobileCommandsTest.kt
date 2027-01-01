@@ -1263,7 +1263,7 @@ class MobileCommandsTest {
                 reply =
                     MessageReply(
                         to = "Ada <ada@example.com>",
-                        cc = "Project <project@example.com>",
+                        cc = "",
                         allTo = "Ada <ada@example.com>",
                         allCc = "Alice <alice@example.com>, Project <project@example.com>",
                         allAddsRecipients = true,
@@ -1272,7 +1272,7 @@ class MobileCommandsTest {
 
         val plain = buildReplyRecipients(incoming)
         assertEquals("Ada <ada@example.com>", plain.to)
-        assertEquals("Project <project@example.com>", plain.cc)
+        assertEquals("", plain.cc)
 
         val all = buildReplyRecipients(incoming, replyAll = true)
         assertEquals("Ada <ada@example.com>", all.to)
