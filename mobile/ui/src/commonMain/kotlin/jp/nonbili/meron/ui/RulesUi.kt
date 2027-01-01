@@ -1307,11 +1307,13 @@ internal fun MeronMobileState.RulesPage(
             SettingsSectionLabel(
                 tr("rules.when"),
                 hint =
-                    if (conditionRows.any { it.condition.regex }) {
-                        tr("rules.queryHint") + "\n" + tr("rules.patternHint")
-                    } else {
-                        tr("rules.queryHint")
-                    },
+                    listOfNotNull(
+                        tr("rules.queryHint"),
+                        if (conditionRows.any { it.condition.takesList && !it.condition.regex }) tr("rules.valuesHint") else null,
+                        if (conditionRows.any { it.condition.field == "to" }) tr("rules.toHint") else null,
+                        if (conditionRows.any { it.condition.field == "participant" }) tr("rules.participantHint") else null,
+                        if (conditionRows.any { it.condition.regex }) tr("rules.patternHint") else null,
+                    ).joinToString("\n"),
                 first = true,
             )
             if (mailAccounts.size > 1 || scoped) {

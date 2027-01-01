@@ -54,6 +54,10 @@ export const RULE_FIELDS: RuleField[] = [
 /** Whether a field takes addresses, which the editor completes from contacts. */
 export const addressRuleField = (field: RuleField) => ['from', 'to', 'participant'].includes(field)
 
+/** Whether a field takes several values, separated by commas, any of which will do. */
+export const listRuleField = (field: RuleField) =>
+  ['from', 'to', 'participant', 'subject', 'attachment_name'].includes(field)
+
 /** Whether a field reads the body, which a rule for sent mail can't. */
 export const readsBody = (field: RuleField) => field === 'body' || field === 'subject_or_body'
 

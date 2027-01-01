@@ -640,6 +640,9 @@ data class RuleCondition(
     /** Whether this takes addresses, which the editor completes from contacts. */
     val readsAddresses: Boolean get() = this.field in setOf("from", "to", "participant")
 
+    /** Whether [value] can be several, separated by commas, any of which will do. */
+    val takesList: Boolean get() = this.field in setOf("from", "to", "participant", "subject", "attachment_name")
+
     /** Whether this reads the body: such a rule waits for it, and can't be one for sent mail. */
     val readsBody: Boolean get() = this.field == "body" || this.field == "subject_or_body"
 

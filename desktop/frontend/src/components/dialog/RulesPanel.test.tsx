@@ -236,6 +236,26 @@ it('keeps the addresses of a From condition made to match any participant', asyn
   expect(view.getByText('Ignore accents')).toBeTruthy()
 })
 
+it('explains commas and which recipients a condition checks', async () => {
+  stubCore([bills])
+  const view = render(<RulesPanel />)
+  fireEvent.click(await view.findByLabelText('Edit rule'))
+  const field = view.getByLabelText('Condition')
+  expect(view.getByText(/separate several values with commas/)).toBeTruthy()
+  expect(view.queryByText(/but not Bcc/)).toBeNull()
+  fireEvent.change(field, { target: { value: 'to' } })
+  expect(view.getByText(/checks both To and Cc, but not Bcc/)).toBeTruthy()
+  fireEvent.change(field, { target: { value: 'participant' } })
+  expect(view.queryByText(/but not Bcc/)).toBeNull()
+  expect(view.getByText(/checks From, To, Cc and Bcc/)).toBeTruthy()
+  // Neither the body nor a pattern splits at commas.
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'isRe' } })
+  expect(view.queryByText(/separate several values with commas/)).toBeNull()
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'is' } })
+  fireEvent.change(field, { target: { value: 'body' } })
+  expect(view.queryByText(/separate several values with commas/)).toBeNull()
+})
+
 it('refreshes the list before offering to run an externally edited rule', async () => {
   stubCore([bills])
   const view = render(<RulesPanel />)

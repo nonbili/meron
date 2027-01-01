@@ -8,6 +8,7 @@ import { ensureAccountFolders } from '../../states/mailFolders'
 import { loadTagCounts } from '../../states/mailTags'
 import {
   addressRuleField,
+  listRuleField,
   readsBody,
   RULE_FIELDS,
   textRuleField,
@@ -350,6 +351,15 @@ export function RuleConditions({
           {t('rules.addCondition')}
         </button>
         <p className="text-[0.6875rem] text-secondary">{t('rules.queryHint')}</p>
+        {conditions.some(({ field, regex }) => listRuleField(field) && !regex) && (
+          <p className="text-[0.6875rem] text-secondary">{t('rules.valuesHint')}</p>
+        )}
+        {conditions.some(({ field }) => field === 'to') && (
+          <p className="text-[0.6875rem] text-secondary">{t('rules.toHint')}</p>
+        )}
+        {conditions.some(({ field }) => field === 'participant') && (
+          <p className="text-[0.6875rem] text-secondary">{t('rules.participantHint')}</p>
+        )}
         {conditions.some((condition) => condition.regex) && (
           <p className="text-[0.6875rem] text-secondary">{t('rules.patternHint')}</p>
         )}

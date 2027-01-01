@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Inbox
@@ -177,7 +179,7 @@ internal fun SettingsSectionLabel(
         MeronAlertDialog(
             onDismissRequest = { showHint = false },
             title = { Text(text) },
-            text = { Text(hint) },
+            text = { Text(hint, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = { TextButton(onClick = { showHint = false }) { Text(tr("common.close")) } },
         )
     }
@@ -356,7 +358,7 @@ internal fun SettingsHeadline(
         MeronAlertDialog(
             onDismissRequest = { showHint = false },
             title = { Text(title) },
-            text = { Text(hint) },
+            text = { Text(hint, modifier = Modifier.verticalScroll(rememberScrollState())) },
             confirmButton = {
                 TextButton(onClick = { showHint = false }) { Text(tr("common.close")) }
             },
