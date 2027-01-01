@@ -35,6 +35,11 @@ pub struct CustomView {
     /// value is a newer version's, kept so an edit by the core doesn't drop it.
     #[serde(default, rename = "groupBy", skip_serializing_if = "String::is_empty")]
     pub group_by: String,
+    /// What a view that lists people takes in of senders never written to,
+    /// beyond personal mail: `automated` and `newsletters` (see
+    /// [`super::Listing`]). Others are a newer version's, and kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub include: Vec<String>,
     /// The view's own image on the side rail, a desktop media path. Kept here
     /// only so an edit by the core doesn't drop it.
     #[serde(
@@ -55,6 +60,16 @@ impl CustomView {
     /// Whether it lists someone once for each account.
     pub fn keeps_accounts_apart(&self) -> bool {
         self.group_by == "personAccount"
+    }
+
+    /// How it lists people.
+    pub fn listing(&self) -> super::Listing {
+        let includes = |kind: &str| self.include.iter().any(|included| included == kind);
+        super::Listing {
+            apart: self.keeps_accounts_apart(),
+            automated: includes("automated"),
+            newsletters: includes("newsletters"),
+        }
     }
 }
 

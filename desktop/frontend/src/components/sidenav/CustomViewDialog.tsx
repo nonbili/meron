@@ -5,7 +5,7 @@ import { writeBoardAvatarFile } from '../../lib/boardMedia'
 import { useTranslation } from '../../lib/i18n'
 import { pickImageFile } from '../../lib/nativeFilePicker'
 import { readFileData } from '../../lib/readFileData'
-import { viewAccountId, type CustomView } from '../../lib/customViews'
+import { editedInclude, viewAccountId, type CustomView } from '../../lib/customViews'
 import { buildFolderTree } from '../../lib/folderTree'
 import { isRssAccount } from '../../lib/threadActions'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
@@ -133,6 +133,8 @@ export function CustomViewDialog({
   // A saved search lists the mail that matches, not people.
   const [people, setPeople] = useState(grouped && !view?.query?.trim())
   const [apart, setApart] = useState(grouping === 'personAccount')
+  const [automated, setAutomated] = useState(!!view?.include?.includes('automated'))
+  const [newsletters, setNewsletters] = useState(!!view?.include?.includes('newsletters'))
   // Kept while people are listed, for changing one's mind.
   const search = people ? '' : query.trim()
   const [avatarUrl, setAvatarUrl] = useState(view?.avatarUrl ?? '')
@@ -198,9 +200,10 @@ export function CustomViewDialog({
     const folders = [...picked].filter(([key]) => selected.has(key)).map(([, folder]) => folder)
     // One this version doesn't know stays.
     const groupBy = people ? (apart ? 'personAccount' : 'person') : grouped ? '' : grouping
+    const include = editedInclude(view?.include, { automated, newsletters })
     setSaving(true)
     try {
-      await saveCustomView({ id, name, folders, query: search, groupBy, avatarUrl })
+      await saveCustomView({ id, name, folders, query: search, groupBy, include, avatarUrl })
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error')
       setSaving(false)
@@ -297,21 +300,36 @@ export function CustomViewDialog({
               />
             </div>
           )}
-          {people && (apart || groups.filter(({ accountId }) => !isLocalAccountId(accountId)).length > 1) && (
-            <div className="-mx-3.5 mt-1">
+        </div>
+        {/* The options scroll with the folders, to leave those room in a low window. */}
+        <div className="mt-1 min-h-0 flex-1 overflow-y-auto p-2 pt-0">
+          {people && (
+            <div className="-mx-1.5">
+              {(apart || groups.filter(({ accountId }) => !isLocalAccountId(accountId)).length > 1) && (
+                <ToggleRow
+                  title={t('views.separateAccounts')}
+                  hint={t('views.separateAccountsHint')}
+                  checked={apart}
+                  onChange={() => setApart(!apart)}
+                />
+              )}
               <ToggleRow
-                title={t('views.separateAccounts')}
-                hint={t('views.separateAccountsHint')}
-                checked={apart}
-                onChange={() => setApart(!apart)}
+                title={t('views.includeAutomated')}
+                hint={t('views.includeAutomatedHint')}
+                checked={automated}
+                onChange={() => setAutomated(!automated)}
+              />
+              <ToggleRow
+                title={t('views.includeNewsletters')}
+                hint={t('views.includeNewslettersHint')}
+                checked={newsletters}
+                onChange={() => setNewsletters(!newsletters)}
               />
             </div>
           )}
-          <p className="pt-3 text-[0.6875rem] font-medium text-secondary">
+          <p className="px-2 pb-2 pt-2 text-[0.6875rem] font-medium text-secondary">
             {t(search ? 'views.searchFoldersHint' : people ? 'views.peopleFoldersHint' : 'views.foldersHint')}
           </p>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
           {/* A saved search is one of mail. */}
           {[...groups, ...(search ? [] : chatGroups)].map((group) => (
             <AccountSection key={group.accountId} group={group} selected={selected} onToggle={toggle} />

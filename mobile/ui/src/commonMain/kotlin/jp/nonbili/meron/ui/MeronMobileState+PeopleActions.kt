@@ -131,7 +131,7 @@ internal fun MeronMobileState.markPeopleRead(person: Correspondent? = null) {
     val accounts = peopleAccounts(viewAccount)
 
     // What is counted depends on the grouping as well as the folders.
-    fun view() = customViewFor(viewAccount)?.let { Triple(it.folders, it.query, it.groupBy) }
+    fun view() = customViewFor(viewAccount)?.let { listOf(it.folders, it.query, it.groupBy, it.include) }
     val asked = view()
     people.showRead(viewAccount, person)
     scope.launch {

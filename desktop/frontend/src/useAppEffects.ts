@@ -31,7 +31,7 @@ import {
   type CustomViewFolder,
 } from './lib/customViews'
 import { reloadCustomViews, viewFoldersOf } from './states/customViews'
-import { countPeopleUnread } from './states/people'
+import { countPeopleUnread, startPersonOver } from './states/people'
 import type { Account } from './types'
 import { kanban$, openCorrespondentMail } from './states/kanban'
 import { setSyncError, clearSyncErrorFor } from './states/connectivity'
@@ -410,6 +410,9 @@ export function useAppEffects() {
       const view = definition ? (JSON.parse(definition) as CustomView) : undefined
       return JSON.stringify([view?.query ?? '', isPeopleView(view)])
     }
+    const includeOf = (definition: string) =>
+      JSON.stringify((definition ? (JSON.parse(definition) as CustomView) : undefined)?.include ?? [])
+    const otherMail = includeOf(before.definition) !== includeOf(viewDefinition)
     // Rows picked from a folder no longer listed, or that a saved search no
     // longer matches, must not be acted on unseen. Nor are threads and people
     // each other's rows.
@@ -436,6 +439,7 @@ export function useAppEffects() {
     void settingSaved('customViews')
       .then(() => {
         if (ui$.selectedAccount.peek() !== selectedAccount) return
+        if (otherMail) startPersonOver()
         return Promise.all([loadFolders(selectedAccount, false), loadThreads()])
       })
       .catch(console.error)
@@ -447,7 +451,7 @@ export function useAppEffects() {
       settings$.customViews
         .get()
         .filter(isPeopleView)
-        .map(({ id, folders, groupBy }) => ({ id, folders, groupBy })),
+        .map(({ id, folders, groupBy, include }) => ({ id, folders, groupBy, include })),
     ),
   )
   useEffect(() => {

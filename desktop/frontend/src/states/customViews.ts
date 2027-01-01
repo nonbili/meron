@@ -84,6 +84,7 @@ export async function saveCustomView(view: CustomView): Promise<void> {
     folders: view.folders,
     ...(query ? { query } : {}),
     ...(view.groupBy ? { groupBy: view.groupBy } : {}),
+    ...(view.include?.length ? { include: view.include } : {}),
     ...(avatarUrl ? { avatarUrl } : {}),
   }
   const views = settings$.customViews.peek()

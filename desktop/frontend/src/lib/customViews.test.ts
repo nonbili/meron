@@ -65,6 +65,16 @@ test('a view keeps how it is grouped, and lists people unless it is a saved sear
   expect(views.map(isPeopleView)).toEqual([true, false, false, false, true])
 })
 
+test('a view keeps what it takes in, without what is no kind of mail', () => {
+  const view = { id: 'v', name: 'People', folders: [], groupBy: 'person' }
+  const views = sanitizeCustomViews([
+    { ...view, include: ['automated', 3, 'newer'] },
+    { ...view, id: 'w', include: [] },
+    { ...view, id: 'x', include: 'automated' },
+  ])!
+  expect(views.map((item) => item.include)).toEqual([['automated', 'newer'], undefined, undefined])
+})
+
 test('unread counts add up only the folders in the view', () => {
   const view = {
     id: 'v1',

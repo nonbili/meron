@@ -98,14 +98,17 @@ internal fun MeronMobileState.refreshPeopleFor(eventAccount: String) {
 }
 
 /** Leave the open person if their smart folder is gone, or lists no such row
- *  anymore. One that has other accounts than it did [before] has other mail. */
+ *  anymore. One that has other accounts than it did [before], or takes in other
+ *  kinds of mail, has other mail. */
 internal fun MeronMobileState.closeUnlistedPerson(before: CustomView?) {
     val person = people.open ?: return
     val view = customViewFor(person.viewAccount)
     val accounts = view?.accountIds().orEmpty()
     when {
         view?.listsPeople != true || view.keepsAccountsApart != (person.accountId != null) -> people.close()
-        person.accountId != null -> if (person.accountId !in accounts) people.close()
+        person.accountId != null && person.accountId !in accounts -> people.close()
+        view.include != before?.include -> people.startOver()
+        person.accountId != null -> Unit
         accounts != before?.accountIds() -> people.startOver()
     }
 }

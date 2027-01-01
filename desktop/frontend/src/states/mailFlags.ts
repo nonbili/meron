@@ -387,12 +387,10 @@ export function markPeopleRead(viewAccount: string, only: { person?: OpenPerson;
   const { person, message } = only
   if (!person) void markChatsRead(viewSourcesOf(viewAccount))
   // All of it: what is counted depends on the grouping as well as the folders.
-  const view = () =>
-    JSON.stringify([
-      viewFoldersOf(viewAccount),
-      isPeopleAccount(viewAccount),
-      settings$.customViews.peek().find((candidate) => viewAccountId(candidate.id) === viewAccount)?.groupBy,
-    ])
+  const view = () => {
+    const stored = settings$.customViews.peek().find((candidate) => viewAccountId(candidate.id) === viewAccount)
+    return JSON.stringify([viewFoldersOf(viewAccount), isPeopleAccount(viewAccount), stored?.groupBy, stored?.include])
+  }
   const asked = view()
   // The mail counted can have copies in any folder, but not in another account.
   const accounts = [...new Set(viewFoldersOf(viewAccount).map((folder) => folder.accountId))]

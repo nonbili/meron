@@ -10,9 +10,11 @@ import {
   countPeopleUnread,
   loadPeopleView,
   loadPersonMessages,
+  openPerson,
   people$,
   person$,
   personPaneShown,
+  startPersonOver,
 } from '../../states/people'
 import { activateConversationTab } from '../../states/messageTabs'
 import { settings$ } from '../../states/settings'
@@ -175,6 +177,39 @@ it('keeps older messages when the newest are read again', async () => {
   await loadPersonMessages()
   expect(person$.messages.peek().map((message) => message.body)).toEqual(['Body 1', 'Body 2', 'Body 5'])
   expect(person$.cursor.peek()).toBe('oldest')
+})
+
+it('reads the conversation anew once the smart folder takes in other mail', async () => {
+  person$.assign({
+    account,
+    open: { addr: 'grace@example.com', name: 'Grace' },
+    messages: [mail(1, 'seeds'), mail(2, 'seeds')],
+    cursor: '',
+  })
+  answer = () => ({ accounts: ['acc-1'], messages: [mail(5, 'hike')], next_cursor: 'older' })
+  startPersonOver()
+  await loadPersonMessages()
+  expect(person$.open.peek()?.name).toBe('Grace')
+  expect(person$.messages.peek().map((message) => message.body)).toEqual(['Body 5'])
+  // What lies between is still to be reached.
+  expect(person$.cursor.peek()).toBe('older')
+})
+
+it('reads the conversation anew where the smart folder was edited off screen', async () => {
+  await loadThreads(false)
+  openPerson({ addr: 'grace@example.com', name: 'Grace' })
+  await settle()
+  person$.assign({ messages: [mail(1, 'seeds'), mail(2, 'seeds')], cursor: '' })
+  const reload = async () => {
+    ui$.selectedAccount.set('acc-1')
+    ui$.selectedAccount.set(account)
+    await loadThreads(false)
+    return person$.messages.peek().map((message) => message.body)
+  }
+  expect(await reload()).toEqual(['Body 1', 'Body 2', 'Body 3', 'Body 4'])
+  settings$.customViews[0].include.set(['newsletters'])
+  expect(await reload()).toEqual(['Body 2', 'Body 3', 'Body 4'])
+  expect(person$.cursor.peek()).toBe('older')
 })
 
 it('keeps an older message of the same second as the first one read again', async () => {
