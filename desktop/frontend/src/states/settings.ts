@@ -80,6 +80,7 @@ export const CONVERSATION_TOOLBAR_ACTIONS = [
   'archive',
   'spam',
   'delete',
+  'unread',
   'tasks',
   'star',
   'print',
@@ -107,9 +108,7 @@ export const CONVERSATION_FOOTER_ACTIONS = [
   'saveEml',
   'openInNewWindow',
   'mute',
-] as const satisfies readonly (
-  ConversationToolbarAction | 'reply' | 'replyAll' | 'forward' | 'move' | 'unread' | 'tags'
-)[]
+] as const satisfies readonly (ConversationToolbarAction | 'reply' | 'replyAll' | 'forward' | 'move' | 'tags')[]
 export type ConversationFooterAction = (typeof CONVERSATION_FOOTER_ACTIONS)[number]
 export const DEFAULT_CONVERSATION_FOOTER_ACTIONS: ConversationFooterAction[] = [
   'reply',

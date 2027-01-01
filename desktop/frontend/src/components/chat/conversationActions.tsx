@@ -8,6 +8,7 @@ import {
   FolderInput,
   Forward,
   ListPlus,
+  Mail,
   MailOpen,
   Printer,
   Reply,
@@ -26,7 +27,7 @@ import { isAllFeedsThreadId, isRssAccount } from '../../lib/threadActions'
 import { useTranslation } from '../../lib/i18n'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
 import { exportThreadsAsEml } from '../../states/emlExport'
-import { starThread } from '../../states/mailFlags'
+import { markThreadRead, markThreadUnread, starThread } from '../../states/mailFlags'
 import { setThreadMuted, threadMuted } from '../../states/mailMute'
 import { deletesForever, isDraftFolder } from '../../states/mailFolders'
 import { archiveThread, deleteThread, moveThreadToFolder } from '../../states/mailMoves'
@@ -46,7 +47,7 @@ export const CONVERSATION_ACTION_META: Record<
   replyAll: { icon: ReplyAll, labelKey: 'chat.actions.replyAll' },
   forward: { icon: Forward, labelKey: 'chat.actions.forward' },
   move: { icon: FolderInput, labelKey: 'threads.actions.moveTo' },
-  unread: { icon: MailOpen, labelKey: 'threads.actions.markAsUnread' },
+  unread: { icon: Mail, labelKey: 'threads.actions.markAsUnread' },
   tags: { icon: Tag, labelKey: 'tags.title' },
   archive: { icon: Archive, labelKey: 'threads.actions.archiveThread' },
   spam: { icon: ShieldAlert, labelKey: 'threads.actions.markAsSpam' },
@@ -127,6 +128,12 @@ export function useConversationActions(
       available: !isRSS,
       danger: true,
       run: () => void deleteThread(thread.thread_id, { permanent: inTrash }),
+    },
+    unread: {
+      icon: thread.unread ? MailOpen : Mail,
+      label: t(thread.unread ? 'threads.actions.markAsRead' : 'threads.actions.markAsUnread'),
+      available: !isRSS,
+      run: () => void (thread.unread ? markThreadRead : markThreadUnread)(thread.thread_id),
     },
     tasks: {
       icon: ListPlus,

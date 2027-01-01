@@ -7,6 +7,7 @@ import { mail$ } from '../../states/mail'
 import {
   DEFAULT_CONVERSATION_FOOTER_ACTIONS,
   sanitizeConversationFooterActions,
+  sanitizeConversationToolbar,
   settings$,
 } from '../../states/settings'
 import { ui$ } from '../../states/ui'
@@ -73,6 +74,10 @@ it('shows the chosen buttons in their order', async () => {
     fireEvent.click(view.getByRole('button', { name: 'Move to...' }))
   })
   expect(document.querySelector('.menu-surface')?.textContent).toContain('Copy to')
+})
+
+it('lets marking unread be pinned to the toolbar too', () => {
+  expect(sanitizeConversationToolbar(['unread', 'archive', 'reply'])).toEqual(['unread', 'archive'])
 })
 
 it('is not there with every button off', () => {

@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { FolderInput, Forward, Mail, MailOpen, Reply, ReplyAll, Tag, Trash2 } from 'lucide-react'
+import { FolderInput, Forward, Reply, ReplyAll, Tag, Trash2 } from 'lucide-react'
 import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { forwardMessage, replyToMessage } from '../../states/compose'
 import { actionBarTarget, messageCanReplyAll } from '../../states/composeReply'
 import { findLocalThread } from '../../states/mail'
-import { markThreadRead, markThreadUnread } from '../../states/mailFlags'
 import { deleteThread } from '../../states/mailMoves'
 import { openTagDialog } from '../../states/mailTags'
 import { settings$ } from '../../states/settings'
@@ -123,16 +122,6 @@ export function ConversationActionBar({ thread: shown }: { thread: Message }) {
             onClick={() => void deleteThread(thread.thread_id)}
           >
             <Trash2 size={15} />
-          </ActionBarButton>
-        )
-      case 'unread':
-        return (
-          <ActionBarButton
-            key={id}
-            label={t(thread.unread ? 'threads.actions.markAsRead' : 'threads.actions.markAsUnread')}
-            onClick={() => void (thread.unread ? markThreadRead : markThreadUnread)(thread.thread_id)}
-          >
-            {thread.unread ? <MailOpen size={15} /> : <Mail size={15} />}
           </ActionBarButton>
         )
       case 'move':

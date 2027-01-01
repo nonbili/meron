@@ -358,6 +358,7 @@ fn toolbar_actions(platform: Platform) -> &'static [&'static str] {
             "archive",
             "spam",
             "delete",
+            "unread",
             "tasks",
             "star",
             "print",
