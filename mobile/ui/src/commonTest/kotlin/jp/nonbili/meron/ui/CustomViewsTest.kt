@@ -337,6 +337,14 @@ class CustomViewsTest {
             state.reloadCustomViews()
             assertEquals("linus@example.net", state.people.open?.addr)
             assertEquals(1, state.people.conversation)
+            core.views = encodeCustomViews(listOf(people))
+            state.reloadCustomViews()
+            assertEquals(2, state.people.conversation)
+            // With newsletters taken in, there may be more of it.
+            core.views = encodeCustomViews(listOf(people.copy(include = listOf(INCLUDE_NEWSLETTERS))))
+            state.reloadCustomViews()
+            assertEquals("linus@example.net", state.people.open?.addr)
+            assertEquals(3, state.people.conversation)
             core.views = encodeCustomViews(listOf(people.copy(groupBy = GROUP_BY_PERSON_ACCOUNT)))
             state.reloadCustomViews()
             assertNull(state.people.open)
@@ -379,6 +387,21 @@ class CustomViewsTest {
         assertEquals(GROUP_BY_PERSON_ACCOUNT, editedGroupBy(GROUP_BY_PERSON, people = true, apart = true))
         assertEquals("", editedGroupBy(GROUP_BY_PERSON_ACCOUNT, people = false, apart = true))
         assertEquals("newer", editedGroupBy("newer", people = false, apart = false))
+    }
+
+    @Test
+    fun theMailTakenInIsWhatWasChosenAndNewerKindsStay() {
+        val before = listOf("newer", INCLUDE_NEWSLETTERS)
+        val chosen = editedInclude(before, mapOf(INCLUDE_AUTOMATED to true, INCLUDE_NEWSLETTERS to false))
+        assertEquals(listOf("newer", INCLUDE_AUTOMATED), chosen)
+        val stored = view.copy(include = before)
+        assertEquals(before, mergeCustomViewEdit(stored, view, view.copy(name = "Friends")).include)
+        assertEquals(chosen, mergeCustomViewEdit(stored, stored, stored.copy(include = chosen)).include)
+        // Each is a choice of its own: one made elsewhere meanwhile stays.
+        assertEquals(
+            listOf(INCLUDE_NEWSLETTERS, INCLUDE_AUTOMATED),
+            mergeCustomViewEdit(view.copy(include = listOf(INCLUDE_NEWSLETTERS)), view, view.copy(include = listOf(INCLUDE_AUTOMATED))).include,
+        )
     }
 
     @Test

@@ -37,6 +37,54 @@ pub fn drain_mailbox_changes(
 /// for unannounced mail in between.
 pub const IDLE_CYCLE: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
+/// How often a folder is checked over its open connection when the server has
+/// no IDLE.
+pub const POLL_CYCLE: std::time::Duration = std::time::Duration::from_secs(2 * 60);
+
+/// How long a folder is polled after the server refused IDLE before it is tried
+/// again on a new connection: the refusal may have been a passing one.
+pub const REFUSED_RETRY: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
+/// Whether IDLE is worth trying: the server lists it, or would not say.
+pub async fn supported<T>(session: &mut async_imap::Session<T>) -> anyhow::Result<bool>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    use anyhow::Context as _;
+    let capabilities = session.capabilities().await.context("CAPABILITY")?;
+    // async-imap gives an empty list when the command fails or the connection
+    // closes; a server always lists at least IMAP4rev1. Trying IDLE then tells.
+    if capabilities.is_empty() {
+        return Ok(true);
+    }
+    // Capability names are case-insensitive, but has_str matches atoms exactly.
+    Ok(capabilities.iter().any(|cap| {
+        matches!(cap, async_imap::types::Capability::Atom(atom) if atom.eq_ignore_ascii_case("IDLE"))
+    }))
+}
+
+/// Start IDLE, returning false if the server refuses the command, which some
+/// do despite announcing it. The session cannot be had back from `handle`
+/// then: connect again, and poll.
+pub async fn start<T>(handle: &mut async_imap::extensions::idle::Handle<T>) -> anyhow::Result<bool>
+where
+    T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + std::fmt::Debug + Send,
+{
+    use anyhow::Context as _;
+    match handle.init().await {
+        Ok(()) => Ok(true),
+        // How async-imap reports a BAD answer. It gives the same kind, without
+        // a text, for a connection closed before any answer.
+        Err(async_imap::error::Error::Io(err))
+            if err.kind() == std::io::ErrorKind::ConnectionRefused
+                && !err.to_string().is_empty() =>
+        {
+            Ok(false)
+        }
+        Err(err) => Err(err).context("IDLE init"),
+    }
+}
+
 /// Wait in IDLE for a server push, returning whether one came (true) or
 /// `cycle` ran out (false). async-imap's own timeout restarts on every
 /// response, keepalives included, so a server sending `* OK Still here` every
@@ -272,6 +320,76 @@ mod tests {
             .unwrap();
         assert!(!pushed, "a keepalive is not a push");
         handle.done().await.unwrap();
+        server.await.unwrap();
+    }
+
+    /// What [`start`] makes of a server answering IDLE with `answer`.
+    async fn start_answered(answer: &'static str) -> anyhow::Result<bool> {
+        let (session, server) =
+            scripted_session(move |tag, _, _| answer.replace("{tag}", tag)).await;
+        let mut handle = session.idle();
+        let started = start(&mut handle).await;
+        drop(handle);
+        server.await.unwrap();
+        started
+    }
+
+    #[tokio::test]
+    async fn a_refused_idle_is_not_an_error() {
+        assert!(start_answered("+ idling\r\n").await.unwrap());
+        assert!(
+            !start_answered("{tag} BAD Unrecognized command\r\n")
+                .await
+                .unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_connection_closed_on_idle_is_an_error() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let (client_io, server_io) = tokio::io::duplex(4096);
+        let server = tokio::spawn(async move {
+            let (read, mut write) = tokio::io::split(server_io);
+            let mut lines = BufReader::new(read).lines();
+            let login = lines.next_line().await.unwrap().unwrap();
+            let tag = login.split(' ').next().unwrap();
+            let answer = format!("{tag} OK logged in\r\n");
+            write.write_all(answer.as_bytes()).await.unwrap();
+            lines.next_line().await.unwrap();
+        });
+        let session = async_imap::Client::new(client_io)
+            .login("user", "secret")
+            .await
+            .map_err(|(err, _)| err)
+            .unwrap();
+        assert!(start(&mut session.idle()).await.is_err());
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn idle_support_is_read_from_the_capabilities() {
+        for (listed, expected) in [
+            ("IMAP4rev1 IDLE", true),
+            ("IMAP4rev1 Idle", true),
+            ("IMAP4rev1 UIDPLUS", false),
+        ] {
+            let (mut session, server) = scripted_session(move |tag, command, _| {
+                assert_eq!(command, "CAPABILITY");
+                format!("* CAPABILITY {listed}\r\n{tag} OK done\r\n")
+            })
+            .await;
+            assert_eq!(supported(&mut session).await.unwrap(), expected);
+            drop(session);
+            server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_capabilities_do_not_mean_no_idle() {
+        let (mut session, server) =
+            scripted_session(|tag, _, _| format!("{tag} NO try later\r\n")).await;
+        assert!(supported(&mut session).await.unwrap());
+        drop(session);
         server.await.unwrap();
     }
 

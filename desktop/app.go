@@ -408,6 +408,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	// So are the calendar and invitations.
 	"calendar.events":           waitsForCore,
 	"calendar.get":              waitsForCore,
+	"calendar.guestSender":      waitsForCore,
 	"calendar.create":           waitsForCore,
 	"calendar.update":           waitsForCore,
 	"calendar.delete":           waitsForCore,
@@ -428,6 +429,7 @@ var coreCommands = map[string]func(a *App, payload map[string]any) (any, error){
 	"account.setSignature":        waitsForCore,
 	"account.setSaveSentCopy":     waitsForCore,
 	"account.setInviteCalendar":   waitsForCore,
+	"account.setComposeDefaults":  waitsForCore,
 	"account.setChatWallpaper":    waitsForCore,
 	"account.setRSSSyncInterval":  waitsForCore,
 	"account.setRSSRetention":     waitsForCore,
@@ -657,6 +659,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		return a.systemAppearance()
 	case "system.clock":
 		return a.systemClock()
+	case "system.dates":
+		return a.systemDates()
 	case "system.pickImageFile":
 		return a.pickImageFile(ctx, payload)
 	case "system.pickFiles":
@@ -817,9 +821,9 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 	case "account.setAvatar":
 		return a.accountSetAvatar(payload)
 	case "oauth.gmailBegin":
-		return a.beginOAuth(ctx, "gmail")
+		return a.beginOAuth(ctx, "gmail", payload)
 	case "oauth.outlookBegin":
-		return a.beginOAuth(ctx, "outlook")
+		return a.beginOAuth(ctx, "outlook", payload)
 	case "oauth.completeRedirect", "oauth.cancelRedirect":
 		// The web version's sign-in dialog (oauth_web.go).
 		if !serverMode {
@@ -902,8 +906,8 @@ func (a *App) invokeLocal(ctx context.Context, command string, payload map[strin
 		if strings.HasPrefix(command, "pgp.") {
 			return a.pgpInvoke(ctx, command, payload)
 		}
-		// Synced calendar accounts; the password in caldav.add and
-		// caldav.setPassword is never logged (Invoke logs only the name).
+		// Synced calendar accounts; the password in caldav.add, caldav.setPassword
+		// and caldav.updateConnection is never logged (Invoke logs only the name).
 		if strings.HasPrefix(command, "caldav.") && command != "caldav.addGoogle" {
 			return a.calendarInvoke(command, payload)
 		}

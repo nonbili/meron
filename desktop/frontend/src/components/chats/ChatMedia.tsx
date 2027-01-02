@@ -13,6 +13,7 @@ import { fileIconFor, formatFileSize } from '../chat/messageHelpers'
 import { useSteadySource } from '../chat/useSteadySource'
 import { VideoAttachment } from '../chat/VideoAttachment'
 import { kindText, serviceName, useChatLabels } from './labels'
+import { MovingSticker, movingKind, prefersStill } from './sticker/MovingSticker'
 
 /** Pictures up to this size are fetched as they come into view. */
 const FETCHED_UNASKED = 10 * 1024 * 1024
@@ -26,10 +27,12 @@ function duration(ms: number) {
 
 /** Whether the webview can show it as a picture. */
 export const isPicture = ({ kind, mime }: Media) =>
-  ['photo', 'sticker', 'animation'].includes(kind) && /^image\/(jpeg|png|webp|gif)$/.test(mime)
+  (['photo', 'sticker', 'animation'].includes(kind) && /^image\/(jpeg|png|webp|gif)$/.test(mime)) ||
+  // Signal's that move, and Matrix's that don't say what they are.
+  (kind === 'sticker' && (mime === 'image/apng' || mime === ''))
 
 /** Whether it plays here, once fetched. */
-export const isPlayable = ({ mime }: Media) => /^(audio|video)\//.test(mime)
+export const isPlayable = ({ mime }: Media) => /^(audio|video)\//.test(mime) && mime !== 'video/lottie+json'
 
 /** What to call it when saved; many have no name of their own. */
 const nameOf = (media: Media, messageId: number, file: string) =>
@@ -85,7 +88,12 @@ export function ChatMedia({
   }
   const place = useRef<HTMLDivElement>(null)
   const file = media.file || fetched[media.id] || ''
-  const picture = isPicture(media)
+  // By `media.id`: a sticker that can't be shown here is a file like others.
+  const [unshown, setUnshown] = useState<string | null>(null)
+  const [still, setStill] = useState(prefersStill)
+  const showable = unshown !== media.id
+  const moving = showable ? movingKind(media) : null
+  const picture = showable && (isPicture(media) || !!moving)
   const fetch = async () => {
     const key = await downloadChatFile(accountId, messageId, index, media.id)
     setFetched((all) => ({ ...all, [media.id]: key }))
@@ -131,12 +139,31 @@ export function ChatMedia({
     // Its place is kept from the start, so that nothing moves when it comes.
     const size = known
       ? { width: Math.round(media.width * scale), aspectRatio: `${media.width} / ${media.height}` }
-      : file
-        ? { maxWidth: box }
-        : { width: 200, aspectRatio: '4 / 3' }
+      : moving
+        ? { width: box, aspectRatio: '1' }
+        : file
+          ? { maxWidth: box }
+          : { width: 200, aspectRatio: '4 / 3' }
     return (
       <div ref={place} className="my-1 max-w-full overflow-hidden rounded-lg" style={size}>
-        {file ? (
+        {file && moving ? (
+          <button
+            type="button"
+            aria-label={name}
+            onClick={() => setStill(!still)}
+            className="block h-full w-full cursor-pointer"
+            {...attachmentDragProps({ key: file, filename, mime: media.mime })}
+          >
+            <MovingSticker
+              how={moving}
+              src={src}
+              width={known ? Math.round(media.width * scale) : box}
+              height={known ? Math.round(media.height * scale) : box}
+              still={still}
+              onFail={() => setUnshown(media.id)}
+            />
+          </button>
+        ) : file ? (
           <button
             type="button"
             aria-label={name}
@@ -148,6 +175,7 @@ export function ChatMedia({
               src={src}
               alt=""
               draggable={false}
+              onError={media.kind === 'sticker' ? () => setUnshown(media.id) : undefined}
               className={known ? 'h-full w-full object-contain' : 'max-h-80 max-w-full object-contain'}
             />
           </button>
@@ -175,7 +203,7 @@ export function ChatMedia({
     )
   }
 
-  if (file && media.mime.startsWith('video/'))
+  if (file && isPlayable(media) && media.mime.startsWith('video/'))
     return (
       <div className="my-1">
         <VideoAttachment

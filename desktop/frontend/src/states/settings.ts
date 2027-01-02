@@ -39,7 +39,19 @@ import {
 } from '../lib/shortcuts'
 import type { Account, ChatWallpaper } from '../types'
 import { normalizeI18nLanguage, resolveI18nLanguageFromWebLocale, type SupportedI18nLanguage } from '../lib/i18n'
-import { setSystemHour24, setTimeFormat, TIME_FORMATS, type TimeFormat } from '../lib/dateLocale'
+import {
+  DATE_FORMATS,
+  FIRST_DAYS_OF_WEEK,
+  setDateFormat,
+  setFirstDay,
+  setSystemDates,
+  setSystemHour24,
+  setTimeFormat,
+  TIME_FORMATS,
+  type DateFormat,
+  type FirstDayOfWeek,
+  type TimeFormat,
+} from '../lib/dateLocale'
 import { setTrayStyle } from '../lib/trayStyle'
 import { DEFAULT_APP_ICON_COLOUR, parseAppIconColour, setAppIcon } from '../lib/appIconStyle'
 import {
@@ -71,12 +83,16 @@ export type ConversationLayout = 'chat' | 'traditional'
 /** What sits at the bottom of a conversation: the quick-reply box, a bar of
  *  reply/forward/delete buttons, or nothing. */
 export type ConversationFooter = 'reply' | 'actions' | 'none'
+/** Whom a reply goes to when the user picked neither Reply nor Reply all: the
+ *  quick-reply box and the reply shortcut. */
+export type DefaultReply = 'reply' | 'all'
 /** The thread actions that can be pinned to the conversation toolbar's left
  *  pill, in the order Settings lists the unpinned ones. */
 export const CONVERSATION_TOOLBAR_ACTIONS = [
   'archive',
   'spam',
   'delete',
+  'unread',
   'tasks',
   'star',
   'print',
@@ -86,6 +102,32 @@ export const CONVERSATION_TOOLBAR_ACTIONS = [
 ] as const
 export type ConversationToolbarAction = (typeof CONVERSATION_TOOLBAR_ACTIONS)[number]
 export const DEFAULT_CONVERSATION_TOOLBAR: ConversationToolbarAction[] = ['archive', 'delete', 'tasks', 'star']
+/** The buttons the bar at the bottom of a conversation can have, in the order
+ *  Settings lists the hidden ones: the toolbar's actions and a few more. */
+export const CONVERSATION_FOOTER_ACTIONS = [
+  'reply',
+  'replyAll',
+  'forward',
+  'archive',
+  'delete',
+  'move',
+  'unread',
+  'star',
+  'tags',
+  'tasks',
+  'spam',
+  'print',
+  'saveEml',
+  'openInNewWindow',
+  'mute',
+] as const satisfies readonly (ConversationToolbarAction | 'reply' | 'replyAll' | 'forward' | 'move' | 'tags')[]
+export type ConversationFooterAction = (typeof CONVERSATION_FOOTER_ACTIONS)[number]
+export const DEFAULT_CONVERSATION_FOOTER_ACTIONS: ConversationFooterAction[] = [
+  'reply',
+  'replyAll',
+  'forward',
+  'delete',
+]
 export type KanbanBoardColumn = {
   accountId: string
   folderId: string
@@ -169,6 +211,10 @@ export type Settings = {
   /** One of MARK_AS_READ_CHOICES. */
   markAsReadAfter: number
   conversationFooter: ConversationFooter
+  /** The buttons at the bottom of a conversation, in their order, where
+   *  `conversationFooter` puts buttons there. */
+  conversationFooterActions: ConversationFooterAction[]
+  defaultReply: DefaultReply
   /** The actions pinned to the conversation toolbar, in order; the rest stay
    *  in its ⋯ menu (desktop only). */
   conversationToolbar: ConversationToolbarAction[]
@@ -182,6 +228,8 @@ export type Settings = {
   spellCheck: boolean
   /** Whether replies carry the message they answer, quoted under the reply text. */
   quoteReplies: boolean
+  /** The format new messages, replies and forwards start in. */
+  composeFormat: ComposeFormat
   /** Recipient autocomplete offers only contacts saved in an address book. */
   suggestContactsFrom: SuggestContactsFrom
   /** End-to-end encryption: encrypt by default when every recipient has a key
@@ -243,6 +291,9 @@ export type Settings = {
   reminderLeadMinutes: number
   /** Default alert for all-day events, days before at 09:00 or NO_ALERT. Read by the core. */
   reminderAllDayDays: number
+  /** The calendar new events start in: a synced calendar's id, 'local' for
+   * this device, or empty for the one the last event went in. */
+  defaultCalendar: string
   /** The synced calendar accepted invitations are filed in; empty for this
    * device. Read by the core, which falls back to this device when the
    * calendar is gone or read-only. */
@@ -283,6 +334,8 @@ export type Settings = {
   language: SupportedI18nLanguage | null
   /** The clock times are written on, 12 or 24 hours. */
   timeFormat: TimeFormat
+  dateFormat: DateFormat
+  firstDayOfWeek: FirstDayOfWeek
   /** Rebound keyboard shortcuts, keyed by shortcut id (see lib/shortcuts.ts). */
   shortcutOverrides: ShortcutOverrides
   /**
@@ -324,11 +377,14 @@ const DB_KEY = {
   conversationLayout: 'conversation_layout',
   markAsReadAfter: 'mark_as_read_after',
   conversationFooter: 'conversation_footer',
+  conversationFooterActions: 'conversation_footer_actions',
+  defaultReply: 'default_reply',
   conversationToolbar: 'conversation_toolbar',
   chatFullMessages: 'chat_full_messages',
   chatScrollLongMessages: 'chat_scroll_long_messages',
   spellCheck: 'spell_check',
   quoteReplies: 'quote_replies',
+  composeFormat: 'compose_format',
   suggestContactsFrom: 'suggest_contacts_from',
   encryptWhenPossible: 'encrypt_when_possible',
   signature: 'signature',
@@ -351,6 +407,7 @@ const DB_KEY = {
   calendarWeekNumbers: 'calendar_week_numbers',
   reminderLeadMinutes: 'reminder_lead_minutes',
   reminderAllDayDays: 'reminder_all_day_days',
+  defaultCalendar: 'default_calendar',
   inviteCalendar: 'invite_calendar',
   localCalendarEnabled: 'local_calendar_enabled',
   autoAddInvites: 'auto_add_invites',
@@ -362,6 +419,8 @@ const DB_KEY = {
   dismissedUpdateVersion: 'dismissed_update_version',
   language: 'language',
   timeFormat: 'time_format',
+  dateFormat: 'date_format',
+  firstDayOfWeek: 'first_day_of_week',
   shortcutOverrides: 'shortcut_overrides',
   proxy: 'proxy',
   translationTarget: 'translation_target',
@@ -375,6 +434,10 @@ export const SETTINGS_DB_KEYS = Object.values(DB_KEY)
 const isMac = /mac|iphone|ipad|ipod/i.test(navigator.userAgent + ' ' + (navigator.platform ?? ''))
 
 /** Human-readable key combo for a send shortcut, e.g. "Enter" or "⌘+Enter". */
+/** The format the full editor starts in: `auto` follows the account for a new
+ * message and the original for a reply or forward. */
+export type ComposeFormat = 'auto' | 'rich' | 'plain'
+
 /** Which addresses from mail recipient autocomplete offers, besides the
  * address books: every one, those mail was sent to, or none. */
 export type SuggestContactsFrom = 'everyone' | 'written' | 'none'
@@ -588,11 +651,14 @@ export const settings$ = observable<Settings>({
   conversationLayout: 'chat',
   markAsReadAfter: 0,
   conversationFooter: 'reply',
+  conversationFooterActions: DEFAULT_CONVERSATION_FOOTER_ACTIONS,
+  defaultReply: 'reply',
   conversationToolbar: DEFAULT_CONVERSATION_TOOLBAR,
   chatFullMessages: false,
   chatScrollLongMessages: false,
   spellCheck: true,
   quoteReplies: false,
+  composeFormat: 'auto',
   suggestContactsFrom: 'everyone',
   encryptWhenPossible: true,
   signature: '',
@@ -615,6 +681,7 @@ export const settings$ = observable<Settings>({
   calendarWeekNumbers: false,
   reminderLeadMinutes: DEFAULT_ALERT_MINUTES,
   reminderAllDayDays: DEFAULT_ALL_DAY_ALERT_DAYS,
+  defaultCalendar: '',
   inviteCalendar: '',
   localCalendarEnabled: true,
   autoAddInvites: false,
@@ -630,6 +697,8 @@ export const settings$ = observable<Settings>({
   dismissedUpdateVersion: null,
   language: null,
   timeFormat: 'system',
+  dateFormat: 'system',
+  firstDayOfWeek: 'system',
   shortcutOverrides: {},
   proxy: EMPTY_PROXY,
   translationTarget: '',
@@ -667,8 +736,10 @@ export const appIconPlatform$ = observable('')
 // persisted overrides (hydration included — onChange fires for those too).
 settings$.shortcutOverrides.onChange(({ value }) => setShortcutOverrides(value))
 
-// lib/dateLocale writes the times, from a mirror like the shortcuts'.
+// lib/dateLocale writes dates and times, from a mirror like the shortcuts'.
 settings$.timeFormat.onChange(({ value }) => setTimeFormat(value))
+settings$.dateFormat.onChange(({ value }) => setDateFormat(value))
+settings$.firstDayOfWeek.onChange(({ value }) => setFirstDay(value))
 
 /** Repaint typography and refresh its paint-time cache. */
 function syncFonts() {
@@ -907,9 +978,26 @@ function watchSystemClock(): () => void {
   }
 }
 
-/** Follow what Meron takes from the desktop: light or dark, and the clock. */
+/** The same for its region and first day of the week. */
+function watchSystemDates(): () => void {
+  const report = (detail: unknown) => {
+    const { locale, first_day: day } = (detail ?? {}) as { locale?: unknown; first_day?: unknown }
+    setSystemDates(typeof locale === 'string' ? locale : null, typeof day === 'number' ? day : null)
+  }
+  const eventsOn = (window as any).runtime?.EventsOn
+  const unsubscribe = typeof eventsOn === 'function' ? eventsOn('system.dates', report) : null
+  void invoke('system.dates')
+    .then(report)
+    .catch(() => {})
+  return () => {
+    if (typeof unsubscribe === 'function') unsubscribe()
+  }
+}
+
+/** Follow what Meron takes from the desktop: light or dark, the clock, and how
+ * dates and weeks are shown. */
 export function watchSystemPreferences(): () => void {
-  const stops = [watchSystemAppearance(), watchSystemClock()]
+  const stops = [watchSystemAppearance(), watchSystemClock(), watchSystemDates()]
   return () => stops.forEach((stop) => stop())
 }
 
@@ -1053,6 +1141,12 @@ export function isProxyUsable(proxy: ProxySettings): boolean {
 export function sanitizeConversationToolbar(raw: unknown): ConversationToolbarAction[] | null {
   const known = new Set<string>(CONVERSATION_TOOLBAR_ACTIONS)
   return sanitizeStringArray(raw)?.filter((id): id is ConversationToolbarAction => known.has(id)) ?? null
+}
+
+/** The same for the buttons at the bottom of a conversation. */
+export function sanitizeConversationFooterActions(raw: unknown): ConversationFooterAction[] | null {
+  const known = new Set<string>(CONVERSATION_FOOTER_ACTIONS)
+  return sanitizeStringArray(raw)?.filter((id): id is ConversationFooterAction => known.has(id)) ?? null
 }
 
 function sanitizeStringArray(raw: unknown): string[] | null {
@@ -1224,6 +1318,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
     if (conversationFooter === 'reply' || conversationFooter === 'actions' || conversationFooter === 'none') {
       settings$.conversationFooter.set(conversationFooter)
     }
+    const conversationFooterActions = sanitizeConversationFooterActions(prefs[DB_KEY.conversationFooterActions])
+    if (conversationFooterActions) settings$.conversationFooterActions.set(conversationFooterActions)
+    const defaultReply = prefs[DB_KEY.defaultReply]
+    if (defaultReply === 'reply' || defaultReply === 'all') settings$.defaultReply.set(defaultReply)
     const conversationToolbar = sanitizeConversationToolbar(prefs[DB_KEY.conversationToolbar])
     if (conversationToolbar) settings$.conversationToolbar.set(conversationToolbar)
 
@@ -1240,6 +1338,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     if (typeof prefs[DB_KEY.quoteReplies] === 'boolean') {
       settings$.quoteReplies.set(prefs[DB_KEY.quoteReplies] as boolean)
+    }
+    const composeFormat = prefs[DB_KEY.composeFormat]
+    if (composeFormat === 'auto' || composeFormat === 'rich' || composeFormat === 'plain') {
+      settings$.composeFormat.set(composeFormat)
     }
     const suggestContactsFrom = prefs[DB_KEY.suggestContactsFrom]
     if (suggestContactsFrom === 'everyone' || suggestContactsFrom === 'written' || suggestContactsFrom === 'none') {
@@ -1344,6 +1446,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
       settings$.reminderAllDayDays.set(reminderAllDay)
     }
 
+    if (typeof prefs[DB_KEY.defaultCalendar] === 'string') {
+      settings$.defaultCalendar.set(prefs[DB_KEY.defaultCalendar] as string)
+    }
+
     if (typeof prefs[DB_KEY.inviteCalendar] === 'string') {
       settings$.inviteCalendar.set(prefs[DB_KEY.inviteCalendar] as string)
     }
@@ -1388,6 +1494,10 @@ export function hydrateSettings(prefs: Record<string, unknown>) {
 
     const timeFormat = prefs[DB_KEY.timeFormat] as TimeFormat
     if (TIME_FORMATS.includes(timeFormat)) settings$.timeFormat.set(timeFormat)
+    const dateFormat = prefs[DB_KEY.dateFormat] as DateFormat
+    if (DATE_FORMATS.includes(dateFormat)) settings$.dateFormat.set(dateFormat)
+    const firstDay = prefs[DB_KEY.firstDayOfWeek] as FirstDayOfWeek
+    if (FIRST_DAYS_OF_WEEK.includes(firstDay)) settings$.firstDayOfWeek.set(firstDay)
 
     const shortcutOverrides = sanitizeShortcutOverrides(prefs[DB_KEY.shortcutOverrides])
     if (shortcutOverrides) settings$.shortcutOverrides.set(shortcutOverrides)

@@ -66,6 +66,7 @@ import jp.nonbili.meron.shared.MobileCommand
 import jp.nonbili.meron.shared.ProxySpec
 import jp.nonbili.meron.shared.SignatureSpec
 import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -98,6 +99,7 @@ internal fun SettingsAccountDetailPage(
     appInviteCalendar: String = "",
     localCalendarOn: Boolean = true,
     onSaveInviteCalendar: (String?) -> Unit = {},
+    onSaveComposeDefaults: (ComposeDefaults) -> Unit = {},
     /** An RSS account's article limit for its feeds; 0 keeps all. */
     onSaveRssRetention: (Long) -> Unit = {},
     onOpenWallpaper: () -> Unit,
@@ -572,6 +574,9 @@ internal fun SettingsAccountDetailPage(
                     onClick = { aliasEntries = aliasEntries + ("" to "") },
                 )
             }
+
+            section(tr("settings.account.composeDefaults"))
+            item { ComposeDefaultsRows(account, onSaveComposeDefaults) }
         }
 
         if (canMoveUp || canMoveDown) {

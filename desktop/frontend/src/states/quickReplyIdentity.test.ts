@@ -1,8 +1,15 @@
 import { testAccount } from '../test/account'
 import { beforeEach, describe, expect, it } from 'bun:test'
 import type { Message } from '../types'
-import { openReplyInFullEditor, replyToMessage, editAsNewMessage, forwardMessage } from './compose'
-import { quickReplyFromState, pickReplyTarget, resolveQuickReplyFrom } from './composeReply'
+import {
+  openComposeTab,
+  openMailtoCompose,
+  openReplyInFullEditor,
+  replyToMessage,
+  editAsNewMessage,
+  forwardMessage,
+} from './compose'
+import { detectAliasFrom, quickReplyFromState, pickReplyTarget, resolveQuickReplyFrom } from './composeReply'
 import { compose$ } from './composeState'
 import { saveQuickReplyDraft } from './quickReply'
 import { accounts$ } from './accounts'
@@ -140,6 +147,50 @@ describe('quick reply send-as identity', () => {
 
     replyToMessage(inbound)
     expect(compose$.tabs.get().at(-1)?.compose?.fromEmail || accounts$.get()[0].email).toBe(expected)
+  })
+
+  it('starts mail that answers no address of ours from the default From', async () => {
+    const aliases = [
+      { email: 'sales@example.com', name: '' },
+      { email: 'hello@other.example', name: '' },
+    ]
+    const defaults = { from: 'HELLO@other.example', reply_to: '', cc: '', bcc: '' }
+    accounts$.set([{ ...accounts$.get()[0], aliases, compose_defaults: defaults }])
+    const opened = () => compose$.tabs.get().at(-1)?.compose?.fromEmail
+
+    openComposeTab()
+    expect(opened()).toBe('hello@other.example')
+    openMailtoCompose('mailto:ada@elsewhere.test')
+    expect(opened()).toBe('hello@other.example')
+    await forwardMessage(message({ account_id: 'acc-1', to: 'sales@example.com' }))
+    expect(opened()).toBe('hello@other.example')
+
+    // Bcc'd to us: no address of ours is named.
+    const unmatched = setUpThread({ to: 'list@elsewhere.test' })
+    expect(quickReplyFromState().selected?.email).toBe('hello@other.example')
+    expect(resolveQuickReplyFrom(unmatched, accounts$.get()[0])).toBe('hello@other.example')
+    // The reader names the address that received it, not the one to answer from.
+    expect(detectAliasFrom(unmatched, accounts$.get()[0])).toBe('')
+    await editAsNewMessage(unmatched)
+    expect(opened()).toBe('hello@other.example')
+
+    // An address of ours that was written to, or from, is kept, the primary too.
+    for (const [to, expected] of [
+      ['sales@example.com', 'sales@example.com'],
+      ['me@example.com', ''],
+    ]) {
+      const inbound = setUpThread({ to })
+      expect(resolveQuickReplyFrom(inbound, accounts$.get()[0])).toBe(expected)
+      replyToMessage(inbound)
+      expect(opened()).toBe(expected)
+      await editAsNewMessage(message({ account_id: 'acc-1', from_addr: to }))
+      expect(opened()).toBe(expected)
+    }
+
+    // An alias since removed is not sent from.
+    accounts$[0].aliases.set([{ email: 'sales@example.com', name: '' }])
+    openComposeTab()
+    expect(opened()).toBe('')
   })
 
   it('continues with the alias used by the newest outgoing reply', () => {

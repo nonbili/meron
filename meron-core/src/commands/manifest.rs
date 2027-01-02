@@ -14,7 +14,7 @@ use super::{Folders, SendResult, SyncResult};
 #[cfg(feature = "schema")]
 use crate::avatar::SenderImage;
 #[cfg(feature = "schema")]
-use crate::calendar::events::{CalendarItems, EventDetails, EventInput};
+use crate::calendar::events::{CalendarItems, EventDetails, EventInput, GuestSender};
 #[cfg(feature = "schema")]
 use crate::chat::view::{
     ChatAccounts, ChatFile, ChatHits, ChatJoined, ChatList, ChatMembers, ChatPage, ChatSignInStep,
@@ -110,6 +110,7 @@ manifest! {
     "account.setSignature" => Allowed, AccountSetSignatureParams -> _;
     "account.setSaveSentCopy" => Allowed, AccountSetSaveSentCopyParams -> _;
     "account.setInviteCalendar" => Allowed, AccountSetInviteCalendarParams -> _;
+    "account.setComposeDefaults" => Allowed, AccountSetComposeDefaultsParams -> _;
     // A wallpaper is a file on the host.
     "account.setChatWallpaper" => Refused, AccountSetChatWallpaperParams -> _;
     "account.setRSSSyncInterval" => Allowed, AccountSetRssSyncIntervalParams -> _;
@@ -237,6 +238,7 @@ manifest! {
     // The calendar and invitations in mail.
     "calendar.events" => Allowed, CalendarEventsParams -> CalendarItems;
     "calendar.get" => Allowed, CalendarGetParams -> EventDetails;
+    "calendar.guestSender" => Allowed, CalendarGuestSenderParams -> GuestSender;
     "calendar.create" => Allowed, EventInput -> _;
     "calendar.update" => Allowed, CalendarUpdateParams -> _;
     "calendar.delete" => Allowed, CalendarDeleteParams -> _;

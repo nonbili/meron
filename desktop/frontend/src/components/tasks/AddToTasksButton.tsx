@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { TaskOrReminderItems } from './TaskOrReminderItems'
 import { Check, ListChecks, ListPlus } from 'lucide-react'
 import { errorMessage } from '../../lib/errors'
@@ -15,6 +15,7 @@ import {
 } from '../../states/tasks'
 import { showToast, ui$ } from '../../states/ui'
 import { IconButton } from '../button/IconButton'
+import { ActionBarButton } from '../chat/ActionBarButton'
 import { useConversationView } from '../chat/conversationView'
 import { FloatingContextMenu } from '../menu/FloatingContextMenu'
 
@@ -28,7 +29,19 @@ export const TASK_DONE_FLASH_MS = 1000
 // list. A right-click, or the notice's Remind me, asks instead: which list, or
 // when to be reminded. Lists are read on press rather than on mount, so one made
 // in the panel meanwhile counts.
-export function AddToTasksButton({ title, account, threadId }: { title: string; account: string; threadId: string }) {
+export function AddToTasksButton({
+  title,
+  account,
+  threadId,
+  labelled = false,
+}: {
+  title: string
+  account: string
+  threadId: string
+  /** A button of the bar at the bottom of a conversation: named, and with its
+   *  menu above it. */
+  labelled?: boolean
+}) {
   const { t } = useTranslation()
   const [menu, setMenu] = useState<{ x: number; y: number; lists: TaskList[]; task: Task | null } | null>(null)
   const [task, setTask] = useState<Task | null>(null)
@@ -180,20 +193,27 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
       // one kept here.
       const local = writable.filter((list) => !list.provider)
       const movable = local.length > 1 && local.some((list) => list.id === task?.list_id)
-      setMenu({ x: rect.right - 310, y: rect.bottom + 8, lists: !task ? writable : movable ? local : [], task })
+      setMenu({
+        x: labelled ? rect.left : rect.right - 310,
+        y: labelled ? rect.top - 8 : rect.bottom + 8,
+        lists: !task ? writable : movable ? local : [],
+        task,
+      })
     })
 
   const open = !!task && !task.done
+  const iconSize = labelled ? 15 : 16
+  const Button = labelled ? ActionBarButton : IconButton
   return (
     <>
-      <IconButton
+      <Button
         ref={buttonRef}
         label={open ? t('tasks.completeThreadTask') : t('tasks.addFromMessage')}
         active={!!menu}
         aria-pressed={open}
         aria-haspopup="menu"
         onClick={() => void press()}
-        onContextMenu={(event) => {
+        onContextMenu={(event: MouseEvent) => {
           event.preventDefault()
           // The conversation around it opens a menu of its own on right-click.
           event.stopPropagation()
@@ -201,17 +221,18 @@ export function AddToTasksButton({ title, account, threadId }: { title: string; 
         }}
       >
         {flash ? (
-          <Check size={16} className="text-emerald-500" data-testid="task-done-flash" />
+          <Check size={iconSize} className="text-emerald-500" data-testid="task-done-flash" />
         ) : open ? (
-          <ListChecks size={16} className="text-accent" />
+          <ListChecks size={iconSize} className="text-accent" />
         ) : (
-          <ListPlus size={16} />
+          <ListPlus size={iconSize} />
         )}
-      </IconButton>
+      </Button>
       {menu && (
         <FloatingContextMenu
           x={menu.x}
           y={menu.y}
+          placement={labelled ? 'up' : 'down'}
           onClose={() => setMenu(null)}
           overlay
           overlayClassName="fixed inset-0 z-[60]"

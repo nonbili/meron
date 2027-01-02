@@ -194,6 +194,7 @@ fn build_message_rejects_undecodable_attachment() {
         data: "not!!valid@@base64".into(),
         path: String::new(),
         inline_id: String::new(),
+        alternative: false,
     }];
     let err = build_message(
         "Alice",
@@ -410,6 +411,7 @@ fn inline_image_send_parses_back_with_media_refs() {
             data: base64::engine::general_purpose::STANDARD.encode([1u8, 2, 3]),
             path: String::new(),
             inline_id: "meron-image-1784002518563-a1b2c3d@meron".into(),
+            alternative: false,
         },
         super::AttachmentInput {
             filename: "pasted-image-2.png".into(),
@@ -417,6 +419,7 @@ fn inline_image_send_parses_back_with_media_refs() {
             data: base64::engine::general_purpose::STANDARD.encode([9u8, 8, 7]),
             path: String::new(),
             inline_id: "meron-image-1784002609378-x9y8z7w@meron".into(),
+            alternative: false,
         },
     ];
     let html = r#"<p>one</p><img src="cid:meron-image-1784002518563-a1b2c3d@meron" alt="pasted-image-1.png"><p>two</p><img src="cid:meron-image-1784002609378-x9y8z7w@meron" alt="pasted-image-2.png"><p>bye</p>"#;
@@ -466,6 +469,7 @@ fn inline_image_send_parses_back_with_media_refs() {
         data: "bm90ZXM=".into(),
         path: String::new(),
         inline_id: String::new(),
+        alternative: false,
     });
     let mixed_raw = build_message(
         "Alice",
@@ -517,4 +521,41 @@ fn inline_image_send_parses_back_with_media_refs() {
     assert!(html_out.contains("/media/acct/Sent/1/0.png"), "{html_out}");
     assert!(html_out.contains("/media/acct/Sent/1/1.png"), "{html_out}");
     assert_eq!(msg.attachments.len(), 2);
+}
+
+#[test]
+fn an_invitation_is_another_form_of_its_message() {
+    use base64::Engine as _;
+    let ics = "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nEND:VCALENDAR\r\n";
+    let calendar = super::AttachmentInput {
+        filename: "invite.ics".into(),
+        mime: "text/calendar; method=REQUEST; charset=utf-8".into(),
+        data: base64::engine::general_purpose::STANDARD.encode(ics),
+        alternative: true,
+        ..Default::default()
+    };
+    let raw = build_message(
+        "Sam",
+        "sam@example.org",
+        "maya@example.com",
+        "",
+        "",
+        false,
+        "Invitation: Review",
+        "Sam invites you",
+        "",
+        &[calendar],
+        "",
+        "",
+        "",
+        "",
+    )
+    .unwrap();
+    let mail = mailparse::parse_mail(&raw).unwrap();
+    assert_eq!(mail.ctype.mimetype, "multipart/alternative");
+    assert_eq!(mail.subparts.len(), 2);
+    let part = &mail.subparts[1];
+    assert_eq!(part.ctype.mimetype, "text/calendar");
+    assert_eq!(part.ctype.params["method"], "REQUEST");
+    assert_eq!(part.get_body().unwrap(), ics);
 }

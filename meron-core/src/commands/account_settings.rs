@@ -10,9 +10,10 @@ use crate::store;
 
 use super::{
     AccountReorderParams, AccountSetAliasesParams, AccountSetChatWallpaperParams,
-    AccountSetColorParams, AccountSetInviteCalendarParams, AccountSetNameParams,
-    AccountSetRssRetentionParams, AccountSetRssSyncIntervalParams, AccountSetSaveSentCopyParams,
-    AccountSetSignatureParams, AccountToggleParams, CommandHost, parse,
+    AccountSetColorParams, AccountSetComposeDefaultsParams, AccountSetInviteCalendarParams,
+    AccountSetNameParams, AccountSetRssRetentionParams, AccountSetRssSyncIntervalParams,
+    AccountSetSaveSentCopyParams, AccountSetSignatureParams, AccountToggleParams, CommandHost,
+    parse,
 };
 
 /// Change one setting of the account the request names (`id`, or
@@ -93,6 +94,20 @@ pub(super) async fn dispatch(
             let p: AccountSetInviteCalendarParams = parse(command, p)?;
             let value = p.value.map(|calendar| json!(calendar.trim()));
             store::set_account_pref_json(&engine.db.lock().unwrap(), id, "invite_calendar", value)?
+        }
+        // The From, Reply-To, Cc and Bcc its new mail starts with, all at once.
+        "account.setComposeDefaults" => {
+            let p: AccountSetComposeDefaultsParams = parse(command, p)?;
+            store::set_account_compose_defaults(
+                &engine.db.lock().unwrap(),
+                id,
+                &store::ComposeDefaults {
+                    from: p.from,
+                    reply_to: p.reply_to,
+                    cc: p.cc,
+                    bcc: p.bcc,
+                },
+            )?
         }
         "account.setChatWallpaper" => {
             let p: AccountSetChatWallpaperParams = parse(command, p)?;

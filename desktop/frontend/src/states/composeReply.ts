@@ -1,10 +1,12 @@
 import type { Account, Alias, Message } from '../types'
 import { ui$ } from './ui'
-import { accounts$, isSendableAccount, accountIdentities, sendsThrough } from './accounts'
+import { accounts$, isSendableAccount, accountIdentities, defaultSenderFrom, sendsThrough } from './accounts'
 import { mail$, getActiveThread } from './mail'
 import { isDraftFolder, isInboxFolder } from './mailFolders'
 import { bareAddr, splitAddressList } from '../lib/address'
+import { withComposeDefaults } from '../lib/composeDefaults'
 import { compose$ } from './composeState'
+import { settings$ } from './settings'
 
 // Reply addressing: which message to answer, from which identity, and to whom.
 
@@ -59,8 +61,8 @@ export function pickReplyTarget(activeT: Message): Message {
 }
 
 /** Pick the source message to reply to: the most recent loaded message in the
- * active thread that wasn't sent by us — its Reply-To/Cc are the headers we
- * should honor — preferring one that accepts replies, so a no-reply
+ * active thread that wasn't sent by us — its headers are the ones we should
+ * honor — preferring one that accepts replies, so a no-reply
  * notification or a bounce doesn't take the reply (the core decides which, see
  * `accepts_replies`). Falls back to the thread header when no loaded message
  * matches. */
@@ -117,45 +119,59 @@ function sentByUs(m: Message, accounts: Account[]): boolean {
   return own.email.trim().toLowerCase() === from || !accounts.some((acc) => acc.id !== m.account_id && has(acc))
 }
 
-/** Pick the send-as address for a reply: if the original was delivered to one of
- * the account's identities (primary or an alias) via To/Cc, reply from that
- * address; otherwise use the sole identity sharing a recipient's domain, or
- * fall back to the account's primary when there is no clear match. Returns ""
- * when the primary should be used (the draft treats "" as the primary). */
-export function detectAliasFrom(target: Message, acc: Account): string {
+/** The identity of the account a message was delivered to: the one (primary or
+ * an alias) in its To/Cc, otherwise the sole one sharing a recipient's domain.
+ * Undefined when there is no clear match. */
+function receivingIdentity(target: Message, acc: Account): Alias | undefined {
   const recipients = new Set(
     [...splitAddressList(target.to), ...splitAddressList(target.cc)].map((e) => bareAddr(e).toLowerCase()),
   )
   const identities = accountIdentities(acc)
-  let match = identities.find((id) => recipients.has(id.email.trim().toLowerCase()))
-  if (!match) {
-    const domain = (email: string) => {
-      const at = email.lastIndexOf('@')
-      return at > 0
-        ? email
-            .slice(at + 1)
-            .trim()
-            .toLowerCase()
-        : ''
-    }
-    const domains = new Set([...recipients].map(domain).filter(Boolean))
-    const matches = new Map(
-      identities.filter((id) => domains.has(domain(id.email.trim()))).map((id) => [id.email.trim().toLowerCase(), id]),
-    )
-    if (matches.size === 1) match = matches.values().next().value
+  const match = identities.find((id) => recipients.has(id.email.trim().toLowerCase()))
+  if (match) return match
+  const domain = (email: string) => {
+    const at = email.lastIndexOf('@')
+    return at > 0
+      ? email
+          .slice(at + 1)
+          .trim()
+          .toLowerCase()
+      : ''
   }
-  // Use the matched address, but leave "" when it's just the primary so the
-  // draft's default (primary) handling stays in effect.
-  return match && match.email.toLowerCase() !== acc.email.toLowerCase() ? match.email : ''
+  const domains = new Set([...recipients].map(domain).filter(Boolean))
+  const matches = new Map(
+    identities.filter((id) => domains.has(domain(id.email.trim()))).map((id) => [id.email.trim().toLowerCase(), id]),
+  )
+  return matches.size === 1 ? matches.values().next().value : undefined
+}
+
+/** An identity's address as a draft's From, where "" stands for the primary. */
+function draftFrom(identity: Alias, acc: Account): string {
+  return identity.email.toLowerCase() === acc.email.toLowerCase() ? '' : identity.email
+}
+
+/** The alias a message was delivered to. "" is the primary, also when there is
+ * no clear match. */
+export function detectAliasFrom(target: Message, acc: Account): string {
+  const match = receivingIdentity(target, acc)
+  return match ? draftFrom(match, acc) : ''
+}
+
+/** The send-as address for a reply: the identity the original was delivered to,
+ * or the account's default From when there is no clear match. "" stands for the
+ * primary. */
+export function detectReplyFrom(target: Message, acc: Account): string {
+  const match = receivingIdentity(target, acc)
+  return match ? draftFrom(match, acc) : defaultSenderFrom(acc)
 }
 
 /** The send-as address for a copy of a message ("Edit as New"): the identity
  * the original was sent from, when it is one of this account's; otherwise the
- * primary. Like {@link detectAliasFrom}, "" stands for the primary. */
+ * account's default From. "" stands for the primary. */
 export function detectSenderFrom(message: Message, acc: Account): string {
   const from = (message.from_addr || '').trim().toLowerCase()
   const match = accountIdentities(acc).find((id) => id.email.trim().toLowerCase() === from)
-  return match && match.email.toLowerCase() !== acc.email.toLowerCase() ? match.email : ''
+  return match ? draftFrom(match, acc) : defaultSenderFrom(acc)
 }
 
 /** Continue a thread with the identity used by its most recent outgoing
@@ -184,8 +200,8 @@ function detectRecentThreadFrom(target: Message, acc: Account): string | null {
 
 /** The address the active thread's quick reply sends from: the identity the user
  * picked in the From indicator, the identity used by the newest outgoing
- * message, or the alias detected from the inbound reply target. Like
- * {@link detectAliasFrom} this returns "" for the account primary, which every
+ * message, or the one detected from the inbound reply target. Like
+ * {@link detectReplyFrom} this returns "" for the account primary, which every
  * send/draft path reads as "use the default". Peeks rather than gets: the send
  * and autosave paths are not reactive. */
 export function resolveQuickReplyFrom(target: Message, acc: Account | null | undefined): string {
@@ -194,7 +210,7 @@ export function resolveQuickReplyFrom(target: Message, acc: Account | null | und
   if (override) return override.toLowerCase() === acc.email.toLowerCase() ? '' : override
   const recent = detectRecentThreadFrom(target, acc)
   if (recent !== null) return recent
-  return detectAliasFrom(target, acc)
+  return detectReplyFrom(target, acc)
 }
 
 /** A From the quick reply offers, with where it goes out when not through the
@@ -222,22 +238,23 @@ export function quickReplyFromState(): { identities: QuickReplyIdentity[]; selec
   const override = compose$.quickReplyFrom.get()
   const target = pickReplyTarget(thread)
   const recent = detectRecentThreadFrom(target, acc)
-  const email = override || (recent === null ? detectAliasFrom(target, acc) : recent) || acc.email
+  const email = override || (recent === null ? detectReplyFrom(target, acc) : recent) || acc.email
   const selected = identities.find((id) => id.email.toLowerCase() === email.toLowerCase()) ?? identities[0]
   return { identities, selected }
 }
 
-/** Backs the quick reply's recipient line: the To/Cc the box would send to as
- * it stands, as raw address-list strings. Empty for a thread that cannot be
+/** Backs the quick reply's recipient line: the To/Cc/Bcc the box would send to
+ * as it stands, as raw address-list strings. Empty for a thread that cannot be
  * replied to, which hides the line. Reactive: safe to read from a component. */
-export function quickReplyRecipients(): { to: string; cc: string } {
-  const none = { to: '', cc: '' }
+export function quickReplyRecipients(): { to: string; cc: string; bcc: string } {
+  const none = { to: '', cc: '', bcc: '' }
   const thread = getActiveThread()
   if (!thread) return none
   const accounts = accounts$.get()
   const acc = accounts.find((a) => a.id === (thread.account_id || ui$.selectedAccount.get())) ?? accounts[0] ?? null
   if (!isSendableAccount(acc)) return none
-  return addressQuickReply(pickReplyTarget(thread), compose$.quickReplyAdded.get())
+  const { to, cc, bcc } = addressQuickReply(pickReplyTarget(thread), compose$.quickReplyAdded.get())
+  return { to, cc, bcc }
 }
 
 /** The people Reply all would add to a reply to `target`, as address-list
@@ -251,19 +268,52 @@ export function replyAllExtras(target: Message): string[] {
   return splitAddressList(`${all.to}, ${all.cc}`).filter((entry) => !reached.has(bareAddr(entry)))
 }
 
-/** The plain reply to `target`, with those of Reply all's extra people whose
- * (bare, lowercased) addresses are in `added` copied as well. */
-export function addressQuickReply(target: Message, added: string[]): { to: string; cc: string } {
+/** Whether a reply goes to everyone when the user picked neither Reply nor
+ * Reply all (the default-reply setting). Reactive. */
+export function repliesToAllByDefault(): boolean {
+  return settings$.defaultReply.get() === 'all'
+}
+
+/** Those of Reply all's extra people a quick reply to `target` copies: the ones
+ * whose (bare, lowercased) addresses are in `added`, or, where the user picked
+ * nobody yet (null), whom the default-reply setting says. */
+function copiedExtras(target: Message, added: string[] | null): string[] {
+  if (added === null) return repliesToAllByDefault() ? replyAllExtras(target) : []
+  return added.length === 0 ? [] : replyAllExtras(target).filter((entry) => added.includes(bareAddr(entry)))
+}
+
+/** The plain reply to `target`, with its {@link copiedExtras}. */
+function plainQuickReply(target: Message, added: string[] | null): { to: string; cc: string } {
   const plain = buildReplyRecipients(target)
-  if (added.length === 0) return plain
-  const extra = replyAllExtras(target).filter((entry) => added.includes(bareAddr(entry)))
+  const extra = copiedExtras(target, added)
+  if (extra.length === 0) return plain
   return { to: plain.to, cc: [plain.cc, ...extra].filter((part) => part.trim()).join(', ') }
 }
 
-/** The To/Cc the quick reply sends to and saves under: the plain reply plus
- * whoever was added from the recipient line. Not reactive. */
-export function quickReplyAddressing(target: Message): { to: string; cc: string } {
+export type QuickReplyAddressing = { to: string; cc: string; bcc: string; replyTo: string }
+
+/** What a quick reply to `target` goes out with: the plain reply, those in
+ * `added` (see above), and its account's default Reply-To, Cc and Bcc. */
+export function addressQuickReply(target: Message, added: string[] | null): QuickReplyAddressing {
+  const { to, cc } = plainQuickReply(target, added)
+  const accounts = accounts$.get()
+  const accountId = target.account_id || ui$.selectedAccount.get()
+  const account = accounts.find((acc) => acc.id === accountId) ?? accounts[0]
+  const addressed = withComposeDefaults(account, { to, cc, bcc: '', replyTo: '' })
+  return { to, cc: addressed.cc, bcc: addressed.bcc, replyTo: addressed.replyTo }
+}
+
+/** The addresses the quick reply sends to and saves under: the plain reply plus
+ * whoever was added from the recipient line and the account's defaults. Not
+ * reactive. */
+export function quickReplyAddressing(target: Message): QuickReplyAddressing {
   return addressQuickReply(target, compose$.quickReplyAdded.peek())
+}
+
+/** The same without the account's defaults, for the full editor, which adds
+ * them itself. Not reactive. */
+export function quickReplyPlainAddressing(target: Message): { to: string; cc: string } {
+  return plainQuickReply(target, compose$.quickReplyAdded.peek())
 }
 
 /** The people the recipient line offers to add to the quick reply: Reply all's
@@ -274,14 +324,22 @@ export function quickReplyAddable(): string[] {
   const accounts = accounts$.get()
   const acc = accounts.find((a) => a.id === (thread.account_id || ui$.selectedAccount.get())) ?? accounts[0] ?? null
   if (!isSendableAccount(acc)) return []
-  const added = compose$.quickReplyAdded.get()
-  return replyAllExtras(pickReplyTarget(thread)).filter((entry) => !added.includes(bareAddr(entry)))
+  const target = pickReplyTarget(thread)
+  const { cc, bcc } = addressQuickReply(target, compose$.quickReplyAdded.get())
+  const reached = new Set(splitAddressList(`${cc}, ${bcc}`).map(bareAddr))
+  return replyAllExtras(target).filter((entry) => !reached.has(bareAddr(entry)))
+}
+
+/** Those of Reply all's extras the quick reply copies as it stands. Reactive. */
+export function quickReplyCopied(): string[] {
+  const target = quickReplyTarget()
+  return target ? copiedExtras(target, compose$.quickReplyAdded.get()) : []
 }
 
 /** The To/Cc a reply to this message gets, as the core decided them (see
- * meron-core/src/reply.rs): the sender is addressed, the original Cc is copied,
- * and our own addresses stay out of both. `replyAll` picks the form that also
- * copies the other original recipients.
+ * meron-core/src/reply.rs): the sender is addressed, and nobody is copied unless
+ * it follows up mail of ours that went to others only by Cc. `replyAll` picks
+ * the form that also copies the other original recipients, To and Cc alike.
  *
  * A target with no `reply` field carries no recipient headers to decide from — a
  * thread card standing in for a thread whose messages have not loaded, or an RSS

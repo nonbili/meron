@@ -444,7 +444,7 @@ export function ThreadContextMenu({
           onAdded={close}
         />
       )}
-      <ThreadTagItem key={menu.threadId} threadId={menu.threadId} close={close} />
+      <ThreadTagItem key={menu.threadId} threadIds={[menu.threadId]} close={close} />
       {!isLocalAccountId(menu.accountId) && (
         <MenuItem
           icon={

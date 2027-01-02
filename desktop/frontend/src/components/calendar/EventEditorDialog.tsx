@@ -1,10 +1,11 @@
 import { CalendarDays, X } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
 import { dateValue, localInstant, parseDateValue, timeValue, utcDate, utcDateValue } from '../../lib/calendarGrid'
 import { formatEventRange } from '../../lib/date'
 import { Dialog } from '../dialog/Dialog'
 import { NO_ALERT, alertLabel, alertOptions } from '../../lib/eventAlerts'
+import { dateLocale } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
 import {
@@ -13,9 +14,11 @@ import {
   calendarOf,
   askOccurrenceScope,
   createEvent,
-  defaultEventCalendar,
   hasOwnOccurrences,
+  loadEventDetails,
   localCalendarOn,
+  newEventCalendar,
+  takesNewEvents,
   updateEvent,
   type CalendarItem,
   type CalendarRepeat,
@@ -25,14 +28,17 @@ import {
 import { settings$ } from '../../states/settings'
 import { Button } from '../button/Button'
 import { IconButton } from '../button/IconButton'
+import { DateInput } from '../field/DateInput'
 import { Checkbox } from '../field/Checkbox'
 import { LinkifiedText } from '../field/LinkifiedText'
 import { SelectInput, TextInput } from '../field/Field'
 import { TimeInput } from '../field/TimeInput'
-import { alignRepeat, describeRepeat, isPlainRepeat, parseRepeat } from '../../lib/repeatRule'
+import { alignRepeat, describeRepeat, isPlainRepeat, parseRepeat, upcomingDates } from '../../lib/repeatRule'
 import { CustomRepeatDialog } from './CustomRepeatDialog'
+import { RepeatPreview } from './RepeatPreview'
 import { EventActions } from './EventActions'
 import { EventLocation } from './EventLocation'
+import { GuestFields, NO_GUESTS, guestText, guestsOf, sameGuests, type GuestText } from './GuestFields'
 import { Form } from '../field/Form'
 
 /** An event's own rule, which none of the editor's choices represents. */
@@ -85,7 +91,8 @@ function formAlerts(form: Form): number[] | null {
 function initialForm(editor: EventEdit): Form {
   if (editor.mode === 'new') {
     const day = dateValue(new Date(editor.day))
-    const calendar = defaultEventCalendar(
+    const calendar = newEventCalendar(
+      settings$.defaultCalendar.peek(),
       calendar$.lastCalendar.peek(),
       calendar$.calendars.peek(),
       calendar$.hiddenCalendars.peek(),
@@ -324,7 +331,7 @@ function NotesField({
 // but for its notes and alerts: its time and title are the organizer's to change. Mirrors
 // mobile's EventEditorSheet.
 export function EventEditorDialog({ editor }: { editor: EventEdit }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [form, setForm] = useState(() => initialForm(editor))
   // What the fields held when the editor opened, so the core can tell an
   // edit from a value a sync has since replaced.
@@ -332,6 +339,26 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   const [saving, setSaving] = useState(false)
   const item = editor.mode === 'edit' ? editor.item : null
   const invite = item?.source === 'invite'
+  // Who it invites, read when the editor opens: null until then, and for an
+  // event someone else organizes, whose guests are theirs to choose.
+  const [guests, setGuests] = useState<GuestText | null>(item ? null : NO_GUESTS)
+  const openedGuests = useRef<GuestText>(NO_GUESTS)
+  const [sendFrom, setSendFrom] = useState('')
+  useEffect(() => {
+    if (!item || item.source !== 'event') return
+    let stale = false
+    // The series' own: one date's guests are not changed alone.
+    void loadEventDetails({ ...item, occurrence: undefined }).then((details) => {
+      if (stale || !details || details.organized_elsewhere) return
+      openedGuests.current = guestText(details.attendees ?? [], details.organizer?.addr ?? '')
+      setGuests(openedGuests.current)
+    })
+    return () => {
+      stale = true
+    }
+    // An editor is opened on one event, and remounted for another.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const calendars = useValue(calendar$.calendars)
   const synced = item ? calendarOf(item, calendars) : undefined
   // A subscription or a calendar shared read-only: shown, not changed.
@@ -342,8 +369,13 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   const pickedCalendar = calendars.find((calendar) => calendar.id === form.calendar)
   // One date of an invitation's series stays on this device, and so does an
   // invitation added before any answer: answering files it.
+  // The default calendar was removed or made read-only since: another is
+  // asked for, not picked unseen.
+  const defaultGone = !item && !takesNewEvents(form.calendar, calendars, localOn)
   const showPicker =
-    (writableCalendars.length > 0 || !!synced) && !item?.invite_occurrence && item?.response !== 'needs-action'
+    (writableCalendars.length > 0 || !!synced || defaultGone) &&
+    !item?.invite_occurrence &&
+    item?.response !== 'needs-action'
   const picker = (
     <div className="col-span-2 flex min-w-0 items-center gap-2">
       {/* The chosen calendar's colour, as its events show: the
@@ -365,6 +397,11 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
           <option value={synced.id}>{calendarLabel(synced, t('calendar.readOnly'))}</option>
         ) : (
           <>
+            {defaultGone && (
+              <option value={form.calendar} disabled>
+                {t('calendar.chooseCalendar')}
+              </option>
+            )}
             {/* A server's own rule cannot be kept on this device; an
               invitation's goes with it, in the organizer's calendar data. */}
             {localOn && (invite || !item?.calendar || form.repeat !== SERVER_REPEAT) && (
@@ -386,7 +423,17 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
   // open, nor this device's date for it), moved as far as the start has been
   // here.
   const [opened] = useState(() => initialForm(editor))
-  const seriesDateOf = (form: Form): string => {
+  // How many days the start shown is past the one saved. The core moves the
+  // series as far as the occurrence that was opened moves, which for a rule
+  // chosen on a later one is seldom to a date of that rule: the start shown
+  // is one that is.
+  const [ahead, setAhead] = useState(0)
+  const back = (form: Form, days: number): Form =>
+    days && parseDateValue(form.startDate) ? movedStart(form, shiftDate(form.startDate, -days), form.startTime) : form
+  /** The form as it is saved. */
+  const savedForm = (form: Form): Form => back(form, ahead)
+  const seriesDateOf = (form: Form): string => savedSeriesDate(savedForm(form))
+  const savedSeriesDate = (form: Form): string => {
     if (!item?.series_date) return form.startDate
     // The series moves by as many days as the open occurrence moves on the
     // calendar of the series' own zone, where an hour's change can cross
@@ -408,13 +455,49 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
       const to = parseDateValue(seriesDateOf(next))
       return from && to ? { ...next, repeat: alignRepeat(anchor.current.repeat, from, to) } : next
     })
-  /** A repeat chosen here, as of the start shown. */
+  // The start as it was set, before a rule chosen here moved it, and how far
+  // it was past the one saved.
+  const [ownStart, setOwnStart] = useState<{ date: string; ahead: number } | null>(null)
+  const own = ownStart ?? { date: form.startDate, ahead }
+  const ownForm = ownStart ? movedStart(form, own.date, form.startTime) : form
+  const ownDate = savedSeriesDate(ownForm)
+  // The form a custom rule is chosen for: where the series starts by then.
+  const unplaced = back(ownForm, own.ahead)
+  const unplacedDate = savedSeriesDate(unplaced)
+  /** A repeat chosen here, on the start as it is set. */
   const chooseRepeat = (repeat: string) => {
-    anchor.current = { repeat, date: seriesDateOf(form) }
-    set('repeat', repeat)
+    anchor.current = { repeat, date: ownDate }
+    setOwnStart(null)
+    setAhead(0)
+    setForm({ ...ownForm, repeat })
+  }
+  /** A custom repeat for a series starting on `starts`: `unplacedDate`, or
+   * the next the repeat has. */
+  const chooseCustom = (repeat: string, starts: string) => {
+    const days = daysBetween(unplacedDate, starts)
+    if (!days && !own.ahead) return chooseRepeat(repeat)
+    anchor.current = { repeat, date: starts }
+    // A start being typed is left to be finished.
+    if (!parseDateValue(unplaced.startDate)) return setForm({ ...form, repeat })
+    const saved = movedStart(unplaced, shiftDate(unplaced.startDate, days), form.startTime)
+    let shown = saved
+    // This device may name another date than the series' zone does.
+    const opens = item?.all_day ? opened.startDate : zoneDate(item?.start ?? 0, item?.series_zone || undefined)
+    if (item?.series_date && opens !== item.series_date) {
+      const apart = daysBetween(opens, opened.startDate)
+      const from = parseDateValue(shiftDate(own.date, -apart))!
+      const [next] = upcomingDates(parseRepeat(repeat)!, parseDateValue(starts)!, 1, from)
+      if (next) shown = movedStart(saved, shiftDate(dateValue(next), apart), saved.startTime)
+    }
+    setOwnStart(own)
+    setAhead(daysBetween(saved.startDate, shown.startDate))
+    setForm({ ...shown, repeat })
   }
   const seriesDate = seriesDateOf(form)
-  const locale = i18n.language.replace('_', '-')
+  // What a repeat being chosen comes to. A saved one's dates are in the
+  // calendar already, without those skipped or moved on their own.
+  const previewed = !item || form.repeat !== opened.repeat ? parseRepeat(form.repeat) : null
+  const seriesDay = parseDateValue(seriesDate)
   // The plain choices, then the event's own rule and the one being made, and
   // last the way to make one.
   const repeatOptions = REPEATS.map(({ value, label: key }) => ({ value, label: t(key) }))
@@ -425,25 +508,31 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
     })
   // The event's own rule is offered as it opened only while its first day
   // has not moved; moved, the rule shown is it moved along.
-  const ownRule = item?.repeat && seriesDate === item.series_date ? item.repeat : ''
+  const ownRule = item?.repeat && ownDate === item.series_date ? item.repeat : ''
   for (const value of new Set([ownRule, form.repeat])) {
     const rule = isPlainRepeat(value) ? null : parseRepeat(value)
-    if (rule) repeatOptions.push({ value, label: describeRepeat(rule, t, locale) })
+    if (rule) repeatOptions.push({ value, label: describeRepeat(rule, t, dateLocale()) })
   }
   repeatOptions.push({ value: CUSTOMIZE, label: t('calendar.repeat.customize') })
   const close = () => calendar$.editor.set(null)
 
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }))
   // Moving the start moves the end with it, keeping the event's length.
-  const moveStart = (startDate: string, startTime: string) =>
+  const moveStart = (startDate: string, startTime: string) => {
+    if (startDate !== form.startDate) setOwnStart(null)
     change((current) => movedStart(current, startDate, startTime))
-  const canSave = !!parseDateValue(form.startDate) && !saving && !readOnly
+  }
+  const canSave = !!parseDateValue(form.startDate) && !saving && !readOnly && !defaultGone
 
   const save = async () => {
     if (!canSave) return
-    const input = toInput(form)
+    const guestsChanged = !!guests && !sameGuests(guests, openedGuests.current)
+    const input: EventInput = {
+      ...toInput(savedForm(form)),
+      ...(guestsChanged ? { guests: guestsOf(guests), send_from: sendFrom } : {}),
+    }
     // One date of a series can be changed on its own, so long as its repeat,
-    // calendar and alerts, which are the series', are left as they were. The
+    // calendar, guests and alerts, which are the series', are left as they were. The
     // repeat as chosen, that is: a rule realigned to a moved date by itself
     // was not changed.
     const ownOccurrence =
@@ -451,21 +540,25 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
       hasOwnOccurrences(item) &&
       anchor.current.repeat === opened.repeat &&
       form.calendar === opened.calendar &&
+      !guestsChanged &&
       form.alert === opened.alert &&
       form.secondAlert === opened.secondAlert
     const scope = ownOccurrence ? await askOccurrenceScope(item, 'change') : 'series'
     if (!scope) return
+    // Counted from where the rule puts this date: one moved on its own moves
+    // the series to where it is put now. A repeat chosen here was placed by
+    // the date shown instead.
+    const counted = anchor.current.repeat === opened.repeat ? (item?.occurrence ?? item?.start) : item?.start
+    const occurrence_start = item?.recurring ? counted : undefined
     setSaving(true)
     const saved = !item
       ? await createEvent(input)
       : scope === 'occurrence'
-        ? await updateEvent(item.id, { ...input, recurrence_id: item.occurrence })
+        ? await updateEvent(item.id, { ...toInput(form), recurrence_id: item.occurrence })
         : await updateEvent(item.id, {
             ...input,
-            // Counted from where the rule puts this date: one moved on its
-            // own moves the series to where it is put now.
-            occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined,
-            original: { ...original, occurrence_start: item.recurring ? (item.occurrence ?? item.start) : undefined },
+            occurrence_start,
+            original: { ...original, occurrence_start },
           })
     setSaving(false)
     if (saved) close()
@@ -531,11 +624,10 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
             </label>
             <div className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-2">
               <span className={label}>{t('calendar.fields.starts')}</span>
-              <TextInput
-                type="date"
+              <DateInput
                 aria-label={t('calendar.fields.starts')}
                 value={form.startDate}
-                onChange={(event) => moveStart(event.target.value, form.startTime)}
+                onChange={(value) => moveStart(value, form.startTime)}
               />
               {form.allDay ? (
                 <span />
@@ -548,12 +640,11 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                 />
               )}
               <span className={label}>{t('calendar.fields.ends')}</span>
-              <TextInput
-                type="date"
+              <DateInput
                 aria-label={t('calendar.fields.ends')}
                 value={form.endDate}
                 min={form.startDate}
-                onChange={(event) => set('endDate', event.target.value)}
+                onChange={(value) => set('endDate', value)}
               />
               {form.allDay ? (
                 <span />
@@ -581,10 +672,20 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
                   </option>
                 ))}
               </SelectInput>
+              {previewed && seriesDay && (
+                <div className="col-span-2 col-start-2">
+                  <RepeatPreview rule={previewed} first={seriesDay} />
+                </div>
+              )}
               {showPicker && (
                 <>
                   <span className={label}>{t('calendar.fields.calendar')}</span>
                   {picker}
+                  {defaultGone && (
+                    <p role="alert" className="col-span-2 col-start-2 text-xs text-red-600 dark:text-red-400">
+                      {t('calendar.defaultUnavailable')}
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -594,6 +695,17 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
               value={form.location}
               onChange={(event) => set('location', event.target.value)}
             />
+            {guests && !readOnly && (
+              <GuestFields
+                guests={guests}
+                eventId={item?.id ?? ''}
+                calendar={form.calendar}
+                sendFrom={sendFrom}
+                sent={guestsOf(openedGuests.current).length > 0}
+                onChange={setGuests}
+                onSendFrom={setSendFrom}
+              />
+            )}
           </>
         )}
 
@@ -626,9 +738,9 @@ export function EventEditorDialog({ editor }: { editor: EventEdit }) {
         <CustomRepeatDialog
           // A server's rule cannot be opened; the editor starts afresh.
           value={form.repeat === SERVER_REPEAT ? '' : form.repeat}
-          startDate={seriesDate}
-          onDone={(repeat) => {
-            chooseRepeat(repeat)
+          startDate={unplacedDate}
+          onDone={(repeat, starts) => {
+            chooseCustom(repeat, starts)
             setCustomizing(false)
           }}
           onClose={() => setCustomizing(false)}

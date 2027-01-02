@@ -184,6 +184,11 @@ export function McpApprovalDialog() {
           <>
             {rule && (
               <>
+                {rule.name && (
+                  <p className="break-words">
+                    {t('rules.name')}: {rule.name}
+                  </p>
+                )}
                 <p className="break-words">
                   {t('rules.when')}: {conditionSummary(rule.conditions ?? [], !!rule.match_any)}
                 </p>

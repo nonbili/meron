@@ -632,8 +632,16 @@ pub async fn cancel(engine: &Arc<Engine>, id: &str) -> Result<()> {
         .optional()?;
     let payload = payload.context("this scheduled message or its account is unavailable")?;
     let mut claim = ClaimGuard::new(&engine.db, id, "cancelling", "cancelled");
-    let result = match serde_json::from_str(&payload) {
-        Ok(payload) => save_draft(engine, &payload).await,
+    let result = match serde_json::from_str::<Value>(&payload) {
+        Ok(mut payload) => {
+            // An invitation's calendar part is a file the composer can show.
+            for attachment in payload["attachments"].as_array_mut().into_iter().flatten() {
+                if let Some(attachment) = attachment.as_object_mut() {
+                    attachment.remove("alternative");
+                }
+            }
+            save_draft(engine, &payload).await
+        }
         Err(err) => Err(err.into()),
     };
     {

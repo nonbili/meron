@@ -3,7 +3,15 @@ import { t } from '../lib/i18n'
 import { invoke } from '../lib/bridge'
 import { onMeronServer } from '../lib/gateway'
 import { boot } from '../boot'
-import type { Account, AccountProxy, AccountSignature, Alias, AliasSmtp, ChatWallpaper } from '../types'
+import type {
+  Account,
+  AccountProxy,
+  AccountSignature,
+  Alias,
+  AliasSmtp,
+  ChatWallpaper,
+  ComposeDefaults,
+} from '../types'
 import { forgetThreadViews } from './threadView'
 import { chooseAction, confirmAction, ui$, showToast } from './ui'
 import { isAccountSynced, isSyncableAccount, saveSyncChoices, sync$, syncNaturalAccountId } from './sync'
@@ -28,6 +36,23 @@ export function accountsLocked() {
  * server, whose other accounts are locked, they are added there. */
 export function mailboxesAddable() {
   return !accountsLocked() || ui$.system.get()?.mailboxes_addable === true
+}
+
+/** A server's mailbox its users sign in with, which only it changes. */
+const SERVER_SIGN_IN_ACCOUNT_ID = 'mail'
+
+/** Whether this mailbox can be reconnected, given other servers and removed.
+ * One on a Meron server is where the server lets its users add them; its feeds
+ * and folders stay as kept, and so does the mailbox its users sign in with
+ * (server/workers.go). */
+export function mailboxEditable(account: Account) {
+  const isMailbox = account.provider !== 'rss' && account.auth_type !== 'rss' && !isLocalAccountId(account.id)
+  return mailboxesAddable() && isMailbox && !(onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID)
+}
+
+/** Whether an account signs in with Google or Microsoft rather than a password. */
+export function isOAuthAccount(account: Pick<Account, 'auth_type'>) {
+  return account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth'
 }
 
 /** Whether mailboxes are on a Meron server's own mail servers only: it adds
@@ -105,6 +130,13 @@ export function accountIdentities(acc: Account): Alias[] {
       name: alias.name?.trim() ? alias.name : acc.sender_name,
     })),
   ]
+}
+
+/** The address new mail from `acc` starts with: the alias set as its default
+ * From, while it is still one. "" stands for the primary, as in a draft. */
+export function defaultSenderFrom(acc: Account | undefined | null): string {
+  const from = acc?.compose_defaults?.from ?? ''
+  return acc && from ? (aliasOf(acc, from)?.email ?? '') : ''
 }
 
 /** The account an alias of `acc` sends through (its `send_via`), when that is
@@ -217,6 +249,43 @@ export async function setAccountInviteCalendar(accountId: string, value: string 
     accounts$.set(previous)
     showToast(error instanceof Error ? error.message : t('accounts.toast.failedToUpdateInviteCalendar'), 'error')
   }
+}
+
+export const NO_COMPOSE_DEFAULTS: ComposeDefaults = { from: '', reply_to: '', cc: '', bcc: '' }
+
+// In order: each edit of a field saves, and an older one must not land last.
+let composeDefaultsWrites: Promise<unknown> = Promise.resolve()
+// What the core last accepted, for the accounts with edits still being saved.
+const savedComposeDefaults = new Map<string, { value: ComposeDefaults | null; pending: number }>()
+
+/** Set the From, Reply-To, Cc and Bcc an account's new mail starts with, or null for
+ * none. Resolves to whether they were saved. */
+export function setAccountComposeDefaults(accountId: string, defaults: ComposeDefaults | null): Promise<boolean> {
+  const saved = savedComposeDefaults.get(accountId) ?? {
+    value: accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults ?? null,
+    pending: 0,
+  }
+  saved.pending++
+  savedComposeDefaults.set(accountId, saved)
+  const show = (value: ComposeDefaults | null) =>
+    accounts$.set(accounts$.peek().map((acc) => (acc.id === accountId ? { ...acc, compose_defaults: value } : acc)))
+  show(defaults)
+  const write = composeDefaultsWrites.then(async () => {
+    try {
+      await invoke('account.setComposeDefaults', { id: accountId, ...(defaults ?? NO_COMPOSE_DEFAULTS) })
+      saved.value = defaults
+      return true
+    } catch (error) {
+      // Unless a later edit is already shown.
+      if (accounts$.peek().find((acc) => acc.id === accountId)?.compose_defaults === defaults) show(saved.value)
+      showToast(error instanceof Error ? error.message : t('accounts.toast.failedToUpdateComposeDefaults'), 'error')
+      return false
+    } finally {
+      if (--saved.pending === 0) savedComposeDefaults.delete(accountId)
+    }
+  })
+  composeDefaultsWrites = write
+  return write
 }
 
 export async function setRSSSyncInterval(accountId: string, minutes: number) {

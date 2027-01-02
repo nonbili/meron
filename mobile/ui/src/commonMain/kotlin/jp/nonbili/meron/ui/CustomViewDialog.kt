@@ -22,6 +22,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -120,7 +121,9 @@ private fun ListsChoice(
 }
 
 @Composable
-private fun SeparateAccountsRow(
+private fun PeopleOptionRow(
+    title: String,
+    hint: String,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
@@ -130,8 +133,8 @@ private fun SeparateAccountsRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(tr("views.separateAccounts"), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(tr("views.separateAccountsHint"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(title, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+            Text(hint, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(checked = checked, onCheckedChange = null, colors = settingsSwitchColors())
     }
@@ -154,6 +157,8 @@ private fun CustomViewDialog(
     var query by remember(view.id) { mutableStateOf(view.query) }
     var people by remember(view.id) { mutableStateOf(view.listsPeople) }
     var apart by remember(view.id) { mutableStateOf(view.keepsAccountsApart) }
+    var automated by remember(view.id) { mutableStateOf(INCLUDE_AUTOMATED in view.include) }
+    var newsletters by remember(view.id) { mutableStateOf(INCLUDE_NEWSLETTERS in view.include) }
     // What was typed is kept while people are listed, for changing one's mind.
     val search = if (people) "" else query
     // Keeps the view's order, with new folders after. Folders of accounts this
@@ -163,6 +168,9 @@ private fun CustomViewDialog(
             mutableStateMapOf<String, CustomViewFolder>().apply { view.folders.forEach { put(customViewFolderKey(it), it) } }
         }
     val collapsed = remember(view.id) { mutableStateMapOf<String, Boolean>() }
+    val listState = rememberLazyListState()
+    // The options come in above the first row, which the list would stay at.
+    LaunchedEffect(people) { listState.scrollToItem(0) }
     MeronAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr(if (editor.isNew) "views.add" else "views.edit")) },
@@ -188,29 +196,42 @@ private fun CustomViewDialog(
                         keyboardOptions = nativeTextKeyboardOptions,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                } else if (view.keepsAccountsApart || accounts.size > 1) {
-                    SeparateAccountsRow(apart) { apart = it }
                 }
-                Text(
-                    tr(
-                        when {
-                            people -> "views.peopleFoldersHint"
-                            search.isBlank() -> "views.foldersHint"
-                            else -> "views.searchFoldersHint"
-                        },
-                    ),
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 if (error.isNotBlank()) {
                     Text(error, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
                 }
-                val listState = rememberLazyListState()
                 LazyColumn(
                     Modifier.weight(1f, fill = false).heightIn(max = 400.dp).appScrollbar(listState),
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    // The options scroll with the folders, to leave those room.
+                    if (people) {
+                        if (view.keepsAccountsApart || accounts.size > 1) {
+                            item(key = "option:apart") {
+                                PeopleOptionRow(tr("views.separateAccounts"), tr("views.separateAccountsHint"), apart) { apart = it }
+                            }
+                        }
+                        item(key = "option:automated") {
+                            PeopleOptionRow(tr("views.includeAutomated"), tr("views.includeAutomatedHint"), automated) { automated = it }
+                        }
+                        item(key = "option:newsletters") {
+                            PeopleOptionRow(tr("views.includeNewsletters"), tr("views.includeNewslettersHint"), newsletters) { newsletters = it }
+                        }
+                    }
+                    item(key = "hint") {
+                        Text(
+                            tr(
+                                when {
+                                    people -> "views.peopleFoldersHint"
+                                    search.isBlank() -> "views.foldersHint"
+                                    else -> "views.searchFoldersHint"
+                                },
+                            ),
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     accounts.forEach { account ->
                         item(key = account.id) {
                             AccountHeaderDialogRow(
@@ -271,7 +292,15 @@ private fun CustomViewDialog(
                 onClick = {
                     val kept = view.folders.map(::customViewFolderKey).filter { it in selected }
                     val picked = (kept + selected.keys).distinct().map { selected.getValue(it) }
-                    onSave(view.copy(name = name, folders = picked, query = search, groupBy = editedGroupBy(view.groupBy, people, apart)))
+                    onSave(
+                        view.copy(
+                            name = name,
+                            folders = picked,
+                            query = search,
+                            groupBy = editedGroupBy(view.groupBy, people, apart),
+                            include = editedInclude(view.include, mapOf(INCLUDE_AUTOMATED to automated, INCLUDE_NEWSLETTERS to newsletters)),
+                        ),
+                    )
                 },
             ) {
                 Text(tr("buttons.done"))

@@ -104,7 +104,7 @@ internal fun scheduledText(key: String): String {
 
 /** Opens Scheduled from the drawer, whose row is there only while mail waits to go out: its presence is the reminder. */
 internal fun MeronMobileState.scheduledMailDrawerAction(drawer: DrawerState): (() -> Unit)? =
-    if (platformName == "android" && coreLoaded && (!scheduledMessages.isNullOrEmpty() || showScheduledMail)) {
+    if (coreLoaded && (!scheduledMessages.isNullOrEmpty() || showScheduledMail)) {
         {
             showScheduledMail = true
             scope.launch { drawer.close() }
@@ -172,7 +172,7 @@ internal fun ScheduledTimeDialog(
                 TextButton(onClick = { pickingTime = true }) { Text(formatDate(time * 1000, DateStyle.Time)) }
                 if (invalidTime) Text(scheduledText("invalidTime"), color = MaterialTheme.colorScheme.error)
                 // A server sends it on time, whatever this device is doing.
-                if (title == null && LocalCryptoState.current?.core?.remote == null) Text(scheduledText("timing"))
+                if (title == null && platformName == "android" && LocalCryptoState.current?.core?.remote == null) Text(scheduledText("timing"))
             }
         },
         confirmButton = {

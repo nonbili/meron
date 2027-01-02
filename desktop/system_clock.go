@@ -2,7 +2,6 @@ package meron
 
 import (
 	"sync"
-	"time"
 
 	wailsRuntime "meron/internal/desktopruntime"
 )
@@ -24,10 +23,7 @@ func (a *App) systemClock() (any, error) {
 		return map[string]any{"hour24": nil}, nil
 	}
 	// Read along with the appearance.
-	select {
-	case <-systemAppearanceReady:
-	case <-time.After(2 * time.Second):
-	}
+	waitForSystemAppearance()
 	systemClockMu.Lock()
 	defer systemClockMu.Unlock()
 	if systemClock24 == nil {

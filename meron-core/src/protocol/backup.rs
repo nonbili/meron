@@ -1,5 +1,5 @@
 use super::*;
-use crate::backup::{BackupExport, BackupImport};
+use crate::backup::{AccountSecrets, BackupExport, BackupImport, accounts_with_secrets};
 
 /// Mobile `backup.export`. Mirrors the desktop handler in `main.rs`, differing
 /// only in where secrets live: the keyed app-private DB rather than an OS
@@ -17,10 +17,28 @@ pub(crate) fn export_mobile_backup(data_dir: &str, params: &Value) -> Result<Val
         app_version: &app_version,
     };
     with_mobile_db(data_dir, |conn| {
-        let load = |account: &str| load_mobile_secret(&conn, account);
-        let text = crate::backup::export(&conn, include_secrets, Some(&passphrase), host, &load)
-            .map_err(|err| format!("{err:#}"))?;
-        Ok(json!(BackupExport::document(text)))
+        let export = || {
+            // One snapshot, so the accounts exported are those whose secrets were read.
+            let conn = conn.unchecked_transaction()?;
+            let secrets = if include_secrets {
+                AccountSecrets::read(accounts_with_secrets(&conn)?, &|account| {
+                    // One that is no longer JSON reads as none, as on desktop.
+                    Ok(store::load_secret(&conn, account)?
+                        .and_then(|blob| serde_json::from_str(&blob).ok())
+                        .unwrap_or_default())
+                })?
+            } else {
+                AccountSecrets::default()
+            };
+            let load = |account: &str| secrets.get(account);
+            let text =
+                crate::backup::export(&conn, include_secrets, Some(&passphrase), host, &load)?;
+            anyhow::Ok(BackupExport {
+                missing_secret: secrets.missing,
+                ..BackupExport::document(text)
+            })
+        };
+        Ok(json!(export().map_err(|err| format!("{err:#}"))?))
     })
 }
 

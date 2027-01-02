@@ -95,7 +95,7 @@ export default function App() {
   const settingsOpen = useValue(ui$.settingsOpen)
   const addFeedAccount = useValue(ui$.addFeedAccount)
   const editFeed = useValue(ui$.editFeed)
-  const tagThreadId = useValue(ui$.tagThreadId)
+  const tagThreadIds = useValue(ui$.tagThreadIds)
 
   useAppEffects()
   // The side navigation (and Meron's title bar, when there is one) form a
@@ -233,7 +233,7 @@ export default function App() {
         <EnableEncryptionDialog />
         <VerifyKeyDialog />
         <KeyLookupDialog />
-        {tagThreadId && <TagDialog threadId={tagThreadId} />}
+        {tagThreadIds.length > 0 && <TagDialog threadIds={tagThreadIds} />}
         <ReminderTimeDialog />
         <ChatDialogs />
 

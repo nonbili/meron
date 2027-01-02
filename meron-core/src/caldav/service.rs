@@ -88,6 +88,14 @@ pub fn dispatch(engine: &Engine, method: &str, params: &Value) -> Result<Value> 
             }
         }
         "caldav.subscribe" => subscribe(engine, required("url")?, text("name")),
+        "caldav.updateConnection" => update_connection(
+            engine,
+            required("account_id")?,
+            required("server_url")?,
+            required("username")?,
+            text("password"),
+            flag("discard_unsent").unwrap_or(false),
+        ),
         "caldav.setPassword" => set_password(engine, required("account_id")?, text("password")),
         "caldav.remove" => remove_account(
             engine,
@@ -382,6 +390,20 @@ fn save_google_credentials(
     )
 }
 
+/// The account as it is now, if it is still reached as it was in `checked`: a
+/// password is only for the server and login it was checked with.
+pub(super) fn same_connection(
+    conn: &rusqlite::Connection,
+    checked: &DavAccount,
+) -> Result<DavAccount> {
+    let now = store::account(conn, &checked.id)?
+        .ok_or_else(|| anyhow!("no such CalDAV account: {}", checked.id))?;
+    if (&now.server_url, &now.username) != (&checked.server_url, &checked.username) {
+        bail!("this account's connection was changed meanwhile; try again");
+    }
+    Ok(now)
+}
+
 /// Replace an account's password, after checking the server takes it.
 pub fn set_password(engine: &Engine, account_id: &str, password: &str) -> Result<Value> {
     let account = store::account(&*lock(engine)?, account_id)?
@@ -396,6 +418,7 @@ pub fn set_password(engine: &Engine, account_id: &str, password: &str) -> Result
         home => client.calendars(home).map(drop)?,
     }
     let conn = lock(engine)?;
+    same_connection(&conn, &account)?;
     engine.host.store_secret(
         &conn,
         account_id,
@@ -409,6 +432,144 @@ pub fn set_password(engine: &Engine, account_id: &str, password: &str) -> Result
     }
     store::record_sync(&conn, account_id, "")?;
     remember_password(engine, account_id, password);
+    Ok(json!({ "accounts": accounts_payload(&conn)? }))
+}
+
+/// Reach an account's server at another address, or sign in to it by another
+/// name, after checking that it answers there. A blank password keeps the
+/// one stored, but only for the server it was given for: it is never sent to
+/// another. Calendars found at the same place under a new address are taken
+/// for the same ones (see [`store::rehome_calendars`]). Deletions that never
+/// reached a calendar which is not found again would be undone: how many is
+/// returned as `unsent`, with nothing changed, unless `discard_unsent`.
+pub fn update_connection(
+    engine: &Engine,
+    account_id: &str,
+    server_url: &str,
+    username: &str,
+    password: &str,
+    discard_unsent: bool,
+) -> Result<Value> {
+    let (server_url, username) = (server_url.trim(), username.trim());
+    let account = store::account(&*lock(engine)?, account_id)?
+        .ok_or_else(|| anyhow!("no such CalDAV account: {account_id}"))?;
+    if account.google {
+        bail!("Reconnect with Google to update this calendar account");
+    }
+    refuse_feed(&account)?;
+    if username.is_empty() {
+        bail!("a username is required");
+    }
+    let server = super::parse_server_url(server_url)?;
+    let old_server = super::parse_server_url(&account.server_url).ok();
+    let taken = |conn: &rusqlite::Connection| -> Result<bool> {
+        Ok(store::accounts(conn)?.iter().any(|other| {
+            other.id != account_id
+                && !other.google
+                && other.username == username
+                && super::parse_server_url(&other.server_url).is_ok_and(|known| known == server)
+        }))
+    };
+    if taken(&*lock(engine)?)? {
+        bail!("this calendar account has already been added");
+    }
+    let new_password = !password.is_empty();
+    let password = if new_password {
+        password.to_string()
+    } else {
+        if old_server
+            .as_ref()
+            .is_none_or(|old| old.origin() != server.origin())
+        {
+            bail!("enter the password to use it with another server");
+        }
+        let password = credentials(engine, account_id)?.secrets.password;
+        if password.is_empty() {
+            bail!("no password stored for this calendar account; enter it again");
+        }
+        password
+    };
+    let client = client(server.as_str(), username, &password)?;
+    let mut found = client.discover()?;
+
+    // Calendars the new address or login does not have go with what was not
+    // sent to them, so send what the old connection still can.
+    flush_unsent(engine, account_id, false);
+    // A sync halfway through would put back what it read at the old address.
+    let _sync = SyncGuard::claim_within(engine, account_id, MUTATION_WAIT)
+        .ok_or_else(|| anyhow!("a sync of this account is still running; try again"))?;
+    // Listed again: one may have been made while waiting.
+    found.calendars = client.calendars(&found.home)?;
+    let conn = lock(engine)?;
+    // As it is now: it may have been renamed or synced meanwhile.
+    let mut account = same_connection(&conn, &account)?;
+    if taken(&conn)? {
+        bail!("this calendar account has already been added");
+    }
+    let tx = conn.unchecked_transaction()?;
+    let renamed = account.username != username;
+    let moved = account.server_url != server_url;
+    // Another login's calendars are other calendars, whatever they are called;
+    // any at the very same address may hold other events for it.
+    if renamed {
+        for calendar in store::calendars(&tx, account_id)? {
+            store::reset_listing(&tx, &calendar.id)?;
+        }
+    } else {
+        store::rehome_calendars(
+            &tx,
+            account_id,
+            &account.home,
+            &found.home,
+            &found.calendars,
+        )?;
+    }
+    // What was made or changed stays on this device; a deletion cannot.
+    let mut unsent = 0;
+    for calendar in store::calendars(&tx, account_id)? {
+        if !found.calendars.iter().any(|c| c.url == calendar.url) {
+            let pending = store::pending(&tx, &calendar.id)?;
+            unsent += pending.iter().filter(|o| o.state == store::DELETED).count();
+        }
+    }
+    if unsent > 0 && !discard_unsent {
+        tx.rollback()?;
+        return Ok(json!({ "unsent": unsent, "accounts": accounts_payload(&conn)? }));
+    }
+    // One that goes by its server's host goes by the new one's.
+    let old_host = old_server.as_ref().and_then(|url| url.host_str());
+    if old_host == Some(account.display_name.as_str()) {
+        account.display_name = server.host_str().unwrap_or(username).to_string();
+    }
+    account.server_url = server_url.to_string();
+    account.username = username.to_string();
+    account.home.clone_from(&found.home);
+    store::save_account(&tx, &account)?;
+    if renamed || moved {
+        store::forget_scheduling(&tx, account_id)?;
+    }
+    store::reconcile_calendars(&tx, account_id, &found.calendars)?;
+    store::record_sync(&tx, account_id, "")?;
+    // Device sync knows a password by its account's address and login.
+    if renamed || moved || (new_password && engine.host.uses_keychain()) {
+        crate::sync::mark_secret_change(&tx, account_id, false)?;
+    }
+    // Last, so that a change not saved leaves the old server its password.
+    if new_password {
+        engine.host.store_secret(
+            &tx,
+            account_id,
+            &Secrets {
+                password: password.clone(),
+                ..Default::default()
+            },
+        )?;
+    }
+    tx.commit()?;
+    // One kept as it was may have been replaced meanwhile.
+    if new_password {
+        remember_password(engine, account_id, &password);
+    }
     Ok(json!({ "accounts": accounts_payload(&conn)? }))
 }
 
@@ -602,6 +763,11 @@ pub fn create_calendar(
     if name.is_empty() {
         bail!("a calendar needs a name");
     }
+    // No sync of the account in between: one that listed the calendars
+    // before this one was made would drop it here when it applied.
+    let _sync = SyncGuard::claim_within(engine, account_id, MUTATION_WAIT)
+        .ok_or_else(|| anyhow!("a sync of this account is still running; try again"))?;
+    // Read once claimed: its connection may be edited while waiting.
     let account = store::account(&*lock(engine)?, account_id)?
         .ok_or_else(|| anyhow!("no such CalDAV account: {account_id}"))?;
     if account.google {
@@ -609,10 +775,6 @@ pub fn create_calendar(
     }
     refuse_feed(&account)?;
     let client = account_client(engine, &account)?;
-    // No sync of the account in between: one that listed the calendars
-    // before this one was made would drop it here when it applied.
-    let _sync = SyncGuard::claim_within(engine, account_id, MUTATION_WAIT)
-        .ok_or_else(|| anyhow!("a sync of this account is still running; try again"))?;
     let home = match account.home.as_str() {
         "" => client.discover()?.home,
         home => home.to_string(),
@@ -652,6 +814,22 @@ pub fn create_calendar(
     Ok(json!({ "calendar_id": created, "accounts": accounts_payload(&conn)? }))
 }
 
+/// A calendar and its account, with no sync or change of the account running.
+/// Read once it is claimed: its connection may be edited while waiting.
+fn claim_calendar<'a>(
+    engine: &'a Engine,
+    id: &str,
+) -> Result<(SyncGuard<'a>, DavCalendar, DavAccount)> {
+    let calendar =
+        || store::calendar(&*lock(engine)?, id)?.ok_or_else(|| anyhow!("no such calendar: {id}"));
+    let guard = SyncGuard::claim_within(engine, &calendar()?.account, MUTATION_WAIT)
+        .ok_or_else(|| anyhow!("a sync of this account is still running; try again"))?;
+    let calendar = calendar()?;
+    let account = store::account(&*lock(engine)?, &calendar.account)?
+        .ok_or_else(|| anyhow!("no such CalDAV account: {}", calendar.account))?;
+    Ok((guard, calendar, account))
+}
+
 /// Rename or recolour a calendar on its server. A colour the server will
 /// not take (a shared or subscribed calendar) is kept on this device.
 pub fn update_calendar(
@@ -665,18 +843,9 @@ pub fn update_calendar(
         bail!("a calendar needs a name");
     }
     let color = color.map(str::trim);
-    let (calendar, account) = {
-        let conn = lock(engine)?;
-        let calendar = store::calendar(&conn, calendar_id)?
-            .ok_or_else(|| anyhow!("no such calendar: {calendar_id}"))?;
-        let account = store::account(&conn, &calendar.account)?
-            .ok_or_else(|| anyhow!("no such CalDAV account: {}", calendar.account))?;
-        (calendar, account)
-    };
     // A sync that listed the calendars before this change, applying after
     // it, would put the old name or colour back here.
-    let _sync = SyncGuard::claim_within(engine, &account.id, MUTATION_WAIT)
-        .ok_or_else(|| anyhow!("a sync of this account is still running; try again"))?;
+    let (_sync, calendar, account) = claim_calendar(engine, calendar_id)?;
     let refused = if account.google || calendar.read_only {
         true
     } else {
@@ -708,23 +877,14 @@ pub fn update_calendar(
 /// Delete a calendar on its server, with every event in it, for every
 /// device and everyone it is shared with; then forget it here.
 pub fn delete_calendar(engine: &Engine, calendar_id: &str) -> Result<Value> {
-    let (calendar, account) = {
-        let conn = lock(engine)?;
-        let calendar = store::calendar(&conn, calendar_id)?
-            .ok_or_else(|| anyhow!("no such calendar: {calendar_id}"))?;
-        let account = store::account(&conn, &calendar.account)?
-            .ok_or_else(|| anyhow!("no such CalDAV account: {}", calendar.account))?;
-        (calendar, account)
-    };
+    // A sync halfway through would bring the calendar's events back. Waited
+    // for before the server is asked, and not for long, so a busy account
+    // fails here rather than after the calendar is already gone.
+    let (_sync, calendar, account) = claim_calendar(engine, calendar_id)?;
     if account.google {
         bail!("delete calendars in Google Calendar");
     }
     refuse_feed(&account)?;
-    // A sync halfway through would bring the calendar's events back. Waited
-    // for before the server is asked, and not for long, so a busy account
-    // fails here rather than after the calendar is already gone.
-    let _sync = SyncGuard::claim_within(engine, &account.id, MUTATION_WAIT)
-        .ok_or_else(|| anyhow!("a sync of this account is still running; try again"))?;
     match account_client(engine, &account)?.delete_calendar(&calendar.url) {
         Ok(()) => {}
         Err(err) if err.is::<super::PropertyRefused>() => {
@@ -889,6 +1049,11 @@ pub fn accounts_payload(conn: &rusqlite::Connection) -> Result<Value> {
                     "name": calendar_name(&account, &identity, calendar),
                     "primary": is_primary(&account, calendar),
                     "color": calendar.shown_color(),
+                    "url": if account.is_feed() {
+                        feed::shown_url(&calendar.url)
+                    } else {
+                        calendar.url.clone()
+                    },
                     "read_only": calendar.read_only,
                     "enabled": calendar.enabled,
                     "events": calendar.supports("VEVENT"),
@@ -904,6 +1069,7 @@ pub fn accounts_payload(conn: &rusqlite::Connection) -> Result<Value> {
             } else {
                 account.server_url.clone()
             },
+            "home": account.home,
             "username": account.username,
             "google": account.google,
             "subscription": account.is_feed(),

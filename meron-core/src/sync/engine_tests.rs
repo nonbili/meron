@@ -225,6 +225,62 @@ fn a_subscription_turned_off_elsewhere_takes_its_events_along() -> Result<()> {
 }
 
 #[test]
+fn a_calendar_account_edited_elsewhere_leaves_unsent_edits_here() -> Result<()> {
+    let mut a = Device::new("desktop", Platform::Desktop)?;
+    let mut b = Device::new("phone", Platform::Mobile)?;
+    a.db().execute_batch(
+        "INSERT INTO dav_accounts(id,server_url,username) VALUES('dav','https://old.example.test','ada');
+         INSERT INTO dav_calendars(id,account,url) VALUES('work','dav','https://old.example.test/ada/work/');",
+    )?;
+    let mut log = MemoryStore::default();
+    a.sync(&mut log, 1)?;
+    b.sync(&mut log, 2)?;
+    b.db().execute_batch(
+        "INSERT INTO events(id,title,start_at,end_at,calendar) SELECT 'sent','Sent',100,200,id FROM dav_calendars;
+         INSERT INTO events(id,title,start_at,end_at,calendar) SELECT 'edited','Edited',100,200,id FROM dav_calendars;
+         INSERT INTO dav_objects(calendar,url,local_id,state) SELECT id,url||'sent.ics','sent','' FROM dav_calendars;
+         INSERT INTO dav_objects(calendar,url,local_id,state) SELECT id,url||'edited.ics','edited','changed' FROM dav_calendars;",
+    )?;
+    // Made on this device, known to the other, then moved to the calendar.
+    b.db().execute(
+        "INSERT INTO events(id,title,start_at,end_at,calendar) VALUES('moved','Moved',100,200,'')",
+        [],
+    )?;
+    b.sync(&mut log, 3)?;
+    b.db().execute_batch(
+        "UPDATE events SET calendar=(SELECT id FROM dav_calendars) WHERE id='moved';
+         INSERT INTO dav_objects(calendar,url,local_id,state) SELECT id,url||'moved.ics','moved','created' FROM dav_calendars;",
+    )?;
+    b.sync(&mut log, 3)?;
+    a.sync(&mut log, 3)?;
+    assert_eq!(a.value("SELECT CAST(count(*) AS TEXT) FROM events"), "0");
+    a.db().execute_batch(
+        "UPDATE dav_accounts SET server_url='https://new.example.test';
+         UPDATE dav_calendars SET url='https://new.example.test/ada/work/';",
+    )?;
+    a.sync(&mut log, 3)?;
+    b.sync(&mut log, 4)?;
+    assert_eq!(
+        b.value("SELECT group_concat(server_url) FROM dav_accounts"),
+        "https://new.example.test/"
+    );
+    assert_eq!(
+        b.value("SELECT group_concat(url) FROM dav_calendars"),
+        "https://new.example.test/ada/work/"
+    );
+    let kept =
+        "SELECT group_concat(title||':'||calendar) FROM (SELECT * FROM events ORDER BY title)";
+    assert_eq!(b.value(kept), "Edited:,Moved:");
+    b.assert_no_echo();
+    // On this device now, so the others have it too.
+    a.sync(&mut log, 5)?;
+    assert_eq!(a.value(kept), "Edited:,Moved:");
+    b.sync(&mut log, 6)?;
+    assert_eq!(b.value(kept), "Edited:,Moved:");
+    Ok(())
+}
+
+#[test]
 fn rules_merge_by_id_and_forwarding_follows_the_elected_device() -> Result<()> {
     let mut a = Device::new("desktop", Platform::Desktop)?;
     let mut b = Device::new("phone", Platform::Mobile)?;

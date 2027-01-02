@@ -54,20 +54,22 @@ pub struct OwnAddrs<'a> {
 
 /// Build the To and Cc of a reply.
 ///
-/// To is the target's Reply-To, or its From when that header is absent. Cc is
-/// the target's Cc, minus anyone already addressed. Our own addresses stay out
-/// of both: a reply that copies us back is noise. The sender of incoming mail
-/// stays addressed even when it is another of the user's accounts, though:
-/// replying to mail one account sent another must reach that account.
+/// To is the target's Reply-To, or its From when that header is absent. Nobody
+/// is copied unless `reply_all` asks for it: a plain reply may be meant for the
+/// sender alone. Our own addresses stay out of both: a reply that copies us
+/// back is noise. The sender of incoming mail stays addressed even when it is
+/// another of the user's accounts, though: replying to mail one account sent
+/// another must reach that account.
 ///
 /// When the replying account sent the target — replying inside a Sent thread,
 /// where every message is ours — the reply is a follow-up instead, addressed to
-/// the people the original went to rather than back to ourselves.
+/// the people the original went to rather than back to ourselves. One that went
+/// to others only by Cc is followed up with them.
 ///
-/// `reply_all` keeps the other original recipients, everyone the message was
-/// addressed to alongside us, whom a plain reply drops. They are copied, not
-/// addressed, as Gmail and the rest do: the reply still goes to the sender
-/// alone.
+/// `reply_all` keeps the other original recipients, everyone in the message's
+/// To and Cc alongside us, whom a plain reply drops. They are copied, not
+/// addressed, as Gmail and the rest do: the reply is still addressed to the
+/// sender alone.
 pub fn reply_recipients(target: &ReplyTarget, own: &OwnAddrs, reply_all: bool) -> ReplyRecipients {
     // Outside Sent, a message is ours when it comes from one of the replying
     // account's addresses, delivered copies included: answering our own list
@@ -116,7 +118,8 @@ pub fn reply_recipients(target: &ReplyTarget, own: &OwnAddrs, reply_all: bool) -
     // Everyone the reply would address is us — a note to self, or a Sent message
     // whose only recipient was another of our own addresses. Reply to it anyway
     // rather than handing the composer an empty To line.
-    if to_list.is_empty() {
+    let only_us = to_list.is_empty();
+    if only_us {
         for entry in &addressed {
             let addr = bare_addr(entry);
             if addr.is_empty() || !to_addrs.insert(addr) {
@@ -126,13 +129,14 @@ pub fn reply_recipients(target: &ReplyTarget, own: &OwnAddrs, reply_all: bool) -
         }
     }
 
-    let copied = if reply_all && !own_target {
-        let mut all = split_address_list(target.to);
-        all.extend(split_address_list(target.cc));
-        all
-    } else {
-        split_address_list(target.cc)
-    };
+    let mut copied = Vec::new();
+    if reply_all && !own_target {
+        copied.extend(split_address_list(target.to));
+    }
+    // A message of ours with nobody else in its To went to the people in its Cc.
+    if reply_all || (own_target && only_us) {
+        copied.extend(split_address_list(target.cc));
+    }
     let mut cc_list = Vec::new();
     let mut cc_addrs = HashSet::new();
     for entry in copied {
@@ -407,10 +411,31 @@ mod tests {
     }
 
     #[test]
-    fn plain_reply_addresses_the_sender_and_keeps_the_cc() {
+    fn plain_reply_addresses_the_sender_alone() {
         let reply = reply_recipients(&incoming(), &own(&ours()), false);
         assert_eq!(reply.to, "Them <them@example.com>");
+        assert_eq!(reply.cc, "");
+    }
+
+    #[test]
+    fn a_plain_follow_up_leaves_the_cc_out_unless_nobody_else_is_left() {
+        let target = ReplyTarget {
+            from_name: "Me",
+            from_addr: "me@example.com",
+            to: "them@example.com",
+            in_sent: true,
+            ..incoming()
+        };
+        let reply = reply_recipients(&target, &own(&ours()), false);
+        assert_eq!(reply.to, "them@example.com");
+        assert_eq!(reply.cc, "");
+        assert!(reply_all_adds_recipients(&target, &own(&ours())));
+
+        let only_copied = ReplyTarget { to: "", ..target };
+        let reply = reply_recipients(&only_copied, &own(&ours()), false);
+        assert_eq!(reply.to, "");
         assert_eq!(reply.cc, "bob@example.com");
+        assert!(!reply_all_adds_recipients(&only_copied, &own(&ours())));
     }
 
     #[test]
@@ -726,17 +751,17 @@ mod tests {
             ..incoming()
         };
         assert!(!reply_all_adds_recipients(&alias, &own(&ours())));
-        // A Cc-only third party is already kept by a plain reply.
+        // A plain reply drops a third party in Cc.
         let copied = ReplyTarget {
             to: "me@example.com",
             cc: "bob@example.com",
             ..incoming()
         };
-        assert!(!reply_all_adds_recipients(&copied, &own(&ours())));
-        // The same person in To and Cc, written differently, is still one person.
+        assert!(reply_all_adds_recipients(&copied, &own(&ours())));
+        // The sender in Cc, written differently, is still the sender.
         let restated = ReplyTarget {
-            to: "me@example.com, Bob <BOB@example.com>",
-            cc: "bob@example.com",
+            to: "me@example.com",
+            cc: "Them <THEM@example.com>",
             ..incoming()
         };
         assert!(!reply_all_adds_recipients(&restated, &own(&ours())));
@@ -812,7 +837,7 @@ mod tests {
         ] {
             assert!(replying_to(attended), "{attended}");
         }
-        // A plain reply keeps the Cc, so a copied person still reads it.
+        // Someone copied still reads it.
         assert!(replying_to_and_copying(
             "noreply@example.com",
             "Alice <alice@example.com>"
@@ -821,8 +846,8 @@ mod tests {
             "noreply@example.com",
             "postmaster@example.com"
         ));
-        // The same through the core's own recipients: a no-reply sender who
-        // copied Alice.
+        // A plain reply to a no-reply sender who copied Alice reaches only the
+        // sender.
         let target = ReplyTarget {
             from_name: "Bot",
             from_addr: "noreply@example.com",
@@ -832,14 +857,14 @@ mod tests {
             in_sent: false,
             delivered: None,
         };
-        assert!(message_reply(&target, &own(&ours())).accepts_replies);
+        assert!(!message_reply(&target, &own(&ours())).accepts_replies);
     }
 
     #[test]
     fn the_bridge_field_carries_both_reply_forms() {
         let value = serde_json::to_value(message_reply(&incoming(), &own(&ours()))).unwrap();
         assert_eq!(value["to"], "Them <them@example.com>");
-        assert_eq!(value["cc"], "bob@example.com");
+        assert_eq!(value["cc"], "");
         assert_eq!(value["all_to"], "Them <them@example.com>");
         assert_eq!(
             value["all_cc"],

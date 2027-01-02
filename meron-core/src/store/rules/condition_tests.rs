@@ -655,3 +655,139 @@ fn a_dry_run_counts_only_folders_a_rule_could_take_mail_from() {
         1
     );
 }
+
+#[test]
+fn a_participant_is_anyone_in_from_to_cc_or_bcc() {
+    let conn = db();
+    let person = |name: &str, addr: &str| Recipient {
+        name: name.into(),
+        addr: addr.into(),
+    };
+    let mut to = header(2, "Zoe", "zoe@board.example", "To");
+    to.to = vec![person("Ann Lee", "ann@client.example")];
+    let mut cc = header(3, "Zoe", "zoe@board.example", "Cc");
+    cc.to = vec![person("", "me@example.com")];
+    cc.cc = vec![person("Łukasz", "ann@client.example")];
+    let mut bcc = header(4, "Me", "me@example.com", "Bcc");
+    bcc.bcc = vec![person("", "ann@client.example")];
+    let mut other = header(5, "Zoe", "zoe@board.example", "ann@client.example");
+    other.to = vec![person("", "me@example.com")];
+    let from = header(1, "Ann Lee", "ann@client.example", "From");
+    crate::store::upsert_messages(&conn, "a", "INBOX", &[from, to, cc, bcc, other]).unwrap();
+    let all = [1, 2, 3, 4, 5];
+    let take = |condition: RuleCondition| matching(&conn, "INBOX", vec![condition], &all);
+
+    let ann = condition("participant", "ANN@client.example");
+    assert_eq!(take(ann.clone()), [1, 2, 3, 4]);
+    assert_eq!(
+        take(RuleCondition {
+            negate: true,
+            ..ann
+        }),
+        [5]
+    );
+    assert_eq!(
+        take(condition(
+            "participant",
+            "nobody@x.example, zoe@board.example"
+        )),
+        [2, 3, 5]
+    );
+    assert_eq!(
+        take(RuleCondition {
+            regex: true,
+            ..condition("participant", r"^ann lee <.*@client\.example>$")
+        }),
+        [1, 2]
+    );
+    assert_eq!(
+        take(RuleCondition {
+            ignore_accents: true,
+            ..condition("participant", "lukasz")
+        }),
+        [3]
+    );
+    // To still leaves Bcc and the sender out.
+    assert_eq!(take(condition("to", "ann@client.example")), [2, 3]);
+    let blank = Rule {
+        conditions: vec![condition("participant", " , ")],
+        star: true,
+        ..Default::default()
+    };
+    assert!(clean_rule(blank).is_err());
+}
+
+#[test]
+fn a_participant_in_bcc_is_found_whichever_of_headers_and_body_came_first() {
+    let conn = db();
+    let mut sent = header(1, "Me", "me@example.com", "Bcc");
+    sent.bcc = vec![Recipient {
+        name: "Ann Lee".into(),
+        addr: "ann@client.example".into(),
+    }];
+    // Its headers were cached before their Bcc was kept.
+    let older = header(2, "Me", "me@example.com", "Bcc");
+    let headers = [sent, older];
+    crate::store::upsert_messages(&conn, "a", "INBOX", &headers).unwrap();
+    let body = crate::parse::Message {
+        bcc: "bo@client.example, Ann Lee <ann@client.example>".into(),
+        body: "Hi".into(),
+        ..Default::default()
+    };
+    let ann = RuleCondition {
+        regex: true,
+        ..condition("participant", r"^ann lee <ann@client\.example>$")
+    };
+    let take = || matching(&conn, "INBOX", vec![ann.clone()], &[1, 2]);
+    assert_eq!(take(), [1]);
+    for uid in [1, 2] {
+        crate::store::save_cached_message(&conn, "a", "INBOX", uid, &body).unwrap();
+    }
+    assert_eq!(take(), [1, 2]);
+    // A resync of the headers leaves the message's own Bcc as it was.
+    crate::store::upsert_messages(&conn, "a", "INBOX", &headers).unwrap();
+    assert_eq!(take(), [1, 2]);
+    let read = crate::store::get_cached_message(&conn, "a", "INBOX", 1).unwrap();
+    assert_eq!(read.unwrap().bcc, body.bcc);
+}
+
+#[test]
+fn older_releases_see_a_participant_as_matching_nothing() {
+    let conn = db();
+    let rule = Rule {
+        conditions: vec![
+            RuleCondition {
+                negate: true,
+                ..condition("participant", "ann@client.example")
+            },
+            condition("folder", "Lists"),
+        ],
+        match_any: true,
+        star: true,
+        ..Default::default()
+    };
+    let saved = set_rules(&conn, vec![rule]).unwrap();
+    assert_eq!(rules(&conn).unwrap(), saved);
+    let stored = rule_data(&conn).unwrap().unwrap()[0].clone();
+    crate::store::upsert_messages(&conn, "a", "INBOX", &[header(1, "A", "a@x", "Hi")]).unwrap();
+    // From the store and from sync alike.
+    for mut value in [stored, saved[0].compat_value()] {
+        let read: Rule = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(clean_rule(read).unwrap(), saved[0]);
+        assert!(value.get("conditions_v2").is_none());
+        value.as_object_mut().unwrap().remove("conditions_v3");
+        let older = clean_rule(serde_json::from_value(value).unwrap()).unwrap();
+        assert!(
+            rule_matching_uids(&conn, "a", "INBOX", &older, &[1])
+                .unwrap()
+                .is_empty()
+        );
+    }
+    // A shared rule names the condition as it is.
+    let source = rule_source(&saved[0]).unwrap();
+    assert!(source.contains("participant") && !source.contains("conditions_v3"));
+    assert_eq!(
+        parse_rule_source(&source).unwrap().conditions,
+        saved[0].conditions
+    );
+}

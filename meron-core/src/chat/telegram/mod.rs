@@ -101,6 +101,9 @@ pub struct TelegramAdapter {
     /// run, or the next would ask right away.
     resting: std::sync::Mutex<HashMap<i64, Instant>>,
     sign_in: Mutex<sign_in::Progress>,
+    /// How many times each of Telegram's other servers was told of the account.
+    /// Held while telling one.
+    introduced: Mutex<HashMap<i32, u64>>,
     /// Drives the connections; stops with the adapter.
     connection: Option<tokio::task::AbortHandle>,
 }
@@ -160,6 +163,7 @@ impl TelegramAdapter {
             missed: Mutex::default(),
             resting: Default::default(),
             sign_in: Mutex::default(),
+            introduced: Mutex::default(),
             connection,
         })
     }

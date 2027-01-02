@@ -39,9 +39,13 @@ export function SettingsBackupRow() {
     setBusy(true)
     setError('')
     try {
-      const saved = await exportBackup(includeSecrets, passphrase)
+      const { saved, missingSecret } = await exportBackup(includeSecrets, passphrase)
       closePrompt()
-      if (saved) showToast(t('settings.backup.exported'), 'success')
+      if (saved && missingSecret.length > 0) {
+        showToast(t('settings.backup.exportedMissingPasswords', { accounts: missingSecret.join(', ') }), 'error')
+      } else if (saved) {
+        showToast(t('settings.backup.exported'), 'success')
+      }
     } catch (err) {
       setError(backupErrorMessage(err, t('settings.backup.exportFailed')))
     } finally {
@@ -66,13 +70,19 @@ export function SettingsBackupRow() {
         return
       }
       closePrompt()
-      const { accounts, skipped, contacts, openpgpMissingSecret } = outcome.summary
+      const { accounts, skipped, contacts, openpgpMissingSecret, forwardingOff } = outcome.summary
+      // More pressing than the count, and both can hold.
+      const notices: string[] = []
       if (openpgpMissingSecret.length > 0) {
-        // More pressing than the count: encrypted mail of these accounts
-        // stays unreadable until their key is brought in.
+        // Encrypted mail of these accounts stays unreadable until their key is
+        // brought in.
         const all = accounts$.get()
         const names = openpgpMissingSecret.map((id) => all.find((acc) => acc.id === id)?.email || id)
-        showToast(t('settings.backup.missingEncryptionKey', { accounts: names.join(', ') }), 'error')
+        notices.push(t('settings.backup.missingEncryptionKey', { accounts: names.join(', ') }))
+      }
+      if (forwardingOff > 0) notices.push(t('settings.backup.forwardingOff'))
+      if (notices.length > 0) {
+        showToast(notices.join(' '), 'error')
       } else if (accounts === 0 && contacts > 0) {
         // No new account, but Local address book gained some: not "nothing new".
         showToast(t('settings.backup.restoredContacts', { count: contacts }), 'success')

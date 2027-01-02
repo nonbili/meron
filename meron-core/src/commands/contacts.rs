@@ -66,11 +66,13 @@ fn view_folders(
     store::view_folders(db, view)
 }
 
-/// Whether the smart folder `account_id` addresses keeps accounts apart.
-fn keeps_accounts_apart(db: &rusqlite::Connection, account_id: &str) -> anyhow::Result<bool> {
+/// How the smart folder `account_id` addresses lists people.
+fn view_listing(db: &rusqlite::Connection, account_id: &str) -> anyhow::Result<store::Listing> {
     Ok(store::custom_views(db)?
         .iter()
-        .any(|view| store::view_id(account_id) == Some(&view.id) && view.keeps_accounts_apart()))
+        .find(|view| store::view_id(account_id) == Some(&view.id))
+        .map(store::CustomView::listing)
+        .unwrap_or_default())
 }
 
 /// The people the user exchanges mail with in a smart folder, whoever wrote or
@@ -81,7 +83,7 @@ pub(super) async fn people(engine: &Arc<Engine>, p: MailPeopleParams) -> anyhow:
         let folders = view_folders(db, &p.account_id)?;
         let filter = store::PeopleFilter {
             query: p.query,
-            apart: keeps_accounts_apart(db, &p.account_id)?,
+            listing: view_listing(db, &p.account_id)?,
             unread: p.unread_only,
             keep: p.keep_addr.map(|addr| (addr, p.keep_account)),
         };
@@ -125,8 +127,8 @@ pub(super) async fn mark_people_read(
         let folders = view_folders(db, &p.account_id)?;
         // One that lists threads or matches shows other mail than this counts.
         ensure_lists_people(db, &p.account_id)?;
-        let apart = keeps_accounts_apart(db, &p.account_id)?;
-        store::people_unread(db, &folders, apart, &only)
+        let listing = view_listing(db, &p.account_id)?;
+        store::people_unread(db, &folders, listing, &only)
     })
     .await?;
     let mut updated = 0;
@@ -173,8 +175,8 @@ pub(super) async fn move_person(
     let placed = run_db(&engine.db, "mail.movePerson", move |db| {
         ensure_lists_people(db, &p.account_id)?;
         let folders = view_folders(db, &p.account_id)?;
-        let apart = keeps_accounts_apart(db, &p.account_id)?;
-        store::person_placed(db, &folders, apart, &p.addr, p.only_account.as_deref())
+        let listing = view_listing(db, &p.account_id)?;
+        store::person_placed(db, &folders, listing, &p.addr, p.only_account.as_deref())
     })
     .await?;
     anyhow::ensure!(
@@ -272,7 +274,15 @@ pub(super) async fn person_messages(
         if let Some(only) = &p.only_account {
             folders.retain(|(account, _)| account == only);
         }
-        store::person_mail_page(db, &folders, &p.addr, p.before_cursor.as_deref(), limit)
+        let listing = view_listing(db, &p.account_id)?;
+        store::person_mail_page(
+            db,
+            &folders,
+            listing,
+            &p.addr,
+            p.before_cursor.as_deref(),
+            limit,
+        )
     })
     .await?;
     let messages =

@@ -33,7 +33,7 @@ import {
 } from '../../states/translation'
 import { SegmentedRow, SelectRow, SettingRow, SettingsGroup, ToggleRow } from './AccountSettingsRows'
 import { FontSettingsSection } from './FontSettingsSection'
-import { ConversationToolbarSettings } from './ConversationToolbarSettings'
+import { ConversationFooterSettings, ConversationToolbarSettings } from './ConversationActionsSettings'
 import { TagsSection } from './TagsSection'
 import { RemoteSendersDialog } from './RemoteSendersDialog'
 import { Form } from '../field/Form'
@@ -223,6 +223,7 @@ export function SettingsMessagesSection() {
         />
       </SettingsGroup>
 
+      {conversationFooter === 'actions' && <ConversationFooterSettings />}
       <ConversationToolbarSettings />
 
       <SettingsGroup title={t('settings.sections.typography')}>

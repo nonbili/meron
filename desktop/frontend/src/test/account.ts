@@ -37,6 +37,7 @@ export function testAccount(overrides: Partial<Account> = {}): Account {
     from_sync: false,
     sort_order: 0,
     invite_calendar: null,
+    compose_defaults: null,
     aliases: [],
     signature: null,
     proxy: { mode: 'global' },

@@ -180,14 +180,15 @@ export const compose$ = observable({
   sendingDraftIds: [] as string[],
   // Send-as address explicitly chosen for the active thread's quick reply, set
   // by the From indicator's picker. Empty means "auto" — fall back to the alias
-  // the original was delivered to (detectAliasFrom). Reset on thread switch, so
+  // the original was delivered to (detectReplyFrom). Reset on thread switch, so
   // an override never leaks into the next conversation.
   quickReplyFrom: '',
   // People Reply all would reach whom the user added to the quick reply's Cc
   // from its recipient line (or a draft saved that way), as bare lowercased
-  // addresses. Reset like quickReplyFrom on a thread switch, and after a send
-  // or an escalation to the full editor.
-  quickReplyAdded: [] as string[],
+  // addresses. Null until the user picks: whom the default-reply setting says
+  // (nobody, or everyone Reply all reaches). Reset like quickReplyFrom on a
+  // thread switch, and after a send or an escalation to the full editor.
+  quickReplyAdded: null as string[] | null,
   // The user switched the signature off for this quick reply. The box holds
   // only what they write; the replying account's signature is added below it
   // on save and send while this is false (see quickReplyOutgoingText). A

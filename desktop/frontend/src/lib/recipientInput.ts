@@ -99,6 +99,41 @@ export function incompleteRecipients(...fields: (string | undefined)[]): string[
   })
 }
 
+/**
+ * A rule's From or To with each `Name <address>` as its address alone, and the
+ * parts of a name written `Lee, Ann <ann@x>` gone: a rule matches any one of
+ * its comma-separated values, so `Lee` would take everyone with it in their name.
+ */
+export function ruleAddresses(value: string): string {
+  const { entries, tail } = splitRecipients(value)
+  const address = (entry: string) => (isCompleteRecipient(entry) ? parseRecipient(entry).addr : entry)
+  const kept: string[] = []
+  let changed = false
+  for (const entry of [...entries, tail]) {
+    const addr = address(entry)
+    if (addr !== entry && entry.trim().endsWith('>')) {
+      changed = true
+      while (kept.length && !kept[kept.length - 1].includes('@')) kept.pop()
+    }
+    kept.push(addr)
+  }
+  return changed ? joinRecipients(kept.slice(0, -1), kept[kept.length - 1]) : value
+}
+
+/** `value` rewritten, and where its caret goes: still before the text that
+ * followed it, or when that changed too, after what was before it. */
+export function rewriteRecipients(
+  value: string,
+  caret: number,
+  rewrite: (value: string) => string,
+): { value: string; caret: number } {
+  const rewritten = rewrite(value)
+  if (rewritten === value) return { value, caret }
+  const after = value.slice(caret)
+  const at = rewritten.endsWith(after) ? rewritten.length - after.length : rewrite(value.slice(0, caret)).length
+  return { value: rewritten, caret: Math.min(at, rewritten.length) }
+}
+
 /** Normalize separators without dropping unrecognized text or the active tail. */
 export function normalizeRecipientInput(value: string): string {
   if (!recipientSeparatorIndices(value).length) return value

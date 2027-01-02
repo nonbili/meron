@@ -5,6 +5,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -14,8 +15,10 @@ import jp.nonbili.meron.shared.MobileMailCommandClient
 import jp.nonbili.meron.shared.threadIdIsRss
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /** Whether mail can be kept to send later, and what waits. */
@@ -24,12 +27,16 @@ private fun ScheduledMailEffects(state: MeronMobileState) {
     with(state) {
         LaunchedEffect(core, coreLoaded) {
             sendLaterOffered = false
-            if (coreLoaded) sendLaterOffered = withContext(ioDispatcher) { core.remote?.sendsLater() ?: true }
+            guestsOffered = false
+            if (coreLoaded) {
+                sendLaterOffered = withContext(ioDispatcher) { core.remote?.sendsLater() ?: true }
+                // A server from before events had guests would drop them unsaid.
+                guestsOffered = withContext(ioDispatcher) { core.offers(MobileCommand.CalendarGuestSender) }
+            }
         }
 
-        // Android only: iOS has no scheduled sending yet.
         LaunchedEffect(core, coreLoaded, scheduledMailRevision) {
-            if (!coreLoaded || platformName != "android") return@LaunchedEffect
+            if (!coreLoaded) return@LaunchedEffect
             try {
                 // A server from before it sent mail later has no queue to list.
                 if (!withContext(ioDispatcher) { core.offers(MobileCommand.ScheduledList) }) {
@@ -44,6 +51,45 @@ private fun ScheduledMailEffects(state: MeronMobileState) {
                 scheduledLoadError = failure.message
             }
         }
+
+        // Android runs the outbox in a worker of its own, and a Meron server
+        // for its users. Elsewhere (iOS) mail to an event's guests goes out
+        // while the app is open.
+        LaunchedEffect(core, coreLoaded) {
+            if (coreLoaded && platformName != "android" && core.remote == null) runOutbox()
+        }
+    }
+}
+
+/** How long to leave the outbox alone after a run that left mail due. */
+private const val OUTBOX_RETRY_SECONDS = 30L
+
+/** Send what the outbox has as it comes due, until cancelled. */
+private suspend fun MeronMobileState.runOutbox() {
+    val client = MobileMailCommandClient(core)
+    var ran = false
+    while (true) {
+        val seen = scheduledMailRevision
+        val queue = runCatching { withContext(ioDispatcher) { client.scheduledNext() } }.getOrElse { if (it is CancellationException) throw it else null }
+        // Could not be read: asked again in a while.
+        if (queue == null) {
+            delay(OUTBOX_RETRY_SECONDS * 1000)
+            continue
+        }
+        val wait = queue.nextAt?.let { it - currentTimeMillis() / 1000 }
+        if (wait != null && wait <= 0 && !ran) {
+            runCatching { withContext(ioDispatcher) { client.runScheduled(queue.dueAccounts) } }.onFailure { if (it is CancellationException) throw it }
+            ran = true
+            continue
+        }
+        // Until it is due, or it changes: a run just made changes it too.
+        val pause = if (ran && wait != null) maxOf(wait, OUTBOX_RETRY_SECONDS) else wait
+        if (pause == null) {
+            snapshotFlow { scheduledMailRevision }.first { it != seen }
+        } else {
+            withTimeoutOrNull(pause * 1000) { snapshotFlow { scheduledMailRevision }.first { it != seen } }
+        }
+        ran = false
     }
 }
 

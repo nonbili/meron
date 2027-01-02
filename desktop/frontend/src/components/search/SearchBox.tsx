@@ -1,5 +1,7 @@
 import { useRef } from 'react'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
+import { PICKER_POPUP_ATTRIBUTE } from '../field/TimeInput'
+import { targetWithin } from '../menu/useDismissOnOutside'
 import { Search, X } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { clsx } from '../../lib/utils'
@@ -56,6 +58,8 @@ export function SearchBox({
       ref={boxRef}
       onFocus={() => onFocusChange?.(true)}
       onBlur={(event) => {
+        // A date's picker renders outside it.
+        if (targetWithin(event.relatedTarget, `[${PICKER_POPUP_ATTRIBUTE}]`)) return
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onFocusChange?.(false)
       }}
       className={clsx(

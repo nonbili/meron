@@ -73,6 +73,10 @@ pub fn rule_status(conn: &Connection) -> Result<RuleStatus> {
 pub struct Rule {
     #[serde(default)]
     pub id: String,
+    /// What the user calls it; empty to go by its conditions. Says nothing
+    /// about what the rule does: see [`Rule::does_the_same`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     /// Read against what a new message's envelope says: its body is not here
     /// yet. None for all new mail.
     #[serde(default)]
@@ -130,6 +134,12 @@ pub struct Rule {
     /// `conditions` whenever a rule is, so it is only ever set on the way in.
     #[serde(default, skip_serializing)]
     pub conditions_v2: Vec<RuleCondition>,
+    /// Where the store and sync keep `conditions` with a `participant`, which
+    /// a release from before it would refuse, or negated, take for all mail:
+    /// see [`Rule::compat_value`]. Read into `conditions` whenever a rule is,
+    /// so it is only ever set on the way in.
+    #[serde(default, skip_serializing)]
+    pub conditions_v3: Vec<RuleCondition>,
     /// Runs on mail the user sent, as its copy shows up in the Sent folder,
     /// instead of on mail that arrives. Such a rule runs right away and can
     /// tag, star and copy the copy, or move it out of its account: see
@@ -168,8 +178,9 @@ pub enum RuleTrigger {
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct RuleCondition {
-    /// `from`, `to`, `subject` and `attachment_name` take comma-separated
-    /// alternatives, any of which matches; `body` and `subject_or_body` one
+    /// `from`, `to`, `participant` (From, To, Cc or Bcc), `subject` and
+    /// `attachment_name` take comma-separated alternatives, any of which
+    /// matches; `body` and `subject_or_body` one
     /// piece of text, which waits for the body to be downloaded; `words` is
     /// search text, what a rule from before conditions couldn't say as rows;
     /// `tag` one tag; `folder` the folder the mail is in; `attachment`,
@@ -194,6 +205,9 @@ pub struct RuleCondition {
     pub skip_quoted: bool,
 }
 
+/// A search no mail matches, for releases that can't read a rule's conditions.
+const MATCHES_NOTHING: &str = "is:read AND is:unread";
+
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -202,6 +216,7 @@ fn is_false(value: &bool) -> bool {
 const TEXT_FIELDS: &[&str] = &[
     "from",
     "to",
+    "participant",
     "subject",
     "body",
     "subject_or_body",
@@ -220,7 +235,10 @@ impl RuleCondition {
     /// Whether this is read message by message (see [`text`]) rather than
     /// answered by a search.
     fn read_as_text(&self) -> bool {
-        self.regex || self.ignore_accents || self.skip_quoted || self.field == "attachment_name"
+        self.regex
+            || self.ignore_accents
+            || self.skip_quoted
+            || matches!(self.field.as_str(), "participant" | "attachment_name")
     }
 
     /// Whether a release from before patterns, accents and quotes, which
@@ -236,6 +254,8 @@ impl RuleCondition {
 
     /// The search that answers this condition, before any negation. Empty
     /// for one that [reads the body](Self::reads_body), which no search does.
+    /// No search answers `participant` either: this is its value as `from:`
+    /// reads one, for its alternatives.
     fn query(&self) -> String {
         // Search text as written: the form would re-space it.
         if self.field == "words" {
@@ -244,7 +264,7 @@ impl RuleCondition {
         let mut fields = SearchFields::default();
         let value = self.value.clone();
         match self.field.as_str() {
-            "from" => fields.from = value,
+            "from" | "participant" => fields.from = value,
             "to" => fields.to = value,
             "subject" => fields.subject = value,
             "words" => fields.words = value,
@@ -282,7 +302,7 @@ impl RuleCondition {
             return Ok(self);
         }
         match self.field.as_str() {
-            "from" | "to" | "subject" | "words" => {}
+            "from" | "to" | "participant" | "subject" | "words" => {}
             "body" | "subject_or_body" => {
                 anyhow::ensure!(!self.value.is_empty(), "a rule's body condition needs text");
                 return Ok(self);
@@ -407,7 +427,9 @@ impl Rule {
         self.sent_move_copy = false;
         self.sent_move_disabled = false;
         let query = std::mem::take(&mut self.query);
-        let conditions = std::mem::take(&mut self.conditions_v2);
+        let v2 = std::mem::take(&mut self.conditions_v2);
+        let v3 = std::mem::take(&mut self.conditions_v3);
+        let conditions = if v3.is_empty() { v2 } else { v3 };
         if !conditions.is_empty() {
             self.conditions = conditions;
             return self;
@@ -427,14 +449,14 @@ impl Rule {
             condition.negate || condition.reads_body() || condition.new_since_search()
         }) || (self.match_any && self.conditions.len() > 1)
         {
-            return "is:read AND is:unread".to_string();
+            return MATCHES_NOTHING.to_string();
         }
         let queries: Vec<String> = self.conditions.iter().map(RuleCondition::query).collect();
         let joined = queries.join(" AND ");
         // A row's open quote or group would run on into the next one there; a
         // newline here ends it, as the rows are read apart.
         if SearchQuery::parse(&joined) != SearchQuery::parse(&queries.join("\nAND ")) {
-            return "is:read AND is:unread".to_string();
+            return MATCHES_NOTHING.to_string();
         }
         joined
     }
@@ -488,6 +510,15 @@ impl Rule {
         serde_json::json!([self.match_any, self.conditions]).to_string()
     }
 
+    /// Whether the two differ in nothing but their name.
+    fn does_the_same(&self, other: &Rule) -> bool {
+        let renamed = Rule {
+            name: other.name.clone(),
+            ..self.clone()
+        };
+        renamed == *other
+    }
+
     fn has_action(&self) -> bool {
         !self.tags.is_empty()
             || self.mark_read
@@ -531,6 +562,9 @@ impl Rule {
     /// apart, and such a release sees the rule turned off, with a copy to the
     /// same folder in place of the move when it has no other action, as a
     /// rule needs one.
+    ///
+    /// Conditions with a `participant` are kept apart too, as a release from
+    /// before it would refuse them, and sees a search that matches nothing.
     pub fn compat_value(&self) -> serde_json::Value {
         let mut value = serde_json::json!(self);
         if self.sent && self.move_to == "folder" {
@@ -546,6 +580,14 @@ impl Rule {
                 value["copy_account"] = self.folder_account.clone().into();
                 value["sent_move_copy"] = true.into();
             }
+        }
+        if self
+            .conditions
+            .iter()
+            .any(|condition| condition.field == "participant")
+        {
+            value["conditions_v3"] = value["conditions"].take();
+            value["conditions"] = serde_json::json!([RuleCondition::new("words", MATCHES_NOTHING)]);
         }
         value
     }
@@ -567,7 +609,9 @@ fn stored_rules(rules: &[Rule]) -> serde_json::Value {
             .map(|rule| {
                 let mut value = rule.compat_value();
                 value["query"] = rule.compat_query().into();
-                if rule.conditions.iter().any(RuleCondition::new_since_search) {
+                if value.get("conditions_v3").is_none()
+                    && rule.conditions.iter().any(RuleCondition::new_since_search)
+                {
                     value["conditions_v2"] = value["conditions"].take();
                     value["conditions"] = serde_json::json!([]);
                 }
@@ -676,6 +720,14 @@ pub fn rule_source(rule: &Rule) -> Result<String> {
         }
     }
     let mut rule = rule.compat_value();
+    // A release that doesn't know a condition refuses to import it, which says
+    // more than a rule that matches nothing.
+    if let Some(conditions) = rule
+        .as_object_mut()
+        .and_then(|fields| fields.remove("conditions_v3"))
+    {
+        rule["conditions"] = conditions;
+    }
     without_defaults(&mut rule, serde_json::to_value(Rule::default())?);
     if let Some(fields) = rule.as_object_mut() {
         fields.remove("id");
@@ -733,6 +785,8 @@ pub fn rule_uses_local_folders(rule: &Rule) -> bool {
 
 fn clean_rule(rule: Rule) -> Result<Rule> {
     let mut rule = clean_rule_conditions(rule)?;
+    // One line, however it was pasted.
+    rule.name = rule.name.split_whitespace().collect::<Vec<_>>().join(" ");
     anyhow::ensure!(
         (0..=315_360_000).contains(&rule.delay_seconds),
         "a rule's delay must be between zero and ten years"
@@ -925,6 +979,29 @@ pub fn set_merged_rules(conn: &Connection, incoming: Vec<Rule>) -> Result<Vec<Ru
     set_rules_with(conn, incoming, true)
 }
 
+/// [`set_merged_rules`] for a backup's rules. One that forwards mail is turned
+/// off until the user has looked at it, unless it already runs here as it is.
+/// Returns how many were.
+pub fn restore_rules(conn: &Connection, incoming: Vec<Rule>) -> Result<u32> {
+    let running = rules(conn)?;
+    let mut incoming = incoming
+        .into_iter()
+        .map(clean_rule)
+        .collect::<Result<Vec<_>>>()?;
+    let mut off = 0;
+    for rule in &mut incoming {
+        if !rule.disabled
+            && !rule.forward_to.is_empty()
+            && !running.iter().any(|known| known.does_the_same(rule))
+        {
+            rule.disabled = true;
+            off += 1;
+        }
+    }
+    set_merged_rules(conn, incoming)?;
+    Ok(off)
+}
+
 fn set_rules_with(conn: &Connection, incoming: Vec<Rule>, merged: bool) -> Result<Vec<Rule>> {
     // Also used inside tag-renaming transactions.
     if !conn.is_autocommit() {
@@ -1006,7 +1083,7 @@ pub fn edit_rule_with_local_folders(
             rule.id = id;
             let rule = clean_rule(rule)?;
             validate_rule_edit(&tx, Some(&next[index]), &rule, local_folders)?;
-            restart_events = rule != next[index];
+            restart_events = !rule.does_the_same(&next[index]);
             next[index] = rule.clone();
             rule
         }
@@ -1069,7 +1146,9 @@ fn validate_rule_edit(
     local_folders: &[String],
 ) -> Result<()> {
     anyhow::ensure!(
-        rule.trigger != RuleTrigger::Age || rule.disabled || previous == Some(rule),
+        rule.trigger != RuleTrigger::Age
+            || rule.disabled
+            || previous.is_some_and(|old| old.does_the_same(rule)),
         "age rules can act on existing Inbox mail. Save the rule disabled and enable it in Meron."
     );
 

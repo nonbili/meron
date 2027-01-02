@@ -73,6 +73,7 @@ import jp.nonbili.meron.shared.RuleCondition
 import jp.nonbili.meron.shared.RuleMatches
 import jp.nonbili.meron.shared.RuleStatus
 import jp.nonbili.meron.shared.accountSummaryIsRss
+import jp.nonbili.meron.shared.ruleAddresses
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import sh.calvin.reorderable.ReorderableColumn
@@ -91,7 +92,20 @@ private fun conditionRow(condition: RuleCondition = RuleCondition()) = Condition
 
 /** The fields a new row may take: `words` only ever comes from an older rule. */
 private val RULE_FIELDS =
-    listOf("from", "to", "subject", "body", "subject_or_body", "attachment_name", "folder", "tag", "attachment", "unread", "starred")
+    listOf(
+        "from",
+        "to",
+        "participant",
+        "subject",
+        "body",
+        "subject_or_body",
+        "attachment_name",
+        "folder",
+        "tag",
+        "attachment",
+        "unread",
+        "starred",
+    )
 
 /**
  * Whether a condition says anything: one left blank is dropped on save. A pattern, a folder or an
@@ -319,6 +333,7 @@ private fun ruleFieldLabel(field: String): String =
     when (field) {
         "from" -> tr("composer.fields.from")
         "to" -> tr("composer.fields.to")
+        "participant" -> tr("rules.field.participant")
         "subject" -> tr("composer.fields.subject")
         "body" -> tr("rules.field.body")
         "subject_or_body" -> tr("rules.field.subjectOrBody")
@@ -533,7 +548,7 @@ private fun MeronMobileState.RuleConditionsEditor(
                             fun kind(of: String) =
                                 when {
                                     !RuleCondition(field = of).valued -> ""
-                                    of == "from" || of == "to" -> "address"
+                                    RuleCondition(field = of).readsAddresses -> "address"
                                     of == "tag" || of == "folder" -> of
                                     else -> "text"
                                 }
@@ -603,9 +618,9 @@ private fun MeronMobileState.RuleConditionsEditor(
                                     description = label,
                                     options = shown.map { tag -> tag to { update(row.key, condition.copy(value = tag)) } },
                                 )
-                            } else if ((condition.field == "from" || condition.field == "to") && !condition.regex) {
+                            } else if (condition.readsAddresses && !condition.regex) {
                                 SearchOptionsAddressField(this@RuleConditionsEditor, "", label, condition.value, {}) {
-                                    update(row.key, condition.copy(value = it))
+                                    update(row.key, condition.copy(value = ruleAddresses(it)))
                                 }
                             } else {
                                 SearchOptionsTextField(label, condition.value, {}) { update(row.key, condition.copy(value = it)) }
@@ -691,7 +706,11 @@ private fun MeronMobileState.RuleImportDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
-                    Text(ruleConditionSummary(rule), style = MaterialTheme.typography.titleSmall)
+                    if (rule.name.isNotEmpty()) Text(rule.name, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        ruleConditionSummary(rule),
+                        style = if (rule.name.isEmpty()) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
+                    )
                     Text(ruleSummary(coreAccounts, rule))
                     val scope =
                         if (rule.accounts.isEmpty()) {
@@ -926,8 +945,8 @@ internal fun MeronMobileState.RulesPage(
             onDismissRequest = { confirmDelete = null },
             title = { Text(tr("rules.delete")) },
             text = {
-                val condition = ruleConditionSummary(rule)
-                Text("$condition\n${tr("rules.deleteConfirm")}")
+                val what = rule.name.ifEmpty { ruleConditionSummary(rule) }
+                Text("$what\n${tr("rules.deleteConfirm")}")
             },
             confirmButton = {
                 TextButton(
@@ -1114,8 +1133,16 @@ internal fun MeronMobileState.RulesPage(
                                                 )
                                             }
                                             Text(
-                                                ruleConditionSummary(rule),
+                                                rule.name.ifEmpty { ruleConditionSummary(rule) },
                                                 style = MaterialTheme.typography.titleSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (rule.name.isNotEmpty()) {
+                                            Text(
+                                                ruleConditionSummary(rule),
+                                                style = MaterialTheme.typography.bodySmall,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -1289,14 +1316,24 @@ internal fun MeronMobileState.RulesPage(
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(tr("rules.import")) }
         } else {
+            OutlinedTextField(
+                value = draft.name,
+                onValueChange = { change(draft.copy(name = it)) },
+                singleLine = true,
+                label = { Text(tr("rules.name")) },
+                placeholder = { Text(tr("rules.namePlaceholder")) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
+            )
             SettingsSectionLabel(
                 tr("rules.when"),
                 hint =
-                    if (conditionRows.any { it.condition.regex }) {
-                        tr("rules.queryHint") + "\n" + tr("rules.patternHint")
-                    } else {
-                        tr("rules.queryHint")
-                    },
+                    listOfNotNull(
+                        tr("rules.queryHint"),
+                        if (conditionRows.any { it.condition.takesList && !it.condition.regex }) tr("rules.valuesHint") else null,
+                        if (conditionRows.any { it.condition.field == "to" }) tr("rules.toHint") else null,
+                        if (conditionRows.any { it.condition.field == "participant" }) tr("rules.participantHint") else null,
+                        if (conditionRows.any { it.condition.regex }) tr("rules.patternHint") else null,
+                    ).joinToString("\n"),
                 first = true,
             )
             if (mailAccounts.size > 1 || scoped) {

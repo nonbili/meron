@@ -45,6 +45,8 @@ object CoreCommands {
         CoreCommand("account.setSaveSentCopy", remote = true, AccountSetSaveSentCopyParams.serializer(), JsonElement.serializer())
     val accountSetInviteCalendar =
         CoreCommand("account.setInviteCalendar", remote = true, AccountSetInviteCalendarParams.serializer(), JsonElement.serializer())
+    val accountSetComposeDefaults =
+        CoreCommand("account.setComposeDefaults", remote = true, AccountSetComposeDefaultsParams.serializer(), JsonElement.serializer())
     val accountSetChatWallpaper =
         CoreCommand("account.setChatWallpaper", remote = false, AccountSetChatWallpaperParams.serializer(), JsonElement.serializer())
     val accountSetRSSSyncInterval =
@@ -255,6 +257,8 @@ object CoreCommands {
         CoreCommand("calendar.events", remote = true, CalendarEventsParams.serializer(), CalendarItems.serializer())
     val calendarGet =
         CoreCommand("calendar.get", remote = true, CalendarGetParams.serializer(), EventDetails.serializer())
+    val calendarGuestSender =
+        CoreCommand("calendar.guestSender", remote = true, CalendarGuestSenderParams.serializer(), GuestSender.serializer())
     val calendarCreate =
         CoreCommand("calendar.create", remote = true, EventInput.serializer(), JsonElement.serializer())
     val calendarUpdate =
@@ -301,6 +305,7 @@ object CoreCommands {
             accountSetSignature,
             accountSetSaveSentCopy,
             accountSetInviteCalendar,
+            accountSetComposeDefaults,
             accountSetChatWallpaper,
             accountSetRSSSyncInterval,
             accountSetRSSRetention,
@@ -406,6 +411,7 @@ object CoreCommands {
             contactsNoteSet,
             calendarEvents,
             calendarGet,
+            calendarGuestSender,
             calendarCreate,
             calendarUpdate,
             calendarDelete,

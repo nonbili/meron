@@ -122,6 +122,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -269,6 +270,7 @@ internal data class ComposeAutosaveSnapshot(
     val subject: String,
     val body: String,
     val attachments: List<DraftAttachment>,
+    val replyTo: String = "",
 )
 
 internal fun composeAutosaveSnapshot(
@@ -279,9 +281,10 @@ internal fun composeAutosaveSnapshot(
     subject: String,
     body: String,
     attachments: List<DraftAttachment>,
+    replyTo: String = "",
 ): ComposeAutosaveSnapshot? {
     val hasContent =
-        to.isNotBlank() || cc.isNotBlank() || bcc.isNotBlank() ||
+        to.isNotBlank() || cc.isNotBlank() || bcc.isNotBlank() || replyTo.isNotBlank() ||
             subject.isNotBlank() || body.isNotBlank() || attachments.isNotEmpty()
     if (!hasContent) return null
     return ComposeAutosaveSnapshot(
@@ -292,6 +295,7 @@ internal fun composeAutosaveSnapshot(
         subject = subject,
         body = body,
         attachments = attachments,
+        replyTo = replyTo,
     )
 }
 
@@ -307,6 +311,10 @@ internal fun ComposeScreen(
     onCcChange: (String) -> Unit,
     bcc: String,
     onBccChange: (String) -> Unit,
+    replyTo: String,
+    onReplyToChange: (String) -> Unit,
+    /** The account sets a Reply-To, so its field stays once emptied. */
+    offersReplyTo: Boolean,
     subject: String,
     onSubjectChange: (String) -> Unit,
     body: String,
@@ -338,10 +346,17 @@ internal fun ComposeScreen(
     var confirmDiscard by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var showCcBcc by remember { mutableStateOf(cc.isNotBlank() || bcc.isNotBlank()) }
+    // Another From can bring addresses of its own, which must not go unseen.
+    val hasCcBcc = cc.isNotBlank() || bcc.isNotBlank()
+    LaunchedEffect(hasCcBcc) { if (hasCcBcc) showCcBcc = true }
+    var replyToShown by remember { mutableStateOf(false) }
+    LaunchedEffect(replyTo.isNotBlank()) { if (replyTo.isNotBlank()) replyToShown = true }
+    val showReplyTo = offersReplyTo || replyToShown || replyTo.isNotBlank()
     val fromLabel = tr("composer.fields.from")
     val toLabel = tr("composer.fields.to")
     val ccLabel = tr("composer.fields.cc")
     val bccLabel = tr("composer.fields.bcc")
+    val replyToLabel = tr("chat.replyTo")
     val subjectLabel = tr("composer.fields.subject")
     val labelWidth =
         rememberLabelColumnWidth(
@@ -350,6 +365,7 @@ internal fun ComposeScreen(
                 toLabel,
                 ccLabel.takeIf { showCcBcc },
                 bccLabel.takeIf { showCcBcc },
+                replyToLabel.takeIf { showReplyTo },
                 subjectLabel,
             ),
             MaterialTheme.typography.bodyMedium,
@@ -383,10 +399,10 @@ internal fun ComposeScreen(
         }
     var composeOrigin by remember { mutableStateOf(Offset.Zero) }
     val hasContent =
-        to.isNotBlank() || cc.isNotBlank() || bcc.isNotBlank() ||
+        to.isNotBlank() || cc.isNotBlank() || bcc.isNotBlank() || replyTo.isNotBlank() ||
             subject.isNotBlank() || body.isNotBlank() || attachments.isNotEmpty() || recording
     val autosaveSnapshot =
-        remember(selectedFromKey, to, cc, bcc, subject, body, attachments) {
+        remember(selectedFromKey, to, cc, bcc, replyTo, subject, body, attachments) {
             composeAutosaveSnapshot(
                 selectedFromKey = selectedFromKey,
                 to = to,
@@ -395,6 +411,7 @@ internal fun ComposeScreen(
                 subject = subject,
                 body = body,
                 attachments = attachments,
+                replyTo = replyTo,
             )
         }
     var autosaveInitialized by remember { mutableStateOf(false) }
@@ -540,7 +557,7 @@ internal fun ComposeScreen(
                 .onGloballyPositioned { composeOrigin = it.positionInRoot() },
         ) {
             CompositionLocalProvider(LocalRecipientDrag provides recipientDrag) {
-                val optionalFieldsHeight = (if (sendIdentities.size > 1) 56 else 0) + (if (showCcBcc) 128 else 0)
+                val optionalFieldsHeight = (if (sendIdentities.size > 1) 56 else 0) + (if (showCcBcc) 128 else 0) + (if (showReplyTo) 48 else 0)
                 val attachmentHeight = attachments.size * 64 + (if (attachments.isNotEmpty()) 16 else 0) + (if (attachments.size > 1) 48 else 0)
                 // With a folded quote the body only grows with what is typed, so the
                 // quote's dots sit right under the text rather than below an empty box.
@@ -626,6 +643,14 @@ internal fun ComposeScreen(
                             suggestions = if (recipientSuggestionField == "bcc") recipientSuggestions else emptyList(),
                             onFocus = onRecipientFocus,
                             onAcceptSuggestion = onAcceptRecipientSuggestion,
+                            labelWidth = fieldLabelWidth,
+                        )
+                    }
+                    if (showReplyTo) {
+                        ComposeField(
+                            value = replyTo,
+                            onChange = onReplyToChange,
+                            label = replyToLabel,
                             labelWidth = fieldLabelWidth,
                         )
                     }
@@ -1249,6 +1274,7 @@ internal fun RecipientChipsInput(
             },
             keyboardOptions = keyboardOptions,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier =
                 Modifier
 // Room to type in while writing. At rest after chips the
@@ -1371,9 +1397,11 @@ internal fun ComposeField(
     autoFocus: Boolean = false,
     trailingContent: @Composable (RowScope.() -> Unit)? = null,
     labelWidth: Dp = 0.dp,
+    /** Whether it holds people, each shown as a chip. */
+    recipients: Boolean = field in RECIPIENT_FIELDS,
 ) {
     var isFocused by remember { mutableStateOf(false) }
-    val isRecipientField = field in RECIPIENT_FIELDS
+    val isRecipientField = recipients
     val focusRequester = remember { FocusRequester() }
     val drag = LocalRecipientDrag.current.takeIf { isRecipientField }
     // Where a dragged chip can land: a field gone (Cc and Bcc folding away)
@@ -1428,6 +1456,7 @@ internal fun ComposeField(
                         onValueChange = onChange,
                         keyboardOptions = nativeTextKeyboardOptions,
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                         modifier =
                             Modifier
                                 .fillMaxWidth()

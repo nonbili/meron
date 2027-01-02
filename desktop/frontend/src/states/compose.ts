@@ -5,8 +5,9 @@ import type { Account, Attachment, ComposeDraft, ComposerAttachment, Message } f
 import { invoke } from '../lib/bridge'
 import { claimComposerFiles, composerFileKeys, stageReceivedAttachment, stagedAttachment } from '../lib/composerMedia'
 import { focusQuickReply, leaveMainViews, ui$, showToast } from './ui'
-import { accounts$, isLocalAccountId, isSendableAccount } from './accounts'
+import { accounts$, defaultSenderFrom, isLocalAccountId, isSendableAccount } from './accounts'
 import { getActiveThread } from './mail'
+import { withComposeDefaults } from '../lib/composeDefaults'
 import { parseMailto } from '../lib/mailto'
 import {
   bodyWithSignature,
@@ -26,9 +27,9 @@ import { settings$ } from './settings'
 import {
   actionBarTarget,
   buildReplyRecipients,
-  quickReplyAddressing,
+  quickReplyPlainAddressing,
   buildReplyThreading,
-  detectAliasFrom,
+  detectReplyFrom,
   detectSenderFrom,
   chosenReplyTarget,
   pickReplyTarget,
@@ -37,6 +38,7 @@ import {
   quickReplySigns,
   quickReplyHoldsEncryptedDraft,
   quickReplyOffByUser,
+  repliesToAllByDefault,
   resolveQuickReplyFrom,
   replySubject,
 } from './composeReply'
@@ -138,6 +140,9 @@ export type ComposeSeed = Partial<ComposeDraft> & {
    * signature it was written with, and a second copy is not wanted.
    */
   noSignature?: boolean
+  /** Add none of the account's default Reply-To, Cc and Bcc: the message is a
+   * saved draft, whose addresses are as the user left them. */
+  noDefaults?: boolean
   /**
    * Insert no signature, but keep it switchable: the user turned it off where
    * this draft came from (the quick reply), and may turn it back on here.
@@ -162,19 +167,23 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
   // the reply then goes out from the selected or first sendable account.
   const seededAccountId = sendable.some((acc) => acc.id === seed?.accountId) ? seed?.accountId : undefined
   const accountId = seededAccountId ?? sendable.find((acc) => acc.id === selected)?.id ?? sendable[0].id
-  // Only a truly blank compose (no seeded body) should pick up the account's
-  // HTML/plain preference; reply/forward/mailto paths that seed plain `text`
-  // stay plain since the editor only ever hydrates from `html`.
+  // The format chosen in the settings, unless the caller has one. With none
+  // chosen, only a truly blank compose (no seeded body) picks up the account's
+  // HTML/plain preference; paths that seed plain `text` stay plain.
+  const format = settings$.composeFormat.peek()
   const hasSeededBody = !!(seed?.text || seed?.html)
   const account = sendable.find((acc) => acc.id === accountId)
 
   // The signature is inserted into the body up front so it is editable (and
   // visible) like the rest of the draft, rather than appearing at send time.
   const quote = seed?.quote
-  const rich = seed?.rich ?? (hasSeededBody ? false : (account?.conversation_html ?? true))
-  // An HTML original is quoted as HTML, so the reply goes rich with it.
+  const rich =
+    seed?.rich ??
+    (format === 'auto' ? (hasSeededBody ? false : (account?.conversation_html ?? true)) : format === 'rich')
+  // An HTML original is quoted as HTML, so the reply goes rich with it, unless
+  // plain text was chosen. The rich editor only ever hydrates from `html`.
   const seeded =
-    quote?.rich && !rich
+    (quote?.rich && !rich && format !== 'plain') || (rich && seed?.rich === undefined)
       ? { rich: true, html: seed?.html || textToHtml(seed?.text ?? ''), text: '' }
       : { rich, html: seed?.html ?? '', text: seed?.text ?? '' }
   const placement = seed?.signaturePlacement ?? 'belowText'
@@ -198,21 +207,26 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
         ])
   const body = signature ? bodyWithSignature(seeded, signature, placement) : seeded
 
-  const draft: ComposeDraft = {
-    accountId,
-    fromEmail: seed?.fromEmail ?? '',
+  const { added, ...addressed } = withComposeDefaults(seed?.noDefaults ? undefined : account, {
     to: seed?.to ?? '',
     cc: seed?.cc ?? '',
     bcc: seed?.bcc ?? '',
     replyTo: seed?.replyTo ?? '',
+  })
+
+  const draft: ComposeDraft = {
+    accountId,
+    // A From picked for an account that cannot send is not one of this account's.
+    fromEmail:
+      seed?.fromEmail === undefined || (seed.accountId && !seededAccountId)
+        ? defaultSenderFrom(account)
+        : seed.fromEmail,
+    to: seed?.to ?? '',
+    ...addressed,
+    addedDefaults: seed?.noDefaults ? seed.addedDefaults : added,
     subject: seed?.subject ?? '',
     ...body,
-    showCcBcc:
-      seed?.showCcBcc ??
-      hasExtraComposeHeaders({
-        cc: seed?.cc ?? '',
-        bcc: seed?.bcc ?? '',
-      }),
+    showCcBcc: added.cc.length > 0 || added.bcc.length > 0 || (seed?.showCcBcc ?? hasExtraComposeHeaders(addressed)),
     inReplyTo: seed?.inReplyTo ?? '',
     references: seed?.references ?? '',
     forwards: seed?.forwards,
@@ -251,12 +265,6 @@ export function openComposeTab(seed?: ComposeSeed): string | undefined {
   return id
 }
 
-// Escalate the active thread's quick reply into a full-window composer tab,
-// seeded as a reply (recipients, "Re:" subject, threading headers) and carrying
-// over whatever's been typed/attached. Clears the quick reply on success.
-// No-op when there's no active conversation. `replyAll` seeds the wider
-// recipient list; the quick reply box has no recipient fields to show it in, so
-// reply-all always lands here rather than in the box.
 /** Whether a reader tab with its message is in front, for the reply shortcut,
  * which answers it even with no conversation selected behind it. */
 export function readerTabInFront(): boolean {
@@ -266,12 +274,13 @@ export function readerTabInFront(): boolean {
 
 /** The reply shortcut. A reader tab in front answers the message it shows;
  * otherwise the conversation's reply goes into the quick-reply box or, where
- * the conversation-footer setting leaves none, the full editor. */
+ * the conversation-footer setting leaves none, the full editor. Either way it
+ * goes to whom the default-reply setting says. */
 export function replyInConversation() {
   const tab = compose$.tabs.peek().find((item) => item.id === compose$.activeTab.peek())
   if (tab?.kind === 'reader') {
-    // As the tab's own Reply button: not for a feed's article.
-    if (tab.message && !isRssMessage(tab.message)) replyToMessage(tab.message)
+    // As the tab's own reply buttons: not for a feed's article.
+    if (tab.message && !isRssMessage(tab.message)) replyToMessage(tab.message, repliesToAllByDefault())
     return
   }
   // A compose tab in front: the conversation behind it is not the one on screen.
@@ -280,7 +289,7 @@ export function replyInConversation() {
   // The message the action bar's Reply takes, so never a draft; and, as there
   // is no bar under a feed, no reply to one.
   const target = actionBarTarget()
-  if (target && !isRssMessage(target)) replyToMessage(target)
+  if (target && !isRssMessage(target)) replyToMessage(target, repliesToAllByDefault())
 }
 
 function isRssMessage(message: Message): boolean {
@@ -288,6 +297,11 @@ function isRssMessage(message: Message): boolean {
   return account?.provider === 'rss' || account?.auth_type === 'rss'
 }
 
+// Escalate the active thread's quick reply into a full-window composer tab,
+// seeded as a reply (recipients, "Re:" subject, threading headers) and carrying
+// over whatever's been typed/attached. Clears the quick reply on success.
+// No-op when there's no active conversation. `replyAll` addresses it as a Reply
+// all (true) or a plain Reply (false) rather than as the box stands.
 export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   const loading = waitForQuickReplyRead()
   if (loading) {
@@ -303,7 +317,8 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   const subject = replySubject(t.subject, target)
   const accounts = accounts$.get()
   // Everyone the quick reply was already going to, when it was.
-  const { to, cc } = options?.replyAll ? buildReplyRecipients(target, true) : quickReplyAddressing(target)
+  const { to, cc } =
+    options?.replyAll === undefined ? quickReplyPlainAddressing(target) : buildReplyRecipients(target, options.replyAll)
   const { in_reply_to, references } = buildReplyThreading(target)
   const replyAcc = accounts.find((acc) => acc.id === t.account_id)
   // Hand off any draft already saved for this quick reply so the full editor
@@ -370,7 +385,7 @@ export function openReplyInFullEditor(options?: { replyAll?: boolean }) {
   // them along.
   clearQuickReplyDraftOwnership()
   compose$.quickReplyFrom.set('')
-  compose$.quickReplyAdded.set([])
+  compose$.quickReplyAdded.set(null)
   // The thread stays open behind the new tab, so the box the user comes back to
   // is a fresh quick reply.
   startFreshQuickReply()
@@ -463,7 +478,7 @@ export function replyToMessage(message: Message, replyAll = false, body?: Compos
   openComposeTab({
     threadId: message.thread_id,
     accountId: message.account_id || undefined,
-    fromEmail: acc ? detectAliasFrom(message, acc) : '',
+    fromEmail: acc ? detectReplyFrom(message, acc) : '',
     to,
     cc,
     showCcBcc: !!cc.trim(),
@@ -513,7 +528,7 @@ export function quoteSelectionInReply(message: Message, selection: string) {
     focusQuickReply()
     return
   }
-  replyToMessage(message, false, quoted)
+  replyToMessage(message, repliesToAllByDefault(), quoted)
 }
 
 export async function forwardMessage(message: Message) {
@@ -521,7 +536,8 @@ export async function forwardMessage(message: Message) {
     showToast(t('compose.toast.addMailAccountBeforeComposing'))
     return
   }
-  const rich = !!message.body_html
+  const format = settings$.composeFormat.peek()
+  const rich = format === 'auto' ? !!message.body_html : format === 'rich'
   const html = rich ? forwardedHtmlBody(message) : ''
   const id = openComposeTab({
     accountId: message.account_id || undefined,

@@ -40,6 +40,10 @@ pub fn upsert_messages(
         if !m.cc.is_empty() {
             extra.insert("cc".to_string(), json!(m.cc));
         }
+        if !m.bcc.is_empty() {
+            // Not `bcc`, which a body fetch writes as text.
+            extra.insert("bcc_recipients".to_string(), json!(m.bcc));
+        }
         if !m.message_id.is_empty() {
             extra.insert("message_id".to_string(), json!(m.message_id));
         }
@@ -1498,6 +1502,14 @@ pub fn save_cached_message(
             account,
             &message.from_addr,
             &message.message_id,
+            invite,
+        );
+        // A guest's answer to an event of the user's own.
+        let _ = crate::calendar::events::record_answer(
+            conn,
+            account,
+            folder,
+            &message.from_addr,
             invite,
         );
         // Answered on another device, and synced here before this mail.

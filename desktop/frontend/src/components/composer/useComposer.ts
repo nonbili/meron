@@ -1017,7 +1017,7 @@ export function useComposer(tabId: string) {
     if (!canSend || !draft) return
     setSending(true)
     setError('')
-    const incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc)
+    const incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc, draft.replyTo)
     if (
       incomplete.length > 0 &&
       !(await confirmAction({

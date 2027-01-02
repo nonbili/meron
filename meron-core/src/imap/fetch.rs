@@ -50,6 +50,9 @@ pub async fn fetch_recent(session: &mut Session, folder: &str, limit: u32) -> Re
         .context("FETCH")?;
     while let Some(item) = stream.next().await {
         let fetch = item.context("FETCH item")?;
+        if is_unsolicited_update(&fetch) {
+            continue;
+        }
         let uid = match fetch.uid {
             Some(uid) => uid,
             None => continue,
@@ -88,6 +91,7 @@ pub async fn fetch_recent(session: &mut Session, folder: &str, limit: u32) -> Re
             folder: String::new(),
             to: ef.to,
             cc: ef.cc,
+            bcc: ef.bcc,
             recipient_overflow: 0,
             files: fetch.bodystructure().map(attachment_files),
         });
@@ -145,6 +149,9 @@ pub async fn fetch_by_message_ids(
             .context("UID FETCH Message-ID matches")?;
         while let Some(item) = stream.next().await {
             let fetch = item.context("UID FETCH item")?;
+            if is_unsolicited_update(&fetch) {
+                continue;
+            }
             let uid = match fetch.uid {
                 Some(uid) => uid,
                 None => continue,
@@ -199,6 +206,7 @@ pub async fn fetch_by_message_ids(
                     in_reply_to: ef.in_reply_to,
                     to: ef.to,
                     cc: ef.cc,
+                    bcc: ef.bcc,
                     recipient_overflow: 0,
                     files: fetch.bodystructure().map(attachment_files),
                 },
@@ -267,6 +275,9 @@ async fn fetch_headers_by_uid_with(
             .context("UID FETCH search headers")?;
         while let Some(item) = stream.next().await {
             let fetch = item.context("UID FETCH search header item")?;
+            if is_unsolicited_update(&fetch) {
+                continue;
+            }
             let uid = match fetch.uid {
                 Some(uid) => uid,
                 None => continue,
@@ -305,6 +316,7 @@ async fn fetch_headers_by_uid_with(
                 folder: String::new(),
                 to: ef.to,
                 cc: ef.cc,
+                bcc: ef.bcc,
                 recipient_overflow: 0,
                 files: fetch.bodystructure().map(attachment_files),
             });
@@ -343,6 +355,7 @@ pub fn header_from_raw(raw: &[u8], uid: u32, seen: bool, starred: bool) -> Messa
         in_reply_to: ef.in_reply_to,
         to: ef.to,
         cc: ef.cc,
+        bcc: ef.bcc,
         ..Default::default()
     }
 }
@@ -371,6 +384,9 @@ pub async fn fetch_dates_by_uid(
             .context("UID FETCH search dates")?;
         while let Some(item) = stream.next().await {
             let fetch = item.context("UID FETCH search date item")?;
+            if is_unsolicited_update(&fetch) {
+                continue;
+            }
             let Some(uid) = fetch.uid else {
                 continue;
             };
@@ -529,6 +545,7 @@ pub(super) struct HeaderFields {
     pub(super) references_root: String,
     pub(super) to: Vec<Recipient>,
     pub(super) cc: Vec<Recipient>,
+    pub(super) bcc: Vec<Recipient>,
     /// `Content-Type: multipart/encrypted` (PGP/MIME).
     pub(super) encrypted: bool,
     /// See [`parse::from_mailing_list`]; `None` when there is no header.
@@ -585,6 +602,7 @@ pub(super) fn header_fields(header: &[u8]) -> HeaderFields {
             .unwrap_or_default(),
         to: header_addrs(headers, "To"),
         cc: header_addrs(headers, "Cc"),
+        bcc: header_addrs(headers, "Bcc"),
         mailing_list: Some(parse::from_mailing_list(headers)),
         encrypted: headers
             .get_first_value("Content-Type")
@@ -628,6 +646,14 @@ pub(super) fn push_recipient(out: &mut Vec<Recipient>, info: &mailparse::SingleI
         name: info.display_name.clone().unwrap_or_default(),
         addr: info.addr.clone(),
     });
+}
+
+/// Whether this FETCH response is news of a flag change, which a server may
+/// send amid the replies to a FETCH of headers, rather than one of them. It
+/// has none of what was asked for: read as a message, it would blank the
+/// sender and subject of the one it is about, and rules would match on that.
+fn is_unsolicited_update(fetch: &async_imap::types::Fetch) -> bool {
+    fetch.header().is_none() && fetch.internal_date().is_none() && fetch.bodystructure().is_none()
 }
 
 /// The message's send time: its `Date` header when that parses, otherwise the

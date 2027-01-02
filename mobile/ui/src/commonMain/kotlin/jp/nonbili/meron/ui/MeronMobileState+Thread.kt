@@ -2,6 +2,7 @@ package jp.nonbili.meron.ui
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.input.key.key
+import jp.nonbili.meron.shared.Addressing
 import jp.nonbili.meron.shared.AttachmentReadParams
 import jp.nonbili.meron.shared.MessageBody
 import jp.nonbili.meron.shared.MobileMailCommandClient
@@ -12,7 +13,9 @@ import jp.nonbili.meron.shared.ThreadReadParams
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.attachmentToDraftAttachment
 import jp.nonbili.meron.shared.bareAddress
+import jp.nonbili.meron.shared.buildReplyRecipients
 import jp.nonbili.meron.shared.decryptFailed
+import jp.nonbili.meron.shared.detectSenderFromIdentity
 import jp.nonbili.meron.shared.folderIsDrafts
 import jp.nonbili.meron.shared.forwardInlineImages
 import jp.nonbili.meron.shared.forwardableAttachments
@@ -24,8 +27,10 @@ import jp.nonbili.meron.shared.parseAccountListResponse
 import jp.nonbili.meron.shared.parseAttachmentDataResponse
 import jp.nonbili.meron.shared.parseThreadReadPage
 import jp.nonbili.meron.shared.rewriteMediaRefsToCid
+import jp.nonbili.meron.shared.sameRecipients
 import jp.nonbili.meron.shared.splitAddressList
 import jp.nonbili.meron.shared.threadIdIsRss
+import jp.nonbili.meron.shared.withDefaults
 import jp.nonbili.meron.shared.withoutQuotedTail
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -138,6 +143,7 @@ internal fun MeronMobileState.openDraftCompose(
             to = message.to
             cc = message.cc
             bcc = message.bcc
+            replyTo = message.replyTo
             subject = message.subject
             body = message.body
             // A draft written earlier already carries whatever signature it was
@@ -154,7 +160,12 @@ internal fun MeronMobileState.openDraftCompose(
                 composeFoldedQuote = quote
             }
             composeFromAccountId = thread.accountId
-            composeFromEmail = ""
+            // As it was saved, an alias included.
+            composeFromEmail =
+                coreAccounts
+                    .firstOrNull { it.id == thread.accountId }
+                    ?.let { detectSenderFromIdentity(message, it) }
+                    .orEmpty()
             // A draft with no Message-ID of its own — imported, or written by
             // something that omitted the header — cannot be addressed on the
             // server: a discard would search for a header that isn't there. The
@@ -400,6 +411,20 @@ internal fun MeronMobileState.readCoreThread(
     }
 }
 
+/** Whether the bar's reply to [answered] goes to just the people [draft] does. */
+private fun MeronMobileState.quickReplyWouldAddress(
+    answered: MessageBody,
+    draft: MessageBody,
+): Boolean {
+    val recipients = buildReplyRecipients(answered)
+    val defaults = coreAccounts.firstOrNull { it.id == quickReplyAccountId() }?.composeDefaults
+    val (expected, _) = Addressing(to = recipients.to, cc = recipients.cc).withDefaults(defaults)
+    return sameRecipients(draft.to, expected.to) &&
+        sameRecipients(draft.cc, expected.cc) &&
+        sameRecipients(draft.bcc, expected.bcc) &&
+        sameRecipients(draft.replyTo, expected.replyTo)
+}
+
 // Pre-fills the quick-reply bar from an already-saved draft reply sitting at
 // the tail of the conversation, so the user can continue and send it inline
 // instead of being forced into the full editor. No-op when the tail message
@@ -435,11 +460,14 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     // empty while holding the draft's id, so a keystroke's autosave would
     // replace it, or Back would discard it, without the user ever seeing it.
     if (tail.bodyMissing || tail.crypto.decryptFailed()) return
-    // Nor one carrying what the bar can neither show nor save: a Bcc or a
-    // Reply-To. Its saves rebuild the reply from the parent, so leaving the
-    // thread would quietly rewrite the draft without them, unseen. Edit on the
-    // draft shows what the full composer keeps (a Bcc, though not a Reply-To).
-    if (tail.bcc.isNotBlank() || tail.replyTo.isNotBlank()) return
+    // Nor one addressed otherwise than the bar would. Its saves take the
+    // recipients from the message answered and the account's defaults, so
+    // leaving the thread would quietly rewrite the draft, unseen: drop someone
+    // added in the full composer, or bring back a default removed there. Edit
+    // on the draft opens it there.
+    val chosen = savedReplyTarget(tail, mergedMessages)
+    val answered = chosen?.message ?: quickReplyParent(messages = mergedMessages) ?: return
+    if (!quickReplyWouldAddress(answered, tail)) return
     // Nor a forward: saved from the bar it would become a reply, and lose the
     // message it forwards.
     if (tail.draftForwards != null) return
@@ -452,7 +480,6 @@ internal fun MeronMobileState.hydrateQuickReplyFromTailDraft(
     ++quickReplyGeneration
     quickReplyDraftId = tailDraftId
     quickReplyLoadedAttachments = emptyList()
-    val chosen = savedReplyTarget(tail, mergedMessages)
     quickReplyTarget = chosen?.message
     if (chosen == null) {
         loadQuickReplyDraftText(tail.body, tailDraftId, tail.bodyQuoteStart)

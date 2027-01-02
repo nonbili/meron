@@ -1,8 +1,10 @@
 package jp.nonbili.meron.ui
 
 /** [IsoDate] is the machine-readable `YYYY-MM-DD` a typed due date uses; every
- *  other style is for display and follows the device's locale. */
-internal enum class DateStyle { Time, Weekday, WeekdayNarrow, WeekdayLong, MonthDay, MonthDayYear, WeekdayDate, MonthYear, FullTimestamp, IsoDate }
+ *  other style is for display and follows the device's locale. [Month] and
+ *  [YearlyDay] name what a repeat rule counts by, which is Gregorian whatever
+ *  calendar the device is set to. */
+internal enum class DateStyle { Time, Weekday, WeekdayNarrow, WeekdayLong, MonthDay, MonthDayYear, WeekdayDate, Month, YearlyDay, MonthYear, FullTimestamp, IsoDate }
 
 /** Locale-aware short date; only this piece needs platform date formatting. */
 internal expect fun formatDate(
@@ -21,7 +23,11 @@ internal data class LocalDateParts(
     val minute: Int,
 )
 
-internal expect fun localDateParts(epochMillis: Long): LocalDateParts
+/** In [zone], an IANA name, or this device's when that is empty or unknown. */
+internal expect fun localDateParts(
+    epochMillis: Long,
+    zone: String = "",
+): LocalDateParts
 
 /** The local instant a wall-clock date and time name, as epoch seconds. */
 internal expect fun epochSecondsForLocalDateTime(

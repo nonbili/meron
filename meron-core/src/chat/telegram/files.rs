@@ -166,6 +166,7 @@ impl TelegramAdapter {
                 rpc: &*self.rpc,
                 dc_id,
             };
+            let times = self.times_introduced(dc_id).await;
             let piece = match fetch(&server, &request).await {
                 Ok(tl::enums::upload::File::File(piece)) => piece.bytes,
                 Ok(tl::enums::upload::File::CdnRedirect(_)) => {
@@ -174,7 +175,7 @@ impl TelegramAdapter {
                 // Other servers don't know the account until its own vouches
                 // for it.
                 Err(err) if err.is("AUTH_KEY_UNREGISTERED") && dc_id != home && !introduced => {
-                    self.introduce(&server).await?;
+                    self.introduce(&server, times).await?;
                     introduced = true;
                     continue;
                 }
@@ -362,6 +363,7 @@ impl TelegramAdapter {
         };
         let (mut introduced, mut moved) = (false, false);
         loop {
+            let times = self.times_introduced(server.dc_id).await;
             match fetch(&server, &request).await {
                 Ok(tl::enums::upload::File::File(file)) => return Ok(file.bytes),
                 Ok(tl::enums::upload::File::CdnRedirect(_)) => {
@@ -370,7 +372,7 @@ impl TelegramAdapter {
                 Err(err)
                     if err.is("AUTH_KEY_UNREGISTERED") && server.dc_id != home && !introduced =>
                 {
-                    self.introduce(&server).await?;
+                    self.introduce(&server, times).await?;
                     introduced = true;
                 }
                 Err(err) => match other_server(&err) {
@@ -412,7 +414,19 @@ impl TelegramAdapter {
         Ok(preview)
     }
 
-    async fn introduce(&self, server: &At<'_>) -> Result<()> {
+    async fn times_introduced(&self, dc_id: i32) -> u64 {
+        let introduced = self.introduced.lock().await;
+        introduced.get(&dc_id).copied().unwrap_or_default()
+    }
+
+    /// Have the account's server vouch for it, unless that was done since it was
+    /// `times`. One at a time: only the last authorization given out is good.
+    async fn introduce(&self, server: &At<'_>, times: u64) -> Result<()> {
+        let mut introduced = self.introduced.lock().await;
+        let done = introduced.entry(server.dc_id).or_default();
+        if *done != times {
+            return Ok(());
+        }
         let request = tl::functions::auth::ExportAuthorization {
             dc_id: server.dc_id,
         };
@@ -423,6 +437,7 @@ impl TelegramAdapter {
             bytes: exported.bytes,
         };
         fetch(server, &request).await?;
+        *done += 1;
         Ok(())
     }
 

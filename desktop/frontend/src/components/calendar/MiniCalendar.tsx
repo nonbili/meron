@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from 'lucide-react'
 import { useId, useRef, useState } from 'react'
 import { useValue } from '@legendapp/state/react'
-import { dateLocale } from '../../lib/dateLocale'
+import { dateLocale, formatDate } from '../../lib/dateLocale'
 import { occursOn, rowWeekNumber, sameDay, sameMonth } from '../../lib/calendarGrid'
 import { isTentative, isUnanswered } from '../../lib/eventResponse'
 import { useTranslation } from '../../lib/i18n'
@@ -36,7 +36,6 @@ export function MiniCalendar({
   const columns = weekNumbers ? 'grid-cols-[1.25rem_repeat(7,minmax(0,1fr))]' : 'grid-cols-7'
   const today = new Date()
   const weekday = new Intl.DateTimeFormat(dateLocale(), { weekday: 'narrow' })
-  const fullDate = new Intl.DateTimeFormat(dateLocale(), { dateStyle: 'full', calendar: 'gregory' })
   const navigate = (action: () => void) => () => {
     onNavigate?.()
     action()
@@ -99,7 +98,7 @@ export function MiniCalendar({
           const busy = onDay.some((item) => !isTentative(item.response) && !isUnanswered(item.response))
           const tentative = onDay.some((item) => isTentative(item.response))
           const unanswered = onDay.some((item) => isUnanswered(item.response))
-          const dateLabel = fullDate.format(day)
+          const dateLabel = formatDate(day, { dateStyle: 'full', calendar: 'gregory' })
           const maybe = tentative ? t('invite.youTentative') : undefined
           const isSelected = sameDay(day, selected)
           const isToday = sameDay(day, today)

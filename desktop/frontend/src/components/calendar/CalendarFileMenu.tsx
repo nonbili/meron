@@ -52,7 +52,7 @@ export function CalendarFileMenu() {
     try {
       const calendars = calendar$.calendars.peek()
       const calendar = defaultEventCalendar(
-        '',
+        settings$.defaultCalendar.peek(),
         calendars,
         calendar$.hiddenCalendars.peek(),
         localCalendarOn(settings$.localCalendarEnabled.peek(), calendars),

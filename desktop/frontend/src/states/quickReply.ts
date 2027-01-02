@@ -42,7 +42,6 @@ import {
   withDraftReplyQuote,
 } from './compose'
 import {
-  buildReplyRecipients,
   buildReplyThreading,
   canAnswerByName,
   chosenReplyTarget,
@@ -54,6 +53,9 @@ import {
   replySubject,
   addressQuickReply,
   quickReplyAddressing,
+  quickReplyCopied,
+  quickReplyTarget,
+  replyAllExtras,
 } from './composeReply'
 import { compose$, newDraftMessageId } from './composeState'
 import { draftSaveRunning } from './composeSessions'
@@ -342,13 +344,13 @@ async function matchesRestoredDraft(snapshot: DraftSaveSnapshot, row: Message) {
     row.body_missing ||
     decryptFailed(row.crypto) ||
     row.body_html?.trim() ||
-    row.bcc?.trim() ||
-    row.reply_to?.trim() ||
     normalizeBody(row.body ?? '') !== normalizeBody(args.content) ||
     row.subject.trim() !== args.subject.trim() ||
     addressesOf(row.from_addr) !== addressesOf(from) ||
     addressesOf(row.to) !== addressesOf(args.to) ||
     addressesOf(row.cc) !== addressesOf(args.cc) ||
+    addressesOf(row.bcc) !== addressesOf(args.bcc) ||
+    addressesOf(row.reply_to) !== addressesOf(args.replyTo) ||
     !!row.crypto?.encrypted !== !!args.encrypt ||
     (row.draft_sign ?? undefined) !== args.sign
   )
@@ -428,7 +430,7 @@ export function beginQuickReplyDraftRead(threadId: string) {
     showToast(t('composer.status.draftChangedElsewhere'))
     if (!restored.reply.unchanged()) return
     compose$.quickReplyFrom.set('')
-    compose$.quickReplyAdded.set([])
+    compose$.quickReplyAdded.set(null)
     startFreshQuickReply()
   }
 }
@@ -452,7 +454,7 @@ function snapshotQuickReplyDraft(threadId: string): DraftSaveSnapshot | null {
   if (activeAcc?.provider === 'rss' || activeAcc?.auth_type === 'rss' || isLocalAccountId(replyAccountId)) return null
 
   const target = pickReplyTarget(activeT)
-  const { to, cc } = quickReplyAddressing(target)
+  const { to, cc, bcc, replyTo } = quickReplyAddressing(target)
   const { in_reply_to, references } = buildReplyThreading(target)
   const fromEmail = resolveQuickReplyFrom(target, activeAcc)
   const subject = replySubject(activeT.subject, target)
@@ -478,6 +480,8 @@ function snapshotQuickReplyDraft(threadId: string): DraftSaveSnapshot | null {
       from: fromEmail,
       to,
       cc,
+      bcc,
+      replyTo,
       subject,
       rich: false,
       content: text,
@@ -828,8 +832,17 @@ async function settleQuickReplyBox(): Promise<boolean> {
  * addressed the same way. */
 export function addToQuickReply(entry: string) {
   const addr = bareAddr(entry)
-  if (!addr || compose$.quickReplyAdded.peek().includes(addr)) return
-  compose$.quickReplyAdded.set([...compose$.quickReplyAdded.peek(), addr])
+  const added = compose$.quickReplyAdded.peek() ?? quickReplyCopied().map(bareAddr)
+  if (!addr || added.includes(addr)) return
+  compose$.quickReplyAdded.set([...added, addr])
+  if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
+}
+
+/** Make this quick reply a Reply or a Reply all, whatever the default is. */
+export function setQuickReplyToAll(all: boolean) {
+  const target = quickReplyTarget()
+  if (!target) return
+  compose$.quickReplyAdded.set(all ? replyAllExtras(target).map(bareAddr) : [])
   if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
 }
 
@@ -848,8 +861,10 @@ export function canChooseReplyTarget(message: Message): boolean {
  * answering the conversation. A reply in progress is kept, and saved again. */
 export function chooseReplyTarget(message: Message | null) {
   compose$.quickReplyChosen.set(message && { threadId: message.thread_id, message })
-  // Added from what Reply all to the previous message would reach.
-  compose$.quickReplyAdded.set([])
+  // Added from what Reply all to the previous message would reach. A message is
+  // chosen by its Reply, beside its Reply all, so that goes to its sender
+  // whatever the default is.
+  compose$.quickReplyAdded.set(message ? [] : null)
   if (!isQuickReplyBlank()) scheduleQuickReplyDraftSave()
   focusQuickReply()
 }
@@ -895,7 +910,7 @@ ui$.selectedThread.onChange(({ value, getPrevious }) => {
   if (!isQuickReplyBlank() || loadingQuickReplyAttachments) quickReplyLeftWithReplyTick = nextQuickReplyOwnershipTick()
   clearQuickReplyDraftOwnership()
   compose$.quickReplyFrom.set('')
-  compose$.quickReplyAdded.set([])
+  compose$.quickReplyAdded.set(null)
   startFreshQuickReply()
   const returning = departingQuickReplies.get(value)
   if (returning) {
@@ -932,7 +947,7 @@ function rememberDepartingQuickReply(snapshot: DraftSaveSnapshot) {
       return (
         compose$.composer.peek() === text &&
         compose$.quickReplyFrom.peek() === from &&
-        compose$.quickReplyAdded.peek().join('\u001f') === added.join('\u001f') &&
+        compose$.quickReplyAdded.peek()?.join('\u001f') === added?.join('\u001f') &&
         compose$.quickReplyChosen.peek()?.message.id === chosen?.message.id &&
         compose$.quickReplySignatureOff.peek() === signatureOff &&
         compose$.quickReplySignatureUnmanaged.peek() === signatureUnmanaged &&
@@ -974,20 +989,23 @@ const addressesOf = (raw: string | undefined) =>
 // which opens in the full composer. Returns the people the box would have
 // added from its recipient line (none for a plain reply).
 function quickReplyCanHoldDraft(draft: Message, chosen: Message | undefined): { added: string[] } | null {
-  if (draft.body_html?.trim() || draft.bcc?.trim() || draft.reply_to?.trim()) return null
+  if (draft.body_html?.trim()) return null
   const activeT = getActiveThread()
-  if (!activeT) return { added: [] }
+  if (!activeT) return draft.bcc?.trim() || draft.reply_to?.trim() ? null : { added: [] }
   const subject = activeT.subject.startsWith('Re:') ? activeT.subject : `Re: ${activeT.subject}`
   if ((draft.subject ?? '').trim() !== subject.trim()) return null
   const target = chosen ?? pickReplyTarget(activeT)
   // The extras the draft copies beyond the plain reply, if all are people
   // Reply all would reach; then the box can address it the same way.
-  const plainCc = new Set(splitAddressList(buildReplyRecipients(target).cc).map(bareAddr))
+  // The account's defaults are added by the box itself.
+  const plainCc = new Set(splitAddressList(addressQuickReply(target, []).cc).map(bareAddr))
   const added = splitAddressList(draft.cc)
     .map(bareAddr)
     .filter((addr) => !plainCc.has(addr))
-  const { to, cc } = addressQuickReply(target, added)
+  const { to, cc, bcc, replyTo } = addressQuickReply(target, added)
   if (addressesOf(draft.to) !== addressesOf(to) || addressesOf(draft.cc) !== addressesOf(cc)) return null
+  // Bcc and Reply-To only ever come from the account's defaults here.
+  if (addressesOf(draft.bcc) !== addressesOf(bcc) || addressesOf(draft.reply_to) !== addressesOf(replyTo)) return null
   return { added }
 }
 

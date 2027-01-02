@@ -1333,10 +1333,12 @@ fn mobile_idle_thread(data_dir: String, account: String, folder: String, stop: A
     };
     runtime.block_on(async {
         let mut failures = 0;
+        let mut idle_refused = false;
         while !stop.load(Ordering::SeqCst) {
             let began = std::time::Instant::now();
-            match mobile_idle_once(&data_dir, &account, &folder, &stop).await {
-                Ok(WatchEnd::Stopped) => {}
+            match mobile_idle_once(&data_dir, &account, &folder, &stop, &mut idle_refused).await {
+                Ok(WatchEnd::Stopped | WatchEnd::RetryIdle) => {}
+                Ok(WatchEnd::IdleRefused) => idle_refused = true,
                 Ok(WatchEnd::Paused) => wait_unless_stopped(&stop, PAUSED_WATCH_RECHECK).await,
                 Err(err) => {
                     if let Some((name, detail)) =
@@ -1378,6 +1380,10 @@ enum WatchEnd {
     Stopped,
     /// The account is paused: it is watched again once it no longer is.
     Paused,
+    /// The server refused IDLE: connect again, and poll.
+    IdleRefused,
+    /// Polled for long enough after a refusal: connect again, and try IDLE.
+    RetryIdle,
 }
 
 /// How often a watch looks whether its account is still paused. The app stops
@@ -1405,6 +1411,7 @@ async fn mobile_idle_once(
     account: &str,
     folder: &str,
     stop: &AtomicBool,
+    idle_refused: &mut bool,
 ) -> anyhow::Result<WatchEnd> {
     if mobile_account_paused(data_dir, account)? {
         return Ok(WatchEnd::Paused);
@@ -1422,11 +1429,22 @@ async fn mobile_idle_once(
     }
     let mut session = engine.connect(account, &creds).await?;
     session.select(folder).await?;
+    let can_idle = !*idle_refused && crate::imap::idle::supported(&mut session).await?;
+    // Holds until a connection was made with it set, which polls for a limited
+    // time: the one after tries IDLE again.
+    let refused_at = std::mem::take(idle_refused).then(tokio::time::Instant::now);
     crate::mlog!(
         crate::log::Level::Info,
         "idle",
         "{account}/{folder}: connected"
     );
+    if !can_idle {
+        crate::mlog!(
+            crate::log::Level::Info,
+            "idle",
+            "{account}/{folder}: no IDLE on this server, polling"
+        );
+    }
     mobile_sync_and_notify(data_dir, account, folder).await?;
 
     // Updates sent outside the IDLE wait are only queued here; see imap::idle.
@@ -1435,19 +1453,33 @@ async fn mobile_idle_once(
     crate::imap::idle::drain_mailbox_changes(&unsolicited);
 
     while !stop.load(Ordering::SeqCst) {
-        let mut handle = session.idle();
-        handle.init().await?;
-        // A change announced while IDLE was starting needs no wait.
-        let pushed = crate::imap::idle::drain_mailbox_changes(&unsolicited)
-            || tokio::select! {
-                biased;
-                // Stopped: give the connection back now, without waiting for
-                // DONE. A quiet mailbox would otherwise hold it until the IDLE
-                // timeout, alongside whatever watch replaced this one.
-                _ = wait_for_mobile_watch_stop(stop) => return Ok(WatchEnd::Stopped),
-                pushed = crate::imap::idle::wait_for_push(&mut handle, crate::imap::idle::IDLE_CYCLE) => pushed?,
-            };
-        session = handle.done().await?;
+        if refused_at.is_some_and(|at| at.elapsed() >= crate::imap::idle::REFUSED_RETRY) {
+            return Ok(WatchEnd::RetryIdle);
+        }
+        let pushed = if can_idle {
+            let mut handle = session.idle();
+            if !crate::imap::idle::start(&mut handle).await? {
+                return Ok(WatchEnd::IdleRefused);
+            }
+            // A change announced while IDLE was starting needs no wait.
+            let pushed = crate::imap::idle::drain_mailbox_changes(&unsolicited)
+                || tokio::select! {
+                    biased;
+                    // Stopped: give the connection back now, without waiting for
+                    // DONE. A quiet mailbox would otherwise hold it until the IDLE
+                    // timeout, alongside whatever watch replaced this one.
+                    _ = wait_for_mobile_watch_stop(stop) => return Ok(WatchEnd::Stopped),
+                    pushed = crate::imap::idle::wait_for_push(&mut handle, crate::imap::idle::IDLE_CYCLE) => pushed?,
+                };
+            session = handle.done().await?;
+            pushed
+        } else {
+            wait_unless_stopped(stop, crate::imap::idle::POLL_CYCLE).await;
+            if stop.load(Ordering::SeqCst) {
+                return Ok(WatchEnd::Stopped);
+            }
+            false
+        };
         // Drain even after a push, so a change queued with it is not taken
         // for a fresh one next cycle.
         let announced = crate::imap::idle::drain_mailbox_changes(&unsolicited);
@@ -1481,7 +1513,7 @@ async fn mobile_idle_once(
                 crate::mlog!(
                     crate::log::Level::Info,
                     "idle",
-                    "{account}/{folder}: found a change IDLE never announced"
+                    "{account}/{folder}: found an unannounced change"
                 );
                 mobile_sync_and_notify(data_dir, account, folder).await?;
             } else {

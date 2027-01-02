@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
@@ -58,6 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import jp.nonbili.meron.shared.CalendarEventParams
 import jp.nonbili.meron.shared.CalendarItem
+import jp.nonbili.meron.shared.ContactSuggestion
+import jp.nonbili.meron.shared.protocol.EventDetails
+import jp.nonbili.meron.shared.protocol.Guest
+import jp.nonbili.meron.shared.protocol.GuestSender
 
 /** What the event editor was opened on: a new event on a day, or an item. */
 internal sealed interface CalendarEditorTarget {
@@ -129,9 +134,14 @@ internal fun CalendarEventEditor(
     calendars: List<SyncedCalendar> = emptyList(),
     /** The calendar the last new event went in, offered first for the next. */
     lastCalendar: String = "",
+    /** The calendar chosen for new events ([DEFAULT_CALENDAR_SETTING_KEY]). */
+    defaultCalendar: String = "",
     /** Whether this device's own calendar is offered ([localCalendarOn]). */
     localOn: Boolean = true,
     onExport: (eventId: String) -> Unit = {},
+    /** Null leaves guests out of the editor. */
+    guestActions: GuestActions? = null,
+    loadDetails: suspend (CalendarItem) -> EventDetails? = { null },
 ) {
     val item = (target as? CalendarEditorTarget.Edit)?.item
     val invite = item?.source == "invite"
@@ -141,7 +151,7 @@ internal fun CalendarEventEditor(
     val writableCalendars = calendars.filter { it.writable }
     var calendar by remember {
         mutableStateOf(
-            item?.calendar ?: defaultEventCalendar(lastCalendar, calendars, localOn),
+            item?.calendar ?: newEventCalendar(defaultCalendar, lastCalendar, calendars, localOn),
         )
     }
     var customizing by remember { mutableStateOf(false) }
@@ -178,7 +188,13 @@ internal fun CalendarEventEditor(
     val openedStartDay = remember { startDay }
     val openedSeriesDay = remember { item?.seriesDate?.let(::parseIsoDate) }
 
-    fun seriesDayOf(day: CivilDate): CivilDate = openedSeriesDay?.plusDays(day.epochDay - openedStartDay.epochDay) ?: day
+    // How many days the start shown is past the one saved. The core moves the
+    // series as far as the occurrence that was opened moves, which for a rule
+    // chosen on a later one is seldom to a date of that rule: the start shown
+    // is one that is.
+    var ahead by remember { mutableStateOf(0L) }
+
+    fun seriesDayOf(day: CivilDate): CivilDate = openedSeriesDay?.plusDays(day.epochDay - ahead - openedStartDay.epochDay) ?: day
 
     // A rule chosen in this edit, and the first day it was chosen for: each
     // move of the start moves it, so moving back restores it exactly. The
@@ -186,18 +202,96 @@ internal fun CalendarEventEditor(
     // series' zone, where a time change can cross midnight.
     var anchor by remember { mutableStateOf<Pair<String, CivilDate>?>(null) }
 
+    // The start as it was set, before a rule chosen here moved it, and how far
+    // it was past the one saved.
+    var ownStart by remember { mutableStateOf<Pair<CivilDate, Long>?>(null) }
+
+    fun showStartDay(day: CivilDate) {
+        endDay = endDay.plusDays(day.epochDay - startDay.epochDay)
+        startDay = day
+    }
+
     /** Move the start's day, a custom repeat chosen here moving with it. */
     fun moveStartDay(day: CivilDate) {
+        if (day != startDay) ownStart = null
         startDay = day
         anchor?.let { (rule, from) -> repeat = alignRepeat(rule, from, seriesDayOf(day)) }
     }
 
+    /** Repeat by [value], on the start as it was set. */
     fun chooseRepeat(value: String) {
+        ownStart?.let { (day, _) -> showStartDay(day) }
+        ownStart = null
+        ahead = 0
         // The event's own rule picked again is the one left as it was: the
         // core moves it with the series, wherever the start now is.
         anchor = if (item != null && value == item.repeat) null else value to seriesDayOf(startDay)
         repeat = value
     }
+
+    /** The series' first day a custom rule is chosen for: by the start as it
+     *  was set. */
+    fun unplacedDay(): CivilDate {
+        val (day, past) = ownStart ?: (startDay to ahead)
+        return seriesDayOf(day.plusDays(ahead - past))
+    }
+
+    /** Repeat by [value], for a series starting on [first]: [unplacedDay], or
+     *  the next the rule has. */
+    fun chooseCustom(
+        value: String,
+        first: CivilDate,
+    ) {
+        val days = first.epochDay - unplacedDay().epochDay
+        val (own, past) = ownStart ?: (startDay to ahead)
+        if (days == 0L && past == 0L) return chooseRepeat(value)
+        val saved = own.plusDays(days - past)
+        // The open occurrence's date in the series' own zone, which may be
+        // another than this device names.
+        val opens =
+            item?.takeUnless { it.allDay }?.let { localDateParts(it.start * 1000, it.seriesZone) }?.let { CivilDate(it.year, it.month, it.day) } ?: openedStartDay
+        val apart = openedStartDay.epochDay - opens.epochDay
+        val shown =
+            parseRepeat(value)
+                ?.takeIf { openedSeriesDay != null && openedSeriesDay != opens }
+                ?.let { upcomingDates(it, first, 1, own.plusDays(-apart)).firstOrNull() }
+                ?.plusDays(apart) ?: saved
+        showStartDay(shown)
+        ownStart = own to past
+        ahead = shown.epochDay - saved.epochDay
+        anchor = if (item != null && value == item.repeat) null else value to first
+        repeat = value
+    }
+    // Who it invites, read when the editor opens: null until then, and for an
+    // event someone else organizes, whose guests are theirs to choose.
+    var guests by remember { mutableStateOf(if (item == null) GuestText() else null) }
+    var openedGuests by remember { mutableStateOf(GuestText()) }
+    var sendFrom by remember { mutableStateOf("") }
+    var guestSender by remember { mutableStateOf<GuestSender?>(null) }
+    var senderKnown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (item == null || item.source != "event") return@LaunchedEffect
+        // The series' own: one date's guests are not changed alone.
+        val details = loadDetails(item.copy(occurrence = null)) ?: return@LaunchedEffect
+        if (details.organizedElsewhere == true) return@LaunchedEffect
+        openedGuests = guestText(details)
+        guests = openedGuests
+    }
+    val invites = guests?.let { guestsOf(it).isNotEmpty() } == true
+    LaunchedEffect(invites, calendar, sendFrom) {
+        if (!invites || guestActions == null) return@LaunchedEffect
+        val found = guestActions.sender(item?.id.orEmpty(), calendar, sendFrom)
+        guestSender = found
+        // The usual account has to sign in again: one that can send stands in.
+        val accounts = guestActions.accounts
+        if (found != null && !found.server && sendFrom.isEmpty() && guestsOf(openedGuests).isEmpty() && accounts.none { it.id == found.account }) {
+            accounts.firstOrNull()?.let { sendFrom = it.id }
+        }
+        senderKnown = true
+    }
+
+    /** The guests to save, null when they are as the editor opened. */
+    fun changedGuests(): List<Guest>? = guests?.takeUnless { sameGuests(it, openedGuests) }?.let(::guestsOf)
     var alert by remember { mutableStateOf(firstAlert(item?.alerts)) }
     var secondAlert by remember { mutableStateOf(item?.alerts?.getOrNull(1) ?: NO_ALERT) }
 
@@ -209,6 +303,8 @@ internal fun CalendarEventEditor(
         }
 
     fun params(): CalendarEventParams {
+        val startDay = startDay.plusDays(-ahead)
+        val endDay = endDay.plusDays(-ahead)
         val (start, end) =
             if (allDay) {
                 startDay.utcSeconds to maxOf(startDay, endDay).utcSeconds + DAY_SECONDS
@@ -234,8 +330,11 @@ internal fun CalendarEventEditor(
 
     // One date of an invitation's series stays on this device, and so does an
     // invitation added before any answer: answering files it.
+    // The default calendar was removed or made read-only since: another is
+    // asked for, not picked unseen.
+    val defaultGone = item == null && !takesNewEvents(calendar, calendars, localOn)
     val showCalendarPicker =
-        (writableCalendars.isNotEmpty() || synced != null) &&
+        (writableCalendars.isNotEmpty() || synced != null || defaultGone) &&
             item?.inviteOccurrence != true &&
             item?.response != "needs-action"
 
@@ -258,12 +357,20 @@ internal fun CalendarEventEditor(
         PickerRow(
             icon = Icons.Filled.Event,
             iconTint = picked?.let { calendarColor(it.color) },
-            value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr("calendar.onThisDevice"),
+            value = calendarOptions.firstOrNull { it.first == calendar }?.second ?: tr(if (defaultGone) "calendar.chooseCalendar" else "calendar.onThisDevice"),
             options = if (readOnly) emptyList() else calendarOptions,
             optionLabel = { it.second },
             // Choosing another calendar moves the event there on save.
             onPick = { calendar = it.first },
         )
+        if (defaultGone) {
+            Text(
+                tr("calendar.defaultUnavailable"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(start = 24.dp + EditorIconColumn, end = 20.dp, bottom = 8.dp),
+            )
+        }
     }
 
     val colors = MaterialTheme.colorScheme
@@ -271,7 +378,7 @@ internal fun CalendarEventEditor(
     // Swiping the sheet away with changes in it asks first: there is no
     // Cancel, and an event half written is not one to save unasked.
     val opened = remember { params() }
-    val dirty by rememberUpdatedState(params() != opened)
+    val dirty by rememberUpdatedState(params() != opened || changedGuests() != null)
     var confirmDiscard by remember { mutableStateOf(false) }
     MeronModalBottomSheet(
         // Back gets here even when the sheet refused to hide, so the question
@@ -381,8 +488,25 @@ internal fun CalendarEventEditor(
                     value = repeatLabels.firstOrNull { it.first == repeat }?.second.orEmpty(),
                     options = repeatLabels,
                     optionLabel = { it.second },
-                    onPick = { if (it.first == CUSTOMIZE) customizing = true else chooseRepeat(it.first) },
+                    onPick = {
+                        when (it.first) {
+                            CUSTOMIZE -> {
+                                customizing = true
+                            }
+
+                            repeat -> {}
+
+                            else -> {
+                                chooseRepeat(it.first)
+                            }
+                        }
+                    },
                 )
+                // What a repeat being chosen comes to. A saved one's dates are in
+                // the calendar already, without those skipped or moved.
+                if (item == null || anchor != null) {
+                    parseRepeat(repeat)?.let { RepeatPreview(it, seriesDayOf(startDay), Modifier.padding(start = 24.dp + EditorIconColumn, end = 20.dp, bottom = 8.dp)) }
+                }
                 if (showCalendarPicker) CalendarPicker()
                 FieldRow(
                     icon = Icons.Outlined.Place,
@@ -391,6 +515,50 @@ internal fun CalendarEventEditor(
                     placeholder = tr("calendar.fields.location"),
                     singleLine = true,
                 )
+                val invited = guests
+                if (guestActions != null && invited != null) {
+                    val suggest: suspend (String) -> List<ContactSuggestion> = { guestActions.suggest(it, guestSender?.account.orEmpty()) }
+                    EditorRow(Icons.Filled.Group) {
+                        Box(Modifier.weight(1f)) {
+                            GuestField(
+                                value = invited.required,
+                                label = tr("calendar.participants"),
+                                field = "guests",
+                                onChange = { guests = guests?.copy(required = it) },
+                                suggest = suggest,
+                            )
+                        }
+                    }
+                    if (invites || invited.optional.isNotEmpty()) {
+                        EditorRow(null) {
+                            Box(Modifier.weight(1f)) {
+                                GuestField(
+                                    value = invited.optional,
+                                    label = tr("calendar.optionalParticipants"),
+                                    field = "optionalGuests",
+                                    onChange = { guests = guests?.copy(optional = it) },
+                                    suggest = suggest,
+                                )
+                            }
+                        }
+                    }
+                    if (invites && senderKnown) {
+                        val sender = guestSender
+                        // Someone invited already was from an account the event keeps.
+                        if (sender != null && !sender.server && guestActions.accounts.size > 1 && guestsOf(openedGuests).isEmpty()) {
+                            PickerRow(
+                                icon = null,
+                                label = tr("calendar.guests.sendFrom"),
+                                value = sender.from,
+                                options = guestActions.accounts,
+                                optionLabel = { it.email },
+                                onPick = { sendFrom = it.id },
+                            )
+                        } else {
+                            GuestSenderNote(sender, Modifier.padding(start = 24.dp + EditorIconColumn, end = 20.dp))
+                        }
+                    }
+                }
             }
             // An invitation's alerts belong to its series, whose kind one
             // occurrence can differ from.
@@ -443,6 +611,8 @@ internal fun CalendarEventEditor(
                     onClick = {
                         onSave(
                             params().copy(
+                                guests = changedGuests(),
+                                sendFrom = sendFrom,
                                 original = if (item != null) opened else null,
                                 // Only a rule chosen here was moved with the start.
                                 repeatAsShown = if (item != null) anchor != null else null,
@@ -452,7 +622,7 @@ internal fun CalendarEventEditor(
                             ),
                         )
                     },
-                    enabled = !saving && !readOnly,
+                    enabled = !saving && !readOnly && !defaultGone,
                 ) { Text(tr("buttons.save")) }
             }
         }
@@ -542,9 +712,9 @@ internal fun CalendarEventEditor(
                     anchor == null && openedSeriesDay != null -> alignRepeat(repeat, openedSeriesDay, seriesDayOf(startDay))
                     else -> repeat
                 },
-            first = seriesDayOf(startDay),
-            onDone = {
-                chooseRepeat(it)
+            first = unplacedDay(),
+            onDone = { value, first ->
+                chooseCustom(value, first)
                 customizing = false
             },
             onDismiss = { customizing = false },

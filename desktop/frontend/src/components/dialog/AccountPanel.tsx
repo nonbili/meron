@@ -10,8 +10,9 @@ import {
   accountsLocked,
   deleteAccount,
   isLocalAccountId,
+  isOAuthAccount,
   LOCAL_ACCOUNT_ID,
-  mailboxesAddable,
+  mailboxEditable,
   offersFeeds,
 } from '../../states/accounts'
 import { loadFolders } from '../../states/mailFolders'
@@ -24,6 +25,7 @@ import { AccountProfileGroup } from './AccountProfileGroup'
 import { useAccountAvatar } from './useAccountAvatar'
 import { RemoveImageBadge } from './RemoveImageBadge'
 import { AccountAliasesCard } from './AccountAliasesCard'
+import { AccountComposeDefaultsCard } from './AccountComposeDefaultsCard'
 import { AccountTogglesSection } from './AccountTogglesSection'
 import { AccountWallpaperCard } from './AccountWallpaperCard'
 import { AvatarCropDialog } from './AvatarCropDialog'
@@ -36,16 +38,57 @@ export function isRssAccount(account: Account) {
   return account.provider === 'rss' || account.auth_type === 'rss'
 }
 
-// The account's servers as one line, so the settings row shows what is
-// configured without opening the editor. Mirrors the security labels the setup
-// form offers (TLS / STARTTLS / None).
-function serverSummary(account: Account, t: ReturnType<typeof useTranslation>['t']) {
+// The account's servers, so settings show what is configured without opening
+// the editor. Mirrors the security labels the setup form offers (TLS /
+// STARTTLS / None).
+function serverAddresses(account: Account, t: ReturnType<typeof useTranslation>['t']) {
   // TLS/STARTTLS are protocol names and stay verbatim; only "none" is prose.
   const security = (tls?: boolean, starttls?: boolean) =>
     starttls ? 'STARTTLS' : tls === false ? t('accounts.security.none') : 'TLS'
   const imap = `${account.imap_host || '—'}:${account.imap_port || 993} (${security(account.tls, account.starttls)})`
   const smtp = `${account.smtp_host || '—'}:${account.smtp_port || 465} (${security(account.smtp_tls, account.smtp_starttls)})`
+  return { imap, smtp }
+}
+
+function serverSummary(account: Account, t: ReturnType<typeof useTranslation>['t']) {
+  const { imap, smtp } = serverAddresses(account, t)
   return `IMAP ${imap} · SMTP ${smtp}`
+}
+
+// Where a Google or Microsoft account connects and how it signs in. The
+// provider decides both, so they are only shown; signing in again is offered
+// even while the account works, to renew a grant without removing the account.
+function OAuthServerGroup({ account, onReconnect }: { account: Account; onReconnect?: () => void }) {
+  const { t } = useTranslation()
+  const { imap, smtp } = serverAddresses(account, t)
+  const provider = account.auth_type === 'outlook_oauth' ? 'Microsoft' : 'Google'
+  const status = account.needs_reconnect ? t('settings.account.needsReconnect') : t('settings.account.signedIn')
+  const value = (text: string) => (
+    <span className="max-w-56 select-text text-right text-xs break-words text-secondary">{text}</span>
+  )
+  return (
+    <SettingsGroup title={t('settings.account.serverTitle')}>
+      <SettingRow title="IMAP" control={value(imap)} />
+      <SettingRow title="SMTP" control={value(smtp)} />
+      <SettingRow title={t('settings.account.signInMethod')} control={value(`${provider} (OAuth 2.0) · ${status}`)} />
+      {onReconnect && (
+        <SettingRow
+          title={t('settings.account.reconnectAccount')}
+          hint={t('settings.account.reauthorizeHint', { provider })}
+          control={
+            <button
+              type="button"
+              onClick={onReconnect}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-hover hover:bg-border text-primary font-bold text-[0.625rem] cursor-pointer transition-colors"
+            >
+              <KeyRound size={12} />
+              {t('settings.account.reconnectButton')}
+            </button>
+          }
+        />
+      )}
+    </SettingsGroup>
+  )
 }
 
 function reconnectMode(account: Account): SetupMode {
@@ -61,7 +104,10 @@ export function accountMeta(account: Account, t: ReturnType<typeof useTranslatio
     account.display_name ||
     (isRSS ? t('accounts.rssFeeds') : isLocal ? t('accounts.local.name') : account.email.split('@')[0])
   const subtitle = isRSS ? t('accounts.rssAtomFeeds') : isLocal ? t('accounts.local.subtitle') : account.email
-  return { isRSS, isLocal, displayName, subtitle }
+  // The initials and color the account has in the side nav and everywhere else,
+  // not those of the shortened name shown here.
+  const avatarName = account.display_name || account.email || displayName
+  return { isRSS, isLocal, displayName, avatarName, subtitle }
 }
 
 function OpmlGroup({ account }: { account: string }) {
@@ -94,20 +140,13 @@ function OpmlGroup({ account }: { account: string }) {
   )
 }
 
-/** A server's mailbox its users sign in with, which only it changes. */
-const SERVER_SIGN_IN_ACCOUNT_ID = 'mail'
-
 export function AccountPanel({ account }: { account: Account }) {
   const { t } = useTranslation()
-  const { isRSS, isLocal, displayName, subtitle } = accountMeta(account, t)
+  const { isRSS, isLocal, displayName, avatarName, subtitle } = accountMeta(account, t)
   const locked = useValue(accountsLocked)
-  // A mailbox on a Meron server is reconnected and removed there, where
-  // the server lets its users add them; its feeds and folders stay as kept,
-  // and so does the mailbox its users sign in with (server/workers.go).
-  const serverSignIn = onMeronServer() && account.id === SERVER_SIGN_IN_ACCOUNT_ID
-  const mailboxEditable = useValue(mailboxesAddable) && !isRSS && !isLocal && !serverSignIn
+  const editable = useValue(() => mailboxEditable(account))
   const feeds = useValue(offersFeeds)
-  const removable = mailboxEditable || !locked || (isRSS && feeds)
+  const removable = editable || !locked || (isRSS && feeds)
   const [avatarFile, setAvatarFile] = useState<File | null>(null)
   const { avatarBusy, persistAvatarFile, persistAvatarUrl } = useAccountAvatar(account.id)
 
@@ -144,7 +183,7 @@ export function AccountPanel({ account }: { account: Account }) {
           >
             <AccountAvatar
               accountId={account.id}
-              name={displayName}
+              name={avatarName}
               src={account.avatar_url}
               size={40}
               className="!rounded-2xl"
@@ -182,7 +221,7 @@ export function AccountPanel({ account }: { account: Account }) {
         </div>
       </div>
 
-      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && mailboxEditable && (
+      {!isRSS && account.auth_type === 'password' && !account.needs_reconnect && editable && (
         <SettingsGroup title={t('settings.account.serverTitle', { defaultValue: 'Server settings' })}>
           <SettingRow
             title={t('settings.account.serverAccount', { defaultValue: 'Incoming and outgoing servers' })}
@@ -201,14 +240,21 @@ export function AccountPanel({ account }: { account: Account }) {
         </SettingsGroup>
       )}
 
+      {isOAuthAccount(account) && (
+        // An account that needs it has its own, more prominent Reconnect below.
+        <OAuthServerGroup
+          account={account}
+          onReconnect={editable && !account.needs_reconnect ? reconnectAccount : undefined}
+        />
+      )}
+
       {isLocal && <LocalStorageGroup />}
       {!isLocal && !isRSS && !onMeronServer() && <KeyFileNotice />}
 
       {account.needs_reconnect &&
-        mailboxEditable &&
+        editable &&
         (() => {
-          const syncedOAuth =
-            account.from_sync && (account.auth_type === 'gmail_oauth' || account.auth_type === 'outlook_oauth')
+          const syncedOAuth = account.from_sync && isOAuthAccount(account)
           return (
             <SettingsGroup
               title={
@@ -255,6 +301,7 @@ export function AccountPanel({ account }: { account: Account }) {
       {!isRSS && !isLocal && <AccountEncryptionCard account={account} />}
       {!isRSS && !isLocal && !locked && <AccountProxyCard account={account} />}
       {!isRSS && !isLocal && <AccountAliasesCard account={account} />}
+      {!isRSS && !isLocal && <AccountComposeDefaultsCard key={`defaults:${account.id}`} account={account} />}
       {!isRSS && !isLocal && <AccountSignatureCard account={account} />}
       {isRSS && <OpmlGroup account={account.id} />}
 

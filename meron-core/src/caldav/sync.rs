@@ -137,6 +137,21 @@ struct Pushed {
     error: Option<anyhow::Error>,
 }
 
+/// Ask the server whether it invites an event's guests itself. A server that
+/// will not say keeps the sync going, and is asked again at the next one.
+fn learn_scheduling(db: &impl Db, client: &Client, account_id: &str) -> Result<()> {
+    let Some(account) = db.with(|conn| store::account(conn, account_id))? else {
+        return Ok(());
+    };
+    match client.scheduling(&account.home) {
+        Ok(scheduling) => db.with(|conn| store::set_scheduling(conn, account_id, &scheduling)),
+        Err(err) => {
+            crate::elog!("couldn't ask how a calendar server handles invitations: {err:#}");
+            Ok(())
+        }
+    }
+}
+
 fn sync_calendars(
     db: &impl Db,
     client: &Client,
@@ -179,6 +194,9 @@ fn sync_calendars(
     } else {
         client.calendars(&account.home)?
     };
+    if !account.google && db.with(|conn| store::scheduling_stale(conn, account_id))? {
+        learn_scheduling(db, client, account_id)?;
+    }
     let calendars = db.with(|conn| {
         // Removed meanwhile (the caller holds the account's sync guard, so
         // only before this sync began): nothing to bring back.
@@ -260,11 +278,19 @@ fn sync_calendars(
     for (calendar, client) in synced {
         let remote = listed.iter().find(|c| c.url == calendar.url);
         let needs_pull = needs_pull.contains(&calendar.id);
+        // Pulling a calendar before this one can have it read again from the
+        // start (see `calendar::events::link_synced_invite`).
+        let mut calendar = calendar.clone();
+        if let Some(now) = db.with(|conn| store::calendar(conn, &calendar.id))? {
+            calendar.ctag = now.ctag;
+            calendar.sync_token = now.sync_token;
+            calendar.listed_at = now.listed_at;
+        }
         let mut done = Report::default();
         let result = sync_calendar(
             db,
             &client,
-            calendar,
+            &calendar,
             remote,
             needs_pull,
             account.google,
@@ -968,6 +994,8 @@ fn take_in(
         && let Some(uid) = ics::uid_of(&event.ics)
     {
         let _ = crate::calendar::events::link_synced_invite(conn, &uid);
+        // Guests may have answered before the event came from another device.
+        let _ = crate::calendar::events::record_downloaded_answers(conn, &event);
     }
     Ok(!unchanged)
 }
@@ -1047,7 +1075,8 @@ fn apply_removal(conn: &Connection, calendar: &DavCalendar, url: &str) -> Result
     remove_local(conn, &known.local_id)
 }
 
-fn outgoing(conn: &Connection, id: &str) -> Result<Option<String>> {
+/// What a synced event's server is sent for it.
+pub(crate) fn outgoing(conn: &Connection, id: &str) -> Result<Option<String>> {
     if todo::is_task(id) {
         return todo::outgoing(conn, id);
     }

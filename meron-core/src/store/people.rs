@@ -4,7 +4,7 @@
 //! Only one-to-one mail counts, that whose From, To and Cc name one address
 //! besides the user's own: that leaves out group mail. Someone the user never
 //! wrote to is listed for having written themselves, not for newsletters and
-//! notifications: see [`Senders`]. The folders picked for the smart folder decide
+//! notifications, unless the smart folder takes those in: see [`Listing`]. The folders picked for the smart folder decide
 //! who is listed; the conversation is all mail with them in those accounts, so
 //! replies in Sent and archived mail are in it.
 
@@ -179,6 +179,30 @@ fn load<K: Eq + std::hash::Hash>(
     Ok(messages)
 }
 
+/// How a smart folder lists people. What it takes in of senders the user never
+/// wrote to matters for those alone: all mail with the others is listed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Listing {
+    /// List someone once for each account, for the mail in it.
+    pub apart: bool,
+    /// Take in mail from addresses that don't read replies, such as sign-in codes.
+    pub automated: bool,
+    /// Take in mail that came through a mailing list or a bulk sender,
+    /// whatever its address.
+    pub newsletters: bool,
+}
+
+impl Listing {
+    /// Whether mail from `key`, an address never written to, is taken in.
+    fn takes_stranger(self, key: &str, bulk: bool) -> bool {
+        if bulk {
+            self.newsletters
+        } else {
+            self.automated || !is_automated_address(key)
+        }
+    }
+}
+
 /// What an account's mail tells of those the user never wrote to, by message.
 /// Mail synced before this was read is in neither until its body is downloaded.
 #[derive(Default)]
@@ -264,12 +288,11 @@ impl PeopleMail {
     }
 }
 
-/// The mail of everyone `folders` hold some of; with `apart`, of everyone in
-/// each account. `unlisted` takes in those without mail in `folders` as well.
+/// The mail of everyone `folders` hold some of, as `listing` has it. `unlisted` takes in those without mail in `folders` as well.
 fn people_mail(
     conn: &Connection,
     folders: &[(String, String)],
-    apart: bool,
+    listing: Listing,
     unlisted: bool,
 ) -> Result<PeopleMail> {
     let all = account_folders(conn)?;
@@ -314,11 +337,13 @@ fn people_mail(
                 continue;
             }
             let stranger = !written.contains(&key);
-            if stranger && (is_automated_address(&key) || senders.bulk.contains(&id)) {
+            let bulk = senders.bulk.contains(&id);
+            if stranger && !listing.takes_stranger(&key, bulk) {
                 continue;
             }
-            let lists = !stranger || senders.personal.contains(&id);
-            let with = (key, apart.then(|| account.to_string()));
+            // Mail not known to be either may be a newsletter.
+            let lists = !stranger || listing.newsletters || senders.personal.contains(&id);
+            let with = (key, listing.apart.then(|| account.to_string()));
             if picked.contains(&(account, crate::mail_model::canon_folder(&folder))) {
                 if lists {
                     listed.insert(with.clone());
@@ -352,8 +377,7 @@ fn people_mail(
 pub struct PeopleFilter {
     /// Only those whose name or address holds this.
     pub query: String,
-    /// List someone once for each account, for the mail in it.
-    pub apart: bool,
+    pub listing: Listing,
     /// Only those with unread mail.
     pub unread: bool,
     /// Someone listed though they have none: their address, and the account if
@@ -369,7 +393,7 @@ pub fn people(
     filter: &PeopleFilter,
     limit: usize,
 ) -> Result<PeopleList> {
-    let gathered = people_mail(conn, folders, filter.apart, false)?;
+    let gathered = people_mail(conn, folders, filter.listing, false)?;
     let mail = &gathered.with;
 
     struct Tally {
@@ -472,11 +496,11 @@ pub struct UnreadOnly {
 pub fn people_unread(
     conn: &Connection,
     folders: &[(String, String)],
-    apart: bool,
+    listing: Listing,
     only: &UnreadOnly,
 ) -> Result<BTreeMap<(String, String), Vec<u32>>> {
     // A conversation can stay open after its last message in `folders` is gone.
-    let gathered = people_mail(conn, folders, apart, only.messages.is_some())?;
+    let gathered = people_mail(conn, folders, listing, only.messages.is_some())?;
     let person = only
         .person
         .as_ref()
@@ -571,11 +595,11 @@ fn placed_mail<'a>(
 pub fn person_placed(
     conn: &Connection,
     folders: &[(String, String)],
-    apart: bool,
+    listing: Listing,
     addr: &str,
     account: Option<&str>,
 ) -> Result<Placed> {
-    let gathered = people_mail(conn, folders, apart, false)?;
+    let gathered = people_mail(conn, folders, listing, false)?;
     let person = (addr.trim().to_lowercase(), account.map(str::to_string));
     Ok(placed_mail(conn, &gathered)?
         .remove(&person)
@@ -588,6 +612,7 @@ pub fn person_placed(
 pub fn person_mail_page(
     conn: &Connection,
     folders: &[(String, String)],
+    listing: Listing,
     addr: &str,
     cursor: Option<&str>,
     limit: usize,
@@ -631,7 +656,7 @@ pub fn person_mail_page(
         let mut found = rows.collect::<rusqlite::Result<Vec<i64>>>()?;
         if stranger {
             let bulk = bulk_among(conn, account, &found)?;
-            found.retain(|id| !bulk.contains(id));
+            found.retain(|id| listing.takes_stranger(&key, bulk.contains(id)));
         }
         ids.extend(found);
     }

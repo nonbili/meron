@@ -375,6 +375,7 @@ const ACCOUNTS: &[&str] = &[
     "account.setSignature",
     "account.setSaveSentCopy",
     "account.setInviteCalendar",
+    "account.setComposeDefaults",
     "account.setChatWallpaper",
     "account.setRSSSyncInterval",
     "account.setRSSRetention",
@@ -403,6 +404,7 @@ const CONNECTIONS: &[&str] = &[
 const EVENTS: &[&str] = &[
     "calendar.events",
     "calendar.get",
+    "calendar.guestSender",
     "calendar.create",
     "calendar.update",
     "calendar.delete",
@@ -812,6 +814,27 @@ async fn a_server_keeps_a_settings_desktop_and_mobile_rows_in_step() {
         read["prefs"]["conversation_toolbar"],
         json!(["star", "tags", "saveEml"])
     );
+
+    // One desktop offers is unpinned for both when it is unpinned there.
+    for (pinned, kept) in [
+        (json!(["archive", "unread"]), true),
+        (json!(["archive"]), false),
+    ] {
+        dispatch(
+            &engine,
+            &host,
+            "app.prefsSet",
+            &set("conversation_toolbar", pinned),
+        )
+        .await
+        .unwrap();
+        let key = "mobile.app.conversation_toolbar_v1";
+        let read = dispatch(&engine, &host, "app.prefsGet", &get(&[key]))
+            .await
+            .unwrap();
+        let mobile = read["prefs"][key].as_str().unwrap().to_string();
+        assert_eq!(mobile.split(',').any(|id| id == "unread"), kept, "{mobile}");
+    }
 
     // A board rewritten on mobile keeps the fields only desktop has.
     let board = json!({ "id": "b1", "name": "Work", "columns": [], "showUnreadBadge": true });

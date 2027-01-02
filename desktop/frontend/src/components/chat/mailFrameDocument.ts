@@ -3,9 +3,10 @@ import type { Attachment } from '../../types'
 
 declare const __MAIL_FRAME_SCRIPT__: string | undefined
 
-/** Where mailFrame/main.ts is served: built apart from the app (vite.config.js)
- *  and to anyone, as a frame of another origin asks for it without a session. */
-const FRAME_SCRIPT = typeof __MAIL_FRAME_SCRIPT__ === 'undefined' ? '/mail-frame.js' : __MAIL_FRAME_SCRIPT__
+/** mailFrame/main.ts, built apart from the app (vite.config.js). Part of the
+ *  document, as WebView2 may keep a frame like this from loading any of the app's
+ *  files. Tests run without it. */
+const FRAME_SCRIPT = typeof __MAIL_FRAME_SCRIPT__ === 'undefined' ? '' : __MAIL_FRAME_SCRIPT__
 
 // In force from right after our script, whatever the message brings along: no
 // script of its own, and nowhere to go.
@@ -24,7 +25,7 @@ export function mailFrameDocument(html: string): { srcDoc: string; frameId: stri
   )
   return {
     srcDoc:
-      `<!--${frameId}--><script src="${FRAME_SCRIPT}"></script>` +
+      `<!--${frameId}--><script>${FRAME_SCRIPT}</script>` +
       `<meta http-equiv="Content-Security-Policy" content="${LOCKDOWN}">${policed}`,
     frameId,
   }

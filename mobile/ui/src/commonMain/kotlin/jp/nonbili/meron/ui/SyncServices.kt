@@ -44,12 +44,16 @@ internal data class DavCalendar(
     /** Holds to-dos (VTODO). */
     val tasks: Boolean,
     val tasksEnabled: Boolean,
+    /** Its collection's address on the server. */
+    val url: String = "",
 )
 
 /** A CalDAV account (see meron-core/src/caldav/service.rs). */
 internal data class DavAccount(
     val id: String,
     val serverUrl: String,
+    /** Where a CalDAV server keeps the account's calendars, once found. */
+    val home: String = "",
     val username: String,
     val google: Boolean,
     /** A calendar subscribed to by its address ([serverUrl]): no login, one
@@ -161,6 +165,7 @@ internal fun parseDavAccounts(result: JsonObject): List<DavAccount> =
         DavAccount(
             id = account.text("id"),
             serverUrl = account.text("server_url"),
+            home = account.text("home"),
             username = account.text("username"),
             google = account.flag("google"),
             subscription = account.flag("subscription"),
@@ -182,6 +187,7 @@ internal fun parseDavAccounts(result: JsonObject): List<DavAccount> =
                         events = calendar.flag("events"),
                         tasks = calendar.flag("tasks"),
                         tasksEnabled = calendar.flag("tasks_enabled"),
+                        url = calendar.text("url"),
                     )
                 },
         )
@@ -263,6 +269,28 @@ internal fun defaultEventCalendar(
     val writable = calendars.filter { it.writable }
     return writable.firstOrNull { it.id == last }?.id ?: if (localOn) "" else writable.firstOrNull()?.id.orEmpty()
 }
+
+/** The calendar a new event opens in: the default the user chose, else as
+ *  [defaultEventCalendar]. One since removed or made read-only is still named,
+ *  so the editor can ask for another rather than file elsewhere. */
+internal fun newEventCalendar(
+    chosen: String,
+    last: String,
+    calendars: List<SyncedCalendar>,
+    localOn: Boolean,
+): String =
+    when (chosen) {
+        LOCAL_CALENDAR -> ""
+        "" -> defaultEventCalendar(last, calendars, localOn)
+        else -> chosen
+    }
+
+/** Whether a new event can go in [id] (empty for this device). */
+internal fun takesNewEvents(
+    id: String,
+    calendars: List<SyncedCalendar>,
+    localOn: Boolean,
+): Boolean = if (id.isEmpty()) localOn else calendars.any { it.id == id && it.writable }
 
 /** The choices the sync interval offers, in minutes; 0 is manual. */
 internal val CALDAV_SYNC_INTERVALS = listOf(5, 15, 30, 60, 0)

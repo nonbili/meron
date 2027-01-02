@@ -1,4 +1,4 @@
-// Built on its own (vite.config.js) and loaded by HtmlFrame as the first thing
+// Built on its own (vite.config.js) and written by HtmlFrame as the first thing
 // in a mail's frame, before the mail and the policy that keeps its scripts out.
 import { startAgent, type MailFrameAgent } from './agent'
 import type { FrameMessage, HostMessage } from './protocol'

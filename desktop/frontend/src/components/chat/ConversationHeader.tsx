@@ -10,8 +10,6 @@ import {
   Code,
   FileText,
   LoaderCircle,
-  Mail,
-  MailOpen,
   MoreHorizontal,
   PanelRight,
   Reply,
@@ -24,7 +22,6 @@ import { threadWindowSession } from '../../lib/windowSession'
 import { useTranslation } from '../../lib/i18n'
 import { ui$ } from '../../states/ui'
 import { settings$ } from '../../states/settings'
-import { markThreadRead, markThreadUnread } from '../../states/mailFlags'
 import { goToSearchMatch, setAllMessagesExpanded } from '../../states/thread'
 import { accounts$, isLocalAccountId } from '../../states/accounts'
 import { isRssAccount } from '../../lib/threadActions'
@@ -154,17 +151,7 @@ export function ConversationHeader({
     <>
       {/* In the order of the thread list's own menu (ThreadContextMenu), with
           what only an open conversation can do between its groups. */}
-      {!isRSS && (
-        <MenuItem
-          icon={activeThread.unread ? <MailOpen size={15} /> : <Mail size={15} />}
-          label={t(activeThread.unread ? 'threads.actions.markAsRead' : 'threads.actions.markAsUnread')}
-          className={MENU_ITEM}
-          onClick={() => {
-            closeActionMenus()
-            void (activeThread.unread ? markThreadRead : markThreadUnread)(activeThread.thread_id)
-          }}
-        />
-      )}
+      {menuAction('unread')}
       {menuAction('star')}
       {actions.tasks.available && (
         <AddMailToTasksMenu
@@ -180,7 +167,7 @@ export function ConversationHeader({
       {!isRSS && (
         <ThreadTagItem
           key={`tags:${activeThread.thread_id}`}
-          threadId={activeThread.thread_id}
+          threadIds={[activeThread.thread_id]}
           close={closeActionMenus}
           itemClassName={MENU_ITEM}
           iconSize={15}
@@ -232,7 +219,7 @@ export function ConversationHeader({
       {!isRSS && isLocalAccountId(activeThread.account_id) && (
         <button
           onClick={() => {
-            openReplyInFullEditor()
+            openReplyInFullEditor({ replyAll: false })
             closeActionMenus()
           }}
           className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-primary cursor-pointer hover:bg-hover"

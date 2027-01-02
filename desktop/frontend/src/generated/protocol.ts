@@ -66,6 +66,8 @@ export type Account = {
    * device, null to follow the app-wide choice.
    */
   invite_calendar: string | null
+  /** The Reply-To, Cc and Bcc its new mail starts with; null adds none. */
+  compose_defaults: ComposeDefaults | null
   /** Send-as addresses besides `email`. */
   aliases?: Alias[]
   /** Its signature override; null follows the app-wide signature. */
@@ -207,6 +209,22 @@ export type AccountSetColorParams = {
   account_id?: string
   /** `#rrggbb`, or empty for none. */
   color?: string
+}
+
+/**
+ * `account.setComposeDefaults`: the addresses its new mail starts with.
+ * One left out or empty adds nothing.
+ */
+export type AccountSetComposeDefaultsParams = {
+  /** The account; `account_id` names it too. */
+  id?: string
+  account_id?: string
+  /** One of the account's aliases; empty sends from its own address. */
+  from?: string
+  /** An address list, as are the others. */
+  reply_to?: string
+  cc?: string
+  bcc?: string
 }
 
 /** `account.setInviteCalendar`: the calendar its accepted invitations go in. */
@@ -420,6 +438,8 @@ export type Attendee = {
    * `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
    */
   partstat: string
+  /** Invited without being needed (`ROLE=OPT-PARTICIPANT`). */
+  optional?: boolean
 }
 
 /** `avatar.resolve`: a sender's picture. */
@@ -433,6 +453,11 @@ export type AvatarResolveParams = {
 export type BackupExport = {
   backup?: string
   file?: string
+  /**
+   * The addresses of accounts a backup with passwords has none for, as none
+   * is saved here: restored, they have to be signed in to again.
+   */
+  missing_secret: string[]
 }
 
 /** An encrypted backup can ask for a passphrase before any data is restored. */
@@ -486,6 +511,16 @@ export type CalendarGetParams = {
   event_id: string
   /** The date of a series being read, whose people can be its own. */
   occurrence?: number | null
+}
+
+/** `calendar.guestSender`: who would invite the guests of an event. */
+export type CalendarGuestSenderParams = {
+  /** The event, empty for a new one. */
+  event_id?: string
+  /** The calendar it is or goes in, empty for this device. */
+  calendar?: string
+  /** The mail account to send from, empty for the usual one. */
+  send_from?: string
 }
 
 /**
@@ -625,6 +660,17 @@ export type CalendarUpdateParams = {
    * editor's own calendar does not show.
    */
   repeat_from?: string | null
+  /**
+   * Who the event invites, each of them mailed when this changes or the
+   * event does. `None` leaves an edited event's guests as they are.
+   */
+  guests?: Guest[] | null
+  /**
+   * The mail account invitations go out from when the app sends them;
+   * empty for the calendar's own, else the first. An event with guests
+   * keeps the one it was given.
+   */
+  send_from?: string
 }
 
 /** One attachment a thread card names, as the `files` column stores it. */
@@ -1362,6 +1408,23 @@ export type ChatWriteToParams = {
   actor: string
 }
 
+/**
+ * The addresses an account's new messages, replies and forwards start with.
+ * An empty one adds nothing.
+ */
+export type ComposeDefaults = {
+  /**
+   * The alias mail is sent from unless it answers mail to another of the
+   * account's addresses. Empty, or no longer an alias, is the account's own
+   * address.
+   */
+  from: string
+  /** The rest are address lists. */
+  reply_to: string
+  cc: string
+  bcc: string
+}
+
 /** A correspondent surfaced for recipient autocomplete. */
 export type Contact = {
   /** The display name, empty when no message gave one. */
@@ -1495,6 +1558,11 @@ export type EventDetails = {
   organizer?: Person
   /** Left out when nobody is invited. */
   attendees?: Attendee[]
+  /**
+   * Someone else organizes it, so who is invited is not the user's to
+   * change. Left out when it is.
+   */
+  organized_elsewhere?: boolean
 }
 
 /**
@@ -1561,6 +1629,17 @@ export type EventInput = {
    * editor's own calendar does not show.
    */
   repeat_from?: string | null
+  /**
+   * Who the event invites, each of them mailed when this changes or the
+   * event does. `None` leaves an edited event's guests as they are.
+   */
+  guests?: Guest[] | null
+  /**
+   * The mail account invitations go out from when the app sends them;
+   * empty for the calendar's own, else the first. An event with guests
+   * keeps the one it was given.
+   */
+  send_from?: string
 }
 
 /** A feed's own settings. */
@@ -1672,6 +1751,29 @@ export type Folders = {
   folders: Folder[]
 }
 
+/** Someone to invite, as an editor names them. */
+export type Guest = {
+  name?: string
+  addr?: string
+  /** Whether the meeting can go on without them. */
+  optional?: boolean
+}
+
+/** Who would invite an event's guests, for an editor to say. */
+export type GuestSender = {
+  /** The calendar's server sends invitations, rather than this app. */
+  server: boolean
+  /** The address they come from. */
+  from: string
+  /** The mail account this app sends them with; empty when it does not. */
+  account: string
+  /**
+   * The event has guests this app invited: they are mailed of a change to
+   * it, or that it is off.
+   */
+  invited?: boolean
+}
+
 /** What `import` changed, for the "restored N accounts" confirmation. */
 export type ImportSummary = {
   accounts: number
@@ -1687,6 +1789,11 @@ export type ImportSummary = {
    * part (a backup made without secrets): encryption must be set up again.
    */
   openpgp_missing_secret: string[]
+  /**
+   * How many rules that forward mail were turned off, for the user to look
+   * at before they run here.
+   */
+  forwarding_off: number
 }
 
 /**
@@ -2391,6 +2498,11 @@ export type RssSetFeedFolderParams = {
 export type Rule = {
   id: string
   /**
+   * What the user calls it; empty to go by its conditions. Says nothing
+   * about what the rule does: see `Rule::does_the_same`.
+   */
+  name?: string
+  /**
    * Read against what a new message's envelope says: its body is not here
    * yet. None for all new mail.
    */
@@ -2441,8 +2553,9 @@ export type Rule = {
 /** One thing a message has to say, or not say, for a rule to take it. */
 export type RuleCondition = {
   /**
-   * `from`, `to`, `subject` and `attachment_name` take comma-separated
-   * alternatives, any of which matches; `body` and `subject_or_body` one
+   * `from`, `to`, `participant` (From, To, Cc or Bcc), `subject` and
+   * `attachment_name` take comma-separated alternatives, any of which
+   * matches; `body` and `subject_or_body` one
    * piece of text, which waits for the body to be downloaded; `words` is
    * search text, what a rule from before conditions couldn't say as rows;
    * `tag` one tag; `folder` the folder the mail is in; `attachment`,

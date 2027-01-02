@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -651,6 +652,20 @@ class MobileResponseParsersTest {
     }
 
     @Test
+    fun rulesKeepOnlyTheAddressesOfNamedRecipients() {
+        assertEquals("ann@client.example", ruleAddresses("Lee, Ann <ann@client.example>"))
+        assertEquals("ann@client.example, ", ruleAddresses("\"Lee, Ann\" <ann@client.example>, "))
+        assertEquals(
+            "bob@client.example, ann@client.example, cy@client.example",
+            ruleAddresses("bob@client.example, Lee, Ann <ann@client.example>, Cy <cy@client.example>"),
+        )
+        assertEquals("ann@client.example, acme ", ruleAddresses("Ann <ann@client.example>, acme "))
+        listOf("", "Lee, Ann", "Lee, Ann <ann@cl", "Acme, ann@client.example, ", "@client.example").forEach {
+            assertEquals(it, ruleAddresses(it))
+        }
+    }
+
+    @Test
     fun malformedRecipientBoundariesSurviveChipRebuilding() {
         val completed = listOf("\"Bob <b@y.com", "c@z.com")
         val typing = joinRecipientEntries(completed + "d@w.comx")
@@ -773,6 +788,32 @@ class MobileResponseParsersTest {
         assertEquals("alias@example.com", detectSenderFromIdentity(sentFrom("Alias@Example.com"), account))
         assertEquals("", detectSenderFromIdentity(sentFrom("me@example.com"), account))
         assertEquals("", detectSenderFromIdentity(sentFrom("ada@example.com"), account))
+    }
+
+    @Test
+    fun usesTheDefaultFromWhenNoAddressOfTheAccountIsNamed() {
+        val account =
+            AccountSummary(
+                id = "acc",
+                email = "me@example.com",
+                aliases = listOf(AccountAlias(email = "sales@example.com"), AccountAlias(email = "hello@other.example")),
+                composeDefaults = ComposeDefaults(from = "HELLO@other.example"),
+            )
+
+        fun message(
+            to: String,
+            from: String = "ada@elsewhere.test",
+        ) = MessageBody(id = "m", from = "", fromAddr = from, to = to, cc = "", subject = "", body = "")
+
+        assertEquals("hello@other.example", defaultSenderFrom(account))
+        assertEquals("hello@other.example", detectReplyFromIdentity(message(to = "list@elsewhere.test"), account))
+        assertEquals("hello@other.example", detectSenderFromIdentity(message(to = ""), account))
+        // An address written to, or from, is kept, the primary too.
+        assertEquals("sales@example.com", detectReplyFromIdentity(message(to = "sales@example.com"), account))
+        assertEquals("", detectReplyFromIdentity(message(to = "me@example.com"), account))
+        assertEquals("", detectSenderFromIdentity(message(to = "", from = "me@example.com"), account))
+        // An alias since removed is not sent from.
+        assertEquals("", defaultSenderFrom(account.copy(aliases = emptyList())))
     }
 
     @Test
@@ -1054,12 +1095,13 @@ class MobileResponseParsersTest {
     fun parsesRulesWithTheirScopeAndTargets() {
         val rule =
             parseRulesResponse(
-                """{"rules":[{"id":"r","conditions":[{"field":"from","value":"a, b","negate":false},{"field":"subject","value":"say \"hi\"","negate":true}],"match_any":true,"tags":[],"mark_read":false,"star":true,"move_to":"folder","folder":"Saved","folder_account":"b","accounts":["a","b"],"copy_folder":"Kept","copy_account":"c","forward_to":"dan@example.org, eve@example.org","disabled":true,"sent":true}]}""",
+                """{"rules":[{"id":"r","name":"Say \"hi\"","conditions":[{"field":"from","value":"a, b","negate":false},{"field":"subject","value":"say \"hi\"","negate":true}],"match_any":true,"tags":[],"mark_read":false,"star":true,"move_to":"folder","folder":"Saved","folder_account":"b","accounts":["a","b"],"copy_folder":"Kept","copy_account":"c","forward_to":"dan@example.org, eve@example.org","disabled":true,"sent":true}]}""",
             ).single()
         assertEquals(
             listOf(RuleCondition("from", "a, b"), RuleCondition("subject", "say \"hi\"", negate = true)),
             rule.conditions,
         )
+        assertEquals("Say \"hi\"", rule.name)
         assertEquals(true, rule.matchAny)
         assertEquals("b", rule.folderAccount)
         assertEquals(listOf("a", "b"), rule.accounts)
@@ -1109,6 +1151,9 @@ class MobileResponseParsersTest {
         assertEquals(RuleMatches(count = 3), parseRuleMatchesResponse("""{"id":1,"result":{"count":3}}"""))
         assertEquals(true, RuleCondition("subject_or_body", "x").readsBody)
         assertEquals(false, RuleCondition("subject", "x").readsBody)
+        val participant = RuleCondition("participant", "x")
+        assertTrue(participant.readsAddresses && participant.readsText && participant.valued)
+        assertEquals(false, RuleCondition("subject", "x").readsAddresses)
     }
 
     @Test

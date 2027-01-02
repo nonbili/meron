@@ -534,6 +534,131 @@ describe('finding calendars for existing mail accounts', () => {
     expect(screen.queryByRole('button', { name: 'Edit calendar' })).toBeNull()
   })
 
+  const nextcloud: CalendarAccount = {
+    id: 'dav',
+    server_url: 'https://ada:secret@cloud.example.test:8443/dav',
+    home: 'https://ada:secret@cloud.example.test:8443/dav/calendars/ada/',
+    username: 'ada',
+    google: false,
+    display_name: 'Work account',
+    name: 'Work account',
+    last_sync_at: 1_790_000_000,
+    last_error: '',
+    sync_interval: 15,
+    calendars: [
+      {
+        id: 'work',
+        name: 'Work',
+        url: 'https://cloud.example.test:8443/dav/calendars/ada/work/',
+        color: '',
+        read_only: true,
+        enabled: true,
+        events: true,
+        tasks: false,
+      },
+    ],
+  }
+
+  async function openConnection(account: CalendarAccount) {
+    calendarAccounts = [account]
+    render(<CalendarAccountsPanel />)
+    fireEvent.click(await screen.findByRole('button', { name: account.name }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connection' }))
+    return within(screen.getByRole('region', { name: 'Connection' }))
+  }
+
+  it('shows how an account connects, and copies it without a login or a secret address', async () => {
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => void copied.push(text) },
+    })
+    try {
+      const details = await openConnection(nextcloud)
+      for (const shown of [
+        'CalDAV',
+        'https://cloud.example.test:8443/dav',
+        '8443',
+        'https://cloud.example.test:8443/dav/calendars/ada/',
+        'ada',
+        'Password',
+        'Connected',
+        'Read-only · https://cloud.example.test:8443/dav/calendars/ada/work/',
+      ])
+        expect(details.getByText(shown)).toBeTruthy()
+      await act(async () => fireEvent.click(details.getByRole('button', { name: 'Copy details' })))
+      expect(copied[0]).toContain('Server: https://cloud.example.test:8443/dav\n')
+      expect(copied[0]).not.toContain('secret')
+      cleanup()
+
+      const address = 'https://cal.example.test/private-0123abcd/basic.ics'
+      const feed = await openConnection({
+        ...nextcloud,
+        server_url: address,
+        home: '',
+        username: '',
+        subscription: true,
+        calendars: [{ ...nextcloud.calendars[0], url: address }],
+      })
+      expect(feed.getByText(address)).toBeTruthy()
+      expect(feed.queryByRole('button', { name: 'Edit connection' })).toBeNull()
+      await act(async () => fireEvent.click(feed.getByRole('button', { name: 'Copy details' })))
+      expect(copied[1]).toContain('https://cal.example.test/…')
+      expect(copied[1]).not.toContain('0123abcd')
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else delete (navigator as any).clipboard
+    }
+  })
+
+  it('edits a connection, asking for the password again only for another server', async () => {
+    const details = await openConnection({ ...nextcloud, server_url: 'cloud.example.test' })
+    fireEvent.click(details.getByRole('button', { name: 'Edit connection' }))
+    const server = details.getByRole('textbox', { name: 'Server' })
+    const save = details.getByRole<HTMLButtonElement>('button', { name: 'Save' })
+    fireEvent.change(server, { target: { value: 'https://cloud.example.test/dav' } })
+    expect(save.disabled).toBe(false)
+    fireEvent.change(server, { target: { value: 'https://dav.example.test' } })
+    expect(save.disabled).toBe(true)
+    expect(details.getByText('Enter the password again to use a different server.')).toBeTruthy()
+    fireEvent.change(details.getByLabelText('Password'), { target: { value: 'fictional' } })
+    await act(async () => fireEvent.click(save))
+    expect(calls).toContainEqual({
+      method: 'caldav.updateConnection',
+      payload: { account_id: 'dav', server_url: 'https://dav.example.test', username: 'ada', password: 'fictional' },
+    })
+    expect(details.queryByRole('textbox', { name: 'Server' })).toBeNull()
+  })
+
+  it('asks before an edited connection loses unsent deletions', async () => {
+    const invoke = (window as any).go.main.App.Invoke
+    ;(window as any).go.main.App.Invoke = async (method: string, payload: { discard_unsent?: boolean }) => {
+      if (method !== 'caldav.updateConnection') return invoke(method, payload)
+      calls.push({ method, payload })
+      return { accounts: [nextcloud], unsent: payload.discard_unsent ? 0 : 1 }
+    }
+    const details = await openConnection(nextcloud)
+    fireEvent.click(details.getByRole('button', { name: 'Edit connection' }))
+    fireEvent.change(details.getByRole('textbox', { name: 'Username' }), { target: { value: 'grace' } })
+    const save = async (confirmed: boolean) => {
+      await act(async () => fireEvent.click(details.getByRole('button', { name: 'Save' })))
+      expect(ui$.confirm.peek()?.message).toContain('1 change')
+      await act(async () => settleConfirm(confirmed))
+    }
+    // Kept: the form stays as it was filled in.
+    await save(false)
+    expect(details.getByRole<HTMLInputElement>('textbox', { name: 'Username' }).value).toBe('grace')
+    await save(true)
+    expect(details.queryByRole('textbox', { name: 'Username' })).toBeNull()
+    const discards = calls.filter(({ method }) => method === 'caldav.updateConnection')
+    expect(discards.map(({ payload }) => (payload as { discard_unsent?: boolean }).discard_unsent)).toEqual([
+      undefined,
+      undefined,
+      true,
+    ])
+  })
+
   it("changes a Google calendar's colour from its dot, with no edit button", async () => {
     calendarAccounts = [googleCalendars]
     render(<CalendarAccountsPanel />)

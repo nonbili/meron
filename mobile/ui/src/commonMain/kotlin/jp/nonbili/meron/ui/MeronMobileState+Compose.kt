@@ -7,6 +7,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.ui.input.key.key
 import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.AddedDefaults
+import jp.nonbili.meron.shared.Addressing
 import jp.nonbili.meron.shared.AllocateIdentityParams
 import jp.nonbili.meron.shared.AttachmentReadParams
 import jp.nonbili.meron.shared.ComposeDraft
@@ -27,6 +29,7 @@ import jp.nonbili.meron.shared.accountSummaryIsRss
 import jp.nonbili.meron.shared.attachmentToDraftAttachment
 import jp.nonbili.meron.shared.bodyWithSignature
 import jp.nonbili.meron.shared.bodyWithSwappedSignature
+import jp.nonbili.meron.shared.defaultSenderFrom
 import jp.nonbili.meron.shared.detectReplyFromIdentity
 import jp.nonbili.meron.shared.detectSenderFromIdentity
 import jp.nonbili.meron.shared.folderIsDrafts
@@ -44,6 +47,7 @@ import jp.nonbili.meron.shared.parseAllocatedMessageId
 import jp.nonbili.meron.shared.parseAttachmentDataResponse
 import jp.nonbili.meron.shared.parseContactSuggestResponse
 import jp.nonbili.meron.shared.plainTextToHtml
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.recipientTail
 import jp.nonbili.meron.shared.replaceRecipientTail
@@ -58,9 +62,12 @@ import jp.nonbili.meron.shared.toReplyMailParams
 import jp.nonbili.meron.shared.toSaveDraftParams
 import jp.nonbili.meron.shared.toSendMailParams
 import jp.nonbili.meron.shared.untrustedCertificateProtocol
+import jp.nonbili.meron.shared.withDefaults
+import jp.nonbili.meron.shared.withDefaultsSwapped
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
@@ -79,12 +86,17 @@ internal fun MeronMobileState.composeIdentityCandidates(): List<SendIdentity> =
         .filter { !accountSummaryIsRss(it) && !it.needsReconnect }
         .flatMap { accountSendIdentities(it) }
 
+/** Who the draft is sent from. With no account picked, that is the default From
+ *  of the one new mail goes out from. */
 internal fun MeronMobileState.selectedComposeIdentity(): SendIdentity? {
     val candidates = composeIdentityCandidates()
     return candidates.firstOrNull { it.accountId == composeFromAccountId && it.email == composeFromEmail }
         ?: candidates.firstOrNull { it.accountId == composeFromAccountId }
-        ?: candidates.firstOrNull { it.accountId == defaultSendAccountId() }
-        ?: candidates.firstOrNull()
+        ?: run {
+            val primary = candidates.firstOrNull { it.accountId == defaultSendAccountId() } ?: candidates.firstOrNull()
+            val from = defaultSenderFrom(coreAccounts.firstOrNull { it.id == primary?.accountId })
+            candidates.firstOrNull { it.accountId == primary?.accountId && it.email == from } ?: primary
+        }
 }
 
 /**
@@ -133,6 +145,7 @@ internal fun MeronMobileState.changeComposeIdentity(
     composeLostAccountId = ""
     composeFromAccountId = accountId
     composeFromEmail = email
+    if (suggestionsAccountId != accountId) swapComposeDefaults()
     refreshRecipientSuggestionsAfterIdentityChange(suggestionsAccountId)
     val sessionGeneration = composeSessionGeneration
     val identityGeneration = ++composeIdentityGeneration
@@ -157,12 +170,55 @@ private fun MeronMobileState.applyComposeIdentitySignature(accountId: String) {
     composeSignature = swapped.tracking
 }
 
+private fun MeronMobileState.composeAddressing() = Addressing(to = to, cc = cc, bcc = bcc, replyTo = replyTo)
+
+internal fun MeronMobileState.composeDefaults(): ComposeDefaults? {
+    val accountId = selectedComposeIdentity()?.accountId ?: defaultSendAccountId()
+    return coreAccounts.firstOrNull { it.id == accountId }?.composeDefaults
+}
+
+private fun MeronMobileState.applyComposeAddressing(
+    addressed: Addressing,
+    added: AddedDefaults,
+) {
+    cc = addressed.cc
+    bcc = addressed.bcc
+    replyTo = addressed.replyTo
+    composeAddedDefaults = added
+}
+
+/** Start a draft with the Reply-To, Cc and Bcc set for the account it is sent
+ *  from. Called once its own addresses and From are in place. */
+internal fun MeronMobileState.addComposeDefaults() {
+    val (addressed, added) = composeAddressing().withDefaults(composeDefaults())
+    applyComposeAddressing(addressed, added)
+}
+
+/** Trade the old account's defaults for the new one's. Not in a draft opened as
+ *  it was saved, whose addresses are as the user left them. */
+private fun MeronMobileState.swapComposeDefaults() {
+    val before = composeAddedDefaults ?: return
+    val held = currentComposeSeed()
+    val (addressed, added) = composeAddressing().withDefaultsSwapped(before, composeDefaults())
+    applyComposeAddressing(addressed, added)
+    // A field nobody has typed in still counts as untouched, see [composeIsBlank].
+    val now = currentComposeSeed()
+    composeSeed =
+        composeSeed.copy(
+            cc = if (held.cc == composeSeed.cc) now.cc else composeSeed.cc,
+            bcc = if (held.bcc == composeSeed.bcc) now.bcc else composeSeed.bcc,
+            replyTo = if (held.replyTo == composeSeed.replyTo) now.replyTo else composeSeed.replyTo,
+        )
+}
+
 internal fun MeronMobileState.clearComposeDraftState() {
     attachments = emptyList()
     composeSignature = null
     to = ""
     cc = ""
     bcc = ""
+    replyTo = ""
+    composeAddedDefaults = null
     subject = ""
     body = ""
     composeLostAccountId = ""
@@ -225,11 +281,12 @@ private fun MeronMobileState.currentComposeSeed(): ComposeSeed =
         to = recipientEntries(to),
         cc = recipientEntries(cc),
         bcc = recipientEntries(bcc),
+        replyTo = replyTo.trim(),
         subject = subject.trim(),
         attachments = attachments,
     )
 
-private fun recipientEntries(value: String): List<String> {
+internal fun recipientEntries(value: String): List<String> {
     val (completed, active) = parseRecipients(value)
     return (completed + active).map { it.trim() }.filter { it.isNotEmpty() }
 }
@@ -247,6 +304,7 @@ internal fun MeronMobileState.currentComposeDraft(): ComposeDraft {
             to = to.trim(),
             cc = cc.trim(),
             bcc = bcc.trim(),
+            replyTo = replyTo.trim(),
             subject = subject.trim(),
             body = if (own.isBlank()) quote.text.trim() else own + quote.text,
             attachments = if (html.isBlank()) attachments else attachments + quote.inlineAttachments,
@@ -259,6 +317,7 @@ internal fun MeronMobileState.currentComposeDraft(): ComposeDraft {
         to = to.trim(),
         cc = cc.trim(),
         bcc = bcc.trim(),
+        replyTo = replyTo.trim(),
         subject = subject.trim(),
         body = body.trim(),
         // The inline images exist only to back the quote's cid: refs. If the
@@ -268,6 +327,42 @@ internal fun MeronMobileState.currentComposeDraft(): ComposeDraft {
         html = html,
     )
 }
+
+/** Contacts matching [query]: those [accountId] writes to, and the device's own. */
+internal suspend fun MeronMobileState.recipientSuggestionsFor(
+    query: String,
+    accountId: String,
+): List<ContactSuggestion> =
+    coroutineScope {
+        val from = suggestContactsFrom
+        val deviceContacts = services.deviceContacts.takeIf { suggestDeviceContacts }
+        // Asked together, so the device's contacts don't wait for a slow server.
+        val onDevice =
+            async(ioDispatcher) {
+                runCatching {
+                    deviceContacts
+                        ?.takeIf { it.allowed() }
+                        ?.search(query, RECIPIENT_SUGGESTION_LIMIT)
+                        .orEmpty()
+                }.getOrDefault(emptyList())
+            }
+        val known =
+            runCatching {
+                withContext(ioDispatcher) {
+                    parseContactSuggestResponse(
+                        MobileMailCommandClient(core).suggestContacts(
+                            ContactSuggestParams(
+                                accountId = accountId,
+                                query = query,
+                                limit = RECIPIENT_SUGGESTION_LIMIT,
+                                from = from,
+                            ),
+                        ),
+                    )
+                }
+            }.getOrDefault(emptyList())
+        mergeRecipientSuggestions(known, onDevice.await())
+    }
 
 internal fun MeronMobileState.loadRecipientSuggestions(
     field: String,
@@ -295,34 +390,7 @@ internal fun MeronMobileState.loadRecipientSuggestions(
     recipientSuggestionJob =
         scope.launch {
             delay(RECIPIENT_SUGGESTION_DEBOUNCE_MS)
-            val from = suggestContactsFrom
-            val deviceContacts = services.deviceContacts.takeIf { suggestDeviceContacts }
-            // Asked together, so the device's contacts don't wait for a slow server.
-            val onDevice =
-                async(ioDispatcher) {
-                    runCatching {
-                        deviceContacts
-                            ?.takeIf { it.allowed() }
-                            ?.search(query, RECIPIENT_SUGGESTION_LIMIT)
-                            .orEmpty()
-                    }.getOrDefault(emptyList())
-                }
-            val known =
-                runCatching {
-                    withContext(ioDispatcher) {
-                        parseContactSuggestResponse(
-                            MobileMailCommandClient(core).suggestContacts(
-                                ContactSuggestParams(
-                                    accountId = accountId,
-                                    query = query,
-                                    limit = RECIPIENT_SUGGESTION_LIMIT,
-                                    from = from,
-                                ),
-                            ),
-                        )
-                    }
-                }.getOrDefault(emptyList())
-            val merged = mergeRecipientSuggestions(known, onDevice.await())
+            val merged = recipientSuggestionsFor(query, accountId)
             if (generation != recipientSuggestionGeneration || !recipientSuggestionsCurrent(field, accountId)) return@launch
             recipientSuggestions = merged
         }
@@ -454,7 +522,7 @@ internal fun MeronMobileState.sendMail(
             )
         return
     }
-    val incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc)
+    val incomplete = incompleteRecipients(draft.to, draft.cc, draft.bcc, draft.replyTo)
     if (incomplete.isNotEmpty() && !addressesConfirmed) {
         val generation = composeSessionGeneration
         scope.launch {
@@ -920,6 +988,7 @@ internal fun MeronMobileState.replyToMessage(
         composeCryptoLocked = message.crypto?.encrypted == true && quotedSelection.isNotEmpty()
         composeReferences = params.references
         composeReturnScreen = Screen.Thread
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
         status = ""
@@ -1279,20 +1348,15 @@ internal fun MeronMobileState.openMessageCompose(
             composeForwardInlineAttachments = inlineAttachments
             composeFromAccountId = selectedCoreThread?.accountId ?: selectedCoreAccountId.takeUnless(::isMergedAccount).orEmpty()
             // A copy goes out as the identity that sent the original; a forward
-            // (or a copy of someone else's mail) starts from the primary.
+            // (or a copy of someone else's mail) starts from the default.
+            val sender = coreAccounts.firstOrNull { it.id == composeFromAccountId }
             composeFromEmail =
-                if (forward) {
-                    ""
-                } else {
-                    coreAccounts
-                        .firstOrNull { it.id == composeFromAccountId }
-                        ?.let { detectSenderFromIdentity(message, it) }
-                        .orEmpty()
-                }
+                if (forward || sender == null) defaultSenderFrom(sender) else detectSenderFromIdentity(message, sender)
             composeDraftId = ""
             composeDraftSaved = false
             composeDraftAccountId = ""
             composeReturnScreen = Screen.Thread
+            addComposeDefaults()
             rememberComposeSeed()
             screen = Screen.Compose
             status = trs(if (forward) "mobile.status.forwardDraftReady" else "mobile.status.copiedIntoCompose")
@@ -1315,10 +1379,11 @@ internal fun MeronMobileState.openComposeTo(
     openSignatureCompose {
         clearComposeDraftState()
         composeFromAccountId = accountId
-        composeFromEmail = ""
+        composeFromEmail = defaultSenderFrom(coreAccounts.firstOrNull { it.id == accountId })
         to = email
         body = seedBodyWithSignature("", accountId.ifBlank { defaultSendAccountId() })
         composeReturnScreen = returnScreen
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
     }
@@ -1345,6 +1410,7 @@ internal fun MeronMobileState.openMailtoCompose(
         attachments = draft.attachments
         body = seedBodyWithSignature(draft.body, defaultSendAccountId())
         composeReturnScreen = if (screen == Screen.Kanban) screen else Screen.Mail
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
         onOpened()
@@ -1361,6 +1427,7 @@ internal fun MeronMobileState.openCompose() {
         clearComposeDraftState()
         body = seedBodyWithSignature("", defaultSendAccountId())
         composeReturnScreen = if (screen == Screen.Kanban) screen else Screen.Mail
+        addComposeDefaults()
         rememberComposeSeed()
         screen = Screen.Compose
         restoreUnsentCompose()
@@ -1414,6 +1481,7 @@ private fun MeronMobileState.showLocalDraftInOpenThread() {
             to = draft.to,
             cc = draft.cc,
             bcc = draft.bcc,
+            replyTo = draft.replyTo,
             subject = draft.subject,
             body = draft.body,
             dateEpochSeconds = currentTimeMillis() / 1000,

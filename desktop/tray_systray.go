@@ -63,10 +63,10 @@ func (a *App) trayReady() {
 	// the English defaults installed here for the rest of the session.
 	trayMenuMu.Lock()
 	labels := a.currentNativeLabels()
-	compose := systray.AddMenuItem(labels.trayCompose, labels.trayCompose)
-	systray.AddSeparator()
 	show := systray.AddMenuItem(labels.trayShow, labels.trayShow)
 	hide := systray.AddMenuItem(labels.trayHide, labels.trayHideTooltip)
+	systray.AddSeparator()
+	compose := systray.AddMenuItem(labels.trayCompose, labels.trayCompose)
 	systray.AddSeparator()
 	quit := systray.AddMenuItem(labels.trayQuit, labels.trayQuit)
 	trayShowItem, trayHideItem, trayQuitItem = show, hide, quit

@@ -35,6 +35,16 @@ var schedules = map[string]bool{
 	"scheduled.sendNow":    true,
 }
 
+// mailsGuests are the commands that leave mail to an event's guests waiting
+// to be sent, when it has any the app invites itself: only their answer says
+// (`mailed`).
+var mailsGuests = map[string]bool{
+	"calendar.create":  true,
+	"calendar.update":  true,
+	"calendar.delete":  true,
+	"calendar.restore": true,
+}
+
 // changesOutbox reports whether method may change when the outbox is due.
 func changesOutbox(method string) bool {
 	return schedules[method] || method == "scheduled.cancel" || method == "scheduled.dismiss"
@@ -412,6 +422,83 @@ func (s *Server) askOutbox(user string, send bool) (*int64, error) {
 // errNoBackgroundWork refuses to keep mail for a user the gateway may not
 // work for in the background.
 var errNoBackgroundWork = &userError{"sending later is off on this server"}
+
+// errNoGuestMail refuses to invite anyone from where nothing could send it.
+var errNoGuestMail = &userError{"this server can't send invitations or changes to an event's participants for this calendar, as its background work is off"}
+
+// invitesByMail reports whether a calendar request may leave mail to an
+// event's guests: it invites someone, or changes, deletes or brings back an
+// event whose guests were invited, and it is the app that mails them rather
+// than the calendar's own server.
+func (s *Server) invitesByMail(ctx context.Context, session *Session, params json.RawMessage) bool {
+	var request struct {
+		EventID  string            `json:"event_id"`
+		Calendar string            `json:"calendar"`
+		SendFrom string            `json:"send_from"`
+		Guests   []json.RawMessage `json:"guests"`
+		Restore  struct {
+			CancelledBy string `json:"cancelled_by"`
+		} `json:"restore"`
+	}
+	// One that can't be read the core answers.
+	if json.Unmarshal(params, &request) != nil {
+		return false
+	}
+	// Its guests were told it is off, or were about to be.
+	if request.Restore.CancelledBy != "" {
+		return true
+	}
+	if len(request.Guests) == 0 && request.EventID == "" {
+		return false
+	}
+	ask, err := json.Marshal(map[string]string{
+		"event_id": request.EventID, "calendar": request.Calendar, "send_from": request.SendFrom,
+	})
+	if err != nil {
+		return false
+	}
+	raw, err := s.pool.Call(ctx, session, "calendar.guestSender", ask)
+	if err != nil {
+		// Nobody could invite them: the core says why.
+		return false
+	}
+	var sender struct {
+		Server  bool `json:"server"`
+		Invited bool `json:"invited"`
+	}
+	if json.Unmarshal(raw, &sender) != nil {
+		return false
+	}
+	return sender.Invited || len(request.Guests) > 0 && !sender.Server
+}
+
+// beginGuestMail readies the gateway to mail an event's guests before the
+// event is saved (beginSchedule): all such mail is sent in the background.
+func (s *Server) beginGuestMail(ctx context.Context, session *Session) error {
+	err := s.beginSchedule(ctx, session, nil)
+	if errors.Is(err, errNoBackgroundWork) {
+		return errNoGuestMail
+	}
+	return err
+}
+
+// mailGuests has the mail a calendar command left for an event's guests sent
+// where none was expected (invitesByMail), if its answer says it left any, or
+// none came and it may have: the event changed in between, say.
+func (s *Server) mailGuests(ctx context.Context, session *Session, result json.RawMessage, unanswered bool) {
+	var answer struct {
+		Mailed int `json:"mailed"`
+	}
+	_ = json.Unmarshal(result, &answer)
+	if s.outbox == nil || answer.Mailed == 0 && !unanswered {
+		return
+	}
+	if err := s.beginSchedule(ctx, session, nil); err != nil {
+		log.Printf("outbox of %s: mail to guests waits: %v", shortUser(session.User), err)
+		return
+	}
+	s.endSchedule(session.User, unanswered)
+}
 
 // beginSchedule readies the gateway to send a message session's user is
 // about to leave in their outbox, with method's params: their credentials are

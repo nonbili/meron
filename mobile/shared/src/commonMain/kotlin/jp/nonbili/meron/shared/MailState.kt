@@ -1,5 +1,6 @@
 package jp.nonbili.meron.shared
 
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import jp.nonbili.meron.shared.protocol.MessageReaction
 import jp.nonbili.meron.shared.protocol.MessageReply
@@ -35,6 +36,8 @@ data class AccountSummary(
     /** The synced calendar this account's accepted invitations go in; "" for
      *  this device, null to follow the app-wide choice. */
     val inviteCalendar: String? = null,
+    /** The Reply-To, Cc and Bcc its new mail starts with; null adds none. */
+    val composeDefaults: ComposeDefaults? = null,
     val rssSyncIntervalMinutes: Int = 60,
     /** How many articles each feed keeps unless it sets its own; 0 keeps all. */
     val rssRetentionLimit: Long = 0,
@@ -342,6 +345,7 @@ data class ComposeDraft(
     val body: String = "",
     val attachments: List<DraftAttachment> = emptyList(),
     val html: String = "",
+    val replyTo: String = "",
 ) {
     constructor(to: String, subject: String, body: String) : this(to, "", "", subject, body, emptyList())
 
@@ -352,6 +356,8 @@ data class ComposeDraft(
 data class ReplyRecipients(
     val to: String,
     val cc: String,
+    /** Only ever the account's own default. */
+    val bcc: String = "",
 )
 
 /** One attendee of a calendar invitation; [partstat] is the lowercase
@@ -506,7 +512,7 @@ fun formatContactSuggestion(contact: ContactSuggestion): String {
 // quoted display names and angle-bracket addresses remain intact.
 private val bareRecipientEmailPattern = Regex("^[^\\s<>@,;\"\\\\]+@[^\\s<>@,;\"\\\\]+$")
 
-private fun isBareRecipientEmail(value: String): Boolean = bareRecipientEmailPattern.matches(value)
+internal fun isBareRecipientEmail(value: String): Boolean = bareRecipientEmailPattern.matches(value)
 
 private fun recipientSeparatorIndices(value: String): List<Int> {
     var inQuotes = false
@@ -593,6 +599,34 @@ fun joinRecipientEntries(entries: List<String>): String {
     return entries.joinToString(separator)
 }
 
+internal val namedRecipientPattern = Regex("^.*<([^\\s<>@,;\"\\\\]+@[^\\s<>@,;\"\\\\]+)>$")
+
+/**
+ * A rule's From or To with each `Name <address>` as its address alone, and the
+ * parts of a name written `Lee, Ann <ann@x>` gone: a rule matches any one of
+ * its comma-separated values, so `Lee` would take everyone with it in their name.
+ */
+fun ruleAddresses(value: String): String {
+    val kept = mutableListOf<String>()
+    var changed = false
+    val parts = splitRecipientEntries(value)
+    parts.forEachIndexed { index, part ->
+        val entry = part.trim()
+        val address = namedRecipientPattern.find(entry)?.groupValues?.get(1)
+        if (address != null) {
+            changed = true
+            while (kept.isNotEmpty() && '@' !in kept.last()) kept.removeAt(kept.lastIndex)
+            kept.add(address)
+        } else if (index == parts.lastIndex) {
+            // Still being typed: a space after a word stays.
+            kept.add(part.trimStart())
+        } else if (entry.isNotEmpty()) {
+            kept.add(entry)
+        }
+    }
+    return if (changed) joinRecipientEntries(kept) else value
+}
+
 fun replaceRecipientTail(
     value: String,
     contact: ContactSuggestion,
@@ -638,8 +672,25 @@ fun formatSendIdentity(identity: SendIdentity): String =
         identity.email
     }
 
+/** The address new mail from [account] starts with: the alias set as its default
+ * From, while it is still one. "" stands for the primary. */
+fun defaultSenderFrom(account: AccountSummary?): String {
+    val from =
+        account
+            ?.composeDefaults
+            ?.from
+            .orEmpty()
+            .trim()
+    if (account == null || from.isEmpty() || from.equals(account.email, ignoreCase = true)) return ""
+    return account.aliases
+        .firstOrNull { it.email.trim().equals(from, ignoreCase = true) }
+        ?.email
+        .orEmpty()
+}
+
 /** Prefer an exact To/Cc identity, then a unique identity sharing a recipient's
- * domain. Ambiguous or missing matches fall back to the primary (an empty string). */
+ * domain. Ambiguous or missing matches fall back to the account's default From.
+ * "" stands for the primary. */
 fun detectReplyFromIdentity(
     message: MessageBody,
     account: AccountSummary,
@@ -665,20 +716,21 @@ fun detectReplyFromIdentity(
                 .filter { domain(it.email.trim()) in domains }
                 .distinctBy { it.email.trim().lowercase() }
                 .singleOrNull()
-        } ?: return ""
+        } ?: return defaultSenderFrom(account)
     return if (match.email.equals(account.email, ignoreCase = true)) "" else match.email
 }
 
 /** The send-as address for a copy of a message ("edit as new"): the identity
- * the original was sent from, when it is one of [account]'s; otherwise the
- * primary. Like [detectReplyFromIdentity], "" stands for the primary. */
+ * the original was sent from, when it is one of [account]'s; otherwise its
+ * default From. Like [detectReplyFromIdentity], "" stands for the primary. */
 fun detectSenderFromIdentity(
     message: MessageBody,
     account: AccountSummary,
 ): String {
     val sender = bareAddress(message.fromAddr).trim().lowercase()
-    if (sender.isBlank()) return ""
-    val match = accountSendIdentities(account).firstOrNull { it.email.trim().lowercase() == sender } ?: return ""
+    val match =
+        accountSendIdentities(account).firstOrNull { it.email.trim().lowercase() == sender }
+            ?: return defaultSenderFrom(account)
     return if (match.email.equals(account.email, ignoreCase = true)) "" else match.email
 }
 
@@ -1105,9 +1157,9 @@ private fun headerLine(
 }
 
 /** The To/Cc a reply to this message gets, as the core decided them (see
- * meron-core/src/reply.rs): the sender is addressed, the original Cc is copied,
- * and our own addresses stay out of both. `replyAll` picks the form that also
- * copies the other original recipients.
+ * meron-core/src/reply.rs): the sender is addressed, and nobody is copied unless
+ * it follows up mail of ours that went to others only by Cc. `replyAll` picks
+ * the form that also copies the other original recipients, To and Cc alike.
  *
  * A message with no `reply` of its own carries nothing to decide from — a local
  * send bubble, or a row shaped before the core sent the field. Addressing its

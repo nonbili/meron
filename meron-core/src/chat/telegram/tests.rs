@@ -1247,6 +1247,36 @@ async fn a_file_is_fetched_from_wherever_it_is() {
     }
 }
 
+/// Telegram takes only the last authorization it gave out.
+#[tokio::test]
+async fn files_fetched_at_once_introduce_the_account_once() {
+    let server = Server::new("u");
+    let account = Account::new();
+    let store = account.open();
+    server.sign_in(&store);
+    let content = bytes(1000);
+    for id in [7, 8] {
+        server.state().files.insert(id, content.clone());
+        server.state().attach = Some(document(id, 3, "a.tgs", "application/x-tgsticker", 1000));
+        server.say("u5", "");
+    }
+    let adapter = server.connect(&store, QUEUE);
+    sync(&adapter, &sink(&store)).await;
+    let id = store.conversations(false).unwrap()[0].id;
+    let rows = store.timeline(id, None, 2).unwrap();
+    server.state().strangers.insert(3);
+    server.answer::<f::auth::ImportAuthorization>(Ok(authorization().to_bytes()));
+    let fetch = async |row: &crate::chat::store::MessageRow| {
+        let to = store.new_download().unwrap();
+        let media = &row.content.media[0];
+        adapter.download("u5", &row.refs[0], media, &to).await?;
+        anyhow::Ok(std::fs::read(&to)?)
+    };
+    let (one, other) = tokio::join!(fetch(&rows[0]), fetch(&rows[1]));
+    assert_eq!((one.unwrap(), other.unwrap()), (content.clone(), content));
+    assert_eq!(server.requests::<f::auth::ExportAuthorization>().len(), 1);
+}
+
 #[tokio::test]
 async fn a_file_is_sent_and_stays_here() {
     let photo = ("tree.png", "image/png");

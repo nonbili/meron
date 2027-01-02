@@ -29,6 +29,7 @@ object MobileCommand {
     const val AccountSetPaused = "account.setPaused"
     const val AccountSetSaveSentCopy = "account.setSaveSentCopy"
     const val AccountSetInviteCalendar = "account.setInviteCalendar"
+    const val AccountSetComposeDefaults = "account.setComposeDefaults"
     const val AccountSetRssSyncInterval = "account.setRSSSyncInterval"
     const val AccountSetRssRetention = "account.setRSSRetention"
     const val AccountSetAliases = "account.setAliases"
@@ -89,6 +90,7 @@ object MobileCommand {
     // Optional local calendar, served under the same names on desktop.
     const val CalendarEvents = "calendar.events"
     const val CalendarGet = "calendar.get"
+    const val CalendarGuestSender = "calendar.guestSender"
     const val CalendarCreate = "calendar.create"
     const val CalendarUpdate = "calendar.update"
     const val CalendarDelete = "calendar.delete"

@@ -753,7 +753,7 @@ class ComposeUiTest {
         inReplyTo: String = "",
         references: String = "",
         messageId: String = "",
-        to: String = "me@example.com",
+        to: String = if (folderId == "Drafts") "sender@example.com" else "me@example.com",
         fromAddr: String = "",
         outgoing: Boolean = false,
     ): MessageBody =

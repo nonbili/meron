@@ -1,4 +1,4 @@
-import { dateLocale } from '../../lib/dateLocale'
+import { formatDate } from '../../lib/dateLocale'
 import { useValue } from '@legendapp/state/react'
 import { ChevronLeft, Ellipsis, MessageCircle, PanelRight, Search, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -82,7 +82,7 @@ const dayOf = (message: ChatMessage) => new Date(message.date).toDateString()
 function dayLabel(ms: number) {
   const date = new Date(ms)
   const sameYear = date.getFullYear() === new Date().getFullYear()
-  return date.toLocaleDateString(dateLocale(), {
+  return formatDate(date, {
     weekday: 'short',
     month: 'long',
     day: 'numeric',

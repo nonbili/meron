@@ -76,6 +76,8 @@ class MobileMailCommandClient(
 
     suspend fun setAccountInviteCalendar(params: AccountInviteCalendarParams): String = core.invoke(MobileCommand.AccountSetInviteCalendar, params.toJson())
 
+    suspend fun setAccountComposeDefaults(params: AccountComposeDefaultsParams): String = core.invoke(MobileCommand.AccountSetComposeDefaults, params.toJson())
+
     suspend fun setAccountRssSyncInterval(params: AccountRssSyncIntervalParams): String = core.invoke(MobileCommand.AccountSetRssSyncInterval, params.toJson())
 
     /** Sets the account's article limit; returns how many articles that removed. */
@@ -268,6 +270,23 @@ class MobileMailCommandClient(
         eventId: String,
         occurrence: Long?,
     ): String = core.invoke(MobileCommand.CalendarGet, jsonObject("event_id" to eventId.jsonString(), "occurrence" to occurrence.toString()))
+
+    /** Who would invite the guests of an event in [calendar]. */
+    suspend fun calendarGuestSender(
+        eventId: String,
+        calendar: String,
+        sendFrom: String,
+    ): String =
+        core.invoke(
+            MobileCommand.CalendarGuestSender,
+            jsonObject("event_id" to eventId.jsonString(), "calendar" to calendar.jsonString(), "send_from" to sendFrom.jsonString()),
+        )
+
+    /** When the outbox next has something to do, and for which accounts. */
+    suspend fun scheduledNext(): ScheduledNext = parseScheduledNext(core.invoke(MobileCommand.ScheduledNext))
+
+    /** Send what is due from [accounts]. */
+    suspend fun runScheduled(accounts: List<String>): String = core.invoke(MobileCommand.ScheduledRun, jsonObject("accounts" to accounts.jsonStringArray()))
 
     suspend fun createCalendarEvent(params: CalendarEventParams): String = core.invoke(MobileCommand.CalendarCreate, params.toJson())
 

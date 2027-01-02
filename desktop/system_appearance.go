@@ -32,14 +32,19 @@ func systemAppearanceSettled() {
 	systemAppearanceReadyOnce.Do(func() { close(systemAppearanceReady) })
 }
 
-// systemAppearance answers "system.appearance": {dark: bool}, or {dark: null}
-// while the platform has not reported a preference (the frontend then falls
-// back to prefers-color-scheme).
-func (a *App) systemAppearance() (any, error) {
+// waitForSystemAppearance gives the first reading a moment to come in.
+func waitForSystemAppearance() {
 	select {
 	case <-systemAppearanceReady:
 	case <-time.After(2 * time.Second):
 	}
+}
+
+// systemAppearance answers "system.appearance": {dark: bool}, or {dark: null}
+// while the platform has not reported a preference (the frontend then falls
+// back to prefers-color-scheme).
+func (a *App) systemAppearance() (any, error) {
+	waitForSystemAppearance()
 	systemAppearanceMu.Lock()
 	defer systemAppearanceMu.Unlock()
 	if !systemAppearanceKnown {

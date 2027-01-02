@@ -450,7 +450,7 @@ export function useAccountDialog() {
       const res = await invoke<{ url: string; needs_external_browser?: boolean; state?: string }>(
         `oauth.${provider}Begin`,
         // A server signs in to the mailbox it keeps, by its id.
-        reconnectAccount ? { reconnect_id: reconnectAccount.id } : {},
+        reconnectAccount ? { reconnect_id: reconnectAccount.id, login_hint: reconnectAccount.email } : {},
       )
       if (!mountedRef.current) {
         // A server would still add the mailbox the browser signs in to.

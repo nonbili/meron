@@ -41,6 +41,7 @@ import { BoardPanel } from './BoardSettingsPanel'
 import { McpSettingsPanel } from './McpSettingsPanel'
 import { EncryptionSettingsPage } from '../crypto/EncryptionSettingsPage'
 import { RulesPanel } from './RulesPanel'
+import { SettingsSearchField, SettingsSearchResults, useSettingsSearch } from './SettingsSearch'
 import { AccountPanel, accountMeta, isRssAccount } from './AccountPanel'
 import { SettingsGeneralSection } from './SettingsGeneralSection'
 import { SettingsCalendarsTasksSection } from './SettingsCalendarsTasksSection'
@@ -56,6 +57,7 @@ import { mediaUrl } from '../../lib/composerMedia'
 import type { ChatAccount } from '../../generated/protocol'
 import { Avatar } from '../avatar/Avatar'
 import { openProfile } from '../../lib/profileStorage'
+import { isArrowKey, isBareKeystroke, isTyping, matchShortcut } from '../../lib/shortcuts'
 
 export { AccountPanel } from './AccountPanel'
 
@@ -115,6 +117,9 @@ export function SettingsDialog() {
   const localAccounts = accounts.filter((acc) => isLocalAccountId(acc.id))
   const contentRef = useRef<HTMLDivElement>(null)
   useRevealSettingRow(contentRef, activeKey)
+  const [query, setQuery] = useState('')
+  const search = useSettingsSearch(query)
+  const searchRef = useRef<HTMLInputElement>(null)
 
   // Remember the page shown on close so reopening Settings returns to it (in
   // memory only; a restart starts on General). Saving the displayed page, not
@@ -137,6 +142,27 @@ export function SettingsDialog() {
       onClose={() => {
         if (!ui$.setupOpen.peek()) onClose()
       }}
+      // A search first, wherever the keyboard is: a result opened moves it to
+      // the setting.
+      onEscape={() => {
+        if (ui$.setupOpen.peek()) return
+        if (query) {
+          setQuery('')
+          searchRef.current?.focus()
+        } else onClose()
+      }}
+      onKeyDown={(event) => {
+        // Not from a dialog over this one, whose keys bubble here too.
+        if (!event.currentTarget.contains(event.target as Node)) return
+        const key = event.nativeEvent
+        if (key.isComposing || key.keyCode === 229 || matchShortcut(key) !== 'search.thread') return
+        // Bound to a key that types or moves the caret, it does that in a field.
+        if ((isBareKeystroke(key) || isArrowKey(key.key)) && isTyping(event.target)) return
+        event.preventDefault()
+        event.stopPropagation()
+        searchRef.current?.select()
+        searchRef.current?.focus()
+      }}
       aria-label={t('settings.label')}
       backdropClassName="bg-black/35"
       className="border-border/80 max-w-4xl h-[760px] max-h-[92vh] shadow-black/20 dark:shadow-black/45 flex flex-col overflow-hidden"
@@ -152,92 +178,106 @@ export function SettingsDialog() {
       {/* Body: nav rail + content */}
       <div className="flex flex-1 min-h-0">
         {/* Nav rail */}
-        <nav className="w-56 shrink-0 border-r border-border/60 p-3.5 flex flex-col gap-1 bg-raised/70 overflow-y-auto">
-          {SECTIONS.map(({ id, labelKey, icon: Icon }) => (
-            <NavItem
-              key={id}
-              active={activeKey === id}
-              onClick={id === 'general' ? selectGeneral : () => selectAccount(id)}
-            >
-              <Icon size={15} className="shrink-0" />
-              <span className="truncate">{t(labelKey)}</span>
-            </NavItem>
-          ))}
-
-          <NavItem active={activeKey === 'calendars'} onClick={() => selectAccount('calendars')}>
-            <CalendarDays size={15} className="shrink-0" />
-            <span>{t('settings.calendars.nav')}</span>
-          </NavItem>
-          <NavItem active={activeKey === 'encryption'} onClick={() => selectAccount('encryption')}>
-            <Lock size={15} className="shrink-0" />
-            <span>{t('crypto.peers.nav')}</span>
-          </NavItem>
-          <AdvancedGroup activeKey={activeKey}>
-            {/* Syncing devices would bring a shared demo other accounts. */}
-            {!locked && (
-              <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
-                <RefreshCw size={15} className="shrink-0" />
-                <span>{t('sync.title')}</span>
-              </NavItem>
-            )}
-            {/* The desktop app's: its page names the profile it is on. */}
-            {openProfile() !== null && (
-              <NavItem active={activeKey === 'profiles'} onClick={() => selectAccount('profiles')}>
-                <Network size={15} className="shrink-0" />
-                <span>{t('profiles.title')}</span>
-              </NavItem>
-            )}
-            {mcp && (
-              <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
-                <Server size={15} className="shrink-0" />
-                <span>{t('mcp.title')}</span>
-              </NavItem>
-            )}
-          </AdvancedGroup>
-          <BoardGroup boards={boards} activeKey={activeKey} onSelect={selectAccount} />
-          <AccountGroup
-            label={t('settings.sections.mailAccounts')}
-            accounts={mailAccounts}
-            activeKey={activeKey}
-            onSelect={selectAccount}
-            onAdd={addable ? () => onAddAccount('gmail') : undefined}
-            emptyLabel={t('settings.sections.noMailAccounts')}
-          />
-          {/* Not where the build has no chat services. */}
-          {(canAddChats || chatAccounts.length > 0) && (
-            <NavGroup
-              label={chatLabel('accounts')}
-              onAdd={canAddChats ? () => addChatAccount('') : undefined}
-              emptyLabel={chatLabel('noAccounts')}
-            >
-              {chatAccounts.map((account) => (
-                <ChatAccountNavItem
-                  key={account.id}
-                  account={account}
-                  active={activeKey === account.id}
-                  onClick={() => selectAccount(account.id)}
-                />
-              ))}
-            </NavGroup>
+        <div className="flex w-56 shrink-0 flex-col border-r border-border/60 bg-raised/70">
+          <div className="shrink-0 px-3.5 pt-3.5">
+            <SettingsSearchField inputRef={searchRef} query={query} onQuery={setQuery} search={search} />
+          </div>
+          {search.searching && (
+            <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+              <SettingsSearchResults search={search} />
+            </div>
           )}
-          <AccountGroup
-            label={t('settings.sections.feedAccounts')}
-            accounts={feedAccounts}
-            activeKey={activeKey}
-            onSelect={selectAccount}
-            onAdd={feeds ? () => onAddAccount('rss') : undefined}
-            emptyLabel={t('settings.sections.noFeedAccounts')}
-          />
-          <AccountGroup
-            label={t('settings.sections.localFolders')}
-            accounts={localAccounts}
-            activeKey={activeKey}
-            onSelect={selectAccount}
-            // There is one set of local folders: once added, nothing to add.
-            onAdd={localAccounts.length === 0 && !locked ? () => void addLocalAccount() : undefined}
-            emptyLabel={t('settings.sections.noLocalFolders')}
-          />
-        </nav>
+          {/* Kept while searching, so what was unfolded and scrolled to stays. */}
+          <nav
+            hidden={search.searching}
+            className={`min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-3.5 ${search.searching ? '' : 'flex'}`}
+          >
+            {SECTIONS.map(({ id, labelKey, icon: Icon }) => (
+              <NavItem
+                key={id}
+                active={activeKey === id}
+                onClick={id === 'general' ? selectGeneral : () => selectAccount(id)}
+              >
+                <Icon size={15} className="shrink-0" />
+                <span className="truncate">{t(labelKey)}</span>
+              </NavItem>
+            ))}
+
+            <NavItem active={activeKey === 'calendars'} onClick={() => selectAccount('calendars')}>
+              <CalendarDays size={15} className="shrink-0" />
+              <span>{t('settings.calendars.nav')}</span>
+            </NavItem>
+            <NavItem active={activeKey === 'encryption'} onClick={() => selectAccount('encryption')}>
+              <Lock size={15} className="shrink-0" />
+              <span>{t('crypto.peers.nav')}</span>
+            </NavItem>
+            <AdvancedGroup activeKey={activeKey}>
+              {/* Syncing devices would bring a shared demo other accounts. */}
+              {!locked && (
+                <NavItem active={activeKey === 'sync'} onClick={() => selectAccount('sync')}>
+                  <RefreshCw size={15} className="shrink-0" />
+                  <span>{t('sync.title')}</span>
+                </NavItem>
+              )}
+              {/* The desktop app's: its page names the profile it is on. */}
+              {openProfile() !== null && (
+                <NavItem active={activeKey === 'profiles'} onClick={() => selectAccount('profiles')}>
+                  <Network size={15} className="shrink-0" />
+                  <span>{t('profiles.title')}</span>
+                </NavItem>
+              )}
+              {mcp && (
+                <NavItem active={activeKey === 'mcp'} onClick={() => selectAccount('mcp')}>
+                  <Server size={15} className="shrink-0" />
+                  <span>{t('mcp.title')}</span>
+                </NavItem>
+              )}
+            </AdvancedGroup>
+            <BoardGroup boards={boards} activeKey={activeKey} onSelect={selectAccount} />
+            <AccountGroup
+              label={t('settings.sections.mailAccounts')}
+              accounts={mailAccounts}
+              activeKey={activeKey}
+              onSelect={selectAccount}
+              onAdd={addable ? () => onAddAccount('gmail') : undefined}
+              emptyLabel={t('settings.sections.noMailAccounts')}
+            />
+            {/* Not where the build has no chat services. */}
+            {(canAddChats || chatAccounts.length > 0) && (
+              <NavGroup
+                label={chatLabel('accounts')}
+                onAdd={canAddChats ? () => addChatAccount('') : undefined}
+                emptyLabel={chatLabel('noAccounts')}
+              >
+                {chatAccounts.map((account) => (
+                  <ChatAccountNavItem
+                    key={account.id}
+                    account={account}
+                    active={activeKey === account.id}
+                    onClick={() => selectAccount(account.id)}
+                  />
+                ))}
+              </NavGroup>
+            )}
+            <AccountGroup
+              label={t('settings.sections.feedAccounts')}
+              accounts={feedAccounts}
+              activeKey={activeKey}
+              onSelect={selectAccount}
+              onAdd={feeds ? () => onAddAccount('rss') : undefined}
+              emptyLabel={t('settings.sections.noFeedAccounts')}
+            />
+            <AccountGroup
+              label={t('settings.sections.localFolders')}
+              accounts={localAccounts}
+              activeKey={activeKey}
+              onSelect={selectAccount}
+              // There is one set of local folders: once added, nothing to add.
+              onAdd={localAccounts.length === 0 && !locked ? () => void addLocalAccount() : undefined}
+              emptyLabel={t('settings.sections.noLocalFolders')}
+            />
+          </nav>
+        </div>
 
         {/* Content */}
         <div ref={contentRef} className="flex-1 min-w-0 overflow-y-auto bg-chats p-6">
@@ -274,18 +314,22 @@ export function SettingsDialog() {
 
 // Brings the row asked for by openSettingsAt (e.g. from the command palette)
 // into view once its page is showing: scrolls to it, flashes it, and focuses
-// its control so Space or Enter works it straight away. A row the page doesn't
-// show right now (say, a platform-only one) leaves just the page open.
+// its control so Space or Enter works it straight away. A row that comes late,
+// once something is asked, is waited for a little, until the user goes on. One
+// the page doesn't show (say, a platform-only one) leaves just the page open.
+const REVEAL_WAIT_MS = 3000
+const GOES_ON = ['keydown', 'pointerdown', 'wheel'] as const
+
 function useRevealSettingRow(contentRef: RefObject<HTMLDivElement | null>, activeKey: string) {
   const reveal = useValue(ui$.settingsReveal)
 
   useEffect(() => {
     if (!reveal) return
     // After the page and the dialog's own initial focus have settled.
-    const frame = requestAnimationFrame(() => {
-      ui$.settingsReveal.set('')
+    const showRow = () => {
       const row = contentRef.current?.querySelector<HTMLElement>(`[data-setting-title="${CSS.escape(reveal)}"]`)
-      if (!row) return
+      if (!row) return false
+      ui$.settingsReveal.set('')
       row.scrollIntoView({ block: 'center' })
       // Removed when the flash ends, so the next reveal of this row replays it.
       row.classList.add('setting-reveal')
@@ -301,8 +345,24 @@ function useRevealSettingRow(contentRef: RefObject<HTMLDivElement | null>, activ
         'button, input, select, textarea',
       ].reduce<HTMLElement | null>((found, selector) => found ?? row.querySelector<HTMLElement>(selector), null)
       control?.focus({ preventScroll: true })
+      return true
+    }
+    const giveUp = () => ui$.settingsReveal.set('')
+    const late = new MutationObserver(() => void showRow())
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const frame = requestAnimationFrame(() => {
+      if (showRow()) return
+      if (!contentRef.current) return giveUp()
+      late.observe(contentRef.current, { childList: true, subtree: true })
+      timer = setTimeout(giveUp, REVEAL_WAIT_MS)
+      for (const type of GOES_ON) window.addEventListener(type, giveUp, true)
     })
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(frame)
+      late.disconnect()
+      clearTimeout(timer)
+      for (const type of GOES_ON) window.removeEventListener(type, giveUp, true)
+    }
   }, [reveal, activeKey, contentRef])
 }
 
@@ -414,7 +474,7 @@ function AccountGroup({
   return (
     <NavGroup {...group}>
       {accounts.map((account) => {
-        const { displayName, subtitle } = accountMeta(account, t)
+        const { displayName, avatarName, subtitle } = accountMeta(account, t)
         return (
           <NavItem
             key={account.id}
@@ -422,7 +482,7 @@ function AccountGroup({
             onClick={() => onSelect(account.id)}
             title={subtitle}
           >
-            <AccountNavAvatar account={account} displayName={displayName} />
+            <AccountNavAvatar account={account} name={avatarName} />
             <span className="truncate">{displayName}</span>
           </NavItem>
         )
@@ -462,7 +522,7 @@ function ChatAccountNavItem({
   )
 }
 
-function AccountNavAvatar({ account, displayName }: { account: Account; displayName: string }) {
+function AccountNavAvatar({ account, name }: { account: Account; name: string }) {
   const isPaused = account.paused ?? false
   const isMuted = account.muted ?? false
 
@@ -470,7 +530,7 @@ function AccountNavAvatar({ account, displayName }: { account: Account; displayN
     <span className="relative shrink-0">
       <AccountAvatar
         accountId={account.id}
-        name={displayName}
+        name={name}
         src={account.avatar_url}
         size={20}
         className={`!rounded-md transition-all ${isPaused ? 'grayscale opacity-40' : ''}`}

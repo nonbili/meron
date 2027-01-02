@@ -613,7 +613,9 @@ export async function applySyncChanges(detail: SyncApplied | undefined): Promise
     }
   }
 
-  if (kinds.has('task_list') || kinds.has('task')) {
+  // A calendar removed elsewhere takes its task list along, what was not sent
+  // from it going to a list of this device's.
+  if (kinds.has('task_list') || kinds.has('task') || kinds.has('dav_account') || kinds.has('dav_calendar')) {
     tasks.push(
       loadTaskLists()
         .then(() => loadTasks())

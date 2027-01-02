@@ -207,6 +207,29 @@ func TestAccountOAuthReconnectID(t *testing.T) {
 	}
 }
 
+func TestAccountOAuthReconnectKeepsNames(t *testing.T) {
+	for _, stored := range []struct{ display, sender, wantDisplay string }{
+		{"Work", "Ada L.", "Work"},
+		{"Work", "", "Work"},
+		{"", "", "Profile Name"},
+	} {
+		app, writer := newMailHandlerTestApp(t,
+			sidecarResponsePlan{Result: map[string]any{"accounts": []any{map[string]any{"id": "legacy", "email": "user@example.com", "display_name": stored.display, "sender_name": stored.sender, "avatar_url": "/media/avatar.png"}}}},
+			oauthMailboxPlan("gmail"),
+			sidecarResponsePlan{Result: map[string]any{"ok": true}},
+			sidecarResponsePlan{Result: map[string]any{"ok": true}},
+		)
+		payload := map[string]any{"id": "legacy", "email": "user@example.com", "display_name": "Profile Name", "sender_name": "Profile Name", "access_token": "test-access", "refresh_token": "test-refresh"}
+		if _, err := app.accountAddOAuth("gmail", payload); err != nil {
+			t.Fatal(err)
+		}
+		params := writer.calls[2].Params
+		if params["display_name"] != stored.wantDisplay || params["sender_name"] != stored.sender {
+			t.Fatalf("stored %+v: connect sent display_name=%v sender_name=%v", stored, params["display_name"], params["sender_name"])
+		}
+	}
+}
+
 func TestAccountReconnectUnavailableEngine(t *testing.T) {
 	for _, provider := range []string{"password", "gmail", "outlook"} {
 		for _, state := range []string{"nil", "stopped"} {

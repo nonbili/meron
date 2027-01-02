@@ -13,6 +13,9 @@ import type { SearchScope } from '../../states/ui'
 import { Button } from '../button/Button'
 import { RecipientInput } from '../composer/RecipientInput'
 import { Checkbox } from '../field/Checkbox'
+import { DateInput } from '../field/DateInput'
+import { PICKER_POPUP_ATTRIBUTE } from '../field/TimeInput'
+import { targetWithin } from '../menu/useDismissOnOutside'
 import { ColumnAvatar, useColumnLabel } from '../kanban/ColumnLabel'
 import { EMPTY_FIELDS, fieldsEmpty, type SearchFields } from './searchFields'
 import { TagInput } from './TagInput'
@@ -73,6 +76,7 @@ export function SearchOptions({
   const { t } = useTranslation()
   const [fields, setFields] = useState<SearchFields | null>(null)
   const [scope, setScope] = useState('all')
+  const form = useRef<HTMLFormElement>(null)
   const open = fields !== null
   const close = () => {
     const focused = !!document.activeElement?.closest('[data-search-options]')
@@ -87,6 +91,8 @@ export function SearchOptions({
       // not `contains`: a pressed autocomplete suggestion is already removed
       // from the DOM by the time the press reaches the document.
       const anchor = anchorRef.current
+      // A date's picker renders outside it.
+      if (targetWithin(event.target, `[${PICKER_POPUP_ATTRIBUTE}]`)) return
       if (!anchor || !event.composedPath().includes(anchor)) close()
     }
     document.addEventListener('mousedown', handleClickOutside)
@@ -128,7 +134,7 @@ export function SearchOptions({
 
   const scopedColumn = board?.columns.find((column) => kanbanColumnKey(column) === scope)
   const save = async () => {
-    if (!board || !scopedColumn) return
+    if (!board || !scopedColumn || !form.current?.reportValidity()) return
     const built = await build()
     if (!built) return
     board.onSave(built, scopedColumn)
@@ -136,7 +142,7 @@ export function SearchOptions({
   }
 
   const saveView = async () => {
-    if (!onSaveView) return
+    if (!onSaveView || !form.current?.reportValidity()) return
     const built = await build()
     if (!built) return
     close()
@@ -172,12 +178,7 @@ export function SearchOptions({
 
   const date = (key: 'after' | 'before', label: string) => (
     <Row label={label}>
-      <input
-        type="date"
-        value={fields?.[key] ?? ''}
-        onChange={(event) => set(key, event.target.value)}
-        className={inputClass}
-      />
+      <DateInput unstyled value={fields?.[key] ?? ''} onChange={(value) => set(key, value)} className={inputClass} />
     </Row>
   )
 
@@ -207,6 +208,7 @@ export function SearchOptions({
           // data-no-drag: in the title bar, a press inside the form must not move the window.
           // Focusable, so a press between its fields keeps focus inside the box.
           <Form
+            ref={form}
             data-search-options
             data-no-drag
             tabIndex={-1}

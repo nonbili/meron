@@ -1,9 +1,10 @@
 import { observable } from '@legendapp/state'
 import { invoke } from '../lib/bridge'
-import { firstDayOfWeek, gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
+import { weekStartDay } from '../lib/dateLocale'
+import { gridRange, monthGrid, weekGrid } from '../lib/calendarGrid'
 import { errorMessage } from '../lib/errors'
 import { t } from '../lib/i18n'
-import type { CalendarItem as CoreCalendarItem, EventDetails } from '../generated/protocol'
+import type { CalendarItem as CoreCalendarItem, EventDetails, Guest, GuestSender } from '../generated/protocol'
 import type { Invite, InviteResponse, Message } from '../types'
 import { openThreadTabById } from './compose'
 import { compose$ } from './composeState'
@@ -116,6 +117,10 @@ export type EventInput = {
   /** Change only the occurrence its rule puts here ([CalendarItem.occurrence]),
    * leaving the rest of the series, its repeat and its calendar as they are. */
   recurrence_id?: number
+  /** Everyone it invites; absent leaves an edited event's guests alone. */
+  guests?: Guest[]
+  /** The mail account to invite them from, when Meron does. */
+  send_from?: string
 }
 
 /** A new event on `day` (local midnight, epoch ms): at `hour` for an hour
@@ -190,6 +195,26 @@ export function defaultEventCalendar(
   return writable.find((calendar) => shown(calendar.id))?.id ?? (localOn ? '' : (writable[0]?.id ?? ''))
 }
 
+/** The calendar a new event opens in: the default the user chose
+ * (`settings$.defaultCalendar`), shown or not, else as
+ * [defaultEventCalendar]. One since removed or made read-only is still
+ * named, so the editor can ask for another rather than file elsewhere. */
+export function newEventCalendar(
+  chosen: string,
+  last: string,
+  calendars: SyncedCalendar[],
+  hidden: string[],
+  localOn = true,
+): string {
+  if (chosen === LOCAL_CALENDAR) return ''
+  return chosen || defaultEventCalendar(last, calendars, hidden, localOn)
+}
+
+/** Whether a new event can go in `id` (empty for this device). */
+export function takesNewEvents(id: string, calendars: SyncedCalendar[], localOn: boolean): boolean {
+  return id ? calendars.some((calendar) => calendar.id === id && calendar.writable) : localOn
+}
+
 /** Whether this device's own calendar is offered: unless switched off, and
  * always while no synced calendar takes events, as the core has it
  * (`local_calendar_off` in meron-core/src/calendar/events.rs). */
@@ -243,13 +268,25 @@ const viewSession = persistedField(calendar$.view, 'session_calendar_view', (raw
   raw === 'month' || raw === 'week' ? raw : undefined,
 )
 
+// The next new event starts in the calendar the last one went in, after a
+// restart too.
+const lastCalendarSession = persistedField(calendar$.lastCalendar, 'session_calendar_last', (raw) =>
+  typeof raw === 'string' ? raw : undefined,
+)
+
 /** Prefs keys this module owns; boot requests them in its single prefsGet. */
-export const CALENDAR_SESSION_KEYS = [panelOpenSession.key, hiddenCalendarsSession.key, viewSession.key]
+export const CALENDAR_SESSION_KEYS = [
+  panelOpenSession.key,
+  hiddenCalendarsSession.key,
+  viewSession.key,
+  lastCalendarSession.key,
+]
 
 export function restoreCalendarSession(prefs: Record<string, unknown>) {
   if (prefs.calendar_enabled === false) return
   hiddenCalendarsSession.restore(prefs)
   viewSession.restore(prefs)
+  lastCalendarSession.restore(prefs)
   panelOpenSession.restore(prefs)
   if (ui$.calendarPanelOpen.peek()) openCalendarPanel()
 }
@@ -333,7 +370,7 @@ export function toggleCalendarPanel() {
  * superseded by a newer load so rapid paging shows the latest dates. */
 export async function loadCalendar() {
   const seq = ++loadSeq
-  const weekStart = firstDayOfWeek()
+  const weekStart = weekStartDay()
   const days = monthGrid(new Date(calendar$.month.peek()), weekStart)
   const day = new Date(calendar$.day.peek())
   const agenda = [day, new Date(day.getFullYear(), day.getMonth(), day.getDate() + AGENDA_DAYS - 1)]
@@ -445,6 +482,21 @@ export async function loadEventDetails(item: CalendarItem): Promise<EventDetails
     return details?.event ? details : null
   } catch (error) {
     console.warn('calendar.get failed', error)
+    return null
+  }
+}
+
+/** Who would invite the guests of an event in `calendar`; null when nobody
+ * can yet (no mail account, or a calendar never synced). */
+export async function loadGuestSender(
+  eventId: string,
+  calendar: string,
+  sendFrom: string,
+): Promise<GuestSender | null> {
+  try {
+    return await invoke<GuestSender>('calendar.guestSender', { event_id: eventId, calendar, send_from: sendFrom })
+  } catch (error) {
+    console.warn('calendar.guestSender failed', error)
     return null
   }
 }

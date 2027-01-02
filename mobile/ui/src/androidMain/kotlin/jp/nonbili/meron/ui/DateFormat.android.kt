@@ -8,6 +8,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.GregorianCalendar
 import java.util.Locale
+import java.util.TimeZone
 
 internal actual fun formatDate(
     epochMillis: Long,
@@ -22,6 +23,8 @@ internal actual fun formatDate(
             DateStyle.MonthDay -> "MMM d"
             DateStyle.MonthDayYear -> "MMM d, yyyy"
             DateStyle.WeekdayDate -> "EEE, MMM d, yyyy"
+            DateStyle.Month -> "LLLL"
+            DateStyle.YearlyDay -> "MMM d"
             DateStyle.MonthYear -> "LLLL yyyy"
             DateStyle.FullTimestamp -> "EEE, MMM d, yyyy, HH:mm"
             DateStyle.IsoDate -> "yyyy-MM-dd"
@@ -66,8 +69,13 @@ internal actual fun epochSecondsForLocalDate(
     return calendar.timeInMillis / 1000
 }
 
-internal actual fun localDateParts(epochMillis: Long): LocalDateParts {
-    val calendar = GregorianCalendar().apply { timeInMillis = epochMillis }
+internal actual fun localDateParts(
+    epochMillis: Long,
+    zone: String,
+): LocalDateParts {
+    // An unknown name would be read as GMT.
+    val known = zone in TimeZone.getAvailableIDs()
+    val calendar = GregorianCalendar(if (known) TimeZone.getTimeZone(zone) else TimeZone.getDefault()).apply { timeInMillis = epochMillis }
     return LocalDateParts(
         year = calendar.get(Calendar.YEAR),
         month = calendar.get(Calendar.MONTH) + 1,

@@ -35,6 +35,19 @@ pub(crate) fn dispatch_mobile_calendar(
                 err_str(events::event_payload(&conn, &event_id, occurrence))
             }));
         }
+        "calendar.guestSender" => {
+            return Some(with_mobile_db(data_dir, |conn| {
+                err_str(
+                    events::guest_sender(
+                        &conn,
+                        &opt_str(params, "event_id"),
+                        &opt_str(params, "calendar"),
+                        &opt_str(params, "send_from"),
+                    )
+                    .map(|sender| json!(sender)),
+                )
+            }));
+        }
         "calendar.create" => {
             let input = events::EventInput::from_params(params);
             with_mobile_db(data_dir, |conn| {
@@ -156,6 +169,10 @@ pub(crate) fn dispatch_mobile_calendar(
     };
     if let Ok(value) = &result {
         crate::ffi::emit_event("calendar.changed", json!({ "method": method }));
+        // Guests to tell: their mail is in the outbox, for the host to run.
+        if value["mailed"].as_i64().unwrap_or(0) > 0 {
+            crate::ffi::emit_event("scheduled.changed", json!({ "replan": true }));
+        }
         // An edit to a synced event goes to its server straight away: only
         // the calendars it touched.
         let calendars = [

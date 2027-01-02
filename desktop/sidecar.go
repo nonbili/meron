@@ -617,9 +617,9 @@ func sidecarCallTimeout(method string) time.Duration {
 	case "googleTasks.add", "carddav.add", "caldav.add", "caldav.subscribe", "caldav.addGoogle", "caldav.setPassword", "caldav.createCalendar", "caldav.updateCalendar", "caldav.deleteCalendar":
 		return 3 * time.Minute
 	// A sync may fetch a whole calendar, and waits for one already running;
-	// turning a calendar off or removing an account first tries to send
+	// turning a calendar off, or removing or moving an account, first tries to send
 	// what is unsent.
-	case "googleTasks.sync", "googleTasks.remove", "carddav.sync", "carddav.addGoogle", "carddav.createContact", "carddav.updateContact", "carddav.deleteContact", "caldav.sync", "caldav.remove", "caldav.setCalendarEnabled", "caldav.setTasksEnabled":
+	case "googleTasks.sync", "googleTasks.remove", "carddav.sync", "carddav.addGoogle", "carddav.createContact", "carddav.updateContact", "carddav.deleteContact", "caldav.sync", "caldav.updateConnection", "caldav.remove", "caldav.setCalendarEnabled", "caldav.setTasksEnabled":
 		return 5 * time.Minute
 	// A batch is a handful of full messages, attachments included; a single
 	// raw message (Save as .eml, Show original) can be as large as one.

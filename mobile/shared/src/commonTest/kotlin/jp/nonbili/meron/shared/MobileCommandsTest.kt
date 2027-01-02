@@ -429,6 +429,14 @@ class MobileCommandsTest {
         runSuspend { client.setAccountInviteCalendar(AccountInviteCalendarParams(accountId = "acc1", value = null)) }
         assertEquals("""{"id":"acc1","value":null}""", core.lastPayloadJson)
 
+        runSuspend {
+            client.setAccountComposeDefaults(
+                AccountComposeDefaultsParams("acc1", from = "alias@example.com", replyTo = "team@example.com", cc = "", bcc = "archive@example.com"),
+            )
+        }
+        assertEquals(MobileCommand.AccountSetComposeDefaults, core.lastCommand)
+        assertEquals("""{"id":"acc1","from":"alias@example.com","reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}""", core.lastPayloadJson)
+
         runSuspend { client.setAccountAvatar(AccountAvatarParams(accountId = "acc1", avatarUrl = "https://example.com/avatar.png")) }
         assertEquals(MobileCommand.AccountSetAvatar, core.lastCommand)
         assertEquals("""{"id":"acc1","avatar_url":"https://example.com/avatar.png"}""", core.lastPayloadJson)
@@ -1259,7 +1267,7 @@ class MobileCommandsTest {
                 reply =
                     MessageReply(
                         to = "Ada <ada@example.com>",
-                        cc = "Project <project@example.com>",
+                        cc = "",
                         allTo = "Ada <ada@example.com>",
                         allCc = "Alice <alice@example.com>, Project <project@example.com>",
                         allAddsRecipients = true,
@@ -1268,7 +1276,7 @@ class MobileCommandsTest {
 
         val plain = buildReplyRecipients(incoming)
         assertEquals("Ada <ada@example.com>", plain.to)
-        assertEquals("Project <project@example.com>", plain.cc)
+        assertEquals("", plain.cc)
 
         val all = buildReplyRecipients(incoming, replyAll = true)
         assertEquals("Ada <ada@example.com>", all.to)

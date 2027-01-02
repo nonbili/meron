@@ -717,6 +717,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	// unanswered is set once the worker was given up on, still at work maybe.
 	unanswered := false
+	// guestMail is set once the gateway is ready to mail an event's guests.
+	guestMail := false
 	if schedules[request.Method] {
 		if err := s.beginSchedule(r.Context(), session, request.Params); err != nil {
 			scheduleError(w, session.User, err)
@@ -725,6 +727,13 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		defer func() { s.endSchedule(session.User, unanswered) }()
 	} else if changesOutbox(request.Method) && s.outbox != nil {
 		defer s.tendOutbox(session.User)
+	} else if mailsGuests[request.Method] && s.invitesByMail(r.Context(), session, request.Params) {
+		if err := s.beginGuestMail(r.Context(), session); err != nil {
+			scheduleError(w, session.User, err)
+			return
+		}
+		guestMail = true
+		defer func() { s.endSchedule(session.User, unanswered) }()
 	}
 	if carriesAttachments[request.Method] {
 		// Every such request is checked (no paths); one naming files reads
@@ -748,7 +757,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	parent := r.Context()
 	readsFeed := readsFeedSettings(request.Method, request.Params)
 	feeds := removesFeeds || changesFeeds[request.Method] && !readsFeed
-	if delivers[request.Method] || changesOutbox(request.Method) || feeds {
+	if delivers[request.Method] || changesOutbox(request.Method) || mailsGuests[request.Method] || feeds {
 		// A closed tab must not cut the wait short either: the worker would go
 		// idle and stop in the middle of the delivery, or be asked when the
 		// outbox is due before it has the message; or its feeds, before it has
@@ -775,6 +784,9 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.pool.Call(ctx, session, request.Method, params)
 	unanswered = ctx.Err() != nil && err != nil
+	if mailsGuests[request.Method] && !guestMail {
+		s.mailGuests(parent, session, result, unanswered)
+	}
 	var coreErr *CoreError
 	if feeds && !errors.As(err, &coreErr) {
 		// Unanswered, it may have been done all the same.
@@ -970,27 +982,21 @@ const appContentSecurityPolicy = "default-src 'self'; " +
 	"connect-src 'self'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
-// isMailFrameScript tells the script inside each mail's frame, which the frame
-// asks for without the session: its origin isn't the app's, so that nothing in
-// a mail can act as the user (desktop/frontend/src/mailFrame). It is the same
-// for everyone.
-func isMailFrameScript(name string) bool {
-	return strings.HasPrefix(name, "/assets/mail-frame-") && path.Clean(name) == name && path.Dir(name) == "/assets" && path.Ext(name) == ".js"
+// pageSecurityPolicy also lets in the script the app writes into each mail's
+// frame, which is under the page's policy, by the hash left beside the frontend
+// when it was built (desktop/frontend/vite.config.js).
+func pageSecurityPolicy(static string) string {
+	hash, err := os.ReadFile(filepath.Join(static, "mail-frame.sha256"))
+	if err != nil {
+		return appContentSecurityPolicy
+	}
+	return strings.Replace(appContentSecurityPolicy, "script-src 'self'", "script-src 'self' '"+strings.TrimSpace(string(hash))+"'", 1)
 }
 
 // app serves the built frontend to signed-in users, and sends everyone else
 // to sign in.
 func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Security-Policy", appContentSecurityPolicy)
-	if s.cfg.Static != "" && isMailFrameScript(r.URL.Path) {
-		// Its name changes with what is in it.
-		file := filepath.Join(s.cfg.Static, filepath.FromSlash(r.URL.Path))
-		if info, err := os.Stat(file); err == nil && info.Mode().IsRegular() {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			http.ServeFile(w, r, file)
-			return
-		}
-	}
 	session, ok := s.session(r)
 	if !ok {
 		// A page load goes to sign in; the app asking whether it is still
@@ -1026,6 +1032,7 @@ func (s *Server) app(w http.ResponseWriter, r *http.Request) {
 	marker := fmt.Sprintf(`<head><meta name="meron-gateway" content="%s">`, session.User)
 	page = bytes.Replace(page, []byte("<head>"), []byte(marker), 1)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Security-Policy", pageSecurityPolicy(s.cfg.Static))
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(page)
 }

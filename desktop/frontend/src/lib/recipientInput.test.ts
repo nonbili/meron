@@ -6,6 +6,8 @@ import {
   normalizeRecipientInput,
   parseRecipient,
   pasteRecipientInput,
+  rewriteRecipients,
+  ruleAddresses,
   settledRecipients,
   splitRecipients,
 } from './recipientInput'
@@ -71,4 +73,30 @@ it('parses the name and address a chip shows', () => {
 it('finds recipients with no @', () => {
   expect(incompleteRecipients('Ann <ann@example.com>, botest', 'lee@example.com', 'bob')).toEqual(['botest', 'bob'])
   expect(incompleteRecipients('ann@example.com, ', undefined, '')).toEqual([])
+})
+
+it('keeps only the addresses of named recipients in a rule', () => {
+  expect(ruleAddresses('Lee, Ann <ann@client.example>')).toBe('ann@client.example')
+  expect(ruleAddresses('"Lee, Ann" <ann@client.example>, ')).toBe('ann@client.example, ')
+  expect(ruleAddresses('bob@client.example, Lee, Ann <ann@client.example>, Cy <cy@client.example>')).toBe(
+    'bob@client.example, ann@client.example, cy@client.example',
+  )
+  for (const value of ['', 'Lee, Ann', 'Lee, Ann <ann@cl', 'Acme, ann@client.example, ', '@client.example']) {
+    expect(ruleAddresses(value)).toBe(value)
+  }
+})
+
+it('keeps the caret in place through a rewrite', () => {
+  // `|` marks the caret.
+  const rewrite = (marked: string) => {
+    const caret = marked.indexOf('|')
+    const result = rewriteRecipients(marked.replace('|', ''), caret, ruleAddresses)
+    return `${result.value.slice(0, result.caret)}|${result.value.slice(result.caret)}`
+  }
+  expect(rewrite('Roe, Bo <bo@x.example>, |ann@x.example')).toBe('bo@x.example, |ann@x.example')
+  expect(rewrite('Roe, Bo <bo@x.example>|, ann@x.example')).toBe('bo@x.example|, ann@x.example')
+  expect(rewrite('bo@x.example, |Lee, Ann <ann@x.example>')).toBe('bo@x.example, |ann@x.example')
+  // Not finished yet, so not rewritten.
+  expect(rewrite('Roe, Bo <bo@x.example>|ann@x.example')).toBe('Roe, Bo <bo@x.example>|ann@x.example')
+  expect(ruleAddresses('Ann <ann@x.example>, acme ')).toBe('ann@x.example, acme ')
 })

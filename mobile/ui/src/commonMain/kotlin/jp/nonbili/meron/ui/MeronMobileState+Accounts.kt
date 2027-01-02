@@ -7,6 +7,7 @@ import jp.nonbili.meron.shared.AccountAliasesParams
 import jp.nonbili.meron.shared.AccountAvatarParams
 import jp.nonbili.meron.shared.AccountChatWallpaperParams
 import jp.nonbili.meron.shared.AccountColorParams
+import jp.nonbili.meron.shared.AccountComposeDefaultsParams
 import jp.nonbili.meron.shared.AccountFlagParams
 import jp.nonbili.meron.shared.AccountIdParams
 import jp.nonbili.meron.shared.AccountInviteCalendarParams
@@ -42,6 +43,7 @@ import jp.nonbili.meron.shared.parseOpmlExportResponse
 import jp.nonbili.meron.shared.parseProxyResponse
 import jp.nonbili.meron.shared.parseQuietHoursPref
 import jp.nonbili.meron.shared.parseStorageUsageResponse
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.quietHoursJson
 import jp.nonbili.meron.shared.requireCoreOk
 import jp.nonbili.meron.shared.sanitizeRemoteSenders
@@ -330,6 +332,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
                                 listOf(
                                     REMINDER_LEAD_SETTING_KEY,
                                     REMINDER_ALL_DAY_SETTING_KEY,
+                                    DEFAULT_CALENDAR_SETTING_KEY,
                                     INVITE_CALENDAR_SETTING_KEY,
                                     AUTO_ADD_INVITES_SETTING_KEY,
                                     LOCAL_CALENDAR_SETTING_KEY,
@@ -348,6 +351,7 @@ internal fun MeronMobileState.loadAlertDefaults(): Job? {
             ): Int? = (stored[key] as? Number)?.toInt()?.takeIf { it == NO_ALERT || it in alertOptions(allDay) }
             reminderLeadMinutes = lead(REMINDER_LEAD_SETTING_KEY, false) ?: DEFAULT_ALERT_MINUTES
             reminderAllDayDays = lead(REMINDER_ALL_DAY_SETTING_KEY, true) ?: DEFAULT_ALL_DAY_ALERT_DAYS
+            defaultCalendar = stored[DEFAULT_CALENDAR_SETTING_KEY] as? String ?: ""
             inviteCalendar = stored[INVITE_CALENDAR_SETTING_KEY] as? String ?: ""
             autoAddInvites = stored[AUTO_ADD_INVITES_SETTING_KEY] == true
             localCalendarEnabled = stored[LOCAL_CALENDAR_SETTING_KEY] != false
@@ -483,6 +487,34 @@ internal fun MeronMobileState.saveAlertDefault(
             }.onFailure {
                 if (current() == lead) show(previous)
                 status = trsError("mobile.status.reminderLeadUpdateFailed", it)
+            }
+        }
+    }
+}
+
+/** Choose the calendar new events start in (see [DEFAULT_CALENDAR_SETTING_KEY]). */
+internal fun MeronMobileState.saveDefaultCalendar(calendar: String) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val previous = defaultCalendar
+    // Retire any read still in flight so it cannot take the edit back.
+    ++reminderLeadLoadGeneration
+    defaultCalendar = calendar
+    scope.launch {
+        defaultCalendarWrites.withLock {
+            runCatching {
+                withContext(ioDispatcher) {
+                    requireCoreOk(
+                        MobileMailCommandClient(core).setPref(
+                            AppPrefsSetParams(DEFAULT_CALENDAR_SETTING_KEY, encodeAppPrefValue(calendar)),
+                        ),
+                    )
+                }
+            }.onFailure {
+                if (defaultCalendar == calendar) defaultCalendar = previous
+                status = trsError("mobile.status.defaultCalendarUpdateFailed", it)
             }
         }
     }
@@ -765,6 +797,48 @@ internal fun MeronMobileState.saveAccountInviteCalendar(
         }.onFailure {
             coreAccounts = previous
             status = trsError("mobile.status.inviteCalendarUpdateFailed", it)
+        }
+    }
+}
+
+/** Set the From, Reply-To, Cc and Bcc [account]'s new mail starts with. */
+internal fun MeronMobileState.saveAccountComposeDefaults(
+    account: AccountSummary,
+    defaults: ComposeDefaults,
+) {
+    if (!coreLoaded) {
+        status = coreUnavailableMessage
+        return
+    }
+    val chosen = defaults.takeUnless { it == ComposeDefaults() }
+    val shown = coreAccounts.firstOrNull { it.id == account.id }?.composeDefaults
+    if (chosen == shown) return
+
+    fun show(value: ComposeDefaults?) {
+        coreAccounts = coreAccounts.map { if (it.id == account.id) it.copy(composeDefaults = value) else it }
+    }
+    if (account.id !in savedComposeDefaults) savedComposeDefaults[account.id] = shown
+    val generation = ++composeDefaultsGeneration
+    show(chosen)
+    scope.launch {
+        composeDefaultsWrites.withLock {
+            val client = MobileMailCommandClient(core)
+            val params =
+                AccountComposeDefaultsParams(
+                    account.id,
+                    from = defaults.from,
+                    replyTo = defaults.replyTo,
+                    cc = defaults.cc,
+                    bcc = defaults.bcc,
+                )
+            val saved = runCatching { withContext(ioDispatcher) { requireCoreOk(client.setAccountComposeDefaults(params)) } }
+            if (saved.isSuccess) savedComposeDefaults[account.id] = chosen
+            saved.onFailure {
+                // Unless a later edit is already shown.
+                if (coreAccounts.firstOrNull { it.id == account.id }?.composeDefaults == chosen) show(savedComposeDefaults[account.id])
+                status = trsError("accounts.toast.failedToUpdateComposeDefaults", it)
+            }
+            if (generation == composeDefaultsGeneration) savedComposeDefaults.clear()
         }
     }
 }

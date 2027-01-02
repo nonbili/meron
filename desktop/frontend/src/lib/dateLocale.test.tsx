@@ -1,8 +1,20 @@
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { hydrateSettings, settings$ } from '../states/settings'
-import { formatEventRange } from './date'
-import { clockOptions, dateLocale, formatDateTime, parseTime, setSystemHour24 } from './dateLocale'
+import { formatQuotedTimestamp } from '../components/chat/messageHelpers'
+import { formatDueDate, formatEventRange } from './date'
+import {
+  clockOptions,
+  dateLocale,
+  formatDate,
+  formatDateTime,
+  isLocaleCalendar,
+  parseDate,
+  parseTime,
+  setSystemDates,
+  setSystemHour24,
+  weekStartDay,
+} from './dateLocale'
 import i18n, { supportedI18nLanguages, useTranslation } from './i18n'
 
 const evening = new Date(2026, 5, 10, 22, 5, 9)
@@ -12,8 +24,9 @@ const shown = () => plain(evening.toLocaleTimeString('en-US', clockOptions()))
 
 afterEach(() => {
   cleanup()
-  hydrateSettings({ time_format: 'system' })
+  hydrateSettings({ time_format: 'system', date_format: 'system', first_day_of_week: 'system' })
   setSystemHour24(null)
+  setSystemDates(null, null)
 })
 
 describe('the clock', () => {
@@ -68,6 +81,92 @@ describe('the clock', () => {
   })
 })
 
+describe('the date format', () => {
+  const words = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' } as const
+
+  it('writes days in numbers, with what else was asked for', () => {
+    hydrateSettings({ date_format: 'dmy', time_format: '24' })
+    expect(formatDate(evening, words)).toBe('Wed, 10/06/2026')
+    expect(formatDate(evening, { month: 'short', day: 'numeric' })).toBe('10/06')
+    expect(formatDate(evening, { dateStyle: 'full' })).toBe('Wednesday, 10/06/2026')
+    expect(formatDateTime(evening)).toBe('10/06/2026, 22:05:09')
+    hydrateSettings({ date_format: 'mdy' })
+    expect(formatDate(evening, words)).toBe('Wed, 06/10/2026')
+    hydrateSettings({ date_format: 'ymd' })
+    expect(formatDate(evening, words)).toBe('Wed, 2026-06-10')
+    expect(formatDueDate(new Date(2020, 1, 3).getTime() / 1000)).toBe('2020-02-03')
+  })
+
+  it('leaves a month and its year in words', () => {
+    hydrateSettings({ date_format: 'ymd' })
+    expect(formatDate(evening, { month: 'long', year: 'numeric' }, 'en-US')).toBe('June 2026')
+  })
+
+  it('reaches ranges', () => {
+    hydrateSettings({ date_format: 'ymd', time_format: '24' })
+    const at = evening.getTime() / 1000
+    expect(formatEventRange(at, at + 3600, false)).toBe('Wed, 2026-06-10, 22:05 – 23:05')
+    expect(formatEventRange(at, at + 7200, false)).toBe('Wed, 2026-06-10, 22:05 – Thu, 2026-06-11, 00:05')
+    const day = Date.UTC(2026, 5, 10) / 1000
+    expect(formatEventRange(day, day + 86_400, true)).toBe('Wed, 2026-06-10')
+    expect(formatEventRange(day, day + 2 * 86_400, true)).toBe('Wed, 2026-06-10 – Thu, 2026-06-11')
+  })
+
+  it('keeps its order among Arabic', () => {
+    hydrateSettings({ date_format: 'ymd' })
+    expect(formatDate(evening, { dateStyle: 'medium' }, 'ar')).toBe('\u20662026-06-10\u2069')
+  })
+
+  it('stays out of the mail others read', () => {
+    hydrateSettings({ date_format: 'dmy' })
+    expect(formatQuotedTimestamp(evening.getTime() / 1000)).toContain('Jun')
+  })
+
+  it('reads typed dates in its order, or year first', () => {
+    hydrateSettings({ date_format: 'dmy' })
+    expect(parseDate('10/6/2026')).toBe('2026-06-10')
+    expect(parseDate('10.06.26')).toBe('2026-06-10')
+    expect(parseDate('1/6/98')).toBe('1998-06-01')
+    expect(parseDate('2026-06-10')).toBe('2026-06-10')
+    hydrateSettings({ date_format: 'mdy' })
+    expect(parseDate('10/6/2026')).toBe('2026-10-06')
+    for (const typed of ['', '10/6', '13/1/2026', '2/30/2026', '10/6/202', '10/6/0026', 'soon'])
+      expect([typed, parseDate(typed)]).toEqual([typed, ''])
+  })
+})
+
+describe("the desktop's region", () => {
+  it('writes the dates of the language the app is in', () => {
+    setSystemDates('en-GB', null)
+    expect(dateLocale()).toBe('en-GB')
+    expect(formatDate(evening, { month: 'short', day: 'numeric' })).toBe('10 Jun')
+    setSystemDates('de-DE', null)
+    expect(dateLocale()).toBe('en-DE-u-ca-gregory')
+    setSystemDates('th-TH', null)
+    expect(formatQuotedTimestamp(evening.getTime() / 1000)).toContain('2026')
+    setSystemDates('en-TH', null)
+    expect(formatQuotedTimestamp(evening.getTime() / 1000)).toContain('2026')
+    setSystemDates('en-SA', null)
+    expect(formatQuotedTimestamp(evening.getTime() / 1000)).toContain('2026')
+    setSystemDates('not a locale', null)
+    expect(dateLocale()).toStartWith('en')
+  })
+
+  it('decides the first day of the week, unless one is chosen', () => {
+    setSystemDates('en-GB', null)
+    expect(weekStartDay()).toBe(1)
+    setSystemDates('en-US', null)
+    expect(weekStartDay()).toBe(0)
+    setSystemDates('en-US', 1)
+    expect(weekStartDay()).toBe(1)
+    expect(isLocaleCalendar()).toBe(false)
+    hydrateSettings({ first_day_of_week: '6' })
+    expect(weekStartDay()).toBe(6)
+    hydrateSettings({ first_day_of_week: '7' })
+    expect(settings$.firstDayOfWeek.peek()).toBe('6')
+  })
+})
+
 describe('parseTime', () => {
   it('reads either clock, and nothing half typed', () => {
     for (const [typed, time] of Object.entries({
@@ -115,6 +214,13 @@ describe('parseTime', () => {
     }
     expect(parseTime('2 h 30 p.m.', 'fr-CA')).toBe('14:30')
     expect(parseTime('14 h 30', 'fr-CA')).toBe('14:30')
+  })
+
+  it('reads a 24-hour time with the word some languages end it with', () => {
+    expect(parseTime('14:05 น.', 'th')).toBe('14:05')
+    expect(parseTime('02:05น.', 'th-TH')).toBe('02:05')
+    expect(parseTime('14 น.', 'th')).toBe('')
+    expect(parseTime('14:05 น.', 'en-US')).toBe('')
   })
 
   it('reads back what every language writes', async () => {

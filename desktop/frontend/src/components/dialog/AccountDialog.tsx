@@ -142,7 +142,7 @@ export function AccountDialog({ variant = 'dialog' }: AccountDialogProps) {
         className={`flex items-center justify-between gap-4 px-6 shrink-0 ${hasTabs ? 'pt-4 pb-1.5' : 'py-4 border-b border-border/70'}`}
       >
         <h2 id="account-dialog-title" className="text-[0.9375rem] font-bold tracking-tight leading-tight">
-          {ctl.editing
+          {ctl.editing && !isOAuth
             ? t('accounts.actions.editAccountTitle', { defaultValue: 'Account server settings' })
             : reconnecting
               ? t('accounts.actions.reconnectAccountTitle', { defaultValue: 'Reconnect account' })

@@ -464,6 +464,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.7.2" date="2027-01-01">
+      <description>
+        <ul>
+          <li>Invite people to events, and subscribe to read-only calendars.</li>
+          <li>Default recipients, format and sending address per account.</li>
+          <li>Search in Settings, and choose time and date formats.</li>
+          <li>Set up accounts from GNOME Online Accounts.</li>
+          <li>Fixes for Flatpak, HTML mail on Windows, and new mail on servers without IDLE.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.1" date="2026-12-30">
       <description>
         <ul>

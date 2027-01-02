@@ -60,12 +60,14 @@ internal fun MeronMobileState.exportBackup(
                 )
             }
         }.onSuccess { response ->
-            val document = parseBackupExportResponse(response)
+            val export = parseBackupExportResponse(response)
+            val document = export.backup.orEmpty()
             if (document.isBlank()) {
                 status = trs("settings.backup.exportFailed")
             } else {
                 backupPassphraseMode = null
                 pendingBackupExport = document
+                pendingBackupMissingSecret = export.missingSecret
                 launchBackupExport(backupFileName())
             }
         }.onFailure {
@@ -160,10 +162,16 @@ internal fun MeronMobileState.importBackup(
                         APP_LANGUAGE_PREF,
                     ).map { settingKeyFor(it) }
                 val needsRestart = rehydrated.keys.any { it in hostHeldKeys }
+                val forwardingOff = if (result.forwardingOff > 0) trs("settings.backup.forwardingOff") else ""
                 status =
                     when {
                         needsRestart -> {
-                            trs("settings.backup.restoredRestart")
+                            listOf(trs("settings.backup.restoredRestart"), forwardingOff).filter { it.isNotEmpty() }.joinToString(" ")
+                        }
+
+                        // More pressing than the count.
+                        forwardingOff.isNotEmpty() -> {
+                            forwardingOff
                         }
 
                         // No new account, but Local address book gained some.
@@ -445,6 +453,10 @@ internal fun MeronMobileState.applyHydratedSettings(changed: Map<String, Any>) {
 
             settingKeyFor(HIDDEN_CALENDARS_PREF) -> {
                 hiddenCalendars = loadAppStringSet(prefs, HIDDEN_CALENDARS_PREF)
+            }
+
+            settingKeyFor(LAST_CALENDAR_PREF) -> {
+                lastCalendar = prefs.getString(LAST_CALENDAR_PREF, "")
             }
 
             settingKeyFor(KANBAN_BOARDS_PREF, PrefStore.Kanban) -> {

@@ -17,10 +17,10 @@ const SLOTS = Array.from({ length: (24 * 60) / STEP }, (_, index) => {
 const LIST_HEIGHT = 240
 
 /**
- * Marks the slot list, which renders in a portal outside its input: a surface that closes
+ * Marks a field's picker, which renders in a portal outside its input: a surface that closes
  * on presses outside itself should count a press here as its own.
  */
-export const TIME_SLOTS_ATTRIBUTE = 'data-time-slots'
+export const PICKER_POPUP_ATTRIBUTE = 'data-picker-popup'
 
 function slotLabel(slot: string): string {
   const [hours, minutes] = slot.split(':').map(Number)
@@ -205,7 +205,7 @@ export function TimeInput({
             tabIndex={-1}
             aria-label={rest['aria-label']}
             aria-activedescendant={optionId(active)}
-            {...{ [TIME_SLOTS_ATTRIBUTE]: '' }}
+            {...{ [PICKER_POPUP_ATTRIBUTE]: '' }}
             // A press here must not start dragging the row the input sits in.
             data-no-drag=""
             className="menu-surface fixed z-[60] overflow-y-auto outline-none"

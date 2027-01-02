@@ -6,7 +6,7 @@ use grammers_mtsender::{InvocationError, RpcError};
 use grammers_session::updates::UpdatesLike;
 use grammers_tl_types as tl;
 use grammers_tl_types::{Deserializable, Identifiable, Serializable};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use tl::enums::{Peer, Update};
 use tl::functions as f;
@@ -189,6 +189,10 @@ pub struct State {
     pieces: HashMap<i64, BTreeMap<i32, Vec<u8>>>,
     /// Which servers were asked besides the account's.
     pub asked: Vec<i32>,
+    /// Those that have yet to meet the account.
+    pub strangers: HashSet<i32>,
+    /// The last one exported, which is the only one good.
+    exported: u8,
     /// Runs while the next request of a kind is on its way.
     #[allow(clippy::type_complexity)]
     pub meanwhile: Option<(u32, Box<dyn FnOnce() + Send>)>,
@@ -742,6 +746,16 @@ impl Rpc for Connection {
                 state.take_piece(request.file_id, request.file_part, request.bytes)
             }
             f::upload::GetFile::CONSTRUCTOR_ID => state.get_file(&read(&body))?,
+            f::auth::ExportAuthorization::CONSTRUCTOR_ID => {
+                state.exported += 1;
+                tl::enums::auth::ExportedAuthorization::from(
+                    tl::types::auth::ExportedAuthorization {
+                        id: ME,
+                        bytes: vec![state.exported],
+                    },
+                )
+                .to_bytes()
+            }
             f::messages::GetMessages::CONSTRUCTOR_ID => {
                 let request: f::messages::GetMessages = read(&body);
                 state.some_messages(&request.id)
@@ -755,7 +769,22 @@ impl Rpc for Connection {
     }
 
     async fn invoke_in(&self, dc_id: i32, body: Vec<u8>) -> Result<Vec<u8>, InvocationError> {
-        self.0.state().asked.push(dc_id);
+        // Others may ask at the same time.
+        tokio::task::yield_now().await;
+        {
+            let mut state = self.0.state();
+            state.asked.push(dc_id);
+            let id = u32::from_bytes(&body).unwrap();
+            if id == f::auth::ImportAuthorization::CONSTRUCTOR_ID {
+                let request = f::auth::ImportAuthorization::from_bytes(&body[4..]).unwrap();
+                if state.exported > 0 && request.bytes != [state.exported] {
+                    return Err(rpc_error(400, "AUTH_BYTES_INVALID"));
+                }
+                state.strangers.remove(&dc_id);
+            } else if state.strangers.contains(&dc_id) {
+                return Err(rpc_error(401, "AUTH_KEY_UNREGISTERED"));
+            }
+        }
         self.invoke(body).await
     }
 

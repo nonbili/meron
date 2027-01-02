@@ -14,6 +14,9 @@ export type CustomView = {
    *  with them, rather than threads. `personAccount`: list them once for each account,
    *  with the mail in it. Another value is a newer version's, and kept. */
   groupBy?: string
+  /** What a list of people takes in of senders never written to, beyond
+   *  personal mail: `automated`, `newsletters`. Others are a newer version's, and kept. */
+  include?: string[]
   /** Its own image on the rail, an upload under /media/avatars/, as a board's. */
   avatarUrl?: string
 }
@@ -58,6 +61,9 @@ export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
     )
     const query = typeof item.query === 'string' ? item.query.trim() : ''
     const groupBy = typeof item.groupBy === 'string' ? item.groupBy : ''
+    const include = (Array.isArray(item.include) ? item.include : []).filter(
+      (kind: unknown): kind is string => typeof kind === 'string' && !!kind,
+    )
     const avatarUrl =
       typeof item.avatarUrl === 'string' && item.avatarUrl.startsWith('/media/avatars/') ? item.avatarUrl : ''
     return [
@@ -67,6 +73,7 @@ export function sanitizeCustomViews(raw: unknown): CustomView[] | null {
         folders,
         ...(query ? { query } : {}),
         ...(groupBy ? { groupBy } : {}),
+        ...(include.length ? { include } : {}),
         ...(avatarUrl ? { avatarUrl } : {}),
       },
     ]
@@ -95,6 +102,12 @@ export function isPeopleView(view: CustomView | undefined): boolean {
 /** Whether a view that lists people lists them once for each account. */
 export function keepsAccountsApart(view: CustomView | undefined): boolean {
   return view?.groupBy === 'personAccount'
+}
+
+/** `include` with each of `chosen` in it or not, and the rest as it was. */
+export function editedInclude(include: string[] | undefined, chosen: Record<string, boolean>): string[] {
+  const kept = (include ?? []).filter((kind) => !(kind in chosen))
+  return [...kept, ...Object.keys(chosen).filter((kind) => chosen[kind])]
 }
 
 /** Unread mail across a view's folders, from the cached folder counts. A saved

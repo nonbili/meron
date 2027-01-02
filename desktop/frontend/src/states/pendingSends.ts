@@ -25,6 +25,8 @@ export type PendingSend = {
   account_id: string
   to: string
   cc: string
+  bcc?: string
+  reply_to?: string
   subject: string
   body: string
   html?: string

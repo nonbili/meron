@@ -26,6 +26,9 @@ private const val VIEW_ACCOUNT_PREFIX = "view:"
 internal const val GROUP_BY_PERSON = "person"
 internal const val GROUP_BY_PERSON_ACCOUNT = "personAccount"
 
+internal const val INCLUDE_AUTOMATED = "automated"
+internal const val INCLUDE_NEWSLETTERS = "newsletters"
+
 /** One mailbox a custom view lists. */
 @Serializable
 internal data class CustomViewFolder(
@@ -46,6 +49,9 @@ internal data class CustomView(
     val query: String = "",
     /** [GROUP_BY_PERSON] or [GROUP_BY_PERSON_ACCOUNT] when the view lists people, not threads. */
     val groupBy: String = "",
+    /** What a list of people takes in of senders never written to, beyond personal
+     *  mail: [INCLUDE_AUTOMATED], [INCLUDE_NEWSLETTERS]. Others are a newer version's. */
+    val include: List<String> = emptyList(),
     /** The view's image on desktop's side rail; kept so an edit here doesn't drop it. */
     val avatarUrl: String = "",
 ) {
@@ -56,6 +62,9 @@ internal data class CustomView(
 
     /** Whether someone the user writes to from several accounts has a row for each. */
     val keepsAccountsApart: Boolean get() = groupBy == GROUP_BY_PERSON_ACCOUNT
+
+    /** Whether only the name or image of [other] can differ. */
+    fun listsSameAs(other: CustomView): Boolean = folders == other.folders && query == other.query && groupBy == other.groupBy && include == other.include
 }
 
 internal fun viewAccountId(viewId: String): String = VIEW_ACCOUNT_PREFIX + viewId
@@ -132,6 +141,7 @@ internal fun mergeCustomViewEdit(
         folders = (kept + added).distinctBy(::customViewFolderKey),
         query = lists.query,
         groupBy = lists.groupBy,
+        include = (stored.include - (before.include - after.include.toSet()).toSet() + (after.include - before.include.toSet())).distinct(),
     )
 }
 
@@ -148,6 +158,12 @@ internal fun editedGroupBy(
         before == GROUP_BY_PERSON || before == GROUP_BY_PERSON_ACCOUNT -> ""
         else -> before
     }
+
+/** [CustomView.include] with each of [chosen] in it or not, and the rest as it was. */
+internal fun editedInclude(
+    before: List<String>,
+    chosen: Map<String, Boolean>,
+): List<String> = before.filterNot { it in chosen } + chosen.filterValues { it }.keys
 
 /** Unread mail across a view's folders, from the cached folder counts. A saved
  *  search has none to tell: its folders' counts include mail it does not list.

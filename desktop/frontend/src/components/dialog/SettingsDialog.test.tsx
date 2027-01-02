@@ -63,6 +63,50 @@ describe('AccountPanel avatar', () => {
     const view = render(<AccountPanel account={accounts$.peek()[0]} />)
     expect(view.queryByRole('button', { name: 'Remove avatar' })).toBeNull()
   })
+
+  it('has the initials of the side nav for an account without a name', () => {
+    accounts$.set([{ ...account(''), email: 'info@example.com', display_name: '' }])
+    const view = render(<AccountPanel account={accounts$.peek()[0]} />)
+    expect(view.queryByRole('heading', { name: 'info' })).not.toBeNull()
+    expect(view.queryByText('IE')).not.toBeNull()
+  })
+})
+
+describe('AccountPanel of an OAuth account', () => {
+  const outlook = (needs_reconnect: boolean): Account => ({
+    ...account(''),
+    provider: 'outlook',
+    auth_type: 'outlook_oauth',
+    imap_host: 'outlook.office365.com',
+    smtp_host: 'smtp.office365.com',
+    smtp_port: 587,
+    smtp_tls: false,
+    smtp_starttls: true,
+    needs_reconnect,
+  })
+
+  afterEach(() => {
+    cleanup()
+    ui$.assign({ setupOpen: false, setupMode: 'gmail', reconnectAccountId: '' })
+  })
+
+  it('shows its servers without editing them, and signs in again while it works', () => {
+    const view = render(<AccountPanel account={outlook(false)} />)
+    expect(view.queryByText('outlook.office365.com:993 (TLS)')).not.toBeNull()
+    expect(view.queryByText('smtp.office365.com:587 (STARTTLS)')).not.toBeNull()
+    expect(view.queryByText('Microsoft (OAuth 2.0) · Signed in')).not.toBeNull()
+    expect(view.queryByText('Edit')).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Reconnect' }))
+    expect(ui$.setupOpen.peek()).toBe(true)
+    expect(ui$.setupMode.peek()).toBe('outlook')
+    expect(ui$.reconnectAccountId.peek()).toBe('a1')
+  })
+
+  it('offers one Reconnect when it needs it', () => {
+    const view = render(<AccountPanel account={outlook(true)} />)
+    expect(view.queryByText('Microsoft (OAuth 2.0) · Needs reconnect')).not.toBeNull()
+    expect(view.getAllByRole('button', { name: 'Reconnect' })).toHaveLength(1)
+  })
 })
 
 describe('AccountPanel on a server profile', () => {

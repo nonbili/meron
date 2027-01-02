@@ -108,6 +108,14 @@ private sealed interface CalendarDialog {
         val account: DavAccount,
     ) : CalendarDialog
 
+    data class Connection(
+        val account: DavAccount,
+    ) : CalendarDialog
+
+    data class EditConnection(
+        val account: DavAccount,
+    ) : CalendarDialog
+
     data class Rename(
         val account: DavAccount,
     ) : CalendarDialog
@@ -309,6 +317,16 @@ internal fun CalendarsTasksPage(
                             hint = tr("settings.calendar.localHint"),
                             checked = localCalendarEnabled,
                             onToggle = { saveLocalCalendarEnabled(!localCalendarEnabled) },
+                        )
+                    }
+                }
+                if (writable.isNotEmpty() || defaultCalendar.isNotEmpty()) {
+                    item {
+                        DefaultCalendarRow(
+                            calendars = writable,
+                            selected = defaultCalendar,
+                            onChange = ::saveDefaultCalendar,
+                            localOn = localOn,
                         )
                     }
                 }
@@ -551,6 +569,20 @@ internal fun CalendarsTasksPage(
                         }
                     },
                 )
+            }
+
+            is CalendarDialog.Connection -> {
+                // As it is now: it may sync, or fail to, while this is open.
+                val account = calendarAccounts.firstOrNull { it.id == open.account.id } ?: open.account
+                CalendarConnectionDialog(
+                    account = account,
+                    onEdit = { dialog = CalendarDialog.EditConnection(account) }.takeUnless { account.google || account.subscription },
+                    onDismiss = { dialog = null },
+                )
+            }
+
+            is CalendarDialog.EditConnection -> {
+                EditConnectionDialog(state = state, account = open.account, onDismiss = { dialog = null })
             }
 
             is CalendarDialog.Rename -> {
@@ -837,6 +869,7 @@ private fun CalendarAccountCard(
             }
         }
         CardValueRow(tr("settings.calendars.accountName"), account.name) { onDialog(CalendarDialog.Rename(account)) }
+        CardValueRow(tr("settings.calendars.connection"), parseWebAddress(account.serverUrl)?.host.orEmpty()) { onDialog(CalendarDialog.Connection(account)) }
         Box {
             CardValueRow(
                 tr("settings.calendars.syncEvery"),

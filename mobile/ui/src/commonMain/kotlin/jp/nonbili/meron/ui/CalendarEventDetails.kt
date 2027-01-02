@@ -221,6 +221,7 @@ private fun Participant(attendee: Attendee) {
         }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (attendee.optional == true) SecondaryText(tr("calendar.optional"))
         if (answer != null) {
             val (icon, label, tint) = answer
             Icon(icon, contentDescription = tr(label, mapOf("name" to name)), Modifier.size(16.dp), tint = tint)

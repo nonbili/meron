@@ -14,14 +14,16 @@ export type { RuleLogEntry, RuleStatus, RuleTrigger } from '../generated/protoco
 export type RuleMove = '' | 'archive' | 'trash' | 'folder'
 
 /**
- * From, To, Subject and Attachment name take comma-separated alternatives; the
- * last three take no value. Body and Subject or body wait for the message to be
+ * From, To, Any participant, Subject and Attachment name take comma-separated
+ * alternatives; the last three take no value. Any participant is From, To, Cc or
+ * Bcc. Body and Subject or body wait for the message to be
  * downloaded. Folder is the folder the mail is in. Words is search text, where a
  * rule from before rows keeps what no row could say.
  */
 export type RuleField =
   | 'from'
   | 'to'
+  | 'participant'
   | 'subject'
   | 'body'
   | 'subject_or_body'
@@ -37,6 +39,7 @@ export type RuleField =
 export const RULE_FIELDS: RuleField[] = [
   'from',
   'to',
+  'participant',
   'subject',
   'body',
   'subject_or_body',
@@ -48,6 +51,13 @@ export const RULE_FIELDS: RuleField[] = [
   'starred',
 ]
 
+/** Whether a field takes addresses, which the editor completes from contacts. */
+export const addressRuleField = (field: RuleField) => ['from', 'to', 'participant'].includes(field)
+
+/** Whether a field takes several values, separated by commas, any of which will do. */
+export const listRuleField = (field: RuleField) =>
+  ['from', 'to', 'participant', 'subject', 'attachment_name'].includes(field)
+
 /** Whether a field reads the body, which a rule for sent mail can't. */
 export const readsBody = (field: RuleField) => field === 'body' || field === 'subject_or_body'
 
@@ -55,7 +65,7 @@ export const valuedRuleField = (field: RuleField) => !['attachment', 'unread', '
 
 /** Whether a field reads text, which can be a pattern or read without accents. */
 export const textRuleField = (field: RuleField) =>
-  ['from', 'to', 'subject', 'body', 'subject_or_body', 'attachment_name'].includes(field)
+  ['from', 'to', 'participant', 'subject', 'body', 'subject_or_body', 'attachment_name'].includes(field)
 
 // The editor narrows the two free-form strings to its supported choices.
 // Drafts can omit timing and action fields that the core fills on save.

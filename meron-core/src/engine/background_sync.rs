@@ -26,6 +26,9 @@ pub(crate) fn is_transient_io_error(error: &std::io::Error) -> bool {
 
 pub(crate) fn is_transient_sync_error(error: &anyhow::Error) -> bool {
     for cause in error.chain() {
+        if cause.is::<crate::imap::ConnectionLimitReached>() {
+            return true;
+        }
         if let Some(io_error) = cause.downcast_ref::<std::io::Error>()
             && is_transient_io_error(io_error)
         {
@@ -245,6 +248,15 @@ mod tests {
         .context("sync INBOX");
         assert!(crate::imap::oauth_login_rejected(&refused));
         assert!(format!("{refused:#}").contains("oauth login failed: "));
+        // Neither is having too many connections open, which passes.
+        let limited = crate::imap::oauth_login_error(Error::No(
+            "code: Some(Alert), info: Some(\"Too many simultaneous connections. (Failure)\")"
+                .to_string(),
+        ))
+        .context("sync INBOX");
+        assert!(!crate::imap::oauth_login_rejected(&limited));
+        assert!(is_transient_sync_error(&limited));
+        assert!(format!("{limited:#}").contains("oauth login failed: "));
         // A connection lost mid-login is not the server's verdict on the token.
         let dropped = crate::imap::oauth_login_error(Error::ConnectionLost);
         assert!(!crate::imap::oauth_login_rejected(&dropped));

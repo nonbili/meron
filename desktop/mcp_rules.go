@@ -8,15 +8,16 @@ import (
 )
 
 type mcpRuleCondition struct {
-	Field         string `json:"field" jsonschema:"One of from, to, subject, body, subject_or_body, attachment_name, folder, tag, attachment, unread, starred, or words (Meron header search syntax)"`
-	Value         string `json:"value,omitempty" jsonschema:"Match text, a pattern, a tag, or a folder ID from list_rule_targets. From, to, subject and attachment_name accept comma-separated alternatives unless regex is set. Omit for attachment, unread and starred."`
+	Field         string `json:"field" jsonschema:"One of from, to, participant (From, To, Cc or Bcc), subject, body, subject_or_body, attachment_name, folder, tag, attachment, unread, starred, or words (Meron header search syntax)"`
+	Value         string `json:"value,omitempty" jsonschema:"Match text, a pattern, a tag, or a folder ID from list_rule_targets. From, to, participant, subject and attachment_name accept comma-separated alternatives unless regex is set. Omit for attachment, unread and starred."`
 	Negate        bool   `json:"negate,omitempty" jsonschema:"Invert the condition. Defaults to false."`
-	Regex         bool   `json:"regex,omitempty" jsonschema:"Treat value as one case-insensitive regular expression (Rust regex syntax, no lookaround or backreferences). For from, to, subject, body, subject_or_body and attachment_name. From is tried against the name, the address and 'Name <address>'; to against each To and Cc addressee the same way."`
+	Regex         bool   `json:"regex,omitempty" jsonschema:"Treat value as one case-insensitive regular expression (Rust regex syntax, no lookaround or backreferences). For from, to, participant, subject, body, subject_or_body and attachment_name. From is tried against the name, the address and 'Name <address>'; to against each To and Cc addressee the same way; participant against all of them and Bcc."`
 	IgnoreAccents bool   `json:"ignore_accents,omitempty" jsonschema:"Compare without accents and diacritics, so lodz matches Łódź. For the same fields as regex."`
 	SkipQuoted    bool   `json:"skip_quoted,omitempty" jsonschema:"For body and subject_or_body: ignore text quoted from earlier mail in a reply. Forwards keep their quoted content."`
 }
 
 type mcpRule struct {
+	Name          *string             `json:"name,omitempty" jsonschema:"A short name to show for the rule. Has no effect on what it does. An empty string removes it."`
 	Conditions    *[]mcpRuleCondition `json:"conditions,omitempty" jsonschema:"Conditions to match. An empty list matches all mail in scope."`
 	MatchAny      *bool               `json:"match_any,omitempty" jsonschema:"Match when any condition holds. Defaults to requiring all conditions."`
 	Trigger       *string             `json:"trigger,omitempty" jsonschema:"arrival (default), read (after the message becomes read), or age (can apply to existing Inbox mail and must be enabled in Meron)"`

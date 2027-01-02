@@ -198,6 +198,32 @@ mod tests {
         assert_eq!(tagged(Value::Null).await, json!(["paid"]));
     }
 
+    #[tokio::test]
+    async fn one_push_waits_for_any_number_of_changes() {
+        let engine = Arc::new(Engine::new(Box::new(Host)).unwrap());
+        let turn = engine
+            .tag_pushes
+            .lock()
+            .unwrap()
+            .entry("acc".into())
+            .or_default()
+            .clone();
+        let held = turn.lock().await;
+        for _ in 0..50 {
+            spawn_tag_push(&engine, "acc");
+        }
+        tokio::task::yield_now().await;
+        // Ours, the map's, and the one push waiting.
+        assert_eq!(Arc::strong_count(&turn), 3);
+        drop(held);
+        while engine.tag_push_waiting.lock().unwrap().contains("acc") {
+            tokio::task::yield_now().await;
+        }
+        // One that has started may have missed a newer change.
+        spawn_tag_push(&engine, "acc");
+        assert!(engine.tag_push_waiting.lock().unwrap().contains("acc"));
+    }
+
     struct Host;
     impl crate::engine::EngineHost for Host {
         fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {

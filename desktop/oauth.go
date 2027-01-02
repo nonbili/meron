@@ -49,7 +49,8 @@ func (a *App) oauthMailbox(provider string) (oauthMailbox, error) {
 
 // accountAddOAuth saves an OAuth account from the tokens the redirect
 // exchanged. A new account, or one without an avatar, takes the provider's
-// profile photo; an avatar already set, possibly chosen by the user, stays.
+// profile photo; an avatar already set, possibly chosen by the user, stays, as
+// do the names of an account signing in again.
 func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, error) {
 	label := oauthLabels[provider]
 	var req AddOAuthRequest
@@ -69,6 +70,15 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 	id, existing, err := a.accountSaveID(req.ID, req.Email)
 	if err != nil {
 		return nil, err
+	}
+	if existing != nil {
+		// Signing in again keeps the names the user may have changed: the
+		// connect below saves whatever it's sent. An empty sender name is one
+		// too, following the display name.
+		if existing.DisplayName != "" {
+			req.DisplayName = existing.DisplayName
+		}
+		req.SenderName = existing.SenderName
 	}
 	// Before any avatar is saved, so a failed lookup leaves nothing behind.
 	box, err := a.oauthMailbox(provider)
@@ -138,7 +148,10 @@ func (a *App) accountAddOAuth(provider string, payload map[string]any) (any, err
 }
 
 // beginOAuth starts a mailbox sign-in whose result the account dialog polls.
-func (a *App) beginOAuth(ctx context.Context, provider string) (any, error) {
+// A reconnect names its address in login_hint, so the provider doesn't pick
+// whichever account the browser is signed in to.
+func (a *App) beginOAuth(ctx context.Context, provider string, payload map[string]any) (any, error) {
+	loginHint, _ := payload["login_hint"].(string)
 	state := randomBase64URL(32)
 	// Recorded once the sign-in is under way, and in the web version in step
 	// with the one its dialog shows (oauth_web.go): a start that fails, or
@@ -151,7 +164,7 @@ func (a *App) beginOAuth(ctx context.Context, provider string) (any, error) {
 		a.oauthProfile = nil
 		a.oauthErr = ""
 	}
-	return a.startOAuth(ctx, provider, state, "", nil, started, func(profile *ExchangedProfile, err error) {
+	return a.startOAuth(ctx, provider, state, loginHint, nil, started, func(profile *ExchangedProfile, err error) {
 		if err != nil {
 			a.logf("oauth callback failed (provider=%s): %v", provider, err)
 		}

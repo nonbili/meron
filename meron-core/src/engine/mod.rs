@@ -12,6 +12,7 @@ use crate::{imap, secrets, store};
 
 mod append;
 mod background_sync;
+pub mod connection_slots;
 mod flag_writes;
 mod folders;
 mod older;
@@ -116,8 +117,9 @@ pub struct Engine {
     scheduled_draft_cleanup: Mutex<()>,
     /// Accounts with a live IDLE task, to avoid spawning duplicates.
     /// Keyed by `account\nfolder` because IMAP IDLE watches one selected mailbox
-    /// per connection.
-    pub watched: std::sync::Mutex<HashSet<String>>,
+    /// per connection. The value tells a watch from one started later for the
+    /// same folder, which may be while the first is still finishing a sync.
+    pub watched: std::sync::Mutex<HashMap<String, u64>>,
     /// In-flight background sync keys, to dedupe concurrent refreshes.
     pub syncing: std::sync::Mutex<HashSet<String>>,
     /// Sync keys asked for again while their sync ran: it may have read the
@@ -177,6 +179,9 @@ pub struct Engine {
     /// overlapping one could settle a newer edit while an older write is still
     /// on its way to the server.
     pub tag_pushes: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Accounts with a spawned tag push still waiting for its turn. It will
+    /// read all that is pending then, so no other needs to wait with it.
+    pub tag_push_waiting: std::sync::Mutex<HashSet<String>>,
     /// Accounts with a worker going through queued rule actions.
     pub rule_workers: std::sync::Mutex<std::collections::HashSet<String>>,
     /// When each folder's delayed rules next come due, keyed by account and
@@ -226,6 +231,8 @@ pub struct Engine {
     /// for the lock is itself bounded (see `connect_coordination_timeout`), so
     /// the worst an interactive fresh connect pays is that bound.
     connect_locks: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Caps the connections of each account.
+    pub connection_slots: connection_slots::ConnectionSlots,
     /// Platform integration: opens the SQLite store and loads/stores per-account
     /// secrets (OS keychain on desktop, the keyed DB on mobile).
     pub host: Arc<dyn EngineHost>,
@@ -573,7 +580,7 @@ impl Engine {
             accounts: Arc::new(Mutex::new(accounts)),
             db: Arc::new(std::sync::Mutex::new(conn)),
             scheduled_draft_cleanup: Mutex::new(()),
-            watched: std::sync::Mutex::new(HashSet::new()),
+            watched: std::sync::Mutex::new(HashMap::new()),
             syncing: std::sync::Mutex::new(HashSet::new()),
             sync_again: std::sync::Mutex::new(HashSet::new()),
             gap_attempts: std::sync::Mutex::new(HashMap::new()),
@@ -588,6 +595,7 @@ impl Engine {
             prefetch_skipped: std::sync::Mutex::new(HashSet::new()),
             refused_tags: std::sync::Mutex::new(HashSet::new()),
             tag_pushes: std::sync::Mutex::new(HashMap::new()),
+            tag_push_waiting: std::sync::Mutex::new(HashSet::new()),
             rule_workers: std::sync::Mutex::new(Default::default()),
             rule_timers: std::sync::Mutex::new(HashMap::new()),
             rule_forwards: std::sync::Mutex::new(HashMap::new()),
@@ -602,6 +610,7 @@ impl Engine {
             resume_signal: Notify::new(),
             pool: std::sync::Mutex::new(HashMap::new()),
             connect_locks: std::sync::Mutex::new(HashMap::new()),
+            connection_slots: Default::default(),
             host: Arc::from(host),
             dav_credentials: std::sync::Mutex::new(HashMap::new()),
             dav_syncing: std::sync::Mutex::new(HashSet::new()),
@@ -963,6 +972,15 @@ impl Engine {
         F: FnMut(&mut imap::Session) -> SessionOp<'_, T> + Send,
         T: Send,
     {
+        // Declared before any session, so given up only after it.
+        let _slot = match usage {
+            SessionUse::Transfer { deadline, .. } => {
+                tokio::time::timeout_at(deadline, self.connection_slots.session(account))
+                    .await
+                    .map_err(|_| anyhow::anyhow!("IMAP session preparation timed out"))??
+            }
+            SessionUse::Write | SessionUse::Read => self.connection_slots.session(account).await?,
+        };
         let mut command_attempted = false;
         if let Some(session) = self.take_pooled(account) {
             match self
@@ -1258,6 +1276,8 @@ impl Engine {
             }
             dropped
         };
+        // Declared before any session, so given up only after it.
+        let _slot = self.connection_slots.session(account).await?;
         if let Some(mut session) = self.take_pooled(account) {
             let ready =
                 match tokio::time::timeout(POOLED_READ_TIMEOUT, preflight(&mut session)).await {

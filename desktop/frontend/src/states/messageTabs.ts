@@ -42,6 +42,7 @@ import {
 } from './composeState'
 import { discardClosedDraft } from './quickReply'
 import { withSignatureForAccount } from './compose'
+import { hasDefaultReplyTo, withDefaultsForAccount, withoutAddedDefaults } from '../lib/composeDefaults'
 import { composedContent } from './composeQuote'
 import { draftIdOfFailedSave, saveComposedDraft } from './composeSend'
 
@@ -668,7 +669,10 @@ export function updateComposeDraft(id: string, partial: Partial<ComposeDraft>) {
   compose$.tabs.set(
     compose$.tabs.get().map((tab) => {
       if (tab.id !== id || !tab.compose) return tab
-      const compose = { ...tab.compose, ...withSignatureForAccount(tab.compose, partial) }
+      const compose = {
+        ...tab.compose,
+        ...withDefaultsForAccount(tab.compose, withSignatureForAccount(tab.compose, partial), accounts$.peek()),
+      }
       const subject = partial.subject !== undefined ? partial.subject.trim() || t('notify.newMessage') : tab.subject
       return { ...tab, compose, subject }
     }),
@@ -796,17 +800,19 @@ export function closeMessageTabs(ids: string[]) {
 }
 
 /**
- * A new message (not a reply, forward or reopened draft) with no recipients,
- * subject or attachments and nothing in its body but the signature, if any.
+ * A new message (not a reply, forward or reopened draft) with no recipients
+ * but its account's defaults, no subject or attachments and nothing in its body but the signature, if any.
  */
 export function isUnwrittenNewMessage(draft: ComposeDraft): boolean {
+  const { cc, bcc } = withoutAddedDefaults(draft)
   return (
     !draft.sourceDraft &&
     !draft.inReplyTo &&
     !draft.quote &&
     !draft.to.trim() &&
-    !draft.cc.trim() &&
-    !draft.bcc.trim() &&
+    !cc.trim() &&
+    !bcc.trim() &&
+    (!draft.replyTo.trim() || hasDefaultReplyTo(draft)) &&
     !draft.subject.trim() &&
     draft.attachments.length === 0 &&
     isBodyBlankWithoutSignature(draft, draft.signature)

@@ -18,6 +18,7 @@ import platform.Foundation.NSTimeZone
 import platform.Foundation.dateWithTimeIntervalSince1970
 import platform.Foundation.localTimeZone
 import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.timeZoneWithName
 
 internal actual fun formatDate(
     epochMillis: Long,
@@ -33,10 +34,13 @@ internal actual fun formatDate(
             DateStyle.MonthDay -> "MMM d"
             DateStyle.MonthDayYear -> "MMM d, yyyy"
             DateStyle.WeekdayDate -> "EEE, MMM d, yyyy"
+            DateStyle.Month -> "LLLL"
+            DateStyle.YearlyDay -> "MMM d"
             DateStyle.MonthYear -> "LLLL yyyy"
             DateStyle.FullTimestamp -> "EEE, MMM d, yyyy, HH:mm"
             DateStyle.IsoDate -> "yyyy-MM-dd"
         }
+    if (style == DateStyle.Month || style == DateStyle.YearlyDay) formatter.calendar = gregorianCalendar()
     if (style == DateStyle.IsoDate) {
         // Parsed back as Gregorian fields, so it must not follow the user's
         // calendar setting (Buddhist, Japanese, ...).
@@ -80,8 +84,12 @@ internal actual fun epochSecondsForLocalDate(
     return date.timeIntervalSince1970.toLong()
 }
 
-internal actual fun localDateParts(epochMillis: Long): LocalDateParts {
+internal actual fun localDateParts(
+    epochMillis: Long,
+    zone: String,
+): LocalDateParts {
     val calendar = gregorianCalendar()
+    if (zone.isNotEmpty()) NSTimeZone.timeZoneWithName(zone)?.let { calendar.timeZone = it }
     val date = NSDate.dateWithTimeIntervalSince1970(epochMillis / 1000.0)
     val units =
         NSCalendarUnitYear or NSCalendarUnitMonth or NSCalendarUnitDay or NSCalendarUnitWeekday or

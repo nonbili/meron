@@ -43,6 +43,12 @@ export function isSavedSearchAccount(accountId: string): boolean {
   return !!id && isSavedSearch(settings$.customViews.get().find((view) => view.id === id))
 }
 
+/** The search `accountId` addresses when it is a saved one, else ''. */
+export function savedSearchQuery(accountId: string): string {
+  const id = viewIdOf(accountId)
+  return (id && settings$.customViews.peek().find((view) => view.id === id)?.query) || ''
+}
+
 /** Whether `accountId` addresses a view that lists people. */
 export function isPeopleAccount(accountId: string): boolean {
   const id = viewIdOf(accountId)
@@ -78,6 +84,7 @@ export async function saveCustomView(view: CustomView): Promise<void> {
     folders: view.folders,
     ...(query ? { query } : {}),
     ...(view.groupBy ? { groupBy: view.groupBy } : {}),
+    ...(view.include?.length ? { include: view.include } : {}),
     ...(avatarUrl ? { avatarUrl } : {}),
   }
   const views = settings$.customViews.peek()

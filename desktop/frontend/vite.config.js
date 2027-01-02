@@ -66,11 +66,12 @@ function meronMedia() {
 }
 
 // The script inside each mail's frame (src/mailFrame), as one classic script of
-// its own. The frame's origin isn't the app's, so it can't take part in the
-// app's modules, and the web servers hand this file, and no other of the app's,
-// to requests without a session: they know it by its name (desktop/web_sign_in.go,
-// server/http.go).
+// its own, written into the frame's document: WebView2 may run the frame in a
+// process Wails can't answer requests from, so it can't be loaded from there.
+// The app's policy lets it in by its hash, which the Go servers read from
+// dist/mail-frame.sha256 (desktop/run.go, server/http.go).
 function mailFrame() {
+  let files = new Set()
   const bundle = async () => {
     const result = await build({
       configFile: false,
@@ -85,28 +86,26 @@ function mailFrame() {
         },
       },
     })
-    return [result].flat()[0].output[0].code
+    const chunk = [result].flat()[0].output[0]
+    files = new Set(chunk.moduleIds.map((file) => path.resolve(file)))
+    // HTML would end the script early, or read it as other than what was hashed.
+    if (/<\/script|<!--|\r|\0/i.test(chunk.code)) throw new Error("the mail frames' script can't be written into HTML")
+    return chunk.code
   }
-  let fileName
   let code
   return {
     name: 'meron-mail-frame',
-    async config(_config, { command }) {
-      if (command !== 'build') return { define: { __MAIL_FRAME_SCRIPT__: JSON.stringify('/mail-frame.js') } }
+    async config() {
       code = await bundle()
-      fileName = `assets/mail-frame-${createHash('sha256').update(code).digest('hex').slice(0, 12)}.js`
-      return { define: { __MAIL_FRAME_SCRIPT__: JSON.stringify(`/${fileName}`) } }
+      return { define: { __MAIL_FRAME_SCRIPT__: JSON.stringify(code) } }
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName, source: code })
+      const hash = createHash('sha256').update(code).digest('base64')
+      this.emitFile({ type: 'asset', fileName: 'mail-frame.sha256', source: `sha256-${hash}` })
     },
     configureServer(server) {
-      server.middlewares.use('/mail-frame.js', (_req, res, next) => {
-        bundle().then((script) => {
-          res.setHeader('Content-Type', 'text/javascript')
-          res.setHeader('Cache-Control', 'no-store')
-          res.end(script)
-        }, next)
+      server.watcher.on('change', (file) => {
+        if (files.has(path.resolve(file))) void server.restart()
       })
     },
   }

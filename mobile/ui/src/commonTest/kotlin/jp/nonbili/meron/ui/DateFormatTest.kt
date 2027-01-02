@@ -25,6 +25,15 @@ class DateFormatTest {
     }
 
     @Test
+    fun datesAreReadInTheZoneNamed() {
+        // 2026-11-04T23:00Z.
+        val at = 1_793_833_200_000
+        assertEquals(5 to 8, localDateParts(at, "Asia/Tokyo").let { it.day to it.hour })
+        assertEquals(4 to 18, localDateParts(at, "America/New_York").let { it.day to it.hour })
+        assertEquals(localDateParts(at), localDateParts(at, "Nowhere/Known"))
+    }
+
+    @Test
     fun messageFullTimestampUsesFullDateTimeStyle() {
         val formatted =
             formatMessageFullTimestamp(
@@ -38,6 +47,8 @@ class DateFormatTest {
                         DateStyle.MonthDay -> "Jun 9"
                         DateStyle.MonthDayYear -> "Dec 31, 2025"
                         DateStyle.WeekdayDate -> "Wed, Jun 10, 2026"
+                        DateStyle.Month -> "June"
+                        DateStyle.YearlyDay -> "Jun 23"
                         DateStyle.MonthYear -> "June 2026"
                         DateStyle.FullTimestamp -> "Wed, Jun 10, 2026, 09:05"
                         DateStyle.IsoDate -> "2026-06-10"
@@ -67,6 +78,8 @@ class DateFormatTest {
                     DateStyle.MonthDay -> "Jun 9"
                     DateStyle.MonthDayYear -> "Dec 31, 2025"
                     DateStyle.WeekdayDate -> "Wed, Jun 10, 2026"
+                    DateStyle.Month -> "June"
+                    DateStyle.YearlyDay -> "Jun 23"
                     DateStyle.MonthYear -> "June 2026"
                     DateStyle.FullTimestamp -> "Wed, Jun 10, 2026, 09:05"
                     DateStyle.IsoDate -> "2026-06-10"

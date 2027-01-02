@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import jp.nonbili.meron.shared.AccountSummary
+import jp.nonbili.meron.shared.AddedDefaults
 import jp.nonbili.meron.shared.CalendarItem
 import jp.nonbili.meron.shared.ChangelogRelease
 import jp.nonbili.meron.shared.ContactSuggestion
@@ -25,6 +26,7 @@ import jp.nonbili.meron.shared.TaskSummary
 import jp.nonbili.meron.shared.ThreadSummary
 import jp.nonbili.meron.shared.coercePollIntervalMinutes
 import jp.nonbili.meron.shared.defaultOAuthRedirectUri
+import jp.nonbili.meron.shared.protocol.ComposeDefaults
 import jp.nonbili.meron.shared.protocol.DraftForwards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +44,7 @@ internal data class ComposeSeed(
     val to: List<String> = emptyList(),
     val cc: List<String> = emptyList(),
     val bcc: List<String> = emptyList(),
+    val replyTo: String = "",
     val subject: String = "",
     val attachments: List<DraftAttachment> = emptyList(),
 )
@@ -546,7 +549,7 @@ internal class MeronMobileState(
     var hiddenCalendars by mutableStateOf(loadAppStringSet(prefs, HIDDEN_CALENDARS_PREF))
 
     /** The calendar the last new event went in, offered first for the next. */
-    var lastCalendar by mutableStateOf("")
+    var lastCalendar by mutableStateOf(prefs.getString(LAST_CALENDAR_PREF, ""))
 
     /** A sync asked for from the calendar is running. */
     var calendarSyncing by mutableStateOf(false)
@@ -665,6 +668,11 @@ internal class MeronMobileState(
     var attachments by mutableStateOf(emptyList<DraftAttachment>())
     var cc by mutableStateOf("")
     var bcc by mutableStateOf("")
+    var replyTo by mutableStateOf("")
+
+    /** What of the draft's Reply-To, Cc and Bcc its account put there; null for
+     *  one opened as it was saved. */
+    var composeAddedDefaults: AddedDefaults? = null
     var recipientSuggestionField by mutableStateOf("")
     var recipientSuggestions by mutableStateOf(emptyList<ContactSuggestion>())
     var recipientSuggestionJob: Job? = null
@@ -744,6 +752,9 @@ internal class MeronMobileState(
     // Whether the open profile's core keeps mail to send later.
     var sendLaterOffered by mutableStateOf(false)
 
+    /** Whether people can be invited to events: an older Meron server can't. */
+    var guestsOffered by mutableStateOf(false)
+
     // Whether the open profile's server keeps chats.
     var serverChatsOffered by mutableStateOf(false)
 
@@ -766,6 +777,7 @@ internal class MeronMobileState(
     // when the file turned out to be encrypted, so the retry after the
     // passphrase prompt doesn't send the user back to the file picker.
     var pendingBackupExport by mutableStateOf("")
+    var pendingBackupMissingSecret by mutableStateOf(emptyList<String>())
     var pendingBackupRestore by mutableStateOf("")
     var backupPassphraseMode by mutableStateOf<BackupPassphraseMode?>(null)
     var backupPassphraseError by mutableStateOf("")
@@ -808,6 +820,9 @@ internal class MeronMobileState(
     var reminderAllDayDays by mutableStateOf(DEFAULT_ALL_DAY_ALERT_DAYS)
     var reminderLeadLoadGeneration = 0
 
+    // The calendar new events start in ([DEFAULT_CALENDAR_SETTING_KEY]).
+    var defaultCalendar by mutableStateOf("")
+
     // The synced calendar accepted invitations go in, or empty for this
     // device; the core `settings` row desktop shares. Read with the alerts.
     var inviteCalendar by mutableStateOf("")
@@ -841,9 +856,16 @@ internal class MeronMobileState(
     val alertDefaultWrites = Mutex()
 
     // Likewise for the calendar invitations are filed in.
+    val defaultCalendarWrites = Mutex()
     val inviteCalendarWrites = Mutex()
     val autoAddInvitesWrites = Mutex()
     val localCalendarWrites = Mutex()
+
+    // And for an account's default addresses. What the core last accepted is
+    // kept per account while later edits are still being saved.
+    val composeDefaultsWrites = Mutex()
+    var composeDefaultsGeneration = 0
+    val savedComposeDefaults = mutableMapOf<String, ComposeDefaults?>()
 
     // What the compose body knows about the signature in it, so changing the From
     // identity can swap it for the new account's. Null means unmanaged — a body

@@ -1609,3 +1609,97 @@ fn a_send_before_sent_was_ever_read_still_gets_its_rules_and_old_mail_does_not()
             .is_empty()
     );
 }
+
+#[tokio::test]
+async fn a_burst_of_operations_stays_within_the_connection_cap() {
+    use super::connection_slots::MAX_SESSIONS;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+    struct Host;
+    impl super::EngineHost for Host {
+        fn open_db(&self) -> anyhow::Result<Connection> {
+            crate::store::open_at(":memory:")
+        }
+        fn apply_secret(&self, _: &Connection, _: &str, _: &mut imap::Creds) {}
+        fn store_secret(
+            &self,
+            _: &Connection,
+            _: &str,
+            _: &crate::secrets::Secrets,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let count = accepted.clone();
+    let server = tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            count.fetch_add(1, Ordering::SeqCst);
+            tokio::spawn(async move {
+                let (reader, mut writer) = socket.into_split();
+                let _ = writer.write_all(b"* OK ready\r\n").await;
+                let mut lines = tokio::io::BufReader::new(reader).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let tag = line.split(' ').next().unwrap();
+                    let _ = writer
+                        .write_all(format!("{tag} OK done\r\n").as_bytes())
+                        .await;
+                }
+            });
+        }
+    });
+    let engine = Arc::new(super::Engine::new(Box::new(Host)).unwrap());
+    let creds = {
+        let db = engine.db.lock().unwrap();
+        let config = serde_json::json!({"host":"127.0.0.1", "port":port, "tls":false, "user":"u", "proxy":{"mode":"direct"}}).to_string();
+        db.execute(
+            "INSERT INTO accounts(id, config) VALUES('acc', ?1)",
+            [&config],
+        )
+        .unwrap();
+        crate::store::load_account(&db, "acc").unwrap().unwrap()
+    };
+    engine.accounts.lock().await.insert("acc".into(), creds);
+
+    let running = Arc::new(AtomicUsize::new(0));
+    let release = Arc::new(tokio::sync::Semaphore::new(0));
+    let workers: Vec<_> = (0..MAX_SESSIONS * 4)
+        .map(|_| {
+            let (engine, running, release) = (engine.clone(), running.clone(), release.clone());
+            tokio::spawn(async move {
+                engine
+                    .with_read_session("acc", |session| {
+                        let (running, release) = (running.clone(), release.clone());
+                        Box::pin(async move {
+                            running.fetch_add(1, Ordering::SeqCst);
+                            release.acquire().await?.forget();
+                            session.run_command_and_check_ok("NOOP").await?;
+                            Ok(())
+                        })
+                    })
+                    .await
+            })
+        })
+        .collect();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while running.load(Ordering::SeqCst) < MAX_SESSIONS {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(running.load(Ordering::SeqCst), MAX_SESSIONS);
+    assert_eq!(accepted.load(Ordering::SeqCst), MAX_SESSIONS);
+    release.add_permits(MAX_SESSIONS * 4);
+    for worker in workers {
+        worker.await.unwrap().unwrap();
+    }
+    server.abort();
+}

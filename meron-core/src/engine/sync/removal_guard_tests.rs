@@ -131,7 +131,7 @@ async fn metadata_test_server_with(
                         } else {
                             uids.iter().map(|uid| {
                                     if *uid == 2 && command.contains("BODYSTRUCTURE") { format!("* 2 FETCH (UID 2 FLAGS (\\Seen) BODYSTRUCTURE (\"APPLICATION\" \"PDF\" (\"NAME\" \"older.pdf\") NIL NIL \"BASE64\" 4))\r\n") }
-                                    else { format!("* {uid} FETCH (UID {uid} FLAGS (\\Seen))\r\n") }
+                                    else { format!("* {uid} FETCH (UID {uid} FLAGS (\\Seen) INTERNALDATE \"01-Jan-2026 00:00:00 +0000\")\r\n") }
                                 }).collect()
                         }
                     } else if command.starts_with("FETCH")

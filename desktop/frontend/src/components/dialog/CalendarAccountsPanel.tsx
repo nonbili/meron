@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronDown, KeyRound, Pencil, Plus, RefreshCw, Rss, Trash2 } from 'lucide-react'
+import { ChevronDown, Info, KeyRound, Pencil, Plus, RefreshCw, Rss, Trash2 } from 'lucide-react'
 import { useTranslation } from '../../lib/i18n'
 import { formatThreadDate } from '../../lib/date'
 import { errorMessage } from '../../lib/errors'
@@ -40,6 +40,7 @@ import { Avatar } from '../avatar/Avatar'
 import { SelectInput, TextInput } from '../field/Field'
 import { ColorSwatchPicker } from '../field/ColorSwatchPicker'
 import { SettingRow, SettingsGroup, Switch } from './AccountSettingsRows'
+import { CalendarConnection } from './CalendarConnection'
 import { CalendarPickerDialog } from './CalendarPickerDialog'
 import { CalendarColorEditor } from '../calendar/CalendarColorEditor'
 import { PlainHttpWarning } from '../field/PlainHttpWarning'
@@ -611,6 +612,7 @@ function AccountCard({
   const [syncing, setSyncing] = useState(false)
   const [password, setPassword] = useState<string | null>(null)
   const [passwordError, setPasswordError] = useState('')
+  const [showConnection, setShowConnection] = useState(false)
   const eventCalendars = account.calendars.filter((calendar) => calendar.events)
   const taskCalendars = tasksEnabled
     ? account.calendars.filter((calendar) => calendar.tasks || calendar.tasks_enabled)
@@ -787,9 +789,28 @@ function AccountCard({
             {passwordError && <p className="text-xs text-rose-500 select-text">{passwordError}</p>}
           </Form>
         )}
+        {showConnection && (
+          <section
+            id={`${id}-connection`}
+            aria-label={t('settings.calendars.connection')}
+            className="border-t border-border/40"
+          >
+            <CalendarConnection account={account} editable={ownServer && !locked} />
+          </section>
+        )}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-border/40 bg-hover/40 px-3.5 py-2">
           <Button variant="secondary" size="sm" leftIcon={RefreshCw} disabled={syncing} onClick={() => void sync()}>
             {t('settings.calendars.syncNow')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            leftIcon={Info}
+            aria-expanded={showConnection}
+            aria-controls={`${id}-connection`}
+            onClick={() => setShowConnection(!showConnection)}
+          >
+            {t('settings.calendars.connection')}
           </Button>
           {locked || account.subscription ? null : account.google ? (
             onReconnect && (

@@ -5,6 +5,7 @@ mod auto_add_tests;
 mod basic_tests;
 mod custom_rule_tests;
 mod declined_tests;
+mod guests_tests;
 mod occurrence_tests;
 mod revision_tests;
 mod synced_tests;
@@ -68,7 +69,7 @@ fn starts(conn: &Connection) -> Vec<i64> {
 fn synced_custom_repeat(conn: &Connection) -> String {
     synced_event(
         conn,
-        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=MONTHLY;BYDAY=-1MO,-1WE\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:standup\r\nDTSTART:20261005T090000Z\r\nDTEND:20261005T091500Z\r\nRRULE:FREQ=MONTHLY;BYDAY=-1MO,-2WE\r\nSUMMARY:Standup\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
     )
 }
 

@@ -172,6 +172,7 @@ fn announce(method: &str, result: &Value) {
                 &["caldav.changed"]
             }
             "caldav.subscribe"
+            | "caldav.updateConnection"
             | "caldav.createCalendar"
             | "caldav.updateCalendar"
             | "caldav.deleteCalendar"

@@ -6,6 +6,7 @@ import { useValue } from '@legendapp/state/react'
 import { useTranslation } from '../../lib/i18n'
 import { openComposeTab, openReplyInFullEditor, replyToMessage } from '../../states/compose'
 import { compose$ } from '../../states/composeState'
+import { quickReplyCopied } from '../../states/composeReply'
 import { quickReplyBoxShown, withoutHydratedQuickReplyDraft } from '../../states/quickReply'
 import { ui$ } from '../../states/ui'
 import { findLocalThread, loadThread, threadFromTab } from '../../states/mail'
@@ -79,6 +80,8 @@ export function MessagePane({ standalone = false }: { standalone?: boolean }) {
   const showComposer =
     footer !== 'none' && !!activeThread && !isRssAccount(account, accountId) && !isLocalAccountId(accountId)
   const quickReply = showComposer && footer === 'reply'
+  // The thread window's one reply button says which reply it opens.
+  const standaloneToAll = useValue(() => standalone && quickReplyCopied().length > 0)
   // State rather than a ref: the composer renders after the conversations, so
   // its ref is still unset while a conversation mounting in the same commit runs
   // its layout effects. As state, attaching it re-runs their measurement.
@@ -147,7 +150,7 @@ export function MessagePane({ standalone = false }: { standalone?: boolean }) {
                     className="pointer-events-auto m-4 rounded-xl bg-accent px-5 py-2.5 text-sm font-medium text-white cursor-pointer"
                     onClick={() => openReplyInFullEditor()}
                   >
-                    {t('chat.actions.reply')}
+                    {t(standaloneToAll ? 'chat.actions.replyAll' : 'chat.actions.reply')}
                   </button>
                 ) : (
                   <QuickReplyComposer />

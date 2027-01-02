@@ -102,7 +102,7 @@ internal fun CalendarActionsMenu(state: MeronMobileState) =
                         // The core's own limit, before decoding a file far past it.
                         if (picked.bytes.size > 8 * 1024 * 1024) error("Calendar file exceeds 8 MiB")
                         val ics = picked.bytes.decodeToString(throwOnInvalidSequence = true)
-                        previewImport(picked.name, ics, defaultEventCalendar("", syncedCalendars, localOn))
+                        previewImport(picked.name, ics, defaultEventCalendar(defaultCalendar, syncedCalendars, localOn))
                     }.onSuccess { importing = it }
                         .onFailure {
                             if (it is CancellationException) throw it

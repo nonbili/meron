@@ -230,6 +230,7 @@ pub async fn dispatch(
         }
         "calendar.events"
         | "calendar.get"
+        | "calendar.guestSender"
         | "calendar.create"
         | "calendar.update"
         | "calendar.delete"

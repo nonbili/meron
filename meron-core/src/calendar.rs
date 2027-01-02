@@ -51,6 +51,9 @@ pub struct Attendee {
     /// `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
     #[serde(default)]
     pub partstat: String,
+    /// Invited without being needed (`ROLE=OPT-PARTICIPANT`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
 }
 
 /// One event a calendar part carries, as the card shows it.
@@ -333,6 +336,10 @@ pub(crate) fn people_of(event: &ICalendarComponent) -> (Person, Vec<Attendee>) {
                 .and_then(ICalendarParameterValue::as_text)
                 .unwrap_or("NEEDS-ACTION")
                 .to_ascii_lowercase(),
+            optional: entry
+                .parameter(&ICalendarParameterName::Role)
+                .and_then(ICalendarParameterValue::as_text)
+                .is_some_and(|role| role.eq_ignore_ascii_case("OPT-PARTICIPANT")),
         })
         .filter(|attendee| !attendee.addr.is_empty())
         .collect();
@@ -368,9 +375,16 @@ pub fn parse_invite(ics: &str) -> Option<Invite> {
         Some((time.timestamp(), all_day))
     };
 
-    let (start, all_day) = event
+    let (start, all_day) = match event
         .property(&ICalendarProperty::Dtstart)
-        .and_then(instant)?;
+        .and_then(instant)
+    {
+        Some(start) => start,
+        // RFC 5546 3.2.3 lets an answer leave out when the event is: there is
+        // no card to show of it, but the answer counts.
+        None if method == "reply" => (0, false),
+        None => return None,
+    };
     let end = event
         .property(&ICalendarProperty::Dtend)
         .and_then(instant)

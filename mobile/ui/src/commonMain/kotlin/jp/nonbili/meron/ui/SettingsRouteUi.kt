@@ -284,6 +284,7 @@ internal fun SettingsRouteContent(
             appInviteCalendar = inviteCalendar,
             localCalendarOn = localCalendarOn(localCalendarEnabled, syncedCalendars),
             onSaveAccountInviteCalendar = ::saveAccountInviteCalendar,
+            onSaveAccountComposeDefaults = ::saveAccountComposeDefaults,
             onSaveAccountRssRetention = ::saveAccountRssRetention,
             onSaveAccountProxy = ::saveAccountProxy,
             onSaveAccountServerSettings = ::saveAccountServerSettings,

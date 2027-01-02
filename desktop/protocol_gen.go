@@ -60,6 +60,8 @@ type Account struct {
 	// The synced calendar its accepted invitations go in: empty for this
 	// device, null to follow the app-wide choice.
 	InviteCalendar *string `json:"invite_calendar"`
+	// The Reply-To, Cc and Bcc its new mail starts with; null adds none.
+	ComposeDefaults *ComposeDefaults `json:"compose_defaults"`
 	// Send-as addresses besides `email`.
 	Aliases []Alias `json:"aliases,omitempty"`
 	// Its signature override; null follows the app-wide signature.
@@ -178,6 +180,20 @@ type AccountSetColorParams struct {
 	AccountID *string `json:"account_id,omitempty"`
 	// `#rrggbb`, or empty for none.
 	Color *string `json:"color,omitempty"`
+}
+
+// `account.setComposeDefaults`: the addresses its new mail starts with.
+// One left out or empty adds nothing.
+type AccountSetComposeDefaultsParams struct {
+	// The account; `account_id` names it too.
+	ID        *string `json:"id,omitempty"`
+	AccountID *string `json:"account_id,omitempty"`
+	// One of the account's aliases; empty sends from its own address.
+	From *string `json:"from,omitempty"`
+	// An address list, as are the others.
+	ReplyTo *string `json:"reply_to,omitempty"`
+	Cc      *string `json:"cc,omitempty"`
+	Bcc     *string `json:"bcc,omitempty"`
 }
 
 // `account.setInviteCalendar`: the calendar its accepted invitations go in.
@@ -363,6 +379,8 @@ type Attendee struct {
 	// Lowercase PARTSTAT (`needs-action`, `accepted`, `tentative`,
 	// `declined`, `delegated`), `needs-action` when absent as RFC 5545 says.
 	Partstat string `json:"partstat"`
+	// Invited without being needed (`ROLE=OPT-PARTICIPANT`).
+	Optional *bool `json:"optional,omitempty"`
 }
 
 // `avatar.resolve`: a sender's picture.
@@ -376,6 +394,9 @@ type AvatarResolveParams struct {
 type BackupExport struct {
 	Backup *string `json:"backup,omitempty"`
 	File   *string `json:"file,omitempty"`
+	// The addresses of accounts a backup with passwords has none for, as none
+	// is saved here: restored, they have to be signed in to again.
+	MissingSecret []string `json:"missing_secret"`
 }
 
 // An encrypted backup can ask for a passphrase before any data is restored.
@@ -427,6 +448,16 @@ type CalendarGetParams struct {
 	EventID string `json:"event_id"`
 	// The date of a series being read, whose people can be its own.
 	Occurrence *int64 `json:"occurrence,omitempty"`
+}
+
+// `calendar.guestSender`: who would invite the guests of an event.
+type CalendarGuestSenderParams struct {
+	// The event, empty for a new one.
+	EventID *string `json:"event_id,omitempty"`
+	// The calendar it is or goes in, empty for this device.
+	Calendar *string `json:"calendar,omitempty"`
+	// The mail account to send from, empty for the usual one.
+	SendFrom *string `json:"send_from,omitempty"`
 }
 
 // An event, one occurrence of one, or a task due, as the calendar shows it.
@@ -534,6 +565,13 @@ type CalendarUpdateParams struct {
 	// series' own zone, where a time change can cross midnight that the
 	// editor's own calendar does not show.
 	RepeatFrom *string `json:"repeat_from,omitempty"`
+	// Who the event invites, each of them mailed when this changes or the
+	// event does. `None` leaves an edited event's guests as they are.
+	Guests *[]Guest `json:"guests,omitempty"`
+	// The mail account invitations go out from when the app sends them;
+	// empty for the calendar's own, else the first. An event with guests
+	// keeps the one it was given.
+	SendFrom *string `json:"send_from,omitempty"`
 }
 
 // One attachment a thread card names, as the `files` column stores it.
@@ -1188,6 +1226,19 @@ type ChatWriteToParams struct {
 	Actor string `json:"actor"`
 }
 
+// The addresses an account's new messages, replies and forwards start with.
+// An empty one adds nothing.
+type ComposeDefaults struct {
+	// The alias mail is sent from unless it answers mail to another of the
+	// account's addresses. Empty, or no longer an alias, is the account's own
+	// address.
+	From string `json:"from"`
+	// The rest are address lists.
+	ReplyTo string `json:"reply_to"`
+	Cc      string `json:"cc"`
+	Bcc     string `json:"bcc"`
+}
+
 // A correspondent surfaced for recipient autocomplete.
 type Contact struct {
 	// The display name, empty when no message gave one.
@@ -1322,6 +1373,9 @@ type EventDetails struct {
 	Organizer *Person `json:"organizer,omitempty"`
 	// Left out when nobody is invited.
 	Attendees []Attendee `json:"attendees,omitempty"`
+	// Someone else organizes it, so who is invited is not the user's to
+	// change. Left out when it is.
+	OrganizedElsewhere *bool `json:"organized_elsewhere,omitempty"`
 }
 
 // What the editor sends to create or change an event made here. Each field
@@ -1370,6 +1424,13 @@ type EventInput struct {
 	// series' own zone, where a time change can cross midnight that the
 	// editor's own calendar does not show.
 	RepeatFrom *string `json:"repeat_from,omitempty"`
+	// Who the event invites, each of them mailed when this changes or the
+	// event does. `None` leaves an edited event's guests as they are.
+	Guests *[]Guest `json:"guests,omitempty"`
+	// The mail account invitations go out from when the app sends them;
+	// empty for the calendar's own, else the first. An event with guests
+	// keeps the one it was given.
+	SendFrom *string `json:"send_from,omitempty"`
 }
 
 // A feed's own settings.
@@ -1461,6 +1522,27 @@ type Folders struct {
 	Folders []Folder `json:"folders"`
 }
 
+// Someone to invite, as an editor names them.
+type Guest struct {
+	Name *string `json:"name,omitempty"`
+	Addr *string `json:"addr,omitempty"`
+	// Whether the meeting can go on without them.
+	Optional *bool `json:"optional,omitempty"`
+}
+
+// Who would invite an event's guests, for an editor to say.
+type GuestSender struct {
+	// The calendar's server sends invitations, rather than this app.
+	Server bool `json:"server"`
+	// The address they come from.
+	From string `json:"from"`
+	// The mail account this app sends them with; empty when it does not.
+	Account string `json:"account"`
+	// The event has guests this app invited: they are mailed of a change to
+	// it, or that it is off.
+	Invited *bool `json:"invited,omitempty"`
+}
+
 // What `import` changed, for the "restored N accounts" confirmation.
 type ImportSummary struct {
 	Accounts uint32 `json:"accounts"`
@@ -1474,6 +1556,9 @@ type ImportSummary struct {
 	// Accounts whose encryption keys were in the backup without their secret
 	// part (a backup made without secrets): encryption must be set up again.
 	OpenpgpMissingSecret []string `json:"openpgp_missing_secret"`
+	// How many rules that forward mail were turned off, for the user to look
+	// at before they run here.
+	ForwardingOff uint32 `json:"forwarding_off"`
 }
 
 // `invite.addToCalendar` and `invite.removeFromCalendar`: an invitation in
@@ -2096,6 +2181,9 @@ type RSSSetFeedFolderParams struct {
 // run on the accounts in `accounts`, or every account when that is empty.
 type Rule struct {
 	ID string `json:"id"`
+	// What the user calls it; empty to go by its conditions. Says nothing
+	// about what the rule does: see `Rule::does_the_same`.
+	Name *string `json:"name,omitempty"`
 	// Read against what a new message's envelope says: its body is not here
 	// yet. None for all new mail.
 	Conditions []RuleCondition `json:"conditions"`
@@ -2136,8 +2224,9 @@ type Rule struct {
 
 // One thing a message has to say, or not say, for a rule to take it.
 type RuleCondition struct {
-	// `from`, `to`, `subject` and `attachment_name` take comma-separated
-	// alternatives, any of which matches; `body` and `subject_or_body` one
+	// `from`, `to`, `participant` (From, To, Cc or Bcc), `subject` and
+	// `attachment_name` take comma-separated alternatives, any of which
+	// matches; `body` and `subject_or_body` one
 	// piece of text, which waits for the body to be downloaded; `words` is
 	// search text, what a rule from before conditions couldn't say as rows;
 	// `tag` one tag; `folder` the folder the mail is in; `attachment`,

@@ -1,6 +1,7 @@
 import { useTranslation } from '../../lib/i18n'
 import {
   CalendarDays,
+  CalendarRange,
   CircleUser,
   Clock,
   Image as ImageIcon,
@@ -47,7 +48,8 @@ import { FontSettingsSection } from './FontSettingsSection'
 import { ProxySettingsSection } from './ProxySettingsCard'
 import { ColorSwatchPicker } from '../field/ColorSwatchPicker'
 import { isMac } from '../../lib/shortcuts'
-import type { TimeFormat } from '../../lib/dateLocale'
+import { FIRST_DAYS_OF_WEEK, type DateFormat, type FirstDayOfWeek, type TimeFormat } from '../../lib/dateLocale'
+import { weekdayNames } from '../../lib/repeatRule'
 import { offersMonochromeTrayIcon } from '../../lib/monochromeTrayIcon'
 import { isWindowsPlatform } from '../../lib/platform'
 import { appIconHintKey, parseAppIconColour } from '../../lib/appIconStyle'
@@ -67,7 +69,7 @@ import { TimeInput } from '../field/TimeInput'
 import { SignOutButton, useServedToWebBrowser } from './SignOutButton'
 
 export function SettingsGeneralSection() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const showRealAvatars = useValue(settings$.showRealAvatars)
   const showThreadAvatars = useValue(settings$.showThreadAvatars)
   const threadPreviewLine = useValue(settings$.threadPreviewLine)
@@ -81,6 +83,10 @@ export function SettingsGeneralSection() {
   const kanbanLockScroll = useValue(settings$.kanbanLockScroll)
   const language = useValue(settings$.language)
   const timeFormat = useValue(settings$.timeFormat)
+  const dateFormat = useValue(settings$.dateFormat)
+  const firstDay = useValue(settings$.firstDayOfWeek)
+  // Monday first.
+  const weekdays = weekdayNames(i18n.language.replace('_', '-'), 'long')
 
   return (
     <div className="flex flex-col gap-4">
@@ -113,6 +119,28 @@ export function SettingsGeneralSection() {
           ]}
           onChange={(value) => settings$.timeFormat.set(value as TimeFormat)}
         />
+        <SelectRow
+          icon={<CalendarDays size={15} />}
+          title={t('settings.dateFormat.label')}
+          value={dateFormat}
+          options={[
+            { value: 'system', label: t('settings.timeFormat.system') },
+            { value: 'mdy', label: 'MM/DD/YYYY' },
+            { value: 'dmy', label: 'DD/MM/YYYY' },
+            { value: 'ymd', label: 'YYYY-MM-DD' },
+          ]}
+          onChange={(value) => settings$.dateFormat.set(value as DateFormat)}
+        />
+        <SelectRow
+          icon={<CalendarRange size={15} />}
+          title={t('settings.firstDayOfWeek.label')}
+          value={firstDay}
+          options={FIRST_DAYS_OF_WEEK.map((day) => ({
+            value: day,
+            label: day === 'system' ? t('settings.timeFormat.system') : weekdays[(Number(day) + 6) % 7],
+          }))}
+          onChange={(value) => settings$.firstDayOfWeek.set(value as FirstDayOfWeek)}
+        />
         <ToggleRow
           icon={<ImageIcon size={15} />}
           title={t('settings.appearance.showSenderImages')}
@@ -139,7 +167,7 @@ export function SettingsGeneralSection() {
         <TaskbarUnreadBadgeRow />
       </SettingsGroup>
 
-      <SettingsGroup title={t('settings.sections.notifications')}>
+      <SettingsGroup title={t('settings.sections.notifications')} titleOfRow>
         <MacNotificationsRow />
         <BrowserNotificationsRow />
         <GatewayPushRow />

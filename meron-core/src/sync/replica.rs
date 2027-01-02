@@ -1223,7 +1223,17 @@ impl Replica {
                     save_local_removals(tx, &removed)?;
                 }
                 if elect || !applied.is_empty() {
-                    next.projection = projection(&project::ordinary(tx, platform)?)?;
+                    let local = project::ordinary(tx, platform)?;
+                    // What was unsent in a calendar removed just now is kept on
+                    // this device, which the others have yet to hear of.
+                    for source in ["task_lists", "tasks", "events"] {
+                        for (key, kept) in local.get(source).into_iter().flatten() {
+                            if !next.records.contains_key(key) {
+                                next.stage(tx, kept.clone(), false, now)?;
+                            }
+                        }
+                    }
+                    next.projection = projection(&local)?;
                 }
                 next.choices = Some(choices.clone());
                 next.rehydrate = false;

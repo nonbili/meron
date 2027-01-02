@@ -223,6 +223,11 @@ fn dav(
             if card {
                 delete(conn, table, local)?;
             } else {
+                // Also how an account whose address or login was edited on
+                // another device arrives: as another one.
+                for calendar in crate::caldav::store::calendars(conn, local)? {
+                    crate::caldav::store::drop_calendar(conn, &calendar.id)?;
+                }
                 crate::caldav::store::delete_account(conn, local)?;
             }
             affected.insert(local.into());
@@ -283,7 +288,7 @@ fn collection(conn: &Connection, record: &Record, ids: &Identities, card: bool) 
             if card {
                 delete(conn, table, &id)?;
             } else {
-                crate::caldav::store::delete_calendar(conn, &id)?;
+                crate::caldav::store::drop_calendar(conn, &id)?;
             }
         }
         return Ok(());

@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -60,7 +61,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Pictures up to this size are fetched as they come into view. */
-private const val FETCHED_UNASKED = 10L * 1024 * 1024
+internal const val FETCHED_UNASKED = 10L * 1024 * 1024
 private const val PICTURE_BOX = 260f
 private const val STICKER_BOX = 150f
 
@@ -222,7 +223,10 @@ internal class ChatPicture(
 
 /** Whether it can be shown as a picture. */
 internal val ChatMedia.isPicture
-    get() = kind in setOf("photo", "sticker", "animation") && mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")
+    get() =
+        (kind in setOf("photo", "sticker", "animation") && mime in setOf("image/jpeg", "image/png", "image/webp", "image/gif")) ||
+            // Matrix's may not say what they are, and Signal's may be this.
+            (kind == "sticker" && (mime.isEmpty() || mime == "image/apng"))
 
 /** Whether it can be listened to. */
 private val ChatMedia.isSound get() = kind == "voice" || kind == "audio" || mime.startsWith("audio/")
@@ -287,7 +291,10 @@ internal fun ChatMediaView(
     var fetched by rememberSaveable(key) { mutableStateOf("") }
     // A cover of its own, for each file that takes the place of another.
     var covered by rememberSaveable(key, media.spoiler) { mutableStateOf(media.spoiler) }
+    // A sticker that turned out not to be one that can be shown.
+    var unshown by remember(key) { mutableStateOf(false) }
     val file = media.file.ifEmpty { fetched }
+    val motion = media.motion?.takeIf { media.size <= FETCHED_UNASKED }
     val available = file.isNotEmpty() || (chats.account(chat.accountId)?.canDownload == true)
     val services = LocalPlatformServices.current
     val name = media.name.ifEmpty { chatKindText(media.kind).ifEmpty { chatText("mediaFile") } }
@@ -298,11 +305,16 @@ internal fun ChatMediaView(
             MediaRow(Icons.Filled.VisibilityOff, chatText("coveredMedia"), "", color, null, onMenu) { covered = false }
         }
 
-        media.isPicture && available -> {
-            LaunchedEffect(key, file, state) {
-                if (file.isEmpty() && state == null && media.size <= FETCHED_UNASKED) fetch()
+        motion != null && available && !unshown -> {
+            FetchUnasked(key, file, state, media, fetch)
+            StickerMedia(motion, media, file, name, state, color, { unshown = true }, onMenu) {
+                chats.scope.launch { fetch() }
             }
-            PictureMedia(media, file, name, state, color, onMenu) {
+        }
+
+        media.isPicture && available && !unshown -> {
+            FetchUnasked(key, file, state, media, fetch)
+            PictureMedia(media, file, name, state, color, { unshown = media.kind == "sticker" }, onMenu) {
                 if (file.isEmpty()) {
                     chats.scope.launch { fetch() }
                 } else {
@@ -352,6 +364,20 @@ internal fun ChatMediaView(
                 }
             }
         }
+    }
+}
+
+/** Fetches what is shown by itself, once. */
+@Composable
+private fun FetchUnasked(
+    key: String,
+    file: String,
+    state: ChatDownload?,
+    media: ChatMedia,
+    fetch: suspend () -> String,
+) {
+    LaunchedEffect(key, file, state) {
+        if (file.isEmpty() && state == null && media.size <= FETCHED_UNASKED) fetch()
     }
 }
 
@@ -413,19 +439,78 @@ private fun PictureMedia(
     name: String,
     state: ChatDownload?,
     color: Color,
+    onFail: () -> Unit,
     onMenu: () -> Unit,
     onClick: () -> Unit,
 ) {
-    val box = if (media.kind == "sticker") STICKER_BOX else PICTURE_BOX
-    val known = media.width > 0 && media.height > 0
     var bitmap by remember(file) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(file) {
-        if (file.isNotEmpty()) bitmap = loadImageBitmapRef("/media/$file", CHAT_PICTURE_BYTES)
+        if (file.isNotEmpty()) {
+            bitmap = loadImageBitmapRef("/media/$file", CHAT_PICTURE_BYTES)
+            if (bitmap == null) onFail()
+        }
     }
     val image = bitmap
+    MediaFrame(media, name, image?.width ?: 4, image?.height ?: 3, onMenu, onClick) {
+        if (image != null) {
+            Image(image, contentDescription = name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        } else {
+            NotYetShown(file, state, color)
+        }
+    }
+}
+
+/** A sticker that moves. A tap stops it, or starts it again. */
+@Composable
+private fun StickerMedia(
+    motion: StickerMotion,
+    media: ChatMedia,
+    file: String,
+    name: String,
+    state: ChatDownload?,
+    color: Color,
+    onFail: () -> Unit,
+    onMenu: () -> Unit,
+    onFetch: () -> Unit,
+) {
+    val quiet = prefersStill()
+    var still by rememberSaveable(file) { mutableStateOf(quiet) }
+    MediaFrame(media, name, 1, 1, onMenu, { if (file.isEmpty()) onFetch() else still = !still }) {
+        if (file.isEmpty()) {
+            NotYetShown(file, state, color)
+        } else {
+            key(file) { MovingSticker(motion, media, name, still, onFail) { chatFileBytes(file) } }
+        }
+    }
+}
+
+@Composable
+private fun NotYetShown(
+    file: String,
+    state: ChatDownload?,
+    color: Color,
+) {
+    Surface(color = color.copy(alpha = 0.08f), modifier = Modifier.fillMaxSize()) {}
+    if (file.isEmpty()) DownloadMark(state ?: idle, color)
+}
+
+/** As large as a picture is shown: as its message says, or else as
+ *  [imageWidth] and [imageHeight] do. */
+@Composable
+private fun MediaFrame(
+    media: ChatMedia,
+    name: String,
+    imageWidth: Int,
+    imageHeight: Int,
+    onMenu: () -> Unit,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val box = if (media.kind == "sticker") STICKER_BOX else PICTURE_BOX
+    val known = media.width > 0 && media.height > 0
     // Its place is kept from the start, so that nothing moves when it comes.
-    val width = if (known) media.width.toFloat() else (image?.width ?: 4).toFloat()
-    val height = if (known) media.height.toFloat() else (image?.height ?: 3).toFloat()
+    val width = if (known) media.width.toFloat() else imageWidth.toFloat()
+    val height = if (known) media.height.toFloat() else imageHeight.toFloat()
     val ratio = (width / height).coerceIn(0.4f, 3f)
     Box(
         Modifier
@@ -436,12 +521,7 @@ private fun PictureMedia(
             .combinedClickable(onClickLabel = name, onLongClick = onMenu, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (image != null) {
-            Image(image, contentDescription = name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-        } else {
-            Surface(color = color.copy(alpha = 0.08f), modifier = Modifier.fillMaxSize()) {}
-            if (file.isEmpty()) DownloadMark(state ?: idle, color)
-        }
+        content()
     }
 }
 

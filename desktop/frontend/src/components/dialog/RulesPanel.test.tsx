@@ -114,6 +114,29 @@ it('sums up what each rule does', async () => {
   expect(view.queryByText('from:billing')).toBeNull()
 })
 
+it('shows a rule by its name, above its conditions, and lets it be renamed or unnamed', async () => {
+  const saved = stubCore([{ ...bills, name: 'Invoices' }])
+  const view = render(<RulesPanel />)
+  expect(await view.findByText('Invoices')).toBeTruthy()
+  expect(view.getByText('From: billing')).toBeTruthy()
+  expect(view.getByText('Tag finance · Mark as read · Move to Archive')).toBeTruthy()
+
+  fireEvent.click(view.getByLabelText('Edit rule'))
+  const field = view.getByLabelText('Name') as HTMLInputElement
+  expect(field.value).toBe('Invoices')
+  fireEvent.change(field, { target: { value: ' Client bills ' } })
+  fireEvent.click(view.getByRole('button', { name: 'Save' }))
+  expect(await view.findByText('Client bills')).toBeTruthy()
+  expect(saved[0][0].name).toBe('Client bills')
+
+  fireEvent.click(view.getByLabelText('Edit rule'))
+  fireEvent.change(view.getByLabelText('Name'), { target: { value: '' } })
+  fireEvent.click(view.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(saved).toHaveLength(2))
+  expect(saved[1][0].name).toBeUndefined()
+  expect(await view.findByText('From: billing')).toBeTruthy()
+})
+
 it('shares a saved rule from its editor and appends a disabled copy after review', async () => {
   const saved = stubCore([bills])
   const writeText = spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined)
@@ -206,6 +229,54 @@ it('shows when saving the draft again would replace a newer version of the same 
   )
   expect((view.getByLabelText('From') as HTMLInputElement).value).toBe('invoice')
   expect(saved).toHaveLength(0)
+})
+
+it('takes a pasted name and address as the address alone', async () => {
+  stubCore([bills])
+  const view = render(<RulesPanel />)
+  fireEvent.click(await view.findByLabelText('Edit rule'))
+  const field = view.getByLabelText('From') as HTMLInputElement
+  field.setSelectionRange(0, field.value.length)
+  fireEvent.paste(field, { clipboardData: { getData: () => 'Lee, Ann <ann@client.example>' } })
+  expect(field.value).toBe('ann@client.example')
+  // Before another address, the caret stays right after what was pasted.
+  field.setSelectionRange(0, 0)
+  fireEvent.paste(field, { clipboardData: { getData: () => 'Roe, Bo <bo@client.example>, ' } })
+  expect(field.value).toBe('bo@client.example, ann@client.example')
+  expect(field.selectionStart).toBe('bo@client.example, '.length)
+})
+
+it('keeps the addresses of a From condition made to match any participant', async () => {
+  stubCore([bills])
+  const view = render(<RulesPanel />)
+  fireEvent.click(await view.findByLabelText('Edit rule'))
+  fireEvent.change(view.getByLabelText('Condition'), { target: { value: 'participant' } })
+  const field = view.getByLabelText('Any participant') as HTMLInputElement
+  expect(field.value).toBe('billing')
+  field.setSelectionRange(0, field.value.length)
+  fireEvent.paste(field, { clipboardData: { getData: () => 'Lee, Ann <ann@client.example>' } })
+  expect(field.value).toBe('ann@client.example')
+  expect(view.getByText('Ignore accents')).toBeTruthy()
+})
+
+it('explains commas and which recipients a condition checks', async () => {
+  stubCore([bills])
+  const view = render(<RulesPanel />)
+  fireEvent.click(await view.findByLabelText('Edit rule'))
+  const field = view.getByLabelText('Condition')
+  expect(view.getByText(/separate several values with commas/)).toBeTruthy()
+  expect(view.queryByText(/but not Bcc/)).toBeNull()
+  fireEvent.change(field, { target: { value: 'to' } })
+  expect(view.getByText(/checks both To and Cc, but not Bcc/)).toBeTruthy()
+  fireEvent.change(field, { target: { value: 'participant' } })
+  expect(view.queryByText(/but not Bcc/)).toBeNull()
+  expect(view.getByText(/checks From, To, Cc and Bcc/)).toBeTruthy()
+  // Neither the body nor a pattern splits at commas.
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'isRe' } })
+  expect(view.queryByText(/separate several values with commas/)).toBeNull()
+  fireEvent.change(view.getByLabelText('Comparison'), { target: { value: 'is' } })
+  fireEvent.change(field, { target: { value: 'body' } })
+  expect(view.queryByText(/separate several values with commas/)).toBeNull()
 })
 
 it('refreshes the list before offering to run an externally edited rule', async () => {

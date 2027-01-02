@@ -1,5 +1,5 @@
 import { t } from '../../lib/i18n'
-import { clockOptions, dateLocale } from '../../lib/dateLocale'
+import { clockOptions, dateLocale, formatDate } from '../../lib/dateLocale'
 import { splitAddressList } from '../../lib/address'
 import { findBareUrls } from '../../lib/linkify'
 import {
@@ -284,23 +284,29 @@ export function formatDateDivider(epochSeconds: number): string {
   if (date.getTime() === today.getTime()) return t('calendar.today')
   if (date.getTime() === yesterday.getTime()) return t('common.yesterday')
 
-  return date.toLocaleDateString(dateLocale(), {
+  return formatDate(date, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
   })
 }
 
+const fullTimestamp = (): Intl.DateTimeFormatOptions => ({
+  weekday: 'short',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  ...clockOptions(),
+})
+
 export function formatFullTimestamp(epochSeconds: number): string {
-  if (!epochSeconds) return ''
-  const date = new Date(epochSeconds * 1000)
-  return date.toLocaleString(dateLocale(), {
-    weekday: 'short',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    ...clockOptions(),
-  })
+  return epochSeconds ? formatDate(new Date(epochSeconds * 1000), fullTimestamp()) : ''
+}
+
+/** A timestamp for the text of a mail. Its month is always a word: whoever
+ * reads it can't know which date format was chosen here. */
+export function formatQuotedTimestamp(epochSeconds: number): string {
+  return epochSeconds ? new Date(epochSeconds * 1000).toLocaleString(dateLocale(), fullTimestamp()) : ''
 }
 
 export function formatMessageStamp(epochSeconds: number, _showDate: boolean): string {
@@ -312,7 +318,7 @@ export function formatMessageStamp(epochSeconds: number, _showDate: boolean): st
     date.getFullYear() === now.getFullYear()
       ? { month: 'short', day: 'numeric' }
       : { month: 'short', day: 'numeric', year: 'numeric' }
-  return date.toLocaleDateString(dateLocale(), options)
+  return formatDate(date, options)
 }
 
 export function normalizeUrl(urlStr: string): string {

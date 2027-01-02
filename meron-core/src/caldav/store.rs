@@ -257,6 +257,52 @@ pub fn set_sync_interval(conn: &Connection, id: &str, minutes: i64) -> Result<()
     Ok(())
 }
 
+/// How the account's server handles invitations; `None` until a sync asked it.
+pub fn scheduling(conn: &Connection, id: &str) -> Result<Option<super::Scheduling>> {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT json_extract(json, '$.scheduling') FROM dav_accounts WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(stored.and_then(|stored| serde_json::from_str(&stored).ok()))
+}
+
+/// Whether the account's server is to be asked about invitations: never was,
+/// or a week ago.
+pub(super) fn scheduling_stale(conn: &Connection, id: &str) -> Result<bool> {
+    let asked_at: Option<i64> = conn
+        .query_row(
+            "SELECT json_extract(json, '$.scheduling_at') FROM dav_accounts WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(asked_at.is_none_or(|at| at + 7 * 24 * 60 * 60 < now_unix()))
+}
+
+pub fn set_scheduling(conn: &Connection, id: &str, scheduling: &super::Scheduling) -> Result<()> {
+    conn.execute(
+        "UPDATE dav_accounts SET json = json_set(json, '$.scheduling', json(?2), '$.scheduling_at', ?3)
+         WHERE id = ?1",
+        params![id, serde_json::to_string(scheduling)?, now_unix()],
+    )?;
+    Ok(())
+}
+
+/// Ask again at the next sync: the account moved to another server or login.
+pub(super) fn forget_scheduling(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE dav_accounts SET json = json_remove(json, '$.scheduling', '$.scheduling_at')
+         WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 pub(super) fn set_google_calendar_list_disabled(
     conn: &Connection,
     id: &str,
@@ -413,9 +459,7 @@ pub fn reconcile_calendars(
     }
     for known in calendars(conn, account)? {
         if !listed.iter().any(|c| c.url == known.url) {
-            keep_unsent_here(conn, &known.id)?;
-            super::todo::forget(conn, &known.id, true)?;
-            delete_calendar(conn, &known.id)?;
+            drop_calendar(conn, &known.id)?;
         }
     }
     for calendar in calendars(conn, account)? {
@@ -424,6 +468,79 @@ pub fn reconcile_calendars(
         }
     }
     calendars(conn, account)
+}
+
+/// The account's server is now reached at another address (`home`, what
+/// `listed` was found under, where it was `old_home`): each calendar still at
+/// the same place under it keeps its settings, its events and what is still
+/// to be sent, rather than being taken for another one. All of it is read
+/// again on the next sync.
+pub(super) fn rehome_calendars(
+    conn: &Connection,
+    account: &str,
+    old_home: &str,
+    home: &str,
+    listed: &[super::Calendar],
+) -> Result<()> {
+    if old_home == home {
+        return Ok(());
+    }
+    let known = calendars(conn, account)?;
+    // Known already, or taken by one of them that moved.
+    let mut taken: std::collections::HashSet<_> = known.iter().map(|c| c.url.clone()).collect();
+    for calendar in &known {
+        if listed.iter().any(|c| c.url == calendar.url) {
+            continue;
+        }
+        // An account device sync brought here has calendars before it has
+        // found their home, which is what holds them.
+        let old_home = match old_home {
+            "" => calendar.url.trim_end_matches('/').rsplit_once('/'),
+            home => Some((home, "")),
+        }
+        .map_or("", |(home, _)| home);
+        let Some(place) = super::place_under(old_home, &calendar.url) else {
+            continue;
+        };
+        let Some(moved) = listed.iter().find(|c| {
+            super::place_under(home, &c.url).as_ref() == Some(&place) && !taken.contains(&c.url)
+        }) else {
+            continue;
+        };
+        conn.execute(
+            "UPDATE dav_calendars SET url = ?2 WHERE id = ?1",
+            params![calendar.id, moved.url],
+        )?;
+        taken.insert(moved.url.clone());
+        for object in objects(conn, &calendar.id)? {
+            let Some(url) = super::moved_member(&calendar.url, &moved.url, &object.url) else {
+                continue;
+            };
+            // Another server may call the same version something else, so an
+            // unsent edit asks for the current one before it is sent, rather
+            // than losing to it. A deletion keeps its version: at worst the
+            // event comes back, and nothing newer goes with it.
+            let kept = object.state == DELETED
+                || (!object.state.is_empty() && super::same_server(&calendar.url, &moved.url));
+            conn.execute(
+                "UPDATE OR REPLACE dav_objects SET url = ?3, etag = ?4
+                 WHERE calendar = ?1 AND url = ?2",
+                params![
+                    calendar.id,
+                    object.url,
+                    url,
+                    if kept { object.etag.as_str() } else { "" }
+                ],
+            )?;
+            conn.execute(
+                "UPDATE dav_objects SET moved_to = ?2 WHERE moved_to = ?1",
+                params![object.url, url],
+            )?;
+        }
+        super::todo::rehome_local_metadata(conn, &calendar.id, &calendar.url, &moved.url)?;
+        reset_listing(conn, &calendar.id)?;
+    }
+    Ok(())
 }
 
 /// Record a completed pull. `listed`: it compared every object, not only
@@ -534,61 +651,100 @@ fn set_tasks_state(
     enabled: bool,
     keep_unsent: bool,
 ) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    tx.execute(
+    // On its own, or within what the caller is doing.
+    let tx = conn
+        .is_autocommit()
+        .then(|| conn.unchecked_transaction())
+        .transpose()?;
+    conn.execute(
         "UPDATE dav_calendars SET json = json_set(json, '$.tasks_enabled', ?2) WHERE id = ?1",
         params![calendar.id, enabled],
     )?;
     if enabled {
-        super::todo::ensure_list(&tx, calendar)?;
-        tx.execute(
+        super::todo::ensure_list(conn, calendar)?;
+        conn.execute(
             "DELETE FROM dav_objects WHERE calendar = ?1 AND local_id = '' AND state = ''",
             [&calendar.id],
         )?;
     } else {
-        super::todo::stash_local_metadata(&tx, &calendar.id)?;
-        super::todo::forget(&tx, &calendar.id, keep_unsent)?;
+        super::todo::stash_local_metadata(conn, &calendar.id)?;
+        super::todo::forget(conn, &calendar.id, keep_unsent)?;
     }
-    reset_listing(&tx, &calendar.id)?;
-    tx.commit()?;
+    reset_listing(conn, &calendar.id)?;
+    if let Some(tx) = tx {
+        tx.commit()?;
+    }
     Ok(())
+}
+
+/// Forget a calendar gone for a reason other than the user asking here, but
+/// not what was created or changed in it here and never sent.
+pub(crate) fn drop_calendar(conn: &Connection, id: &str) -> Result<()> {
+    keep_unsent_here(conn, id)?;
+    super::todo::forget(conn, id, true)?;
+    delete_calendar(conn, id)
 }
 
 /// The calendar is gone from its server: events created or changed here
 /// that never reached it stay on this device instead of going with it.
 fn keep_unsent_here(conn: &Connection, id: &str) -> Result<()> {
-    // A floating series that leaves its object keeps its wall times by
-    // taking this device's zone (see `keep_floating_times`).
-    let floating: Vec<(String, String)> = conn
+    // Here for good: the calendar one was moved from lets go of it, as it
+    // would had the move been sent.
+    let arrivals = pending(conn, id)?.into_iter();
+    for arrival in arrivals.filter(|o| o.state == CREATED && !o.local_id.is_empty()) {
+        retarget_moves(conn, &arrival.url, "")?;
+    }
+    // A repeat the editor can name is kept by `rrule`; a server's own rule,
+    // and dates excluded or changed on their own, only by the object itself.
+    let named: Vec<(String, String, bool)> = conn
         .prepare(
-            "SELECT id, ics FROM events
-             WHERE calendar = ?1 AND recurring <> 0 AND rrule <> '' AND all_day = 0 AND tzid = ''
+            "SELECT id, ics, all_day = 0 AND tzid = '' FROM events
+             WHERE calendar = ?1 AND recurring <> 0 AND rrule <> ''
                AND id IN (SELECT local_id FROM dav_objects
                           WHERE calendar = ?1 AND state IN (?2, ?3) AND local_id <> '')",
         )?
         .query_map(params![id, CREATED, CHANGED], |row| {
-            Ok((row.get(0)?, row.get(1)?))
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
     let zone = crate::calendar::local_tzid().unwrap_or_default();
-    for (event, ics) in floating {
-        if super::ics::starts_floating(&ics) {
+    for (event, ics, zoneless) in named {
+        // A floating series that leaves its object keeps its wall times by
+        // taking this device's zone (see `keep_floating_times`).
+        if zoneless && super::ics::starts_floating(&ics) {
             conn.execute(
                 "UPDATE events SET tzid = ?2 WHERE id = ?1",
                 params![event, zone],
             )?;
         }
+        if !crate::calendar::events::has_exceptions(&ics) {
+            conn.execute("UPDATE events SET ics = '' WHERE id = ?1", [&event])?;
+        }
     }
     conn.execute(
         "UPDATE events SET calendar = '',
-           -- A repeat the editor can name is kept by `rrule`; a server's own
-           -- rule only by the object itself.
-           ics = CASE WHEN recurring <> 0 AND rrule = '' THEN ics ELSE '' END
+           ics = CASE WHEN recurring <> 0 THEN ics ELSE '' END
          WHERE calendar = ?1 AND id IN (
            SELECT local_id FROM dav_objects
            WHERE calendar = ?1 AND state IN (?2, ?3) AND local_id <> '')",
         params![id, CREATED, CHANGED],
     )?;
+    // One made on this device and moved to the calendar was deleted from here
+    // as far as device sync knows, which an ID never comes back from.
+    let known: Vec<String> = conn
+        .prepare(
+            "SELECT id FROM events WHERE calendar = '' AND id IN (
+               SELECT local_id FROM dav_objects WHERE calendar = ?1)
+             AND id IN (SELECT id FROM sync_records WHERE kind = 'event' AND deleted <> 0)",
+        )?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for event in known {
+        conn.execute(
+            "UPDATE events SET id = ?2 WHERE id = ?1",
+            params![event, crate::tasks::new_id("event")],
+        )?;
+    }
     Ok(())
 }
 
@@ -616,7 +772,8 @@ pub(crate) fn forget_events(conn: &Connection, id: &str) -> Result<()> {
     reset_listing(conn, id)
 }
 
-fn reset_listing(conn: &Connection, id: &str) -> Result<()> {
+/// Have the next sync of a calendar read it all again.
+pub(crate) fn reset_listing(conn: &Connection, id: &str) -> Result<()> {
     conn.execute(
         "UPDATE dav_calendars SET ctag = '', sync_token = '', json = json_remove(json, '$.listed_at') WHERE id = ?1",
         params![id],

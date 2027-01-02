@@ -7,6 +7,8 @@ import { mail$ } from '../../states/mail'
 import { ensureAccountFolders } from '../../states/mailFolders'
 import { loadTagCounts } from '../../states/mailTags'
 import {
+  addressRuleField,
+  listRuleField,
   readsBody,
   RULE_FIELDS,
   textRuleField,
@@ -14,6 +16,7 @@ import {
   type RuleCondition,
   type RuleField,
 } from '../../states/mailRules'
+import { ruleAddresses } from '../../lib/recipientInput'
 import { RecipientInput } from '../composer/RecipientInput'
 import { SelectInput } from '../field/Field'
 import { inputClass } from '../search/SearchOptions'
@@ -22,6 +25,7 @@ import { SegmentedRow } from './AccountSettingsRows'
 const FIELD_LABELS: Record<RuleField, string> = {
   from: 'composer.fields.from',
   to: 'composer.fields.to',
+  participant: 'rules.field.participant',
   subject: 'composer.fields.subject',
   body: 'rules.field.body',
   subject_or_body: 'rules.field.subjectOrBody',
@@ -135,7 +139,7 @@ export function RuleConditions({
   const kind = (field: RuleField) =>
     !valuedRuleField(field)
       ? ''
-      : field === 'from' || field === 'to'
+      : addressRuleField(field)
         ? 'address'
         : field === 'tag' || field === 'folder'
           ? field
@@ -237,13 +241,14 @@ export function RuleConditions({
                   </option>
                 ))}
               </SelectInput>
-              {(condition.field === 'from' || condition.field === 'to') && !condition.regex ? (
+              {addressRuleField(condition.field) && !condition.regex ? (
                 <label className="flex min-w-40 flex-1">
                   <span className="sr-only">{label}</span>
                   <RecipientInput
                     bare
                     value={condition.value}
                     onChange={(value) => update(at, { value })}
+                    rewrite={ruleAddresses}
                     accountId=""
                     className={`${inputClass} w-full`}
                   />
@@ -346,6 +351,15 @@ export function RuleConditions({
           {t('rules.addCondition')}
         </button>
         <p className="text-[0.6875rem] text-secondary">{t('rules.queryHint')}</p>
+        {conditions.some(({ field, regex }) => listRuleField(field) && !regex) && (
+          <p className="text-[0.6875rem] text-secondary">{t('rules.valuesHint')}</p>
+        )}
+        {conditions.some(({ field }) => field === 'to') && (
+          <p className="text-[0.6875rem] text-secondary">{t('rules.toHint')}</p>
+        )}
+        {conditions.some(({ field }) => field === 'participant') && (
+          <p className="text-[0.6875rem] text-secondary">{t('rules.participantHint')}</p>
+        )}
         {conditions.some((condition) => condition.regex) && (
           <p className="text-[0.6875rem] text-secondary">{t('rules.patternHint')}</p>
         )}

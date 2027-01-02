@@ -22,6 +22,18 @@ const DB_KEY_ACCOUNT: &str = "__meron_db_key__";
 // Reserved keychain "account" holding the meronpan localhost MCP bearer token.
 const MERONPAN_TOKEN_ACCOUNT: &str = "__meron_meronpan_token__";
 
+/// How every name starts that Meron keeps something of its own under.
+const RESERVED_PREFIX: &str = "__meron_";
+
+/// Whether `account` is such a name, which no account may have. In any case,
+/// as Credential Manager ignores it.
+pub fn is_reserved(account: &str) -> bool {
+    account
+        .trim()
+        .get(..RESERVED_PREFIX.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(RESERVED_PREFIX))
+}
+
 #[derive(Default, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Secrets {
     #[serde(default)]

@@ -58,7 +58,7 @@ internal suspend fun MeronMobileState.reloadCustomViews() {
 private fun MeronMobileState.showCustomViews(views: List<CustomView>) {
     val changed =
         customViews
-            .filter { old -> views.none { it.id == old.id && it.folders == old.folders && it.query == old.query && it.groupBy == old.groupBy } }
+            .filter { old -> views.none { it.id == old.id && it.listsSameAs(old) } }
             .map { viewAccountId(it.id) }
     val removed = changed.filter { account -> views.none { viewAccountId(it.id) == account } }
     val personView = people.open?.let { customViewFor(it.viewAccount) }

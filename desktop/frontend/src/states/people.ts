@@ -1,11 +1,13 @@
 import { batch, observable } from '@legendapp/state'
 import type { PeopleList, Correspondent } from '../generated/protocol'
 import { invoke } from '../lib/bridge'
+import { viewAccountId } from '../lib/customViews'
 import type { Message } from '../types'
 import { chatOnScreen } from './chatTabs'
 import { compose$ } from './composeState'
 import { isPeopleAccount, listsPeopleOf } from './customViews'
 import { kanban$ } from './kanban'
+import { settings$ } from './settings'
 import { ui$ } from './ui'
 
 // Smart folders that list people: the people, and the mail with the open one as
@@ -116,6 +118,14 @@ ui$.selectedAccount.onChange(({ value }) => {
 /** Whether the list on hand is of what is asked for. */
 export const peopleListed = () => people$.key.get() === listKey(ui$.selectedAccount.get(), ui$.query.get())
 
+/** The mail of senders never written to that the smart folder takes in. */
+function includedMail(accountId: string): string {
+  const view = settings$.customViews.peek().find((item) => viewAccountId(item.id) === accountId)
+  return JSON.stringify(view?.include ?? [])
+}
+/** What that was when the open conversation was read. */
+let personIncluded = ''
+
 /** Load what a smart folder that lists people shows. `opened`: for having been
  *  selected or searched, rather than for new mail; then its folders are synced
  *  too, which is heard of as any sync is. */
@@ -128,6 +138,10 @@ export async function loadPeopleView(accountId: string, query: string, opened: b
     if (personPaneShown()) ui$.mobilePane.set('threads')
     closePerson()
   }
+  // Edited while another list was on screen, too.
+  const included = includedMail(accountId)
+  if (included !== personIncluded) startPersonOver()
+  personIncluded = included
   // One that listed threads until now: theirs doesn't stay.
   if (!people$.key.peek().startsWith(`${accountId}\n`)) leaveCurrentThread()
   if (people$.key.peek() !== listKey(accountId, query)) limit = PEOPLE_PAGE
@@ -228,6 +242,7 @@ export function openPerson(person: OpenPerson) {
         open: { addr: person.addr, name: person.name, account_id: person.account_id },
       })
   })
+  if (!same) personIncluded = includedMail(accountId)
   void loadPersonMessages()
 }
 
@@ -237,6 +252,14 @@ export function closePerson() {
 }
 
 let messagesRequest = 0
+
+/** Drop what is shown of the open conversation: the smart folder takes in other
+ *  mail now, so older messages can't stay as they are. Loading it again is up
+ *  to the caller. */
+export function startPersonOver() {
+  messagesRequest += 1
+  person$.assign(NO_MESSAGES)
+}
 
 function readMessages(size: number, cursor = '') {
   return invoke<MessagePage>('mail.personMessages', {

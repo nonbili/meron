@@ -48,6 +48,76 @@ fn a_custom_repeat_made_here_expands_by_its_rule() {
 }
 
 #[test]
+fn places_in_the_month_expand_to_their_dates() {
+    // The previews of both frontends' custom repeat editors are tested
+    // against these same dates.
+    for (repeat, first, dates) in [
+        (
+            "FREQ=MONTHLY;BYDAY=1TH,3TH",
+            "2026-10-01",
+            ["2026-10-01", "2026-10-15", "2026-11-05", "2026-11-19"],
+        ),
+        (
+            "FREQ=MONTHLY;INTERVAL=2;BYDAY=1MO,3WE",
+            "2026-10-05",
+            ["2026-10-05", "2026-10-21", "2026-12-07", "2026-12-16"],
+        ),
+        (
+            "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1",
+            "2026-10-01",
+            ["2026-10-01", "2026-11-02", "2026-12-01", "2027-01-01"],
+        ),
+        (
+            "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1",
+            "2026-10-30",
+            ["2026-10-30", "2026-11-30", "2026-12-31", "2027-01-29"],
+        ),
+        (
+            "FREQ=MONTHLY;BYMONTHDAY=-1",
+            "2026-12-31",
+            ["2026-12-31", "2027-01-31", "2027-02-28", "2027-03-31"],
+        ),
+        // Months and years without the date are skipped.
+        (
+            "monthly",
+            "2026-12-31",
+            ["2026-12-31", "2027-01-31", "2027-03-31", "2027-05-31"],
+        ),
+        (
+            "yearly",
+            "2028-02-29",
+            ["2028-02-29", "2032-02-29", "2036-02-29", "2040-02-29"],
+        ),
+        (
+            "FREQ=YEARLY;BYMONTH=11;BYDAY=4TH",
+            "2026-11-26",
+            ["2026-11-26", "2027-11-25", "2028-11-23", "2029-11-22"],
+        ),
+    ] {
+        let conn = conn();
+        let at = |date: &str| {
+            chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d")
+                .unwrap()
+                .and_time(chrono::NaiveTime::MIN)
+                .and_utc()
+                .timestamp()
+        };
+        let input = EventInput {
+            title: "Review".into(),
+            start: at(first),
+            end: at(first) + DAY,
+            all_day: true,
+            repeat: repeat.into(),
+            ..Default::default()
+        };
+        create_event(&conn, &input).unwrap();
+        let payload = events_payload(&conn, at(first), at(dates[3]) + DAY, false).unwrap();
+        let starts: Vec<i64> = keys(&payload).into_iter().map(|(_, start)| start).collect();
+        assert_eq!(starts, dates.map(at), "{repeat}");
+    }
+}
+
+#[test]
 fn a_synced_rule_can_be_replaced_by_a_custom_one_and_brought_here() {
     let conn = conn();
     let id = synced_custom_repeat(&conn);
@@ -463,6 +533,27 @@ fn an_unsent_floating_series_keeps_its_wall_times_when_its_calendar_goes() {
     let here = store::event(&conn, &id).unwrap().unwrap();
     assert!(here.calendar.is_empty() && here.ics.is_empty());
     assert_eq!(Some(here.tzid.clone()), crate::calendar::local_tzid());
+}
+
+#[test]
+fn an_unsent_series_keeps_its_skipped_dates_when_its_calendar_goes() {
+    let conn = conn();
+    let id = synced_event(
+        &conn,
+        "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:s\r\nDTSTART;VALUE=DATE:20261001\r\n\
+         DTEND;VALUE=DATE:20261002\r\nRRULE:FREQ=MONTHLY;BYDAY=1TH,3TH\r\n\
+         EXDATE;VALUE=DATE:20261015\r\nSUMMARY:Review\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    );
+    conn.execute(
+        "UPDATE dav_objects SET state = ?1",
+        [crate::caldav::store::CHANGED],
+    )
+    .unwrap();
+    crate::caldav::store::reconcile_calendars(&conn, "dav-1", &[]).unwrap();
+    let here = store::event(&conn, &id).unwrap().unwrap();
+    assert!(here.calendar.is_empty());
+    assert_eq!(here.rrule, "FREQ=MONTHLY;BYDAY=1TH,3TH");
+    assert!(here.ics.contains("20261015"));
 }
 
 #[test]

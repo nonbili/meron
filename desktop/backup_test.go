@@ -21,8 +21,8 @@ func TestBackupImportResult(t *testing.T) {
 	app := &App{}
 	for _, tc := range []struct{ raw, want string }{
 		{`{"needs_passphrase":true}`, `{"needsPassphrase":true,"path":"backup.json"}`},
-		{`{"accounts":2,"contacts":1,"openpgp_missing_secret":["acc"]}`, `{"accounts":2,"contacts":1,"feeds":0,"openpgpMissingSecret":["acc"],"secrets":0,"settings":0,"skipped":0}`},
-		{`{"accounts":0}`, `{"accounts":0,"contacts":0,"feeds":0,"openpgpMissingSecret":[],"secrets":0,"settings":0,"skipped":0}`},
+		{`{"accounts":2,"contacts":1,"openpgp_missing_secret":["acc"],"forwarding_off":1}`, `{"accounts":2,"contacts":1,"feeds":0,"forwardingOff":1,"openpgpMissingSecret":["acc"],"secrets":0,"settings":0,"skipped":0}`},
+		{`{"accounts":0}`, `{"accounts":0,"contacts":0,"feeds":0,"forwardingOff":0,"openpgpMissingSecret":[],"secrets":0,"settings":0,"skipped":0}`},
 	} {
 		var raw any
 		if err := json.Unmarshal([]byte(tc.raw), &raw); err != nil {

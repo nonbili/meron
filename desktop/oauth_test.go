@@ -43,3 +43,16 @@ func TestOAuthCallbackChecksStateBeforeFinishing(t *testing.T) {
 		t.Fatal("valid callback did not finish sign-in")
 	}
 }
+
+func TestReconnectSignInNamesItsAddress(t *testing.T) {
+	for command, provider := range map[string]string{"oauth.gmailBegin": "gmail", "oauth.outlookBegin": "outlook"} {
+		app, writer := newMailHandlerTestApp(t, sidecarResponsePlan{Error: "stop here"})
+		if _, err := app.Invoke(command, map[string]any{"reconnect_id": "acc-1", "login_hint": "user@example.com"}); err == nil {
+			t.Fatal("began without an authorization address")
+		}
+		call := writer.calls[0]
+		if call.Method != "oauth.authorizeUrl" || call.Params["provider"] != provider || call.Params["login_hint"] != "user@example.com" {
+			t.Fatalf("call = %#v", call)
+		}
+	}
+}

@@ -193,6 +193,33 @@ impl std::fmt::Display for LoginRejected {
 
 impl std::error::Error for LoginRejected {}
 
+/// The server turned a login away because the account has too many connections
+/// open. It says nothing about the password or token, and passes once some
+/// close. Displays like any other failed login.
+#[derive(Debug)]
+pub struct ConnectionLimitReached(String);
+
+impl std::fmt::Display for ConnectionLimitReached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ConnectionLimitReached {}
+
+/// Whether a login's NO is about the number of connections. Gmail marks it
+/// only with ALERT, so the text has to tell.
+fn is_connection_limit(answer: &str) -> bool {
+    let answer = answer.to_ascii_lowercase();
+    [
+        "too many simultaneous connections",
+        "too many connections",
+        "maximum number of connections",
+    ]
+    .iter()
+    .any(|text| answer.contains(text))
+}
+
 /// Response codes (RFC 5530 and others) of a NO that is about something other
 /// than the username and password, so another username would not help.
 const NOT_A_REFUSAL: [&str; 9] = [
@@ -215,6 +242,9 @@ fn login_error(error: async_imap::error::Error) -> anyhow::Error {
         !NOT_A_REFUSAL.iter().any(|code| answer.contains(code))
     };
     match &error {
+        async_imap::error::Error::No(answer) if is_connection_limit(answer) => {
+            anyhow::Error::new(ConnectionLimitReached(format!("login failed: {error}")))
+        }
         async_imap::error::Error::No(answer) if refused(answer) => {
             anyhow::Error::new(LoginRejected(error.to_string()))
         }
@@ -301,9 +331,15 @@ impl std::fmt::Display for OAuthLoginRejected {
 impl std::error::Error for OAuthLoginRejected {}
 
 /// The error for a failed XOAUTH2 login. Only the server's own NO is a refused
-/// token; a connection that dropped or stalled mid-login says nothing about it.
+/// token, and only when it is not about the number of connections. A connection
+/// that dropped or stalled mid-login says nothing about it.
 pub(crate) fn oauth_login_error(error: async_imap::error::Error) -> anyhow::Error {
     match error {
+        async_imap::error::Error::No(ref answer) if is_connection_limit(answer) => {
+            anyhow::Error::new(ConnectionLimitReached(format!(
+                "oauth login failed: {error}"
+            )))
+        }
         async_imap::error::Error::No(_) => {
             anyhow::Error::new(OAuthLoginRejected(error.to_string()))
         }
@@ -453,6 +489,10 @@ pub struct MessageHeader {
     pub to: Vec<Recipient>,
     #[serde(default)]
     pub cc: Vec<Recipient>,
+    /// `Bcc` addressees, which mostly only the sender's own copy names. Cached
+    /// for rules alone.
+    #[serde(skip)]
+    pub bcc: Vec<Recipient>,
     /// For the thread-card projection only: when an outbound message's identity is
     /// rewritten to the recipient (see `store::apply_card_identity`), this holds the
     /// number of *additional* recipients beyond the one shown, for a "+N" hint.

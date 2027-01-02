@@ -465,6 +465,28 @@ pub fn save_event(conn: &Connection, event: &CalendarEvent) -> Result<CalendarEv
     Ok(self::event(conn, &event.id)?.unwrap_or_else(|| event.clone()))
 }
 
+/// Note that an invitation was put in its calendar on purpose, by an answer
+/// given here or by the user moving it, rather than linked where it was found.
+pub fn mark_event_placed(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE events SET json = json_set(json, '$.placed', 1) WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// See [`mark_event_placed`].
+pub fn event_placed(conn: &Connection, id: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT COALESCE(json_extract(json, '$.placed'), 0) FROM events WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
 pub fn all_events(conn: &Connection) -> Result<Vec<CalendarEvent>> {
     let sql = format!("SELECT {EVENT_COLUMNS} FROM events ORDER BY start_at, id");
     let mut stmt = conn.prepare(&sql)?;

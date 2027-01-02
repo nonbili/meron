@@ -187,6 +187,9 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
         format!(
             r#"{{"id":81,"method":"account.setAliases","params":{{"id":"{email}","aliases":[{{"email":"alias@example.com","name":"Alias","send_via":" other-account "}},{{"email":"alias@example.com","name":"Duplicate"}},{{"email":"   ","name":"Blank"}}]}}}}"#
         ),
+        format!(
+            r#"{{"id":91,"method":"account.setComposeDefaults","params":{{"id":"{email}","from":" alias@example.com ","reply_to":"team@example.com","cc":"","bcc":"archive@example.com"}}}}"#
+        ),
     ];
     for command in commands {
         let value = invoke_mobile_protocol_json(&command, Some(data_dir_str));
@@ -207,6 +210,11 @@ fn mobile_protocol_updates_account_settings_and_aliases() {
     assert_eq!(account["chat_wallpaper"]["kind"], "preset", "{listed}");
     assert_eq!(account["chat_wallpaper"]["presetId"], "grid", "{listed}");
     assert_eq!(account["color"], "#f59e0b", "{listed}");
+    assert_eq!(
+        account["compose_defaults"],
+        json!({ "from": "alias@example.com", "reply_to": "team@example.com", "cc": "", "bcc": "archive@example.com" }),
+        "{listed}"
+    );
     assert_eq!(account["load_remote_images"], true, "{listed}");
     assert_eq!(account["conversation_html"], false, "{listed}");
     assert_eq!(account["included_in_unified"], false, "{listed}");

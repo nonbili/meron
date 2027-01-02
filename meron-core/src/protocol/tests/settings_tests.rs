@@ -114,6 +114,15 @@ fn mobile_protocol_round_trips_a_plaintext_backup() {
     // No secret came across, so the restored account has to be reconnected.
     assert_eq!(listed["result"]["accounts"][0]["needs_reconnect"], true);
 
+    // Nor is there one to put in a backup made here, which says so.
+    let export = json!({
+        "id": 84,
+        "method": "backup.export",
+        "params": { "include_secrets": true, "passphrase": "correct horse" },
+    });
+    let exported = invoke_mobile_protocol_json(&export.to_string(), Some(target));
+    assert_eq!(exported["result"]["missing_secret"], json!([email]));
+
     let _ = std::fs::remove_dir_all(source_dir);
     let _ = std::fs::remove_dir_all(target_dir);
 }
@@ -237,6 +246,7 @@ fn mobile_protocol_round_trips_an_encrypted_backup_with_secrets() {
     assert!(exported.get("error").is_none(), "{exported}");
     let text = exported["result"]["backup"].as_str().unwrap().to_string();
     assert!(!text.contains("hunter2"), "{text}");
+    assert_eq!(exported["result"]["missing_secret"], json!([]));
 
     let target_dir = unique_data_dir("backup-enc-target");
     let target = target_dir.to_str().unwrap();

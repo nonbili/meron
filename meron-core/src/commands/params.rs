@@ -141,6 +141,7 @@ lenient!(
     MailSetMutedParams,
     CalendarEventsParams,
     CalendarGetParams,
+    CalendarGuestSenderParams,
     InviteParams,
     InviteRespondParams,
     MailReactParams,
@@ -680,6 +681,21 @@ pub struct CalendarGetParams {
     pub occurrence: Option<i64>,
 }
 
+/// `calendar.guestSender`: who would invite the guests of an event.
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct CalendarGuestSenderParams {
+    /// The event, empty for a new one.
+    #[serde(default)]
+    pub event_id: String,
+    /// The calendar it is or goes in, empty for this device.
+    #[serde(default)]
+    pub calendar: String,
+    /// The mail account to send from, empty for the usual one.
+    #[serde(default)]
+    pub send_from: String,
+}
+
 /// `calendar.delete`: an event, or one date of a series.
 #[derive(Debug, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -825,6 +841,33 @@ pub struct AccountSetInviteCalendarParams {
 impl Params for AccountSetInviteCalendarParams {
     // Anything else is an error, never the app-wide choice.
     const STRICT: &'static [&'static str] = &["value"];
+}
+
+/// `account.setComposeDefaults`: the addresses its new mail starts with.
+/// One left out or empty adds nothing.
+#[derive(Debug, Default, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AccountSetComposeDefaultsParams {
+    /// The account; `account_id` names it too.
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub account_id: String,
+    /// One of the account's aliases; empty sends from its own address.
+    #[serde(default)]
+    pub from: String,
+    /// An address list, as are the others.
+    #[serde(default)]
+    pub reply_to: String,
+    #[serde(default)]
+    pub cc: String,
+    #[serde(default)]
+    pub bcc: String,
+}
+
+impl Params for AccountSetComposeDefaultsParams {
+    // Anything else is an error, never a cleared list.
+    const STRICT: &'static [&'static str] = &["from", "reply_to", "cc", "bcc"];
 }
 
 /// `account.setChatWallpaper`: its chat wallpaper.

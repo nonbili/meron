@@ -11,6 +11,7 @@ fn db() -> Connection {
 fn shared_rule_keeps_its_settings_and_appends_disabled_with_a_new_id() {
     let conn = db();
     let original = Rule {
+        name: " Team\n reports ".into(),
         conditions: vec![RuleCondition::new("subject_or_body", "Monthly report")],
         accounts: vec!["work".into()],
         trigger: RuleTrigger::Read,
@@ -26,6 +27,7 @@ fn shared_rule_keeps_its_settings_and_appends_disabled_with_a_new_id() {
     assert_eq!(
         shared["rule"],
         json!({
+            "name": "Team reports",
             "conditions": [{ "field": "subject_or_body", "value": "Monthly report" }],
             "trigger": "read",
             "delay_seconds": 300,
@@ -156,6 +158,39 @@ fn age_rules_can_only_be_enabled_in_the_app() {
     .unwrap();
     assert_eq!(saved.move_to, "trash");
     assert!(saved.disabled);
+}
+
+#[test]
+fn renaming_a_rule_changes_nothing_it_does() {
+    let conn = db();
+    let rule = Rule {
+        trigger: RuleTrigger::Age,
+        star: true,
+        ..Rule::default()
+    };
+    let saved = set_rules(&conn, vec![rule]).unwrap().remove(0);
+    // A rule without a name is stored as it was before there were names.
+    assert!(json!(saved).get("name").is_none());
+    let activation = || -> i64 {
+        conn.query_row("SELECT event_sequence FROM rule_activation", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+    };
+    let before = activation();
+    conn.execute("UPDATE rule_event_sequence SET value = value + 1", [])
+        .unwrap();
+
+    let patch = |name: &str| {
+        let changes = json!({ "name": name }).as_object().unwrap().clone();
+        edit_rule(&conn, RuleEdit::Update(saved.id.clone(), changes)).unwrap()
+    };
+    // Even an enabled age rule, which can otherwise only be changed in the app.
+    assert_eq!(patch("Old newsletters").name, "Old newsletters");
+    assert_eq!(rules_for_editing(&conn).unwrap()[0].name, "Old newsletters");
+    assert_eq!(patch(""), saved);
+    // Mail it was already waiting on still counts.
+    assert_eq!(activation(), before);
 }
 
 #[test]

@@ -18,6 +18,7 @@ import { useValue } from '@legendapp/state/react'
 import type { Attendee, EventDetails } from '../../generated/protocol'
 import { formatDuration, formatEventRange } from '../../lib/date'
 import { NO_ALERT, alertLabel } from '../../lib/eventAlerts'
+import { dateLocale } from '../../lib/dateLocale'
 import { useTranslation } from '../../lib/i18n'
 import { describeRepeat, isPlainRepeat, parseRepeat } from '../../lib/repeatRule'
 import { calendar$, calendarLabel, calendarOf, loadEventDetails, type CalendarItem } from '../../states/calendar'
@@ -65,6 +66,7 @@ function Participant({ attendee }: { attendee: Attendee }) {
       <span className="min-w-0 truncate" title={attendee.addr}>
         {name}
       </span>
+      {attendee.optional && <span className="shrink-0 text-secondary">{t('calendar.optional')}</span>}
       {Icon && (
         <span className={`shrink-0 ${answer.className}`} title={status}>
           <Icon size={12} aria-hidden />
@@ -76,10 +78,10 @@ function Participant({ attendee }: { attendee: Attendee }) {
 }
 
 /** How an event repeats, in words. */
-function repeatText(item: CalendarItem, repeat: string, t: ReturnType<typeof useTranslation>['t'], locale: string) {
+function repeatText(item: CalendarItem, repeat: string, t: ReturnType<typeof useTranslation>['t']) {
   if (isPlainRepeat(repeat)) return t(`calendar.repeat.${repeat}`)
   const rule = repeat ? parseRepeat(repeat) : null
-  if (rule) return describeRepeat(rule, t, locale)
+  if (rule) return describeRepeat(rule, t, dateLocale())
   // A rule that cannot be put in words here.
   if (item.source === 'invite') return t('invite.recurring')
   return t(item.calendar ? 'calendar.repeat.serverRule' : 'calendar.repeat.custom')
@@ -88,7 +90,7 @@ function repeatText(item: CalendarItem, repeat: string, t: ReturnType<typeof use
 // An event to read, nothing in it a field: what pressing one in the calendar
 // opens. Edit, where it can be changed, opens the editor in its place.
 export function EventDetailsDialog({ item }: { item: CalendarItem }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const [details, setDetails] = useState<EventDetails | null>(null)
   const calendars = useValue(calendar$.calendars)
   const defaultMinutes = useValue(settings$.reminderLeadMinutes)
@@ -146,7 +148,7 @@ export function EventDetailsDialog({ item }: { item: CalendarItem }) {
         </Row>
         {item.recurring && (
           <Row icon={Repeat} label={t('calendar.fields.repeat')}>
-            {repeatText(item, item.repeat || details?.event?.repeat || '', t, i18n.language.replace('_', '-'))}
+            {repeatText(item, item.repeat || details?.event?.repeat || '', t)}
           </Row>
         )}
         {item.location && (

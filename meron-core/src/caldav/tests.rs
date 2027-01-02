@@ -1417,6 +1417,398 @@ fn a_blank_password_reuses_only_a_password_mail_account_on_the_same_login() {
     assert!(format!("{err:#}").contains("no saved password"));
 }
 
+/// A CalDAV server on `listener`: a home with a `personal` calendar and
+/// whatever else `extra` names, for as many connections as come. Sends each
+/// request's Authorization header.
+fn serve_home(
+    listener: std::net::TcpListener,
+    home: &'static str,
+    extra: &'static str,
+) -> std::sync::mpsc::Receiver<String> {
+    use std::io::Write;
+    let (sent, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let request = crate::test_support::read_http_request(&mut stream);
+            let authorization = request
+                .lines()
+                .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
+                .unwrap_or_default();
+            if sent.send(authorization.to_string()).is_err() {
+                return;
+            }
+            let calendar = |name: &str| {
+                format!(
+                    "<d:response><d:href>{home}{name}/</d:href><d:propstat><d:prop>\
+                     <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>\
+                     <d:displayname>{name}</d:displayname></d:prop>\
+                     <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                )
+            };
+            let responses = if request.starts_with(&format!("PROPFIND {home} ")) {
+                calendar("personal") + &calendar(extra)
+            } else {
+                format!(
+                    "<d:response><d:href>/</d:href><d:propstat><d:prop><c:calendar-home-set>\
+                     <d:href>{home}</d:href></c:calendar-home-set></d:prop>\
+                     <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+                )
+            };
+            let body = format!(
+                r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">{responses}</d:multistatus>"#
+            );
+            let _ = write!(
+                stream,
+                "HTTP/1.1 207 Multi-Status\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len(),
+            );
+        }
+    });
+    received
+}
+
+#[test]
+fn a_calendar_is_at_one_place_however_its_address_is_written() {
+    let place = |home: &str, url: &str| place_under(home, url);
+    let personal = Some("personal".to_string());
+    for home in [
+        "https://a.example.test/dav/ada@example.test",
+        "https://a.example.test/dav/ada%40example.test/",
+    ] {
+        for url in [
+            "https://a.example.test/dav/ada@example.test/personal/",
+            "https://a.example.test/dav/ada%40example.test/personal",
+        ] {
+            assert_eq!(place(home, url), personal);
+        }
+        assert_eq!(place(home, home), None);
+    }
+    assert_eq!(
+        place(
+            "https://a.example.test/ada",
+            "https://a.example.test/adam/x/"
+        ),
+        None
+    );
+    assert_eq!(
+        place("https://a.example.test/", "https://b.example.test/x/"),
+        None
+    );
+}
+
+#[test]
+fn one_server_answers_with_and_without_tls() {
+    let secure = "https://a.example.test/dav/";
+    assert!(same_server("http://a.example.test/cal/", secure));
+    assert!(!same_server("https://a.example.test:8443/dav/", secure));
+    assert!(!same_server("https://b.example.test/dav/", secure));
+}
+
+#[test]
+fn a_member_moves_with_its_calendar_however_its_address_is_written() {
+    let from = "https://a.example.test/dav/ada%40example.test/personal/";
+    for to in [
+        "https://b.example.test/ada/personal",
+        "https://b.example.test/ada/personal/",
+    ] {
+        assert_eq!(
+            moved_member(
+                from,
+                to,
+                "https://a.example.test/dav/ada@example.test/personal/1%202.ics"
+            )
+            .as_deref(),
+            Some("https://b.example.test/ada/personal/1%202.ics")
+        );
+        assert_eq!(
+            moved_member(from, to, "https://a.example.test/dav/bea/1.ics"),
+            None
+        );
+    }
+}
+
+#[test]
+fn an_edited_connection_keeps_the_calendars_that_moved_with_it() {
+    struct Host;
+    impl crate::engine::EngineHost for Host {
+        fn open_db(&self) -> anyhow::Result<rusqlite::Connection> {
+            crate::store::open_at(":memory:")
+        }
+        fn apply_secret(&self, _: &rusqlite::Connection, _: &str, _: &mut crate::imap::Creds) {}
+        fn store_secret(
+            &self,
+            _: &rusqlite::Connection,
+            _: &str,
+            _: &crate::secrets::Secrets,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+    }
+    let bind = || {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        (listener, origin)
+    };
+    let (old_listener, old) = bind();
+    let (new_listener, new) = bind();
+    let old_requests = serve_home(old_listener, "/cal/ada/", "work");
+    let new_requests = serve_home(new_listener, "/dav/calendars/ada/", "holidays");
+
+    let engine = crate::engine::Engine::new(Box::new(Host)).unwrap();
+    let call =
+        |method: &str, params: serde_json::Value| service::dispatch(&engine, method, &params);
+    let added = call(
+        "caldav.add",
+        serde_json::json!({ "server_url": old, "username": "ada", "password": "fictional" }),
+    )
+    .unwrap();
+    let id = added["account_id"].as_str().unwrap().to_string();
+    let account = &added["accounts"][0];
+    assert_eq!(account["home"], format!("{old}/cal/ada/"));
+    let personal = &account["calendars"][0];
+    assert_eq!(personal["url"], format!("{old}/cal/ada/personal/"));
+    let personal_id = personal["id"].as_str().unwrap().to_string();
+    while old_requests.try_recv().is_ok() {}
+
+    // The stored password is not sent to another server.
+    let edit = |server: &str, username: &str, password: &str| {
+        call(
+            "caldav.updateConnection",
+            serde_json::json!({
+                "account_id": id, "server_url": server, "username": username, "password": password,
+            }),
+        )
+    };
+    let refused = edit(&new, "ada", "").unwrap_err();
+    assert!(
+        refused.to_string().contains("enter the password"),
+        "{refused}"
+    );
+    assert!(new_requests.try_recv().is_err());
+    // On its own it is reused.
+    edit(&format!("{old}/"), "ada", "").unwrap();
+    assert!(old_requests.try_recv().unwrap().contains("Basic "));
+
+    {
+        let conn = engine.db.lock().unwrap();
+        store::set_local_color(&conn, &personal_id, "#ff0000").unwrap();
+        for (name, state) in [
+            ("sent", ""),
+            ("edited", store::CHANGED),
+            ("gone", store::DELETED),
+        ] {
+            let object = store::DavObject {
+                calendar: personal_id.clone(),
+                url: format!("{old}/cal/ada/personal/{name}.ics"),
+                etag: "\"1\"".into(),
+                local_id: format!("event-{name}"),
+                state: state.into(),
+                ..Default::default()
+            };
+            store::save_object(&conn, &object).unwrap();
+        }
+    }
+    // Gone, so what is unsent cannot reach it first.
+    drop(old_requests);
+    let edited = edit(&new, "ada", "fictional-2").unwrap();
+    let account = &edited["accounts"][0];
+    assert_eq!(account["id"], id.as_str());
+    assert_eq!(account["server_url"], new);
+    assert_eq!(account["home"], format!("{new}/dav/calendars/ada/"));
+    let calendars = account["calendars"].as_array().unwrap();
+    let names: Vec<_> = calendars
+        .iter()
+        .map(|c| c["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["personal", "holidays"]);
+    assert_eq!(calendars[0]["id"], personal_id.as_str());
+    assert_eq!(calendars[0]["color"], "#ff0000");
+    {
+        let conn = engine.db.lock().unwrap();
+        let mut objects = store::objects(&conn, &personal_id).unwrap();
+        objects.sort_by(|a, b| a.url.cmp(&b.url));
+        let kept: Vec<_> = objects
+            .iter()
+            .map(|o| {
+                (
+                    o.url.strip_prefix(&new).unwrap(),
+                    o.etag.as_str(),
+                    o.state.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("/dav/calendars/ada/personal/edited.ics", "", store::CHANGED),
+                (
+                    "/dav/calendars/ada/personal/gone.ics",
+                    "\"1\"",
+                    store::DELETED
+                ),
+                ("/dav/calendars/ada/personal/sent.ics", "", ""),
+            ]
+        );
+    }
+
+    // Another login at the same addresses reads them all again.
+    {
+        let conn = engine.db.lock().unwrap();
+        store::set_synced(&conn, &personal_id, "ctag", "token", true).unwrap();
+    }
+    let edited = edit(&new, "ada@example.test", "").unwrap();
+    assert_eq!(
+        edited["accounts"][0]["calendars"][0]["id"],
+        personal_id.as_str()
+    );
+    {
+        let conn = engine.db.lock().unwrap();
+        let calendar = store::calendar(&conn, &personal_id).unwrap().unwrap();
+        assert_eq!((calendar.ctag, calendar.sync_token), Default::default());
+    }
+
+    // Another login's calendar is not this one, though its name is the same.
+    // The deletion still unsent would be undone, so that is asked first.
+    drop(new_requests);
+    {
+        let conn = engine.db.lock().unwrap();
+        let deleted = store::DavObject {
+            calendar: personal_id.clone(),
+            url: format!("{new}/dav/calendars/ada/personal/late.ics"),
+            etag: "\"1\"".into(),
+            state: store::DELETED.into(),
+            ..Default::default()
+        };
+        store::save_object(&conn, &deleted).unwrap();
+    }
+    let (listener, other) = bind();
+    let _requests = serve_home(listener, "/cal/grace/", "work");
+    let asked = edit(&other, "grace", "fictional").unwrap();
+    assert_eq!(asked["unsent"], 1);
+    assert_eq!(asked["accounts"][0]["server_url"], new);
+    let edited = call(
+        "caldav.updateConnection",
+        serde_json::json!({
+            "account_id": id, "server_url": other, "username": "grace",
+            "password": "fictional", "discard_unsent": true,
+        }),
+    )
+    .unwrap();
+    assert_ne!(
+        edited["accounts"][0]["calendars"][0]["id"],
+        personal_id.as_str()
+    );
+}
+
+#[test]
+fn a_password_checked_with_one_server_is_not_kept_for_another() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::store::run_migrations(&conn).unwrap();
+    let checked = store::DavAccount {
+        id: "fixture".into(),
+        server_url: "https://old.example.test".into(),
+        username: "ada".into(),
+        ..Default::default()
+    };
+    store::save_account(&conn, &checked).unwrap();
+    assert!(service::same_connection(&conn, &checked).is_ok());
+    for (server_url, username) in [
+        ("https://new.example.test", "ada"),
+        ("https://old.example.test", "grace"),
+    ] {
+        let changed = store::DavAccount {
+            server_url: server_url.into(),
+            username: username.into(),
+            ..checked.clone()
+        };
+        store::save_account(&conn, &changed).unwrap();
+        assert!(service::same_connection(&conn, &checked).is_err());
+    }
+}
+
+#[test]
+fn calendars_brought_by_device_sync_move_before_their_home_is_known() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::store::run_migrations(&conn).unwrap();
+    let account = store::DavAccount {
+        id: "fixture".into(),
+        ..Default::default()
+    };
+    store::save_account(&conn, &account).unwrap();
+    let at = |url: &str| Calendar {
+        url: url.into(),
+        ..Default::default()
+    };
+    let old = [at("https://old.example.test/cal/ada/work/")];
+    let known = store::reconcile_calendars(&conn, "fixture", &old)
+        .unwrap()
+        .remove(0);
+    // Its tasks are off, with what they had here kept for their return.
+    let kept = |url: &str| {
+        let kept = serde_json::json!({ url: {
+            "uid": "1", "id": "task-1", "sort_order": 3, "created_at": 1,
+            "account": "mail", "thread_id": "thread", "message_id": "message",
+        }});
+        kept.to_string()
+    };
+    conn.execute(
+        "UPDATE dav_calendars SET json = json_set(json, '$.task_metadata', json(?1))",
+        [kept("https://old.example.test/cal/ada/work/1.ics")],
+    )
+    .unwrap();
+    let new = [at("https://new.example.test/dav/ada/work/")];
+    store::rehome_calendars(
+        &conn,
+        "fixture",
+        "",
+        "https://new.example.test/dav/ada/",
+        &new,
+    )
+    .unwrap();
+    let moved = store::reconcile_calendars(&conn, "fixture", &new).unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!((&moved[0].id, &moved[0].url), (&known.id, &new[0].url));
+    let metadata: String = conn
+        .query_row(
+            "SELECT json_extract(json, '$.task_metadata') FROM dav_calendars",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let parse = |json: &str| serde_json::from_str::<serde_json::Value>(json).unwrap();
+    assert_eq!(
+        parse(&metadata),
+        parse(&kept("https://new.example.test/dav/ada/work/1.ics"))
+    );
+}
+
+#[test]
+fn two_calendars_of_one_name_do_not_move_to_the_same_place() {
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    crate::store::run_migrations(&conn).unwrap();
+    let account = store::DavAccount {
+        id: "fixture".into(),
+        ..Default::default()
+    };
+    store::save_account(&conn, &account).unwrap();
+    let at = |url: &str| Calendar {
+        url: url.into(),
+        ..Default::default()
+    };
+    let old = [
+        at("https://old.example.test/cal/ada/work/"),
+        at("https://old.example.test/cal/grace/work/"),
+    ];
+    store::reconcile_calendars(&conn, "fixture", &old).unwrap();
+    let new = [at("https://new.example.test/cal/ada/work/")];
+    let home = "https://new.example.test/cal/ada/";
+    store::rehome_calendars(&conn, "fixture", "", home, &new).unwrap();
+    let left = store::reconcile_calendars(&conn, "fixture", &new).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].url, new[0].url);
+}
+
 #[test]
 fn losing_vtodo_support_only_resets_the_event_listing_once() {
     let conn = rusqlite::Connection::open_in_memory().unwrap();
@@ -1440,9 +1832,12 @@ fn losing_vtodo_support_only_resets_the_event_listing_once() {
     store::set_tasks_enabled(&conn, &calendar, true).unwrap();
 
     remote.components.pop();
-    let reduced = store::reconcile_calendars(&conn, "fixture", std::slice::from_ref(&remote))
+    // As an edited connection has it: within a change of its own.
+    let tx = conn.unchecked_transaction().unwrap();
+    let reduced = store::reconcile_calendars(&tx, "fixture", std::slice::from_ref(&remote))
         .unwrap()
         .remove(0);
+    tx.commit().unwrap();
     assert!(!reduced.tasks_enabled);
     assert!(reduced.syncs_events());
 
@@ -1509,4 +1904,67 @@ fn task_only_calendars_rest_while_tasks_is_off() {
     assert!(!tasks_on);
     assert!(!super::sync::syncs(todo, tasks_on));
     assert!(super::sync::syncs(both, tasks_on));
+}
+
+#[test]
+fn a_server_says_whether_it_invites_guests_and_as_whom() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let server = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let request = crate::test_support::read_http_request(&mut stream);
+            let (head, body) = if request.starts_with("OPTIONS /plain/") {
+                ("200 OK\r\nDAV: 1, 3, calendar-access", String::new())
+            } else if request.starts_with("OPTIONS /busy/") {
+                ("503 Service Unavailable", String::new())
+            } else if request.starts_with("OPTIONS /refused/") {
+                ("403 Forbidden", String::new())
+            } else if request.starts_with("OPTIONS ") {
+                (
+                    "200 OK\r\nDAV: 1, 3\r\nDAV: calendar-access, Calendar-Auto-Schedule",
+                    String::new(),
+                )
+            } else {
+                let prop = if request.contains("calendar-user-address-set") {
+                    "<c:calendar-user-address-set><d:href>/principals/sam/</d:href>\
+                     <d:href>mailto:sam@example.org</d:href></c:calendar-user-address-set>"
+                } else {
+                    "<d:current-user-principal><d:href>/principals/sam/</d:href>\
+                     </d:current-user-principal><c:calendar-home-set><d:href>/home/</d:href>\
+                     </c:calendar-home-set>"
+                };
+                (
+                    "207 Multi-Status",
+                    format!(
+                        r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/</d:href><d:propstat><d:prop>{prop}</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#
+                    ),
+                )
+            };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let client = Client::new(&server, "sam", "secret", None).unwrap();
+    assert_eq!(
+        client.scheduling(&format!("{server}home/")).unwrap(),
+        Scheduling {
+            automatic: true,
+            addresses: vec!["sam@example.org".into()],
+        }
+    );
+    assert_eq!(
+        client.scheduling(&format!("{server}plain/")).unwrap(),
+        Scheduling::default()
+    );
+    assert_eq!(
+        client.scheduling(&format!("{server}refused/")).unwrap(),
+        Scheduling::default()
+    );
+    // Not known: what it said before stands.
+    assert!(client.scheduling(&format!("{server}busy/")).is_err());
 }

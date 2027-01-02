@@ -293,7 +293,20 @@ struct HttpResponse {
     url: Url,
     etag: String,
     location: String,
+    /// What the server says it can do (`DAV`), as its comma-separated list.
+    dav: String,
     body: String,
+}
+
+/// How a server handles invitations (RFC 6638).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Scheduling {
+    /// It mails the guests of an event saved on it.
+    #[serde(default)]
+    pub automatic: bool,
+    /// The addresses it knows the user by.
+    #[serde(default)]
+    pub addresses: Vec<String>,
 }
 
 /// The resource accepted by the server. Google can choose its URL on creation.
@@ -616,7 +629,7 @@ impl Client {
                 // A 303 points at a result to read, not at somewhere to send
                 // the same write again; and a write is only ever sent where
                 // the user's action named, never to wherever a redirect says.
-                let reads = matches!(method, "GET" | "PROPFIND" | "REPORT");
+                let reads = matches!(method, "GET" | "OPTIONS" | "PROPFIND" | "REPORT");
                 if !reads || status == 303 && method != "GET" {
                     bail!(
                         "{method} {} was redirected; not repeating it elsewhere",
@@ -634,6 +647,13 @@ impl Client {
             }
             let etag = header("etag");
             let location = header("location");
+            let dav = response
+                .headers()
+                .get_all("dav")
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .collect::<Vec<_>>()
+                .join(",");
             let throttle = (self.google && status == 403).then(rate_limited);
             let body = response
                 .body_mut()
@@ -658,6 +678,7 @@ impl Client {
                 url,
                 etag,
                 location,
+                dav,
                 body,
             });
         }
@@ -717,6 +738,52 @@ impl Client {
             }
         }
         Err(last_error.unwrap_or_else(|| anyhow!("no CalDAV calendars found at {}", self.server)))
+    }
+
+    /// Whether the server behind `home` mails guests for the user, and as whom.
+    pub fn scheduling(&self, home: &str) -> Result<Scheduling> {
+        let home = Url::parse(home)?;
+        let answer = self.send("OPTIONS", &home, &[], None)?;
+        // One that will not take the question does not schedule; one that could
+        // not just now says nothing, and is asked again.
+        let answered = (200..300).contains(&answer.status);
+        if matches!(answer.status, 401 | 408 | 429 | 500 | 502..=599) {
+            return Err(anyhow!("OPTIONS failed: HTTP {}", answer.status));
+        }
+        let automatic = answered
+            && answer
+                .dav
+                .split(',')
+                .any(|token| token.trim().eq_ignore_ascii_case("calendar-auto-schedule"));
+        if !automatic {
+            return Ok(Scheduling::default());
+        }
+        let Some((principal, _)) = self.find_home(&home)? else {
+            return Ok(Scheduling::default());
+        };
+        let body = propfind_body(&[(CALDAV, "calendar-user-address-set")]);
+        let (_, ms) = self.multistatus("PROPFIND", &principal, "0", &body)?;
+        let addresses = ms
+            .responses
+            .first()
+            .and_then(|response| response.prop(CALDAV, "calendar-user-address-set"))
+            .map(|set| {
+                set.children
+                    .iter()
+                    .filter(|child| child.is(DAV, "href"))
+                    .filter_map(|href| {
+                        let href = href.text().trim();
+                        let (scheme, address) = href.split_once(':')?;
+                        (scheme.eq_ignore_ascii_case("mailto") && address.contains('@'))
+                            .then(|| address.to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(Scheduling {
+            automatic,
+            addresses,
+        })
     }
 
     /// The principal and calendar home reachable from `url`, if it leads to
@@ -1423,12 +1490,28 @@ fn redacted(url: &Url) -> String {
 /// Two URLs for the same member, whether or not they encode its path alike
 /// (`alice%40x` and `alice@x`).
 fn same_member(a: &Url, b: &Url) -> bool {
-    let path = |u: &Url| {
-        percent_encoding::percent_decode_str(u.path())
-            .decode_utf8_lossy()
-            .into_owned()
-    };
-    a.origin() == b.origin() && path(a) == path(b)
+    a.origin() == b.origin() && decoded_path(a) == decoded_path(b)
+}
+
+fn decoded_path(url: &Url) -> String {
+    percent_encoding::percent_decode_str(url.path())
+        .decode_utf8_lossy()
+        .into_owned()
+}
+
+/// Where under `home` a collection is, however either address is encoded or
+/// ends; `None` for one elsewhere, or for the home itself.
+fn place_under(home: &str, url: &str) -> Option<String> {
+    let (home, url) = (Url::parse(home).ok()?, Url::parse(url).ok()?);
+    if home.origin() != url.origin() {
+        return None;
+    }
+    let path = decoded_path(&url);
+    let place = path
+        .strip_prefix(decoded_path(&home).trim_end_matches('/'))?
+        .strip_prefix('/')?
+        .trim_matches('/');
+    (!place.is_empty()).then(|| place.to_string())
 }
 
 fn google_collection(mut url: Url, id: &str) -> Result<Url> {
@@ -1440,6 +1523,22 @@ fn google_collection(mut url: Url, id: &str) -> Result<Url> {
         .clear()
         .extend(["caldav", "v2", id, "events"]);
     Ok(url)
+}
+
+/// Whether two addresses are on one server, `http` and `https` alike.
+fn same_server(a: &str, b: &str) -> bool {
+    matches!((Url::parse(a), Url::parse(b)), (Ok(a), Ok(b))
+        if a.host() == b.host() && a.port() == b.port())
+}
+
+/// The address of `url`, a member of the collection `from`, once that is `to`;
+/// `None` for one that is not in it.
+fn moved_member(from: &str, to: &str, url: &str) -> Option<String> {
+    place_under(from, url)?;
+    let (from, member) = (Url::parse(from).ok()?, Url::parse(url).ok()?);
+    let depth = from.path().trim_end_matches('/').matches('/').count();
+    let name = member.path().splitn(depth + 2, '/').nth(depth + 1)?;
+    Some(format!("{}/{name}", to.trim_end_matches('/')))
 }
 
 fn clean_google_url(url: &Url) -> bool {

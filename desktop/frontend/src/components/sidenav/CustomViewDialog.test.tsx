@@ -53,11 +53,23 @@ it('lists people in place of a search, and keeps the search for going back', asy
 it('opens on what the smart folder lists, and leaves a newer grouping alone', async () => {
   const same = await saved({ ...view, groupBy: 'personAccount' }, (dialog) => {
     expect(button(dialog, 'People').getAttribute('aria-pressed')).toBe('true')
-    expect(dialog.getByRole('switch').getAttribute('aria-checked')).toBe('true')
+    expect(dialog.getByRole('switch', { name: 'Separate accounts' }).getAttribute('aria-checked')).toBe('true')
   })
   expect(same.groupBy).toBe('personAccount')
   cleanup()
   expect((await saved({ ...view, groupBy: 'newer' }, () => {})).groupBy).toBe('newer')
+})
+
+it('takes in the mail chosen, and leaves what a newer version does alone', async () => {
+  const people = { ...view, groupBy: 'person', include: ['newer', 'newsletters'] }
+  const edited = await saved(people, (dialog) => {
+    const automated = dialog.getByRole('switch', { name: 'Automated mail' })
+    const newsletters = dialog.getByRole('switch', { name: 'Newsletters and mailing lists' })
+    expect([automated, newsletters].map((row) => row.getAttribute('aria-checked'))).toEqual(['false', 'true'])
+    fireEvent.click(automated)
+    fireEvent.click(newsletters)
+  })
+  expect(edited.include).toEqual(['newer', 'automated'])
 })
 
 it('leaves no search over the people of a smart folder made from one', async () => {

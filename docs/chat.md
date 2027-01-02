@@ -57,7 +57,7 @@ gains something.
 | Several files at once | 🟡 one message each | 🟡 one message each | 🟡 one message each |
 | Record voice messages | ✅ | ✅ | ✅ |
 | Send stickers | ❌ | ❌ | ❌ |
-| Animated stickers | 🟡 only image or video formats show inline | 🟡 same | 🟡 same |
+| Animated stickers | ✅ | 🟡 stay still on mobile | 🟡 those that are pictures stay still on mobile |
 | **App** | | | |
 | Search downloaded messages, of all chats or the open one | ✅ | ✅ | ✅ |
 | Notifications, cleared once read elsewhere | ✅ | ✅ | ✅ |

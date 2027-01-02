@@ -62,6 +62,7 @@ function splitDelay(seconds: number): { amount: number; unit: Unit } {
 }
 
 type Draft = {
+  name: string
   conditions: DraftCondition[]
   match_any: boolean
   // "Right away" is arrival with no delay, kept apart so that choosing "After
@@ -98,6 +99,7 @@ const RUN_POLL_MS = 1500
 const ACTIVITY_SHOWN = 20
 
 const emptyDraft = (): Draft => ({
+  name: '',
   conditions: [draftCondition()],
   match_any: false,
   timing: 'now',
@@ -397,6 +399,7 @@ export function RulesPanel() {
         trigger: timing === 'now' ? 'arrival' : timing,
         delay_seconds: delay,
         id: editing ?? '',
+        name: draft.name.trim() || undefined,
         // A row left blank is no condition at all.
         conditions: conditions.filter(conditionSet).map(({ key: _, ...condition }) => condition),
         tags,
@@ -412,6 +415,7 @@ export function RulesPanel() {
   const edit = (rule: Rule) => {
     const {
       id: _,
+      name = '',
       conditions,
       trigger = 'arrival',
       delay_seconds: delay = 0,
@@ -424,6 +428,7 @@ export function RulesPanel() {
     const values = { ...actions, sent, forward_to, tags: rule.tags.join(' ') }
     setDraft({
       ...values,
+      name,
       timing,
       amount: timing === 'now' ? '' : String(amount),
       unit,
@@ -454,7 +459,7 @@ export function RulesPanel() {
     if (!rules) return
     const confirmed = await confirmAction({
       title: t('rules.delete'),
-      message: `${condition(rule)}\n${t('rules.deleteConfirm')}`,
+      message: `${rule.name || condition(rule)}\n${t('rules.deleteConfirm')}`,
       confirmLabel: t('buttons.delete'),
       cancelLabel: t('buttons.cancel'),
       tone: 'danger',
@@ -523,6 +528,15 @@ export function RulesPanel() {
           )}
         </div>
         {imported && <p className="text-xs text-secondary">{t('rules.importReview')}</p>}
+        <label className="flex flex-col gap-2">
+          <span className="px-1 text-[0.75rem] font-semibold text-secondary">{t('rules.name')}</span>
+          <TextInput
+            value={draft.name}
+            placeholder={t('rules.namePlaceholder')}
+            onChange={(event) => change({ name: event.target.value })}
+            className="w-full"
+          />
+        </label>
         {/* The address suggestions open below their field, past the card when it is the last. */}
         <SettingsGroup title={t('rules.when')} overflowVisible>
           <SegmentedRow
@@ -728,8 +742,13 @@ export function RulesPanel() {
                             </span>
                           )
                         })}
-                        <p className="min-w-0 truncate font-medium text-primary">{condition(rule)}</p>
+                        <p className="min-w-0 truncate font-medium text-primary">{rule.name || condition(rule)}</p>
                       </div>
+                      {rule.name && (
+                        <p className={`truncate text-secondary ${rule.disabled ? 'opacity-50' : ''}`}>
+                          {condition(rule)}
+                        </p>
+                      )}
                       <p className={`truncate text-accent ${rule.disabled ? 'opacity-50' : ''}`}>{summary(rule)}</p>
                       {left !== undefined && (
                         <p className="truncate text-secondary">{t('rules.runLeft', { count: left })}</p>

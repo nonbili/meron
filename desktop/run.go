@@ -211,11 +211,26 @@ func desktopAssetHandlerWithAssets(assets fs.FS) http.Handler {
 // the Vite dev server's inline preamble and HMR websockets through. In `wails3 dev`
 // the page is served from wails.localhost and proxied to Vite, so this middleware
 // runs on dev responses too — hence the dev variant.
+//
+// The script in each mail's frame is written into the frame's document, which is
+// under this policy too: it is let in by its hash.
 func cspMiddleware(next http.Handler) http.Handler {
+	policy := withMailFrameScript(contentSecurityPolicy, assets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
+		w.Header().Set("Content-Security-Policy", policy)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// withMailFrameScript adds the hash vite.config.js leaves beside the frontend it
+// builds. A policy that allows inline scripts anyway (csp_dev.go) stays as it is:
+// a hash would turn that off.
+func withMailFrameScript(policy string, assets fs.FS) string {
+	hash, err := fs.ReadFile(assets, "frontend/dist/mail-frame.sha256")
+	if err != nil || strings.Contains(policy, "script-src 'self' 'unsafe-inline'") {
+		return policy
+	}
+	return strings.Replace(policy, "script-src 'self'", "script-src 'self' '"+strings.TrimSpace(string(hash))+"'", 1)
 }
 
 // webServerOptions lets the web version be served under the public addresses
