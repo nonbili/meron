@@ -308,7 +308,7 @@
   "calendar.fields.calendar": "Naptár",
   "calendar.onThisDevice": "Ez az eszköz",
   "calendar.chooseCalendar": "Válasszon egy naptárat",
-  "calendar.defaultUnavailable": "Már nem érhető el az alapértelmezett. Válasszon egy naptárat ehhez az eseményhez, és egy új alapértelmezettet a „Beállításokban”.",
+  "calendar.defaultUnavailable": "Már nem érhető el az alapértelmezett naptár. Válasszon egyet ehhez az eseményhez, és állítson be egy új alapértelmezett naptárat a „Beállításokban”.",
   "calendar.readOnly": "Csak olvasható",
   "calendar.repeat.custom": "Egyéni",
   "calendar.repeat.customize": "Egyéni…",
